@@ -31,6 +31,7 @@ Early and experimental.
 - Steam updates the game automatically, so most players are on the current version. On Windows the editor does not
   support that version yet: its first start says the game files are not the ones it knows. Support follows in a
   later release.
+- Not tested on Mac.
 - There is no installer or single program file yet. You run it from source with Python (see below).
 - Tested in Chromium-based browsers.
 
