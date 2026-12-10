@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SCRAPSCRAP level editor: first start</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%23e8a33d%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/css/editor.css">
+<style>
+  html, body { overflow: auto; }
+  .setup { max-width: 760px; margin: 8vh auto; padding: 24px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .setup h1 { font-size: 18px; margin: 0 0 4px; }
+  .setup h2 { font-size: 15px; margin: 18px 0 8px; }
+  .setup p { line-height: 1.5; }
+  .setup .path { display: flex; gap: 8px; margin: 12px 0; }
+  .setup .path input { flex: 1; font: 12px var(--mono); padding: 6px 8px; }
+  .setup .meter { margin: 10px 0; }
+  .setup .kv { margin-top: 16px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="setup">
+  <h1>SCRAPSCRAP level editor: first start</h1>
+  <p class="hint" style="margin:0">Before the first use the editor keeps a verified backup of the two original game files it works with, and reads the original map from them.</p>
+
+  <div id="running" class="hidden">
+    <h2>Preparing</h2>
+    <p id="phase">Starting...</p>
+    <div class="meter"><div id="bar" style="width:0%"></div></div>
+    <p class="hint">This takes about half a minute. The page continues by itself when it is done.</p>
+  </div>
+
+  <div id="problem" class="hidden">
+    <h2 id="ptitle" class="err"></h2>
+    <p id="pmsg"></p>
+    <div id="pathbox">
+      <p>The game's data folder is called <code>scrapscrap_Data</code> and sits inside the game's install folder, for example <code>.../steamapps/common/SCRAPSCRAP/scrapscrap_Data</code>. In Steam: right-click the game, Manage, Browse local files.</p>
+      <div class="path"><input id="gamedir" type="text" spellcheck="false" placeholder="path to scrapscrap_Data"><button class="btn primary" id="save">Save path and retry</button></div>
+    </div>
+    <p id="perr" class="err"></p>
+    <div class="row"><button class="btn" id="retry">Retry</button></div>
+  </div>
+
+  <div class="kv">
+    <span>Settings file</span><span id="cfg">-</span>
+    <span>Game data folder</span><span id="gd">-</span>
+    <span>Backup folder</span><span id="bk">-</span>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let typed = false;
+$("gamedir").addEventListener("input", () => { typed = true; });
+
+async function call(method, body) {
+  const r = await fetch("/api/setup", { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function show(st) {
+  if (!st.needed) { location.reload(); return; }
+  $("cfg").textContent = st.config_file; $("gd").textContent = st.game_data_dir; $("bk").textContent = st.backup_dir;
+  if (!typed) $("gamedir").value = st.game_data_dir;
+  const running = st.state === "running";
+  $("running").classList.toggle("hidden", !running);
+  $("problem").classList.toggle("hidden", running);
+  if (running) {
+    $("phase").textContent = `${st.phase || "Working"}...`;
+    $("bar").style.width = `${st.total ? Math.min(99, 100 * st.done / st.total).toFixed(1) : 2}%`;
+  } else {
+    $("ptitle").textContent = st.title || "The editor is not set up yet";
+    $("pmsg").textContent = st.message || "Press Retry to check the game files and prepare the editor.";
+    $("pathbox").classList.toggle("hidden", !(st.kind === "game_dir" || st.kind === "modified" || !st.kind));
+  }
+}
+
+async function poll() {
+  try { show(await call("GET")); } catch (e) { $("perr").textContent = `The editor server does not answer: ${e.message}`; }
+  setTimeout(poll, 700);
+}
+
+$("retry").addEventListener("click", async () => { $("perr").textContent = ""; try { show(await call("POST", {})); } catch (e) { $("perr").textContent = e.message; } });
+$("save").addEventListener("click", async () => {
+  $("perr").textContent = "";
+  try { typed = false; show(await call("POST", { game_data_dir: $("gamedir").value })); } catch (e) { typed = true; $("perr").textContent = e.message; }
+});
+poll();
+</script>
+</body>
+</html>

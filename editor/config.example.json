@@ -1,0 +1,8 @@
+{
+  "game_data_dir": "~/.local/share/Steam/steamapps/common/SCRAPSCRAP/scrapscrap_Data",
+  "pristine_dir": "../backup",
+  "levels_dir": "../levels",
+  "base_cache_dir": "data/base-{build}",
+  "tools_dir": "../tools",
+  "port": 8765
+}

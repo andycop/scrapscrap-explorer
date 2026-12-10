@@ -1,0 +1,409 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Building foundations: the ground the build shapes under placed buildings. One implementation, used by the editor
+(compose.compose_heightmap, on its 600 x 600 grid of 1 m) and by the builder (tools/build_level.py, on the game's
+1025 x 1025 tile), so that the terrain the editor shows and analyses is the terrain the build writes.
+
+Steps:
+  bodies     each building's rigid body from the game files: its structure pieces plus the loose pieces riding on it
+             (building_bodies). The editor keeps what foundations need in the base cache (foundations.npz).
+  plan       from the level and the composed ground BEFORE foundations (600 grid), decide per building
+             (plan): placed (moved, pad on, or uneven ground change under it: gets a foundation), follow (ground
+             under it changed by about the same everywhere: it moves up or down with it, terrain kept) or untouched,
+             and the footing height of each placed building. Computed once, used for every grid.
+  apply      shape the ground of any grid (apply): per placed building, unmoved ones first, moved ones last,
+             blend towards the foundation over the building's footprint plus a feathered margin.
+               original  the building's own relief comes with it (clipped to 2.5 m when moved)
+               surface   a flat pad at the footing height
+               conform   the ground follows the building's underside (tools/foundation.py)
+
+The foundations are always shaped on the game tile (the editor keeps a copy of the original tile in the base
+cache); the editor samples the result at its 1 m cell centres (compose.compose_heightmap), so it shows and analyses
+the heights the build writes. The build compares the two (stats.json "parity").
+"""
+import functools, json, sys, threading
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import paths  # noqa: E402
+
+paths.tools_on_path()
+from ss import yaw_quat, quat_mul, yaw_xz          # noqa: E402
+from scrap import rot_rows                          # noqa: E402
+
+FOUNDATIONS = ("original", "surface", "conform")
+DEFAULT = "original"
+TERRAIN_TOL = 0.02          # m: ground change below this counts as unchanged
+FOLLOW_PTP = 0.5            # m: ground change under a building with less spread than this: it follows the ground
+ORIGINAL_FEATHER = (2.0, 9.0)
+MOVED_RELIEF_CLIP = 2.5
+SURFACE_SINK = 0.08         # tools/build_level.py POUR_DEFAULTS structures
+CONFORM_CLEAR, CONFORM_MAX_SLOPE = 0.03, 40.0
+PAD_DEFAULTS = dict(enabled=False, margin=2.0, feather=6.0, height=None)
+CACHE = "foundations.npz"
+CACHE_VERSION = 2
+
+
+def sstep(a, b, v):
+    t = np.clip((v - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def angdiff(a, b):
+    return ((a - b + 540.0) % 360.0) - 180.0
+
+
+def bilinear(A, ox, oz, c, x, z):
+    """Sample grid A (node (j, i) at x = ox + i c, z = oz + j c) at world positions, clamped to the grid."""
+    n = A.shape[0]
+    fx = np.clip((np.asarray(x, np.float64) - ox) / c, 0, n - 1.001); fz = np.clip((np.asarray(z, np.float64) - oz) / c, 0, n - 1.001)
+    i, j = np.floor(fx).astype(int), np.floor(fz).astype(int); u, v = fx - i, fz - j
+    return A[j, i]*(1-u)*(1-v) + A[j, i+1]*u*(1-v) + A[j+1, i]*(1-u)*v + A[j+1, i+1]*u*v
+
+
+class Place:
+    """Level placement of one object: rotate by dyaw about the original position, then move to the new one."""
+    def __init__(self, bo, p):
+        self.ox, self.oz = float(bo["x"]), float(bo["z"])
+        self.nx, self.nz = float(p.get("x", bo["x"])), float(p.get("z", bo["z"]))
+        self.yaw = float(p.get("yaw", bo["yaw"]))
+        self.dyaw = angdiff(self.yaw, float(bo["yaw"]))
+        self.moved = abs(self.nx - self.ox) > 1e-3 or abs(self.nz - self.oz) > 1e-3 or abs(self.dyaw) > 1e-3
+        self.R = rot_rows(yaw_quat(self.dyaw)[None])[0]
+
+    def xz(self, x, z):
+        rx, rz = yaw_xz(np.asarray(x, float), np.asarray(z, float), self.dyaw, (self.ox, self.oz))
+        return rx + self.nx - self.ox, rz + self.nz - self.oz
+
+    def inv_xz(self, x, z):
+        return yaw_xz(np.asarray(x, float) - self.nx + self.ox, np.asarray(z, float) - self.nz + self.oz, -self.dyaw, (self.ox, self.oz))
+
+    def q(self, rot):
+        q = quat_mul(yaw_quat(self.dyaw), rot)
+        return q / np.linalg.norm(q, axis=-1, keepdims=True)
+
+
+# ---------------------------------------------------------------- bodies (from the game files)
+
+def building_bodies(g, H0, ox, oz, tcell):
+    """Buildings as rigid bodies, from the baked world in the game files (Game g) and the original tile heights H0.
+    Returns a dict of per-piece arrays over all baked pieces and the building id per body."""
+    import struct
+    import pour as P
+    from ss import ASSETS
+    from scrap import supporters
+    from baked_layers import BakedLayers
+    abuf = g.raw[ASSETS]
+
+    def find_asset(name):
+        key = struct.pack("<i", len(name)) + name.encode()
+        hits = [o for o in g.files[ASSETS].objects.values() if o.type.name == "MonoBehaviour"
+                and bytes(abuf[o.byte_start + 28:o.byte_start + 32 + len(name)]) == key]
+        assert len(hits) == 1, f"{name}: {len(hits)} matches"
+        return hits[0]
+    bw_obj = find_asset("BakedWorld_ScrapCanyon_250k_Safes")
+    bl = BakedLayers(g, bw_obj)
+    lay = np.concatenate([np.full(L.count, li) for li, L in enumerate(bl.layers)])
+    idx = np.concatenate([np.arange(L.count) for L in bl.layers])
+    keys = np.concatenate([L.rec["key"] for L in bl.layers]).astype(np.int64)
+    pos0 = np.concatenate([L.rec["pos"] for L in bl.layers]).astype(np.float64)
+    rot0 = np.concatenate([L.rec["rot"] for L in bl.layers]).astype(np.float64)
+    half = np.concatenate([L.rec["half"] for L in bl.layers]).astype(np.float64)
+    R0 = rot_rows(rot0)
+    n_all = len(pos0)
+    struct_body = np.full(n_all, -1)
+    bodies = []                                          # building id per body
+    for li, L in enumerate(bl.layers):
+        gid = L.groups(); size = np.bincount(gid)
+        sel = np.flatnonzero(lay == li)
+        linked = size[gid] > 1
+        ids, inv = np.unique(gid[linked], return_inverse=True)
+        struct_body[sel[linked]] = len(bodies) + inv
+        for k in range(len(ids)):
+            bodies.append(f"building:L{li + 1}:{int(keys[sel[linked][inv == k]].min())}")
+    in_struct = struct_body >= 0
+    e0 = np.einsum("nij,nj->ni", np.abs(R0), half)
+    bottom0, top0 = pos0[:, 1] - e0[:, 1], pos0[:, 1] + e0[:, 1]
+    g0 = bilinear(H0, ox, oz, tcell, pos0[:, 0], pos0[:, 2])
+    on_ground = (bottom0 - g0) < 0.5
+    sup = supporters(pos0, bottom0, top0, np.hypot(e0[:, 0], e0[:, 2]), stop=on_ground | in_struct)
+    root = np.where(sup >= 0, sup, np.arange(n_all))
+    for _ in range(60):
+        nxt = root[root]
+        if np.array_equal(nxt, root): break
+        root = nxt
+    return dict(abuf=abuf, find_asset=find_asset, bw_obj=bw_obj, sup=sup, bl=bl, lay=lay, idx=idx, keys=keys, pos0=pos0, rot0=rot0, half=half, R0=R0, struct_body=struct_body,
+                bodies=bodies, in_struct=in_struct, e0=e0, bottom0=bottom0, top0=top0, g0=g0, root=root)
+
+
+def add_riders(bd, budget_mask):
+    """Loose pieces carried by a building (resting on it, or inside its footprint): rider_body per piece."""
+    import pour as P
+    pos0, R0, half, struct_body = bd["pos0"], bd["R0"], bd["half"], bd["struct_body"]
+    bottom0, top0, root, in_struct = bd["bottom0"], bd["top0"], bd["root"], bd["in_struct"]
+    rider_body = np.where(budget_mask & in_struct[root], struct_body[root], -1)
+    rc = 0.5
+    for b in range(len(bd["bodies"])):                   # riders inside a building's own footprint
+        m = struct_body == b
+        lo_xz = pos0[m][:, [0, 2]].min(0) - 7; hi_xz = pos0[m][:, [0, 2]].max(0) + 7
+        nx_, nz_ = int((hi_xz[0] - lo_xz[0]) / rc) + 1, int((hi_xz[1] - lo_xz[1]) / rc) + 1
+        LO = np.full((nz_, nx_), P.BIG); HI = np.full((nz_, nx_), -P.BIG)
+        P.rasterise_boxes(pos0[m], R0[m], half[m], lo_xz[0], lo_xz[1], rc, LO, HI, 0.0)
+        cand = np.flatnonzero(budget_mask & (rider_body < 0) & (pos0[:, 0] > lo_xz[0]) & (pos0[:, 0] < hi_xz[0])
+                              & (pos0[:, 2] > lo_xz[1]) & (pos0[:, 2] < hi_xz[1]))
+        ci = ((pos0[cand, 0] - lo_xz[0]) / rc).astype(int); cj = ((pos0[cand, 2] - lo_xz[1]) / rc).astype(int)
+        hit = (HI[cj, ci] > -P.BIG) & (bottom0[cand] <= HI[cj, ci] + 0.3) & (top0[cand] >= LO[cj, ci])
+        rider_body[cand[hit]] = b
+    bd["rider_body"] = rider_body
+    bd["riders"] = rider_body >= 0
+    bd["body"] = np.where(bd["riders"], rider_body, struct_body)
+    return bd
+
+
+class Bodies:
+    """What foundations need of each building: its pieces (structure and riders) with positions, rotations, sizes,
+    horizontal reach and whether a structure piece is in the bottom row, the structure's centre and the original
+    ground height there (tile heights)."""
+    def __init__(self, ids, piece_body, piece_struct, pos, rot, half, bottom_row, c_old, h0c, tile, tile_geo):
+        self.ids = list(ids)
+        self.index = {b: k for k, b in enumerate(self.ids)}
+        self.nb = len(self.ids)
+        self.piece_body, self.piece_struct = np.asarray(piece_body, np.int64), np.asarray(piece_struct, bool)
+        self.pos, self.rot, self.half = np.asarray(pos, np.float64), np.asarray(rot, np.float64), np.asarray(half, np.float64)
+        self.R = rot_rows(self.rot)
+        self.reach = np.hypot(*np.einsum("nij,nj->ni", np.abs(self.R), self.half)[:, [0, 2]].T)
+        self.bottom_row = np.asarray(bottom_row, bool)
+        self.c_old, self.h0c = np.asarray(c_old, np.float64), np.asarray(h0c, np.float64)
+        self.tile = np.asarray(tile, np.float64)                 # original game tile heights (1025 x 1025)
+        self.tile_geo = tuple(float(v) for v in tile_geo)         # (x origin, z origin, sample spacing)
+        self.body_sel = [np.flatnonzero(self.piece_body == b) for b in range(self.nb)]
+        self.struct_sel = [s[self.piece_struct[s]] for s in self.body_sel]
+
+    @classmethod
+    def from_build(cls, bd, H0, ox, oz, tcell):
+        """From building_bodies + add_riders (the builder's own arrays, game tile heights H0)."""
+        import foundation as FD
+        body, struct_body = bd["body"], bd["struct_body"]
+        sel = np.flatnonzero(body >= 0)
+        sp = np.flatnonzero(struct_body >= 0)
+        lo0, hi0 = FD.corner_gaps(bd["pos0"][sp], bd["R0"][sp], bd["half"][sp], H0, ox, oz, tcell)
+        bottom = np.zeros(len(body), bool)
+        bottom[sp] = (lo0 <= 0.1) & (hi0 > 0)
+        nb = len(bd["bodies"])
+        c_old = np.stack([bd["pos0"][struct_body == b].mean(0) for b in range(nb)])
+        h0c = bilinear(H0, ox, oz, tcell, c_old[:, 0], c_old[:, 2])
+        return cls(bd["bodies"], body[sel], struct_body[sel] >= 0, bd["pos0"][sel], bd["rot0"][sel], bd["half"][sel],
+                   bottom[sel], c_old, h0c, H0, (ox, oz, tcell))
+
+    def save(self, path):
+        tmp = Path(path).with_suffix(".tmp.npz")
+        np.savez_compressed(tmp, version=np.int64(CACHE_VERSION), ids=np.array(self.ids), piece_body=self.piece_body,
+                            piece_struct=self.piece_struct, pos=self.pos, rot=self.rot, half=self.half,
+                            bottom_row=self.bottom_row, c_old=self.c_old, h0c=self.h0c, tile=self.tile, tile_geo=np.array(self.tile_geo))
+        tmp.replace(path)
+
+    @classmethod
+    def load(cls, path):
+        with np.load(path, allow_pickle=False) as z:
+            if int(z["version"]) != CACHE_VERSION:
+                raise ValueError("old foundations cache")
+            return cls([str(s) for s in z["ids"]], z["piece_body"], z["piece_struct"], z["pos"], z["rot"], z["half"],
+                       z["bottom_row"], z["c_old"], z["h0c"], z["tile"], z["tile_geo"])
+
+    def to_json(self):
+        """For the browser mirror (static/js/foundations.js): per building, the pieces' x, z, reach and structure flag."""
+        out = []
+        for b in range(self.nb):
+            s = self.body_sel[b]
+            out.append({"id": self.ids[b], "c": [round(float(self.c_old[b, 0]), 5), round(float(self.c_old[b, 2]), 5)],
+                        "h0c": round(float(self.h0c[b]), 5),
+                        "x": [round(float(v), 4) for v in self.pos[s, 0]], "z": [round(float(v), 4) for v in self.pos[s, 2]],
+                        "r": [round(float(v), 4) for v in self.reach[s]], "s": [int(v) for v in self.piece_struct[s]]})
+        return out
+
+
+_lock = threading.Lock()
+
+
+def make_cache(base_dir, log=print):
+    """Read the pristine game files once and keep the building bodies in the base cache."""
+    import compose
+    from ss import Game
+    src, data = paths.pristine_dir(), paths.game_data_dir()
+    log(f"foundations: reading building bodies from {paths.display(src)}")
+    g = Game(data.as_posix(), src.as_posix())
+    core = g.core()
+    H0 = core.world_heights().astype(np.float64)
+    ox, oz, tcell = float(core.origin[0]), float(core.origin[2]), float(core.scale[0])
+    bd = building_bodies(g, H0, ox, oz, tcell)
+    base = compose.load_base(base_dir)
+    safe_keys = [int(o["key"]) for o in base.meta["objects"] if o["kind"] == "safe"]
+    budget_mask = (bd["lay"] == 0) & ~bd["in_struct"] & ~np.isin(bd["keys"], safe_keys)
+    add_riders(bd, budget_mask)
+    B = Bodies.from_build(bd, H0, ox, oz, tcell)
+    B.save(Path(base_dir) / CACHE)
+    return B
+
+
+@functools.lru_cache(maxsize=2)
+def _load(path, mtime):
+    return Bodies.load(path)
+
+
+def bodies(base_dir=None):
+    """The building bodies from the base cache, made on first use."""
+    d = Path(base_dir) if base_dir else paths.base_dir()
+    p = d / CACHE
+    with _lock:
+        if p.exists():
+            try:
+                return _load(str(p), p.stat().st_mtime)
+            except Exception:                           # damaged or an old format: make it again
+                pass
+        make_cache(d)
+        return _load(str(p), p.stat().st_mtime)
+
+
+# ---------------------------------------------------------------- plan (once, on the editor grid)
+
+class Plan:
+    pass
+
+
+def plan(doc, pre, base, B):
+    """Which buildings get a foundation, and their footing heights. pre: the composed 600 x 600 ground before
+    foundations (float64; cells within 1 mm of the original must already equal it)."""
+    objs = doc.get("objects") or {}
+    mode = ((doc.get("settings") or {}).get("foundation")) or DEFAULT
+    pl = Plan()
+    pl.mode = mode
+    pl.place = [Place(base.objects[i], objs.get(i) or base.objects[i]) for i in B.ids]
+    pl.pads = [{**PAD_DEFAULTS, **((objs.get(i) or {}).get("pad") or {})} for i in B.ids]
+    nb = B.nb
+    pl.placed = np.zeros(nb, bool); pl.follow = np.zeros(nb, bool); pl.follow_dy = np.zeros(nb); pl.footing = np.zeros(nb)
+    ox, oz = base.x0 + 0.5, base.z0 + 0.5
+    xs, zs = base.xc, base.zc
+    D = pre - base.H0
+    changed = np.abs(D) > TERRAIN_TOL
+    for b in range(nb):
+        p = pl.place[b]
+        if p.moved or pl.pads[b]["enabled"]:
+            pl.placed[b] = True; continue
+        s = B.body_sel[b]
+        lo = B.pos[s][:, [0, 2]].min(0) - 3; hi = B.pos[s][:, [0, 2]].max(0) + 3
+        i0, i1 = np.searchsorted(xs, [lo[0], hi[0]]); j0, j1 = np.searchsorted(zs, [lo[1], hi[1]])
+        win = (slice(max(j0 - 1, 0), j1 + 1), slice(max(i0 - 1, 0), i1 + 1))
+        if not changed[win].any():
+            continue
+        if np.ptp(D[win]) <= FOLLOW_PTP:
+            pl.follow[b] = True
+            pl.follow_dy[b] = float(np.median(bilinear(D, ox, oz, 1.0, B.pos[s, 0], B.pos[s, 2])))
+        else:
+            pl.placed[b] = True
+    for b in np.flatnonzero(pl.placed):
+        cnx, cnz = pl.place[b].xz(B.c_old[b, 0], B.c_old[b, 2])
+        pl.footing[b] = float(bilinear(pre, ox, oz, 1.0, cnx, cnz))
+    pl.order = sorted(np.flatnonzero(pl.placed), key=lambda b: pl.place[b].moved)    # moved ones last: theirs wins
+    return pl
+
+
+# ---------------------------------------------------------------- apply (any grid)
+
+SHAPE_CACHE = 300               # footprints kept (they depend on the placement only, not on the terrain)
+_shapes, _shape_lock = {}, threading.Lock()
+
+
+def footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c):
+    """Blend weight and relief of one building's foundation on a grid window: (j0, j1, i0, i1, w, relief) or None."""
+    from scipy.spatial import cKDTree
+    mx, mz = p.xz(B.pos[s, 0], B.pos[s, 2])
+    reach = B.reach[s]
+    padr = float(reach.max()) + f1 + 1
+    i0, i1 = np.searchsorted(xs, [mx.min() - padr, mx.max() + padr]); j0, j1 = np.searchsorted(zs, [mz.min() - padr, mz.max() + padr])
+    if i0 >= i1 or j0 >= j1:
+        return None
+    sx, sz = np.meshgrid(xs[i0:i1], zs[j0:j1])
+    # distance to the footprint: to the nearest piece's edge (its centre less its reach), over the nearest pieces
+    kq = min(16, len(mx))
+    dist, near = cKDTree(np.stack([mx, mz], 1)).query(np.stack([sx.ravel(), sz.ravel()], 1), k=kq)
+    if kq == 1:
+        dist, near = dist[:, None], near[:, None]
+    w = (1 - sstep(f0, f1, (dist - reach[near]).min(1))).reshape(sx.shape)
+    if mode == "surface":
+        relief = 0.0
+    else:
+        qx, qz = p.inv_xz(sx, sz)
+        relief = bilinear(H0, ox, oz, c, qx, qz) - B.h0c[b]
+        if p.moved:                                      # a moved building brings its relief, clipped
+            relief = np.clip(relief, -MOVED_RELIEF_CLIP, MOVED_RELIEF_CLIP)
+    return (j0, j1, i0, i1, w, relief)
+
+
+def apply(H, ox, oz, c, H0, pl, B):
+    """Shape the foundations into H in place (grid nodes at x = ox + i c, z = oz + j c; H0: the original heights on
+    the same grid). Returns a dict: conform_shift per body, rotated structure (Rb) and bottom row per body (conform),
+    and stats. Conform: each building's vertical shift is decided by the first grid the plan is applied to (the
+    editor grid, in compose_heightmap) and reused on any other grid, so both agree."""
+    n = H.shape[0]
+    xs = ox + np.arange(n) * c; zs = oz + np.arange(H.shape[0]) * c
+    out = {"conform_shift": np.zeros(B.nb), "Rb": {}, "bottom": {}, "conform_stats": []}
+    mode = pl.mode
+    given = getattr(pl, "conform_shift", None)
+    if mode == "conform":
+        import foundation as FD
+    for b in pl.order:
+        p, pad = pl.place[b], pl.pads[b]
+        if mode == "conform":
+            s = B.struct_sel[b]
+            a_old = np.array([B.c_old[b, 0], B.h0c[b], B.c_old[b, 2]])
+            cnx, cnz = p.xz(B.c_old[b, 0], B.c_old[b, 2])
+            pb = np.array([cnx, pl.footing[b], cnz]) + (B.pos[s] - a_old) @ p.R.T
+            Rb = rot_rows(p.q(B.rot[s])); out["Rb"][b] = Rb
+            bm = B.bottom_row[s].copy()
+            low = (pb[:, None, :] + np.einsum("nij,nkj->nki", Rb, FD.SG8[None] * B.half[s][:, None, :]))[..., 1].min(1)
+            if not bm.any():                             # nothing touched the ground: its lowest pieces are the bottom row
+                bm = low <= low.min() + 0.1
+            out["bottom"][b] = bm
+            if given is not None:                        # decided on the editor grid (the first apply of this plan)
+                dy = float(given[b])
+            else:
+                dy = float(np.median(bilinear(H, ox, oz, c, pb[bm, 0], pb[bm, 2]) - low[bm]))
+            out["conform_shift"][b] = dy
+            pb[:, 1] += dy
+            out["conform_stats"].append(FD.conform_building(H, ox, oz, c, pb, Rb, B.half[s], bm, sink=SURFACE_SINK,
+                                                            clear=CONFORM_CLEAR, max_slope_deg=CONFORM_MAX_SLOPE,
+                                                            margin=float(pad["margin"]), feather=float(pad["feather"])))
+            continue
+        if mode == "surface":
+            s = B.struct_sel[b]
+            f0 = float(pad["margin"]); f1 = f0 + float(pad["feather"])
+        else:
+            s = B.body_sel[b]
+            f0, f1 = ORIGINAL_FEATHER
+        key = (id(B), id(H0), b, mode, p.nx, p.nz, p.yaw, f0, f1, ox, oz, c, H.shape)
+        with _shape_lock:
+            hit = _shapes.get(key)
+        if hit is None:
+            hit = footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c)
+            with _shape_lock:
+                _shapes[key] = hit
+                while len(_shapes) > SHAPE_CACHE:
+                    _shapes.pop(next(iter(_shapes)))
+        if hit is None:
+            continue
+        j0, j1, i0, i1, w, relief = hit
+        H[j0:j1, i0:i1] += (pl.footing[b] + relief - H[j0:j1, i0:i1]) * w
+    if mode == "conform" and len(pl.order):
+        for b in pl.order:
+            p = pl.place[b]; s = B.struct_sel[b]
+            a_old = np.array([B.c_old[b, 0], B.h0c[b], B.c_old[b, 2]])
+            cnx, cnz = p.xz(B.c_old[b, 0], B.c_old[b, 2])
+            pb = np.array([cnx, pl.footing[b] + out["conform_shift"][b], cnz]) + (B.pos[s] - a_old) @ p.R.T
+            FD.clamp_under(H, ox, oz, c, pb, out["Rb"][b], B.half[s], out["bottom"][b], sink=SURFACE_SINK - 0.011, clear=CONFORM_CLEAR)
+        if given is None:
+            pl.conform_shift = out["conform_shift"].copy()
+        cs = out["conform_stats"]
+        out["stats"] = pl.stats = {"max_step_m": float(max(x["max_step_m"] for x in cs)), "max_slope_deg": float(max(x["max_slope_deg"] for x in cs)),
+                        "max_cut_m": float(max(x["cut_m"] for x in cs)), "sample_spacing_m": c}
+    return out

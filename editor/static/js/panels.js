@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Right-hand panels (object info, validation, level settings, layers) and the status bar.
+import { S, place, isMoved, KIND_INFO, economy, fmt, angDiff, ECON } from "./state.js";
+import { app, select, scheduleAnalysis, runAnalysis, recompose, isSettled } from "./app.js";
+import { history, valueCmd } from "./history.js";
+import { objectReport } from "./analysis.js";
+import { snapshot, commitPlacement, setPosition, setYaw, setPad, resetObject, deleteObject, setCraneCost } from "./objects.js";
+import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padFall, PAD_LO, PAD_HI, PAD_FAR, REACH_MIN, REACH_MAX, PAD_MAX_SLOPE, padMask } from "./cranes.js";
+import { FIXES, planPadFix, issueRow, issueList } from "./problems.js";
+import { metres } from "./issues.js";
+import { el, sub, numberField, toast, modal } from "./ui.js";
+import { LAYERS } from "./render.js";
+import { cliffState, cliffLegend } from "./cliffs.js";
+import { api } from "./api.js";
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const refresh = () => document.dispatchEvent(new CustomEvent("panel-refresh"));
+
+// ---------------------------------------------------------------- object info
+export function objectPanel(body, id) {
+  const bo = S.base.objById.get(id), p = place(id), r = objectReport(id);
+  const k = KIND_INFO[bo.kind];
+  body.append(el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:6px" },
+    el("span", { style: `width:10px;height:10px;border-radius:2px;background:${k.color}` }),
+    el("b", { style: "font-size:14px" }, bo.name),
+    el("span", { class: "hint", style: "margin:0" }, k.one + (bo.layer === 2 ? " (Structures layer)" : "")),
+    isMoved(id) ? el("span", { class: "tag moved", style: "margin-left:auto;font:10px var(--mono);color:var(--sel)" }, "MOVED") : null));
+  const mine = (S.derived.issues || []).filter((x) => x.id === id && x.level !== "info");
+  if (mine.length) body.append(issueList(mine));
+  const edit = (label, fn) => (v) => { const before = snapshot(id); fn(v); commitPlacement(id, before, label); refresh(); };
+  body.append(numberField("X", p.x.toFixed(2), edit(`Move ${bo.name}`, (v) => setPosition(id, v, p.z))));
+  body.append(numberField("Z", p.z.toFixed(2), edit(`Move ${bo.name}`, (v) => setPosition(id, p.x, v))));
+  body.append(numberField("Yaw deg", p.yaw.toFixed(1), edit(`Rotate ${bo.name}`, (v) => setYaw(id, v))));
+  const kv = el("div", { class: "kv" });
+  const row = (a, b, cls) => kv.append(el("span", {}, a), el("span", { class: cls || "" }, b));
+  row("Original", `${bo.x.toFixed(1)}, ${bo.z.toFixed(1)}, ${bo.yaw.toFixed(0)} deg`);
+  row("Moved by", `${Math.hypot(p.x - bo.x, p.z - bo.z).toFixed(1)} m, ${angDiff(p.yaw, bo.yaw).toFixed(0)} deg`);
+  row("Ground", `${r.ground.toFixed(1)} m`);
+  if (r.slope !== undefined) row("Slope", `${r.slope.toFixed(0)} deg`, r.slope > S.level.settings.max_walk_slope ? "warn" : "");
+  if (r.reach !== undefined) row("Reachable", r.reach ? "yes" : "no", r.reach ? "ok" : "err");
+  row("From base", `${r.baseDist.toFixed(0)} m`, r.baseDist < S.base.meta.base.radius ? "err" : "");
+  if (r.cover !== undefined) row("Scrap cover", `${r.cover.toFixed(1)} m est.` + (bo.orig_cover !== undefined ? ` (orig ${bo.orig_cover.toFixed(1)} m)` : ""), r.cover < S.level.settings.cover_min ? "warn" : "ok");
+  if (bo.kind === "building") {
+    row("Pieces", `${bo.pieces} (scrap ${bo.scrap})`);
+    row("Footprint", `${(bo.hx * 2).toFixed(1)} x ${(bo.hz * 2).toFixed(1)} m`);
+    row("Height", `${bo.top.toFixed(1)} m`);
+    row("Made of", bo.templates.slice(0, 3).map(([n, c]) => `${n.replace("SD_", "")} ${c}`).join(", "));
+  }
+  if (bo.kind === "safe") row("Template", bo.template);
+  if (bo.lift !== undefined) row("Above ground", `${bo.lift.toFixed(1)} m (kept)`);
+  if (bo.added) { row("Clone of", S.base.objById.get(bo.source)?.name || bo.source); row("Save id", p.save_id); }
+  row("Id", id);
+  body.append(kv);
+  if (bo.kind === "crane") cranePanel(body, id, edit);
+
+  if (bo.kind === "building") {
+    const pad = p.pad ||= { enabled: false, margin: 2, feather: 6, height: null };
+    body.append(sub("Pad", S.pads[id] != null ? `at ${S.pads[id].toFixed(2)} m` : "off"));
+    const padEdit = (label, fn) => { const before = snapshot(id); fn(); commitPlacement(id, before, label); recompose(); refresh(); };
+    const cb = el("input", { type: "checkbox", checked: pad.enabled });
+    cb.addEventListener("change", () => padEdit(cb.checked ? "Enable pad" : "Disable pad", () => { pad.enabled = cb.checked; }));
+    body.append(el("label", { class: "field" }, el("span", {}, "Flatten pad"), el("div", { class: "ctl" }, cb, el("span", { class: "hint", style: "margin:0" }, "follows the building"))));
+    body.append(numberField("Margin m", pad.margin, (v) => padEdit("Pad margin", () => { pad.margin = Math.max(0, v); }), { min: 0 }));
+    body.append(numberField("Feather m", pad.feather, (v) => padEdit("Pad feather", () => { pad.feather = Math.max(0.5, v); }), { min: 0.5 }));
+    const hIn = numberField("Height m", pad.height ?? "", (v) => padEdit("Pad height", () => { pad.height = v; }));
+    hIn.input.placeholder = "auto (median ground)";
+    hIn.querySelector(".ctl").append(el("button", { class: "btn", onclick: () => padEdit("Pad height auto", () => { pad.height = null; }) }, "Auto"));
+    body.append(hIn);
+  }
+  body.append(el("div", { class: "row" },
+    el("button", { class: "btn", onclick: () => app.view.centerOn(p.x, p.z, 3) }, "Center view"),
+    bo.added ? el("button", { class: "btn", title: "Delete this added crane (Delete key)", onclick: () => deleteObject(id) }, "Delete crane")
+      : el("button", { class: "btn", disabled: !isMoved(id) && !(p.pad && p.pad.enabled), onclick: () => { resetObject(id); refresh(); } }, "Reset to original"),
+    el("button", { class: "btn", onclick: () => select(null) }, "Deselect")));
+}
+
+function cranePanel(body, id, edit) {
+  const r = craneReport(id), pad = padOf(id), name = S.base.objById.get(id).name;
+  body.append(sub("Drop-off pad", `${r.dist.toFixed(1)} m from the crane`));
+  body.append(numberField("Pad X", pad.x.toFixed(2), edit(`Move the pad of ${name}`, (v) => setPad(id, v, padOf(id).z))));
+  body.append(numberField("Pad Z", pad.z.toFixed(2), edit(`Move the pad of ${name}`, (v) => setPad(id, padOf(id).x, v))));
+  const kv = el("div", { class: "kv" });
+  const row = (a, b, cls) => kv.append(el("span", {}, a), el("span", { class: cls || "" }, b));
+  const badH = r.dy > PAD_HI;
+  row("Pad height", Math.abs(r.dy) < 0.05 ? "level with the crane" : `${metres(r.dy, r.dy > 0 ? PAD_HI : -PAD_LO)} ${r.dy > 0 ? "higher" : "lower"} than the crane`, badH ? "err" : "ok");
+  row("Allowed", `at most ${PAD_HI} m higher; any lower is fine`);
+  if (padFall(r.dy)) row("Note", `the load is released about ${metres(padFall(r.dy))} above the pad and falls`);
+  row("Pad distance", `${r.dist.toFixed(1)} m (the arm reaches ${REACH_MIN} to ${REACH_MAX} m)`, r.dist > PAD_FAR || r.dist < REACH_MIN ? "warn" : "ok");
+  row("Load's path", r.count ? `ground in the way over ${r.count} m2, up to ${metres(r.worst)} too high` : "clear", r.count ? "warn" : "ok");
+  if (r.padSlope !== undefined) row("Pad slope", `${r.padSlope.toFixed(0)} degrees`, r.padSlope > PAD_MAX_SLOPE ? "warn" : "ok");
+  if (r.padReach !== undefined) row("Player can walk there", r.padReach ? "yes" : "no", r.padReach ? "ok" : "warn");
+  if (r.padBuilding) row("Pad inside", r.padBuilding.name, "warn");
+  const m = padMask(id);
+  row("Good pad spots", m.n ? `${m.n.toLocaleString("en-US")} m2 within reach (green on the map)` : "none: all ground in reach is too high", m.n ? "ok" : "err");
+  body.append(kv);
+  body.append(el("div", { class: "row" },
+    el("button", { class: "btn", title: FIXES["plan-pad"].title, onclick: () => { planPadFix(id); refresh(); } }, "Plan pad"),
+    el("button", { class: "btn", disabled: !r.count, title: FIXES["clear-sweep"].title, onclick: async () => { await FIXES["clear-sweep"].run({ id }); refresh(); } }, "Clear sweep")));
+  body.append(el("div", { class: "hint" }, `Green on the map: where this crane's drop-off pad can go (within reach, and at most ${PAD_HI} m higher than the crane). ` +
+    "The crane carries its load at a fixed height, straight through hills; red cells are ground that rises into that path."));
+  // relays: which cranes pick up what this one drops, and the other way round
+  const rel = craneRelays(), nm = (x) => S.base.objById.get(x).name;
+  const feeds = rel.filter((r) => r.from === id), fedBy = rel.filter((r) => r.to === id);
+  body.append(sub("Passing scrap on"));
+  const kr = el("div", { class: "kv" });
+  kr.append(el("span", {}, "Feeds"), el("span", { class: feeds.some((r) => r.close) ? "warn" : "" },
+    feeds.length ? feeds.map((r) => nm(r.to) + (r.close ? ` (too close to its pad, it will not pick up there)` : "")).join(", ") : "no other crane"));
+  kr.append(el("span", {}, "Fed by"), el("span", {}, fedBy.length ? fedBy.map((r) => nm(r.from) + (r.close ? " (too close to this crane's pad)" : "")).join(", ") : "no other crane"));
+  body.append(kr);
+  body.append(el("div", { class: "hint" }, `An automated crane picks up dense scrap anywhere within its reach, but never within ${NO_PICKUP} m of its own pad (the dashed circle on the map). ` +
+    "A pad inside another crane's reach lets that crane carry the scrap on."));
+  // price
+  const cost = craneCost(id);
+  body.append(sub("Price to unlock"));
+  body.append(numberField("Power cells", cost.power, edit(`Change the price of ${name}`, (v) => setCraneCost(id, v, craneCost(id).ram)), { min: 0, max: 9999, step: 1 }));
+  body.append(numberField("RAM", cost.ram, edit(`Change the price of ${name}`, (v) => setCraneCost(id, craneCost(id).power, v)), { min: 0, max: 99, step: 1 }));
+  body.append(el("div", { class: "hint" }, `The shipped cranes cost ${CRANE_COST.power} power cells and ${CRANE_COST.ram} RAM. ` +
+    (cost.power === 0 && cost.ram === 0 ? "This crane costs nothing, so it starts unlocked." : "A price of 0 and 0 means the crane starts unlocked.")));
+}
+
+// ---------------------------------------------------------------- validation
+export const validateTool = {
+  id: "validate", label: "Validation", key: "k",
+  icon: '<path d="M12 3 L21 19 H3 Z"/><path d="M12 10v4M12 16.5v.5"/>',
+  down() { return false; },
+  panel(body) {
+    const is = S.derived.issues, ne = is.filter((x) => x.level === "error").length, ni = is.filter((x) => x.level === "info").length, nw = is.length - ne - ni;
+    body.append(el("div", { class: "hint" }, "Live checks of the level. Errors (red) must be fixed or the build fails or the level misbehaves; warnings (amber) deserve a look; notes (blue) are for information. Click a problem to go to it; a button under it, where there is one, fixes it in one step."));
+    if (!isSettled()) body.append(el("div", { class: "hint warn" }, "Updating after your last change: these checks may still change in a moment."));
+    body.append(el("div", { class: "row" },
+      el("span", { class: ne ? "err" : "ok", style: "font-weight:600" }, `${ne} error${ne === 1 ? "" : "s"}`),
+      el("span", { class: nw ? "warn" : "ok", style: "font-weight:600" }, `${nw} warning${nw === 1 ? "" : "s"}`),
+      ni ? el("span", { class: "info", style: "font-weight:600" }, `${ni} note${ni === 1 ? "" : "s"}`) : null));
+    const v = app.view;
+    const lt = (id, label) => el("button", { class: "btn" + (v.layers[id].on ? " on" : ""), onclick: () => { v.layers[id].on = !v.layers[id].on; v.invalidate(id); app.renderLayers(); refresh(); } }, label);
+    body.append(el("div", { class: "row" }, lt("slope", "Slope heatmap"), lt("reach", "Reachability"), lt("scrap", "Scrap")));
+    if (is.length) body.append(issueList(is));
+    else body.append(el("div", { class: "list issues" }, el("div", { class: "issue" }, el("span"), el("span", { class: "ok" }, "No problems found"))));
+  },
+};
+
+// ---------------------------------------------------------------- settings
+export const settingsTool = {
+  id: "settings", label: "Level settings", key: ",",
+  icon: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  down() { return false; },
+  panel(body) {
+    const st = S.level.settings;
+    const set = (label, k, v, after) => {
+      const before = clone(st); st[k] = v;
+      history.push(valueCmd(label, null, (x) => { S.level.settings = x; after && after(); app.updateStatus(); refresh(); }, before, clone(st)));
+      after && after(); app.updateStatus(); refresh();
+    };
+    body.append(el("div", { class: "kv" }, el("span", {}, "Level"), el("span", {}, S.name),
+      el("span", {}, "Created"), el("span", {}, S.level.created || "-"), el("span", {}, "Saved"), el("span", {}, S.level.modified || "-")));
+    body.append(el("div", { class: "hint" }, "Save as makes a copy under a new name."));
+    const notes = el("textarea", {}, st.notes || "");
+    notes.addEventListener("keydown", (e) => e.stopPropagation());
+    notes.addEventListener("change", () => set("Edit notes", "notes", notes.value));
+    body.append(sub("Notes"), notes);
+    body.append(sub("Build"));
+    const fsel = el("select", {}, ...[["original", "original: ground relief comes with the building"], ["surface", "surface: flat pad, nothing buried"], ["conform", "conform: ground follows the underside"]]
+      .map(([v, t]) => el("option", { value: v, ...((st.foundation || "original") === v ? { selected: "" } : {}) }, t)));
+    fsel.addEventListener("change", () => set("Foundation mode", "foundation", fsel.value, recompose));
+    body.append(el("label", { class: "field" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
+    body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental."));
+    body.append(sub("Economy"));
+    const e = economy(), kvE = el("div", { class: "kv" });
+    for (const [key, label] of [["power", "Power cells"], ["ram", "RAM"], ["floppies", "Floppies"]]) {
+      const b = e[key], short = b.have < b.need;
+      kvE.append(el("span", {}, label), el("span", { class: short ? "warn" : "ok" },
+        `${fmt.int(b.have)} available, ${fmt.int(b.need)} to buy everything` + (short ? ` (${fmt.int(b.need - b.have)} short)` : "")));
+    }
+    body.append(kvE);
+    body.append(el("div", { class: "hint" }, CURRENCY.power(e)), el("div", { class: "hint" }, CURRENCY.ram(e)), el("div", { class: "hint" }, CURRENCY.floppies(e)));
+    body.append(el("div", { class: "hint" }, "Cranes cost power cells and RAM to unlock (set the price in each crane's panel). More cranes, or dearer ones, than the supply covers make the player choose."));
+    body.append(numberField("Cubes per cell", st.cubes_per_cell, (v) => set("Cubes per power cell", "cubes_per_cell", Math.max(0.1, v)), { min: 0.1, step: 0.5 }));
+    body.append(el("div", { class: "hint" }, "Only changes the numbers shown here; it does not change the game, which uses 3."));
+    body.append(sub("Validation"));
+    body.append(numberField("Max walk slope", st.max_walk_slope, (v) => set("Max walkable slope", "max_walk_slope", v, () => { app.view.invalidate("slope"); runAnalysis(); }), { min: 5, max: 80 }));
+    body.append(numberField("Cover wanted m", st.cover_min, (v) => set("Wanted cover", "cover_min", v, runAnalysis), { min: 0 }));
+    body.append(sub("Pile estimate"));
+    body.append(numberField("m3 per piece", st.pile_volume_per_piece, (v) => set("Pile volume per piece", "pile_volume_per_piece", Math.max(0.05, v), () => scheduleAnalysis({ pour: true, now: true })), { min: 0.05, step: 0.05 }));
+    body.append(numberField("Spread m", st.pile_blur, (v) => set("Pile spread", "pile_blur", Math.min(10, Math.max(0.5, v)), () => scheduleAnalysis({ pour: true, now: true })), { min: 0.5, max: 10, step: 0.5 }));
+    body.append(el("div", { class: "hint" }, `Calibrated on the original map: ${S.base.meta.calibration.pile_volume_per_piece_m3} m3 per piece (measured pile height x area / pieces).`));
+    body.append(sub("Base data"));
+    const m = S.base.meta;
+    body.append(el("div", { class: "kv" }, el("span", {}, "Exported"), el("span", {}, m.exported),
+      el("span", {}, "Base"), el("span", {}, `${m.base.x.toFixed(1)}, ${m.base.z.toFixed(1)}, keep-out ${m.base.radius} m`),
+      el("span", {}, "Pieces"), el("span", {}, `${fmt.int(m.economy.total_pieces)} (${m.economy.layer_pieces.map(fmt.int).join(" + ")})`)));
+    body.append(el("div", { class: "row" }, el("button", { class: "btn", onclick: async () => {
+      const ok = await modal("Re-export base data", el("div", {}, "Reads the original map from the game files again (about 15 seconds) and reloads the editor. Unsaved changes are saved first."), [["Cancel", null], ["Re-export", "ok", true]]);
+      if (!ok) return;
+      await app.save();
+      toast("Re-exporting base data...", false, 20000);
+      try { await api.reexport(); location.reload(); } catch (e) { toast(`Reading the original map again failed (${e.message}). The editor keeps using what it has; check its terminal.`, true, 9000); }
+    } }, "Re-export base data")));
+  },
+};
+
+// ---------------------------------------------------------------- layers
+export function layersPanel(root) {
+  root.replaceChildren();
+  const v = app.view;
+  for (const L of LAYERS) {
+    const st = v.layers[L.id];
+    const cb = el("input", { type: "checkbox", checked: st.on, id: `ly-${L.id}` });
+    const op = el("input", { type: "range", min: 0, max: 1, step: 0.05, value: st.opacity, title: "Opacity" });
+    const row = el("div", { class: "layer" + (st.on ? "" : " off") }, cb, el("label", { for: `ly-${L.id}`, title: L.title || "" }, el("span", { class: "sw", style: `background:${L.sw}` }), L.label), op);
+    cb.addEventListener("change", () => {
+      st.on = cb.checked; row.classList.toggle("off", !st.on);
+      if (L.id === "cliffs") { cliffState.hover = cliffState.pinned = null; layersPanel(root); }
+      if (L.id === "hillshade" || L.id === "tint") v.invalidate("terrain"); else v.invalidate(L.id);
+      if (!st.on && S.selection && S.base.objById.get(S.selection).kind === L.id) select(null);
+    });
+    op.addEventListener("input", () => {
+      st.opacity = +op.value;
+      if (L.id === "hillshade" || L.id === "tint") v.invalidate("terrain"); else v.request();
+    });
+    root.append(row);
+    if (L.id === "cliffs" && st.on) root.append(cliffLegend());
+  }
+}
+
+// ---------------------------------------------------------------- the three currencies, in plain words
+export const CURRENCY = {
+  power: (e) => `Power cells: the level's scrap makes about ${fmt.int(e.cells)} (10 scrap make a cube, ${e.cpc} cubes make a cell). ` +
+    `Buying every player upgrade costs ${fmt.int(ECON.upgradeCells)}, and unlocking the cranes ${fmt.int(e.cranePower)} more. They buy player upgrades and cranes.`,
+  ram: (e) => `RAM: the puzzle terminals give ${ECON.ramSupply} (2 each). Every PC level costs ${ECON.upgradeRam} in all, and unlocking the cranes ${e.craneRam} more. ` +
+    "PC levels raise the cap on upgrades. When RAM is short, the player has to choose.",
+  floppies: () => `Floppies: the puzzle terminals (2 each) and safes (4 each) give ${ECON.floppySupply}. Every robot and machine upgrade costs ${ECON.upgradeFloppies} in all.`,
+};
+
+// ---------------------------------------------------------------- status bar
+export function updateStatus() {
+  if (!S.level) return;
+  const e = economy(), is = S.derived.issues || [];
+  const ne = is.filter((x) => x.level === "error").length, nw = is.filter((x) => x.level === "warning").length;
+  const q = (id) => document.getElementById(id);
+  q("st-pieces").innerHTML = `Pieces <b>${fmt.int(e.pieces)}</b> / ${fmt.int(e.total)} <span class="${Math.abs(e.remaining) > 0.5 ? "warn" : "ok"}">(${(100 * e.pieces / e.total).toFixed(1)}%)</span>`;
+  q("st-scrap").innerHTML = `Scrap <b>${fmt.int(e.scrap)}</b>`;
+  for (const [key, el_, label] of [["power", "st-power", "Power cells"], ["ram", "st-ram", "RAM"], ["floppies", "st-floppy", "Floppies"]]) {
+    const b = e[key], pct = 100 * b.have / Math.max(1, b.need), node = q(el_);
+    node.innerHTML = `${label} <b>${fmt.int(b.have)}</b> / ${fmt.int(b.need)} <b class="${pct >= 100 ? "ok" : "warn"}">${pct.toFixed(0)}%</b>`;
+    node.title = CURRENCY[key](e);
+  }
+  q("st-issues").innerHTML = `<span class="${ne ? "err" : "ok"}">&#9679;</span> <b>${ne}</b> errors <span class="${nw ? "warn" : "ok"}">&#9679;</span> <b>${nw}</b> warnings`;
+  const bb = document.querySelector('[data-cmd="build"]'), nb = is.filter((x) => x.level === "error" && x.blocks).length;
+  if (bb) {
+    bb.classList.toggle("has-errors", ne > 0);
+    bb.dataset.count = ne;
+    bb.title = ne ? `${ne} error${ne === 1 ? "" : "s"} to fix first${nb ? ` (${nb} will make the build fail)` : ""}. Click to see them.` : "Save and build the level";
+  }
+}
+
+export function updateCursor() {
+  const c = S.cursor, el2 = document.getElementById("st-cursor");
+  if (!c || !S.base || !S.level) { el2.textContent = ""; return; }
+  const { x0, z0 } = S.base, i = Math.floor(c.x - x0), j = Math.floor(c.z - z0);
+  if (i < 0 || j < 0 || i >= 600 || j >= 600) { el2.textContent = `x ${c.x.toFixed(1)}  z ${c.z.toFixed(1)}  (off tile)`; return; }
+  const k = j * 600 + i, D = S.derived;
+  const h = S.H[k], parts = [`x ${c.x.toFixed(1)}`, `z ${c.z.toFixed(1)}`, `h ${h.toFixed(2)} m`];
+  if (D.slope) parts.push(`${D.slope[k].toFixed(0)} deg`);
+  if (D.pile && D.pile[k] > 0.05) parts.push(`pile ${D.pile[k].toFixed(1)} m`);
+  if (S.pour[k] > 0) parts.push(`${S.pour[k].toFixed(1)} pcs`);
+  el2.textContent = parts.join("   ");
+}

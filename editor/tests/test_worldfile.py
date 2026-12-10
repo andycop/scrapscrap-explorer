@@ -1,0 +1,280 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests for world files (.scrapworld): exact round trip, and rejection of malicious or malformed files.
+
+Runs against the editor's base cache and the example levels in levels/examples (read only). Everything it writes goes to a
+temporary levels folder, chosen with a config override (SCRAPEDIT_CONFIG). Never touches the game or backup.
+
+Run: python -I editor/tests/test_worldfile.py
+"""
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import warnings
+import zipfile
+from pathlib import Path
+
+import numpy as np
+
+warnings.filterwarnings("ignore", "Duplicate name")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from needs import require  # noqa: E402
+require("test_worldfile", base=True, examples=())
+
+EDITOR = Path(__file__).resolve().parents[1]
+REPO = EDITOR.parent
+if not (REPO / "levels" / "examples" / "demo.scrapworld").exists():
+    print("SKIP  test_worldfile: needs levels/examples/demo.scrapworld.")
+    sys.exit(0)
+ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-world-test-"))
+LEVELS = ROOT / "levels"
+LEVELS.mkdir()
+from needs import config_file  # noqa: E402
+REAL = config_file()                                      # editor/config.json, or SCRAPEDIT_CONFIG (another game build)
+real = json.loads(REAL.read_text(encoding="utf-8-sig")) if REAL.exists() else {}
+def absol(p):
+    p = Path(p).expanduser()
+    return str(p if p.is_absolute() else (REAL.parent / p).resolve())
+CFG = ROOT / "config.json"
+CFG.write_text(json.dumps({
+    "game_data_dir": str(ROOT / "no-game"),               # never used here
+    "pristine_dir": absol(real.get("pristine_dir", "../backup")),   # read: SHA256SUMS only
+    "levels_dir": str(LEVELS),
+    "base_cache_dir": absol(real.get("base_cache_dir", "data/base")),
+    "tools_dir": absol(real.get("tools_dir", "../tools")),
+    "build_dirs_extra": [], "install_log": str(ROOT / "install_log.json"),
+}), encoding="utf-8")
+os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
+sys.path.insert(0, str(EDITOR))
+import compose  # noqa: E402
+import worldfile as W  # noqa: E402
+import server  # noqa: E402
+
+base = compose.load_base()
+client = server.app.test_client()
+EXAMPLES = REPO / "levels" / "examples"                 # example levels, as world files (source only)
+SOURCES = ["demo"]
+failures, passed = [], 0
+
+
+def check(name, cond, detail=""):
+    global passed
+    if cond:
+        passed += 1
+        print(f"  ok    {name}")
+    else:
+        failures.append(name)
+        print(f"  FAIL  {name} {detail}")
+
+
+def zbytes(members, compress=zipfile.ZIP_DEFLATED, attrs=None):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compress) as z:
+        for name, data in members:
+            zi = zipfile.ZipInfo(name)
+            zi.compress_type = compress
+            zi.external_attr = (attrs or {}).get(name, 0o644 << 16)
+            z.writestr(zi, data)
+    return buf.getvalue()
+
+
+def members_of(data):
+    z = zipfile.ZipFile(io.BytesIO(data))
+    return [(i.filename, z.read(i)) for i in z.infolist()]
+
+
+def replace(data, name, new):
+    return zbytes([(n, new if n == name else b) for n, b in members_of(data)])
+
+
+def edit_json(data, name, fn):
+    m = dict(members_of(data))
+    doc = json.loads(m[name])
+    fn(doc)
+    return replace(data, name, json.dumps(doc).encode())
+
+
+def rejected(name, data, expect=None):
+    try:
+        W.read_world(data, base, {})
+    except W.WorldError as e:
+        msg = str(e)
+        check(f"rejected: {name}", expect is None or expect in msg, f"(message: {msg})")
+        return
+    except Exception as e:  # any other exception is a bug: the server would answer 500
+        check(f"rejected: {name}", False, f"(unexpected {type(e).__name__}: {e})")
+        return
+    check(f"rejected: {name}", False, "(accepted)")
+
+
+def import_http(data, name=""):
+    r = client.post(f"/api/world/import?name={name}", data=data, content_type="application/octet-stream")
+    return r.status_code, r.get_json()
+
+
+# ---------------------------------------------------------------- round trip
+print("round trip")
+exports = {}
+first_source_json = None
+for src in SOURCES:
+    W.write_level(LEVELS / src, W.read_world((EXAMPLES / f"{src}.scrapworld").read_bytes(), base, {}), src, stamp="2026-01-01T00:00:00")
+    doc, sculpt, pour = compose.load_level(LEVELS / src)
+    if first_source_json is None:
+        first_source_json = (LEVELS / src / "level.json").read_bytes()
+    r = client.post(f"/api/levels/{src}/world", json={"author": "Test <b>author</b>"})
+    check(f"{src}: export answers 200 with a zip", r.status_code == 200 and r.data[:2] == b"PK", r.status_code)
+    data = r.data
+    exports[src] = data
+    z = zipfile.ZipFile(io.BytesIO(data))
+    check(f"{src}: exactly the five members", sorted(z.namelist()) == sorted(W.MEMBERS), z.namelist())
+    check(f"{src}: no build output or base data inside", not any(n.endswith((".assets", "level2", "height.f32", "scrap.f32"))
+                                                              for n in z.namelist()))
+    print(f"    {src}.scrapworld: {len(data):,} bytes; " + ", ".join(f"{i.filename} {i.compress_size:,}" for i in z.infolist()))
+    code, j = import_http(data, f"{src}-rt")
+    check(f"{src}: import answers 200", code == 200 and j.get("ok"), j)
+    got = j.get("name")
+    doc2, sculpt2, pour2 = compose.load_level(LEVELS / got)
+    strip = lambda x: {k: (W.sparse_objects(v, base) if k == "objects" else v) for k, v in x.items() if k != "name"}
+    check(f"{src}: level.json semantically equal (except name)", strip(doc2) == strip(doc))
+    wobjs = json.loads(z.read("level.json"))["objects"]
+    def unchanged(oid, p):
+        bo = base.objects[oid]
+        return (not p or p.get("yaw", None) == bo["yaw"]
+                or ("x" in p and p["x"] == bo["x"] and p["z"] == bo["z"])
+                or (bo["kind"] == "building" and p.get("pad", "none") is None))
+    same = [oid for oid, p in wobjs.items() if oid in base.objects and not p.get("added") and unchanged(oid, p)]
+    check(f"{src}: the file holds only changed objects", not same and len(wobjs) < len(base.objects), (len(wobjs), same[:3]))
+    check(f"{src}: import gives every map object its position", all(oid in doc2["objects"] and
+          all(k in doc2["objects"][oid] for k in ("x", "z", "yaw")) for oid in base.objects))
+    check(f"{src}: sculpt grid bit identical", np.array_equal(sculpt2.view("<u4"), sculpt.view("<u4")))
+    check(f"{src}: pour grid bit identical", np.array_equal(pour2.view("<u4"), pour.view("<u4")))
+    m = dict(members_of(data))
+    delta = np.frombuffer(m["pour_delta.f64"], "<f8")
+    changed = int((pour.reshape(-1) != base.grid("scrap.f32").reshape(-1)).sum())
+    check(f"{src}: untouched cells store zero ({changed} changed cells)", int((delta != 0).sum()) == changed)
+    w = json.loads(m["world.json"])
+    check(f"{src}: world.json has game build and counts", set(w["game_build"]) == set(W.GAME_FILES) and "pieces" in w["counts"])
+    check(f"{src}: no absolute paths in level.json", str(REPO) not in m["level.json"].decode() and str(Path.home()) not in m["level.json"].decode())
+
+src = SOURCES[0]
+data = exports[src]
+
+print("names and collisions")
+code, j1 = import_http(data, src)
+code2, j2 = import_http(data, src)
+check("same name imported twice gets a suffix, never overwrites", j1["name"] != src and j2["name"] not in (src, j1["name"]), (j1, j2))
+before = (LEVELS / src / "level.json").read_bytes()
+check("original level untouched", before == first_source_json)
+code, j = import_http(edit_json(data, "world.json", lambda w: w.update(name="../../etc/passwd")))
+check("hostile world name sanitised to a plain level name", code == 200 and server.NAME_RE.match(j["name"]) and "/" not in j["name"], j)
+check("nothing written outside the levels folder", not (ROOT / "etc").exists() and all(p.parent == LEVELS for p in LEVELS.iterdir()))
+code, j = import_http(data, "..%2F..%2Fevil")
+check("hostile requested name sanitised", code == 200 and server.NAME_RE.match(j["name"]), j)
+r = client.post("/api/world/inspect", data=edit_json(data, "world.json", lambda w: w.update(game_build={"level2": "0" * 64, "sharedassets2.assets": "1" * 64})),
+                content_type="application/octet-stream")
+check("different game build: inspect accepts and warns", r.status_code == 200 and any("different build" in m for m in r.get_json()["warnings"]), r.get_json())
+j = r.get_json()
+check("inspect returns a re-encoded PNG preview", j["preview"].startswith("data:image/png;base64,"))
+r = client.post("/api/world/inspect", data=data, content_type="application/octet-stream")
+check("same game build: no warning", r.status_code == 200 and r.get_json()["warnings"] == [], r.get_json())
+
+print("malicious and malformed files")
+mem = members_of(data)
+rejected("not a zip", b"hello world" * 100)
+rejected("empty", b"")
+rejected("truncated zip", data[: len(data) // 2])
+rejected("path traversal member name", zbytes([("../world.json" if n == "world.json" else n, b) for n, b in mem]), "exactly")
+rejected("absolute member name", zbytes([("/etc/level.json" if n == "level.json" else n, b) for n, b in mem]), "exactly")
+rejected("nested member name", zbytes([("x/preview.png" if n == "preview.png" else n, b) for n, b in mem]), "exactly")
+rejected("extra member", zbytes(mem + [("evil.sh", b"rm -rf /")]), "exactly")
+rejected("missing member", zbytes(mem[:-1]), "exactly")
+rejected("duplicate member", zbytes(mem[:-1] + [(mem[0][0], mem[0][1])]), "exactly")
+rejected("symlink member", zbytes(mem, attrs={"preview.png": 0o120777 << 16}), "plain files")
+# zip bomb: 512 MB of zeros in a few hundred KB, claimed as the pour grid
+# deflated member that expands to 512 MB
+chunk = bytes(1 << 20)
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:
+    for n, b in mem:
+        if n != "pour_delta.f64":
+            z.writestr(n, b, zipfile.ZIP_DEFLATED)
+    zi = zipfile.ZipInfo("pour_delta.f64"); zi.compress_type = zipfile.ZIP_DEFLATED
+    with z.open(zi, "w", force_zip64=True) as f:
+        for _ in range(512):
+            f.write(chunk)
+print(f"    zip bomb file {len(buf.getvalue()):,} bytes, expands to 512 MB")
+rejected("zip bomb (512 MB member)", buf.getvalue(), "too large")
+# lying header: the central directory says the right size, the data expands much further
+liar = io.BytesIO()
+with zipfile.ZipFile(liar, "w") as z:
+    for n, b in mem:
+        z.writestr(n, b if n != "level.json" else b + b" " * (8 << 20), zipfile.ZIP_DEFLATED)
+rejected("member larger than its cap", liar.getvalue(), "too large")
+rejected("file over the size cap", data + bytes(W.MAX_FILE), "larger than")
+rejected("sculpt grid wrong shape", replace(data, "sculpt.f32", bytes(599 * 600 * 4)), "600 x 600")
+rejected("pour delta wrong shape", replace(data, "pour_delta.f64", bytes(600 * 600 * 4)), "600 x 600")
+nan = np.zeros((600, 600), "<f4"); nan[300, 300] = np.nan
+rejected("NaN in sculpt grid", replace(data, "sculpt.f32", nan.tobytes()), "finite")
+inf = np.zeros((600, 600), "<f8"); inf[1, 1] = np.inf
+rejected("infinity in pour delta", replace(data, "pour_delta.f64", inf.tobytes()), "finite")
+neg = np.full((600, 600), -1000.0, "<f8")
+rejected("negative scrap", replace(data, "pour_delta.f64", neg.tobytes()), "out of range")
+inexact = np.zeros((600, 600), "<f8"); inexact[5, 5] = 0.1
+rejected("pour delta that is not float32 exact", replace(data, "pour_delta.f64", inexact.tobytes()), "exact")
+big = np.zeros((600, 600), "<f4"); big[0, 0] = 1e6
+rejected("sculpt beyond storable range", replace(data, "sculpt.f32", big.tobytes()), "more than")
+rejected("NaN literal in level.json", edit_json(data, "level.json", lambda d: d["settings"].update(cover_min=float("nan"))), "not allowed")
+lv = json.loads(dict(mem)["level.json"]); lv["settings"]["cover_min"] = "__X__"
+rejected("1e999 number (infinite) in level.json", replace(data, "level.json", json.dumps(lv).encode().replace(b'"__X__"', b"1e999")), "finite")
+rejected("number as text", edit_json(data, "level.json", lambda d: d["settings"].update(cover_min="1")), "number")
+rejected("boolean as number", edit_json(data, "level.json", lambda d: d["settings"].update(cover_min=True)), "number")
+rejected("huge yaw", edit_json(data, "level.json", lambda d: d["objects"].update({next(iter(base.objects)): {"x": 0, "z": 0, "yaw": 1e300}})), "out of range")
+rejected("object far off the map", edit_json(data, "level.json", lambda d: d["objects"].update({next(iter(base.objects)): {"x": 1e6, "z": 0}})), "out of range")
+rejected("huge notes string", edit_json(data, "level.json", lambda d: d["settings"].update(notes="A" * 100000)), "longer than")
+rejected("huge author string", edit_json(data, "world.json", lambda w: w.update(author="B" * 5000)), "longer than")
+rejected("unknown object id", edit_json(data, "level.json", lambda d: d["objects"].update({"building:L9:999999": {"x": 0, "z": 0}})), "unknown object id")
+rejected("script as object id", edit_json(data, "level.json", lambda d: d["objects"].update({"<script>alert(1)</script>": {"x": 0, "z": 0}})), "unknown object id")
+crane_src = next(k for k, v in base.objects.items() if v["kind"] == "crane")
+good = {"x": 0, "z": 0, "yaw": 0, "pad": {"x": 10, "z": 10}, "added": True, "source": crane_src, "save_id": "ab" * 16, "name": "Crane 9"}
+rejected("added crane, bad save id", edit_json(data, "level.json", lambda d: d["objects"].update({"crane:added:XYZ": dict(good)})), "unknown object id")
+rejected("added crane, save id mismatch", edit_json(data, "level.json", lambda d: d["objects"].update({"crane:added:" + "cd" * 16: dict(good)})), "save id")
+rejected("added crane, uppercase hex", edit_json(data, "level.json", lambda d: d["objects"].update({"crane:added:" + "AB" * 16: dict(good, save_id="AB" * 16)})), "unknown object id")
+rejected("added crane, source not a crane", edit_json(data, "level.json", lambda d: d["objects"].update({"crane:added:" + "ab" * 16: dict(good, source="safe:1")})), "source")
+rejected("added crane, unknown field", edit_json(data, "level.json", lambda d: d["objects"].update({"crane:added:" + "ab" * 16: dict(good, path="/etc")})), "unknown fields")
+rejected("too many added cranes", edit_json(data, "level.json", lambda d: d["objects"].update(
+    {f"crane:added:{k:032x}": dict(good, save_id=f"{k:032x}") for k in range(W.MAX_ADDED_CRANES + 1)})), "added cranes")
+rejected("unknown top level field", edit_json(data, "level.json", lambda d: d.update(build_dir="/tmp/x")), "unknown fields")
+rejected("sculpt file name with a path", edit_json(data, "level.json", lambda d: d.update(sculpt={"file": "../../x.f32"})), "sculpt.f32")
+rejected("pour file name with a path", edit_json(data, "level.json", lambda d: d["pour"].update(file="/etc/passwd")), "pour.f32")
+rejected("road with too many points", edit_json(data, "level.json", lambda d: d.update(roads=[{"points": [[0, 0]] * 1000}])), "more than")
+rejected("road id with markup", edit_json(data, "level.json", lambda d: d.update(roads=[{"id": "<img src=x>", "points": [[0, 0], [1, 1]]}])), "id")
+rejected("deeply nested JSON", replace(data, "level.json", b"[" * 100000 + b"]" * 100000), "")
+rejected("wrong world format", edit_json(data, "world.json", lambda w: w.update(format=2)), "format")
+rejected("bad game build hash", edit_json(data, "world.json", lambda w: w.update(game_build={"level2": "zz"})), "sha256")
+rejected("preview not a PNG", replace(data, "preview.png", b"<svg onload=alert(1)>"), "PNG")
+from PIL import Image  # noqa: E402
+pb = io.BytesIO(); Image.new("L", (5000, 5000)).save(pb, "PNG")
+rejected("preview with huge dimensions", replace(data, "preview.png", pb.getvalue()), "too large")
+def encrypted(b):
+    b = bytearray(b)
+    b[6] |= 1                                            # first local header
+    c = b.index(b"PK\x01\x02"); b[c + 8] |= 1           # its central directory entry
+    return bytes(b)
+rejected("encrypted flag", encrypted(data), "encrypted")
+
+print("markup in text is kept as plain text")
+evil = "<script>alert(1)</script><img src=x onerror=alert(2)>‮\x00"
+r = W.read_world(edit_json(edit_json(data, "world.json", lambda w: w.update(notes=evil, author=evil)), "level.json",
+                           lambda d: d["settings"].update(notes=evil)), base, {})
+check("control and direction override characters stripped", "‮" not in r["world"]["notes"] and "\x00" not in r["world"]["author"])
+check("markup passed on as text only (the dialog puts it in text nodes)", r["world"]["notes"].startswith("<script>") and r["level"]["settings"]["notes"].startswith("<script>"))
+main_js = (EDITOR / "static" / "js" / "main.js").read_text(encoding="utf-8")
+seg = main_js[main_js.index("async function importWorld"): main_js.index("// drop a .scrapworld")]
+check("import dialog never uses innerHTML or html attributes", "innerHTML" not in seg and "html:" not in seg)
+
+print(f"\n{passed} passed, {len(failures)} failed")
+shutil.rmtree(ROOT, ignore_errors=True)
+sys.exit(1 if failures else 0)

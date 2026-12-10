@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Thin wrappers around the editor server API.
+
+async function check(r) {
+  if (!r.ok) {
+    let msg = `${r.status} ${r.statusText}`, data = null;
+    try { data = await r.json(); if (data.error) msg = data.error; } catch (_) { /* not json */ }
+    throw Object.assign(new Error(msg), { status: r.status, data });
+  }
+  return r;
+}
+
+export const BUILD_TIMEOUT = 20 * 60 * 1000;
+
+export const api = {
+  async json(url, opts) { return (await check(await fetch(url, opts))).json(); },
+  async f32(url, opts) { return new Float32Array(await (await check(await fetch(url, opts))).arrayBuffer()); },
+  meta() { return this.json("/api/base/meta"); },
+  riders() { return this.json("/api/base/riders"); },
+  baseGrid(name) { return this.f32(`/api/base/${name}.f32`); },
+  levels() { return this.json("/api/levels"); },
+  newLevel(name) { return this.json("/api/levels", post({ name })); },
+  level(name) { return this.json(`/api/levels/${enc(name)}?t=${Date.now()}`); },
+  grid(name, g) { return this.f32(`/api/levels/${enc(name)}/grid/${g}?t=${Date.now()}`); },
+  async putGrid(name, g, arr) {
+    await check(await fetch(`/api/levels/${enc(name)}/grid/${g}`, { method: "PUT", body: arr.buffer.slice(0), headers: { "Content-Type": "application/octet-stream" } }));
+  },
+  putLevel(name, doc) { return this.json(`/api/levels/${enc(name)}`, { method: "PUT", body: JSON.stringify(doc), headers: { "Content-Type": "application/json" } }); },
+  copy(name, to) { return this.json(`/api/levels/${enc(name)}/copy`, post({ to })); },
+  generate(params) { return this.f32("/api/terrain/generate", post(params)); },
+  // A build may take minutes; give up waiting after BUILD_TIMEOUT (the error then has timeout: true).
+  async build(name) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), BUILD_TIMEOUT);
+    try { return await this.json(`/api/levels/${enc(name)}/build`, Object.assign(post({}), { signal: ctl.signal })); }
+    catch (e) { if (e.name === "AbortError") throw Object.assign(new Error("no answer from the editor server"), { timeout: true }); throw e; }
+    finally { clearTimeout(t); }
+  },
+  composed(name) { return this.f32(`/api/levels/${enc(name)}/composed.f32`); },
+  composeExact(sculpt, level) {          // the exact ground, then how much it follows the sculpting (2 x N x N)
+    return this.f32("/api/compose?follow=1", { method: "POST", body: new Blob([sculpt.buffer.slice(0), JSON.stringify(level)]), headers: { "Content-Type": "application/octet-stream" } });
+  },
+  reexport() { return this.json("/api/base/reexport", post({})); },
+  migration(name) { return this.json(`/api/levels/${enc(name)}/migration`); },
+  migrate(name, to) { return this.json(`/api/levels/${enc(name)}/migrate`, post({ to })); },
+  gameSetup() { return this.json("/api/game/setup", post({})); },
+  gameSetupJob() { return this.json("/api/game/setup/job"); },
+  buildCliffs(name) { return this.json(`/api/levels/${enc(name)}/build/cliffs?t=${Date.now()}`); },
+  installStatus(level) { return this.json(`/api/install/status${level ? `?level=${enc(level)}` : ""}`); },
+  install(level) { return this.json("/api/install", post({ level })); },
+  restore() { return this.json("/api/restore", post({})); },
+  installJob() { return this.json("/api/install/job"); },
+  async exportWorld(name, author) { return (await check(await fetch(`/api/levels/${enc(name)}/world`, post({ author })))).blob(); },
+  inspectWorld(buf) { return this.json("/api/world/inspect", { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
+  importWorld(buf, name) { return this.json(`/api/world/import?name=${enc(name || "")}`, { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
+};
+
+function post(body) { return { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }; }
+function enc(s) { return encodeURIComponent(s); }

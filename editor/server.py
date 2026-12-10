@@ -1,0 +1,810 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""SCRAPSCRAP level editor server. Serves the browser editor and stores level documents in the levels folder.
+
+Start: python -I editor/server.py [--port 8765]
+Folders come from editor/config.json (see paths.py). Binds to 127.0.0.1 only. The game install and the pristine
+backup are only written by installer.py, on an explicit install or restore from the UI.
+"""
+import argparse, datetime, hashlib, json, re, shutil, sys, threading, traceback
+from pathlib import Path
+
+import numpy as np
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import paths  # noqa: E402
+import compose  # noqa: E402
+import installer  # noqa: E402
+import firstrun  # noqa: E402
+import worldfile  # noqa: E402
+
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+GRIDS = ("sculpt", "pour")
+N = compose.N
+GRID_BYTES = N * N * 4
+
+app = Flask(__name__, static_folder=None)
+lock = threading.Lock()
+build_lock = threading.Lock()                          # one build at a time; edits and saves go on meanwhile
+building_level = None                                   # the level being built while build_lock is held
+INTERRUPTED = "the build was interrupted (the editor was closed or restarted); build the level again"
+
+
+def recover_interrupted_builds():
+    """At start: builds run inside this process, so a record still saying "building" belongs to a build that was cut
+    off when the editor closed or restarted. Mark it interrupted (not installable), remove its work folder, and put
+    the previous build back if the cut came in the middle of the final swap. A work folder without such a record is
+    removed only when it has not changed for 2 hours (a build run from the command line may be using it)."""
+    import time
+    root = paths.path("levels_dir")
+    if not root.is_dir():
+        return
+    for d in sorted(p for p in root.iterdir() if p.is_dir()):
+        bf, build, work, old = d / "build_input" / "built_from.json", d / "build", d / "build.partial", d / "build.old"
+        stale = False
+        try:
+            meta = read_json(bf) if bf.exists() else {}
+            stale = meta.get("state") == "building"
+        except Exception:
+            meta = {}
+        newest = max((f.stat().st_mtime for f in work.rglob("*")), default=work.stat().st_mtime) if work.exists() else 0
+        if not stale and not (work.exists() and time.time() - newest > 7200):
+            continue
+        if work.exists():
+            shutil.rmtree(work, ignore_errors=True)
+        if old.exists():
+            if build.exists():
+                shutil.rmtree(old, ignore_errors=True)
+            else:
+                old.replace(build)
+        if stale:
+            write_atomic(bf, json.dumps(dict(source=meta.get("source"), built=False, interrupted=True, fails=[INTERRUPTED],
+                                             warnings=[], time=meta.get("time")), indent=1))
+        print(f"level {d.name}: cleaned up after an interrupted build", flush=True)
+
+
+def now():
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+def base():
+    if firstrun.needed():
+        abort(503, "The editor is not set up yet (first start). Open the editor page for details.")
+    return compose.load_base()
+
+
+def export():
+    """Re-read the pristine game files into the base cache, in this process (no shelling out)."""
+    import export_base
+    import foundations
+    log = export_base.main([])
+    compose.load_base.cache_clear()
+    foundations.make_cache(paths.base_dir())         # building bodies for the foundations (else made on first use)
+    return log
+
+
+def level_dir(name):
+    if not NAME_RE.match(name or ""):
+        abort(400, "level names use letters, digits, - and _ (max 64)")
+    return paths.levels_dir() / name
+
+
+def write_atomic(path, data):
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    if isinstance(data, str):
+        tmp.write_text(data, encoding="utf-8")
+    else:
+        tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+# Levels record the game version they were made for (level.json "game": {"steam_build", "migrated_from"}) once the
+# builder's worldfile accepts the field (worldfile.LEVEL_GAME_KEYS); until then nothing is written, no question is
+# asked, and every level builds as before.
+LEVEL_GAME_FIELD = hasattr(worldfile, "LEVEL_GAME_KEYS")
+
+
+def current_game():
+    """{"steam_build"} of the game version the editor builds for now (its original files), or None."""
+    sb = paths.pristine_steam_build()
+    return dict(steam_build=str(sb)) if sb and sb != "config" else None
+
+
+def migration(d):
+    """The builder's report on moving the level in folder d to the current game version (editor/migrate.py), as
+    {level, current, same, report: {ok, clean, items}}: clean (nothing lost) allows Continue; ok False means not even
+    a copy can be made (no base data for the new version)."""
+    import migrate
+    if not current_game():                              # originals named in the settings, not a known Steam build
+        return dict(level=None, current=None, same=True, report=None)
+    r = migrate.report(d)
+    items = [dict(level="warning", what=c[0].upper() + c[1:] + ".", why="It cannot be carried over to the new version.", todo="")
+             for c in r["cannot"]]
+    items += [dict(level="info", what=c[0].upper() + c[1:] + ".", why="", todo="") for c in r["changed"]]
+    items += [dict(level="info", what="Carries over: " + c + ".", why="", todo="") for c in r["carries"]]
+    ok = not any("no base data for game version" in c and r["to_build"] in c for c in r["cannot"])
+    return dict(level=dict(steam_build=r["from_build"], how=r["from_how"]), current=dict(steam_build=r["to_build"]),
+                same=bool(r["same"]), report=None if r["same"] else dict(ok=ok, clean=ok and not r["cannot"], items=items))
+
+
+def new_document(name):
+    """A level that is exactly the shipped map: every object where the game has it, the original scrap."""
+    b = base()
+    objects = {}
+    for o in b.meta["objects"]:
+        place = dict(x=o["x"], z=o["z"], yaw=o["yaw"])
+        if o["kind"] == "building":
+            place["pad"] = dict(compose.PAD_DEFAULTS)
+        objects[o["id"]] = place
+    e = b.meta["economy"]
+    return dict(
+        format=1, name=name, created=now(), modified=now(),
+        grid=dict(b.meta["grid"], sidecars="sculpt.f32 (delta, m), pour.f32 (pieces per cell)"),
+        settings=dict(notes="", foundation="original", cubes_per_cell=e["cubes_per_cell"], max_walk_slope=45.0, cover_min=1.0,
+                      pile_volume_per_piece=b.meta["calibration"]["pile_volume_per_piece_m3"], pile_blur=1.5),
+        terrain=dict(compose.TERRAIN_DEFAULTS),
+        sculpt=dict(file="sculpt.f32"),
+        roads=[],
+        objects=objects,
+        pour=dict(file="pour.f32", height_cap=8.0, budget=e["loose_pieces"], strokes=[]),
+    )
+
+
+# ---------------------------------------------------------------- static
+
+@app.get("/")
+def index():
+    page = "setup.html" if firstrun.needed() else "index.html"
+    r = send_from_directory(paths.static_dir(), page)
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+# ---------------------------------------------------------------- first start
+
+def setup_state():
+    return dict(firstrun.STATE, needed=firstrun.needed(), game_data_dir=paths.display(paths.game_data_dir()),
+                config_file=paths.display(paths.CONFIG_FILE), backup_dir=paths.display(paths.pristine_dir()))
+
+
+@app.get("/api/setup")
+def setup_get():
+    return jsonify(setup_state())
+
+
+@app.post("/api/setup")
+def setup_post():
+    """Retry the first-start work, optionally with a new game folder (written to config.json)."""
+    body = request.get_json(force=True, silent=True) or {}
+    if firstrun.STATE["state"] == "running":
+        return jsonify(setup_state())
+    if body.get("game_data_dir") is not None:
+        msg = firstrun.set_game_dir(body["game_data_dir"])
+        if msg:
+            abort(400, msg)
+    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None)
+    threading.Thread(target=firstrun.run, args=(export,), daemon=True).start()
+    return jsonify(setup_state())
+
+
+@app.get("/static/<path:p>")
+def static_files(p):
+    r = send_from_directory(paths.static_dir(), p)
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+# ---------------------------------------------------------------- base data
+
+@app.get("/api/base/meta")
+def base_meta():
+    return jsonify(base().meta)
+
+
+@app.get("/api/base/riders")
+def base_riders():
+    """The loose scrap riding on each building (it moves with the building and its ground is held with it): per
+    building, the 1 m cells it covers in the building's own frame (the frame of its outline in meta.json)."""
+    import foundations as FN
+    b = base()
+    B = FN.bodies(b.dir)
+    out = {}
+    for k, bid in enumerate(B.ids):
+        bid = str(bid); bo = b.objects.get(bid)
+        if not bo:
+            continue
+        sel = np.asarray(B.body_sel[k])                  # piece indices of the body; riders are the non-structure ones
+        sel = sel[~np.asarray(B.piece_struct, bool)[sel]]
+        if not len(sel):
+            continue
+        P = B.pos[sel]
+        a = np.radians(bo["yaw"]); c, s = np.cos(a), np.sin(a)
+        dx, dz = P[:, 0] - bo["x"], P[:, 2] - bo["z"]
+        cells = np.unique(np.round(np.stack([c * dx - s * dz, s * dx + c * dz], 1)).astype(int), axis=0)
+        out[bid] = cells.ravel().tolist()
+    return jsonify(out)
+
+
+@app.get("/api/base/<name>.f32")
+def base_grid(name):
+    if name not in ("height", "scrap", "pileh"):
+        abort(404)
+    base()
+    return send_from_directory(paths.base_dir(), f"{name}.f32", mimetype="application/octet-stream")
+
+
+@app.post("/api/base/reexport")
+def base_reexport():
+    with lock:
+        problem = firstrun.ensure_backup()
+        if problem:
+            abort(409, f"{problem[1]}. {problem[2]}")
+        out = export()
+    return jsonify(ok=True, log=out)
+
+
+# ---------------------------------------------------------------- terrain
+
+@app.post("/api/terrain/generate")
+def terrain_generate():
+    params = request.get_json(force=True) or {}
+    p = dict(compose.TERRAIN_DEFAULTS)
+    for k, v in params.items():
+        if k in p:
+            p[k] = v if k == "mode" else float(v)
+    p["seed"] = int(p["seed"])
+    G = compose.generated_terrain(p, base())
+    return Response(G.astype("<f4").tobytes(), mimetype="application/octet-stream")
+
+
+# ---------------------------------------------------------------- levels
+
+@app.get("/api/levels")
+def levels_list():
+    out = []
+    root = paths.levels_dir()
+    if root.is_dir():
+        for d in sorted(root.iterdir()):
+            p = d / "level.json"
+            if NAME_RE.match(d.name) and p.exists():
+                try:
+                    doc = read_json(p)
+                except Exception:
+                    continue
+                out.append(dict(name=d.name, modified=doc.get("modified"), notes=(doc.get("settings") or {}).get("notes", "")[:120]))
+    out.sort(key=lambda d: d.get("modified") or "", reverse=True)
+    return jsonify(out)
+
+
+@app.post("/api/levels")
+def levels_new():
+    body = request.get_json(force=True) or {}
+    name = body.get("name", "")
+    d = level_dir(name)
+    if (d / "level.json").exists() and not body.get("overwrite"):
+        abort(409, f"level {name} already exists")
+    d.mkdir(parents=True, exist_ok=True)
+    doc = new_document(name)
+    if LEVEL_GAME_FIELD and current_game():
+        doc["game"] = current_game()
+    b = base()
+    write_atomic(d / "sculpt.f32", np.zeros((N, N), "<f4").tobytes())
+    write_atomic(d / "pour.f32", b.grid("scrap.f32").astype("<f4").tobytes())
+    write_atomic(d / "level.json", json.dumps(doc, indent=1))
+    return jsonify(doc)
+
+
+@app.get("/api/levels/<name>")
+def level_get(name):
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    return send_from_directory(d, "level.json", mimetype="application/json", max_age=0)
+
+
+@app.put("/api/levels/<name>")
+def level_put(name):
+    d = level_dir(name)
+    doc = request.get_json(force=True)
+    if not isinstance(doc, dict) or doc.get("format") != 1:
+        abort(400, "not a level document")
+    d.mkdir(parents=True, exist_ok=True)
+    doc["name"] = name
+    doc["modified"] = now()
+    with lock:
+        if LEVEL_GAME_FIELD:                            # the game record changes only to the current version (Continue)
+            old = {}
+            if (d / "level.json").exists():
+                try:
+                    old = json.loads((d / "level.json").read_text(encoding="utf-8")).get("game") or {}
+                except (OSError, ValueError):
+                    old = {}
+            new = doc.get("game") or {}
+            cur = current_game() or {}
+            if new.get("steam_build") != old.get("steam_build") and new.get("steam_build") != cur.get("steam_build"):
+                if old:
+                    doc["game"] = old
+                else:
+                    doc.pop("game", None)
+        write_atomic(d / "level.json", json.dumps(doc, indent=1))
+    return jsonify(ok=True, modified=doc["modified"])
+
+
+@app.get("/api/levels/<name>/grid/<g>")
+def level_grid_get(name, g):
+    if g not in GRIDS:
+        abort(404)
+    d = level_dir(name)
+    if not (d / f"{g}.f32").exists():
+        abort(404)
+    return send_from_directory(d, f"{g}.f32", mimetype="application/octet-stream", max_age=0)
+
+
+@app.put("/api/levels/<name>/grid/<g>")
+def level_grid_put(name, g):
+    if g not in GRIDS:
+        abort(404)
+    d = level_dir(name)
+    data = request.get_data()
+    if len(data) != GRID_BYTES:
+        abort(400, f"grid must be {GRID_BYTES} bytes, got {len(data)}")
+    if not np.isfinite(np.frombuffer(data, "<f4")).all():
+        abort(400, "grid has non-finite values")
+    if g == "sculpt":
+        worst = float(np.abs(np.frombuffer(data, "<f4")).max())
+        if worst > worldfile.SCULPT_ABS:
+            abort(400, f"the sculpting changes the ground by up to {worst:.0f} m, more than the {worldfile.SCULPT_LIMIT:.0f} m "
+                       "the editor allows; reload the level in the editor, which limits it")
+    d.mkdir(parents=True, exist_ok=True)
+    with lock:
+        write_atomic(d / f"{g}.f32", data)
+    return jsonify(ok=True)
+
+
+@app.post("/api/levels/<name>/copy")
+def level_copy(name):
+    """Copy a saved level to a new name."""
+    src = level_dir(name)
+    to = (request.get_json(force=True) or {}).get("to", "")
+    dst = level_dir(to)
+    if (dst / "level.json").exists():
+        abort(409, f"level {to} already exists")
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in ("level.json", "sculpt.f32", "pour.f32"):
+        if (src / f).exists():
+            shutil.copyfile(src / f, dst / f)
+    return jsonify(ok=True)
+
+
+@app.get("/api/levels/<name>/migration")
+def level_migration(name):
+    """Which game version a saved level was made for, the one the editor builds for now, and what moving it over
+    means (the builder's report)."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    return jsonify(migration(d))
+
+
+@app.post("/api/levels/<name>/migrate")
+def level_migrate(name):
+    """Copy a level to a new name for the game version the editor builds for now (editor/migrate.py: objects the new
+    version lacks are dropped, MIGRATION.txt records the report). The original stays as it is."""
+    import migrate
+    src = level_dir(name)
+    to = (request.get_json(force=True) or {}).get("to", "")
+    dst = level_dir(to)                                  # checks the name
+    if not (src / "level.json").exists():
+        abort(404)
+    if (dst / "level.json").exists():
+        abort(409, f"level {to} already exists")
+    with lock:
+        try:
+            out, _ = migrate.migrate(src, to)
+        except ValueError as e:
+            abort(409, str(e))
+        doc = json.loads((out / "level.json").read_text(encoding="utf-8"))
+        doc.update(name=to, modified=now())
+        write_atomic(out / "level.json", json.dumps(doc, indent=1))
+    return jsonify(ok=True, name=to, game=doc.get("game"))
+
+
+@app.get("/api/levels/<name>/composed.f32")
+def level_composed(name):
+    """The Python composition of the saved level (the reference the browser preview mirrors)."""
+    doc, sculpt, _ = compose.load_level(level_dir(name))
+    H = compose.compose_heightmap(doc, sculpt=sculpt, base=base())
+    return Response(H.astype("<f4").tobytes(), mimetype="application/octet-stream")
+
+
+@app.post("/api/compose")
+def compose_live():
+    """The exact composed terrain of an unsaved level, as the build writes it (including the foundations under
+    placed buildings). Body: the sculpt grid (600 x 600 float32) followed by the level document as JSON. The browser
+    shows its own quick composition while editing and swaps this in when the edit settles."""
+    data = request.get_data()
+    if len(data) <= GRID_BYTES or len(data) > GRID_BYTES + (8 << 20):
+        abort(400, "expected the sculpt grid followed by the level document")
+    sculpt = np.frombuffer(data[:GRID_BYTES], "<f4").reshape(N, N)
+    if not np.isfinite(sculpt).all():
+        abort(400, "sculpt grid has non-finite values")
+    try:
+        doc = json.loads(data[GRID_BYTES:].decode("utf-8"))
+    except ValueError:
+        abort(400, "level document is not valid JSON")
+    if not isinstance(doc, dict) or doc.get("format") != 1:
+        abort(400, "not a level document")
+    if request.args.get("follow"):                    # also how much the ground follows the sculpting (foundations)
+        F = np.ones((N, N), np.float32)
+        H = compose.compose_heightmap(doc, sculpt=sculpt, base=base(), follow=F)
+        body = H.astype("<f4").tobytes() + F.astype("<f4").tobytes()
+    else:
+        body = compose.compose_heightmap(doc, sculpt=sculpt, base=base()).astype("<f4").tobytes()
+    return Response(body, mimetype="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/levels/<name>/build")
+def level_build(name):
+    """Build the level into levels/<name>/build/ with tools/build_level.py, in this process. Also writes the builder's
+    inputs to build_input/ for reference. Returns the build summary, failed checks and warnings. One build at a time:
+    the lock is taken before anything of the level is written, so a second request cannot touch a running build."""
+    global building_level
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    if not build_lock.acquire(blocking=False):
+        abort(409, f"this level is already being built" if building_level == name else f"a build is already running (level {building_level})")
+    building_level = name
+    try:
+        return run_build(name, d)
+    finally:
+        building_level = None
+        build_lock.release()
+
+
+def run_build(name, d):
+    b = base()
+    doc, sculpt, pour = compose.load_level(d)
+    H, st = compose.compose_heightmap(doc, sculpt=sculpt, base=b, stages=True)
+    if pour is None:
+        pour = np.zeros((N, N), np.float32)
+    out = d / "build_input"
+    out.mkdir(parents=True, exist_ok=True)
+    write_atomic(out / "level.json", json.dumps(doc, indent=1))
+    write_atomic(out / "height.f32", H.astype("<f4").tobytes())
+    write_atomic(out / "pour.f32", pour.astype("<f4").tobytes())
+    e = b.meta["economy"]
+    report = dict(
+        level=name, written=now(), grid=b.meta["grid"],
+        files=dict(height="height.f32 (final composed ground, m)", pour="pour.f32 (loose pieces per cell)", level="level.json"),
+        height_range=[float(H.min()), float(H.max())],
+        max_change_from_original=float(np.abs(H - b.H0).max()),
+        pour_pieces=float(pour.sum()), loose_budget=e["loose_pieces"],
+        pad_heights=dict(st["pads"]),
+        moved=[oid for oid, p in (doc.get("objects") or {}).items() if oid in b.objects and (
+            abs(p.get("x", 0) - b.objects[oid]["x"]) > 1e-3 or abs(p.get("z", 0) - b.objects[oid]["z"]) > 1e-3
+            or abs(p.get("yaw", 0) - b.objects[oid]["yaw"]) > 1e-3)],
+    )
+    write_atomic(out / "report.json", json.dumps(report, indent=1))
+    build_dir = d / "build"
+    fingerprint = source_fingerprint(d)
+    # The record of the last build attempt. It says "not built" while the build runs (and stays so if the process
+    # dies), and is rewritten last, after the builder has swapped a complete build into build/ (or left the
+    # previous build untouched after a crash). Only a record with built=True makes a build installable.
+    record = lambda **kw: write_atomic(out / "built_from.json", json.dumps(dict(dict(source=fingerprint, built=False, fails=[], warnings=[],
+                                                                                    time=now()), **kw), indent=1))
+    record(state="building")
+    try:
+        paths.tools_on_path()
+        import build_level
+        r = build_level.build(d, build_dir, data_dir=paths.game_data_dir(), pristine_dir=paths.pristine_dir(),
+                              log=lambda m: print(f"[build {name}] {m}", flush=True))
+    except Exception as ex:                             # noqa: BLE001 (the builder returns its own crashes; this is a fault around it)
+        traceback.print_exc()
+        r = dict(ok=False, crashed=True, error=f"{type(ex).__name__}: {ex}", warnings=[], stats={},
+                 fails=[f"the builder could not start ({type(ex).__name__}: {ex}); nothing was written"])
+    if r.get("crashed"):                                # previous build files untouched; this record says it failed
+        record(crashed=True, fails=list(r["fails"]), error=r.get("error"))
+        return jsonify(ok=False, built=False, crashed=True, error=f"builder crashed: {r.get('error')}",
+                       message=r["fails"][0], fails=r["fails"], warnings=[]), 500
+    record(built=bool(r["ok"]), fails=list(r["fails"]), warnings=list(r["warnings"]))
+    st = r["stats"]
+    return jsonify(ok=True, connected=True, built=r["ok"], fails=r["fails"], warnings=r["warnings"],
+                   written=paths.display(build_dir), files=sorted(p.name for p in build_dir.iterdir()) if build_dir.exists() else [],
+                   preview=(build_dir / "preview.png").exists(), summary=build_summary(st), report=report)
+
+
+def build_summary(st):
+    """The numbers the build panel shows, from build_level's stats."""
+    pick = ("foundation", "unchanged", "identical_to_pristine", "seconds", "terrain", "buildings", "scrap", "pour", "grid_fidelity",
+            "pieces", "under_terrain", "floating_replay", "obstacle_overlap_max_m", "keepout_violations", "outside_region",
+            "ground_contact_placed_buildings", "stay_put", "conform", "cranes", "added_cranes", "parity", "game_build")
+    out = {k: st[k] for k in pick if k in st}
+    if "objects" in st:
+        out["objects"] = st["objects"]
+    return out
+
+
+def source_fingerprint(d):
+    """Hash of what a build is made from: the saved level document (without its timestamps) and its two grids."""
+    h = hashlib.sha256()
+    doc = read_json(d / "level.json")
+    for k in ("modified", "created", "name"):
+        doc.pop(k, None)
+    h.update(json.dumps(doc, sort_keys=True).encode())
+    for f in ("sculpt.f32", "pour.f32"):
+        h.update(b"|" + ((d / f).read_bytes() if (d / f).exists() else b""))
+    return h.hexdigest()
+
+
+def build_info(name):
+    """Whether a level has a build, and whether it is up to date with the saved level."""
+    d = level_dir(name)
+    b, bf = d / "build", d / "build_input" / "built_from.json"
+    info = dict(level=name, exists=all((b / f).exists() for f in installer.FILES), up_to_date=False, built_at=None,
+                built=None, fails=[], warnings=[], folder=paths.display(b), installable=False, crashed=False, state=None)
+    if bf.exists() and (d / "level.json").exists():
+        try:
+            meta = read_json(bf)
+            info.update(built_at=meta.get("time"), built=meta.get("built"), fails=meta.get("fails", []), warnings=meta.get("warnings", []),
+                        crashed=bool(meta.get("crashed")), interrupted=bool(meta.get("interrupted")), state=meta.get("state"),
+                        up_to_date=meta.get("source") == source_fingerprint(d) and not meta.get("crashed") and not meta.get("interrupted")
+                        and meta.get("state") != "building")
+            info["installable"] = info["exists"] and meta.get("built") is True and not info["crashed"]
+            if (b / "stats.json").exists():                # crane rows and object rows, to explain the checks in plain words
+                st = read_json(b / "stats.json")
+                info["summary"] = {k: st[k] for k in ("cranes", "objects") if k in st}
+        except Exception:
+            pass
+    elif info["exists"]:                                # no record of how it was built (old editor, or interrupted)
+        info["built_at"] = datetime.datetime.fromtimestamp((b / "level2").stat().st_mtime).isoformat(timespec="seconds")
+        info["fails"] = ["there is no record that this build finished and passed its checks; build the level again"]
+    if info["exists"] and not info["installable"] and not info["fails"]:
+        info["fails"] = ["the last build did not finish; build the level again"]
+    return info
+
+
+# ---------------------------------------------------------------- install into the game
+
+_game_update_seen = {}
+
+
+def game_update(gdir, pdir):
+    """The builder's "SCRAPSCRAP has been updated ..." message when Steam has updated the game past the editor's
+    original files (gamefiles.check_game_version), else None. Read again only when the game file changes."""
+    import gamefiles
+    try:
+        st = (Path(gdir) / "globalgamemanagers.assets").stat()
+        key = (str(gdir), st.st_mtime_ns, st.st_size, gamefiles.pristine_build(pdir))
+    except OSError:
+        key = (str(gdir), None, None, None)
+    if key not in _game_update_seen:
+        try:
+            gamefiles.check_game_version(gdir, key[3])
+            _game_update_seen[key] = None
+        except ValueError as e:
+            _game_update_seen[key] = str(e)
+        except Exception:                                  # unreadable: the build and install checks report it
+            _game_update_seen[key] = None
+    return _game_update_seen[key]
+
+
+@app.get("/api/install/status")
+def install_status():
+    """What the game holds now, whether the game runs, the backup state, the given level's build and a running job."""
+    gdir = paths.game_data_dir()
+    out = dict(game_dir=paths.display(gdir), game_dir_ok=gdir.is_dir(), job=installer.job())
+    try:
+        out["running"] = installer.game_running()
+    except Exception as e:
+        out["running"] = None
+        out["running_error"] = str(e)
+    pdir = paths.pristine_dir()
+    out["backup"] = dict(folder=paths.display(pdir), exists=(pdir / installer.SUMS).exists())
+    if out["backup"]["exists"]:                         # which shipped build the backup holds (from its SHA256SUMS)
+        import gamefiles
+        info = paths.build_info(gamefiles.pristine_build(pdir))
+        out["backup"]["build"] = f"{info['label']} build {info['steam_build']}" if info["steam_build"] else info["label"]
+    out["game_platform"] = paths.game_platform(gdir)
+    out["game_build"] = current_game()
+    out["level_game_field"] = LEVEL_GAME_FIELD
+    out["game_update"] = game_update(gdir, pdir) if out["backup"]["exists"] and out["game_dir_ok"] else None
+    import gamesetup                                    # can the editor set itself up for the installed game version?
+    out.update(gamesetup.status(gdir, pdir) if out["game_update"] else dict(update_ready=False, update_build=None, update_problem=None))
+    busy = out["job"] and out["job"]["state"] == "running"
+    out["installed"] = dict(kind="busy", label="an install or restore is running") if busy else installer.installed()
+    name = request.args.get("level")
+    if name:
+        out["build"] = build_info(name)
+    return jsonify(out)
+
+
+@app.post("/api/install")
+def install_start():
+    name = (request.get_json(force=True) or {}).get("level", "")
+    info = build_info(name)
+    if not info["exists"]:
+        abort(409, f"level {name} has no build yet")
+    if not info["installable"]:                         # failed checks, a crash, or no record of a finished build
+        abort(409, f"the build of level {name} cannot be installed: {'; '.join(info['fails'][:2]) or 'it did not pass its checks'}. "
+                   "Build the level again and fix the problems it reports.")
+    if not info["up_to_date"]:                          # only a build made from the level as it is saved now
+        abort(409, f"the build of level {name} is older than the saved level; build it again")
+    try:
+        job = installer.start("install", level_dir(name) / "build", label=f"level {name}",
+                              meta=dict(level=name, up_to_date=info["up_to_date"], built_at=info["built_at"]))
+    except installer.InstallError as e:
+        abort(409, str(e))
+    return jsonify(ok=True, job=job)
+
+
+@app.post("/api/restore")
+def restore_start():
+    try:
+        job = installer.start("restore")
+    except installer.InstallError as e:
+        abort(409, str(e))
+    return jsonify(ok=True, job=job)
+
+
+def _setup_busy():
+    if build_lock.locked():
+        return "a level is being built; wait until it has finished"
+    j = installer.job()
+    if j and j.get("state") == "running":
+        return "an install or restore is running; wait until it has finished"
+    return None
+
+
+@app.post("/api/game/setup")
+def game_setup_start():
+    """Set the editor up for the installed game version (editor/gamesetup.py): back up its files, self-check them,
+    switch to them and read the base data. Poll GET /api/game/setup/job."""
+    import gamesetup
+    try:
+        return jsonify(ok=True, job=gamesetup.start(_game_setup_export, busy=_setup_busy))
+    except ValueError as e:
+        abort(409, str(e))
+
+
+def _game_setup_export():
+    export()
+    _game_update_seen.clear()
+
+
+@app.get("/api/game/setup/job")
+def game_setup_job():
+    import gamesetup
+    return jsonify(job=gamesetup.job())
+
+
+@app.get("/api/install/job")
+def install_job():
+    return jsonify(job=installer.job())
+
+
+@app.get("/api/levels/<name>/build/preview.png")
+def level_build_preview(name):
+    d = level_dir(name) / "build"
+    if not (d / "preview.png").exists():
+        abort(404)
+    return send_from_directory(d, "preview.png", max_age=0)
+
+
+@app.get("/api/levels/<name>/build/cliffs")
+def level_build_cliffs(name):
+    """What the level's last build did with each original cliff (stats.json "cliffs"), for the Cliffs layer.
+    cliffs is null when there is no build, or the build is older than the per-cliff record."""
+    info, cliffs = build_info(name), None
+    st = level_dir(name) / "build" / "stats.json"
+    if info["exists"] and st.exists():
+        try:
+            rows = read_json(st).get("cliffs")
+            if isinstance(rows, list):
+                cliffs = [{k: c.get(k) for k in ("name", "action", "dy")} for c in rows if isinstance(c, dict)]
+        except Exception:
+            pass
+    return jsonify(built_at=info["built_at"], up_to_date=info["up_to_date"], cliffs=cliffs)
+
+
+# ---------------------------------------------------------------- world files (.scrapworld, level source only)
+
+def local_build():
+    return worldfile.pristine_hashes(paths.pristine_dir())
+
+
+def world_upload():
+    n = request.content_length
+    if n is None or n <= 0:
+        abort(400, "no world file received")
+    if n > worldfile.MAX_FILE:
+        abort(400, f"world file is larger than {worldfile.MAX_FILE >> 20} MB")
+    data = request.stream.read(worldfile.MAX_FILE + 1)
+    if len(data) > worldfile.MAX_FILE:
+        abort(400, "world file is too large")
+    try:
+        return worldfile.read_world(data, base(), local_build())
+    except worldfile.WorldError as e:
+        abort(400, f"Not imported: {e}")
+
+
+@app.post("/api/levels/<name>/world")
+def level_world_export(name):
+    """The saved level as a .scrapworld file (source only), sent as a download."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    author = (request.get_json(silent=True) or {}).get("author", "")
+    doc, sculpt, pour = compose.load_level(d)
+    if pour is None:
+        abort(400, "level has no scrap grid (pour.f32)")
+    try:
+        data = worldfile.export_world(doc, sculpt, pour, base(), author=author if isinstance(author, str) else "",
+                                      game_build=local_build())
+    except worldfile.WorldError as e:
+        abort(400, f"Cannot export: {e}")
+    return Response(data, mimetype="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}{worldfile.EXT}"', "Cache-Control": "no-store"})
+
+
+@app.post("/api/world/inspect")
+def world_inspect():
+    """Check a world file and describe it for the confirmation dialog. Writes nothing."""
+    import base64
+    r = world_upload()
+    exists = lambda n: (paths.levels_dir() / n).exists()
+    return jsonify(ok=True, world=r["world"], counts=r["counts"], warnings=r["warnings"],
+                   name=worldfile.free_name(r["world"]["name"], exists),
+                   preview="data:image/png;base64," + base64.b64encode(r["preview"]).decode("ascii"))
+
+
+@app.post("/api/world/import")
+def world_import():
+    """Check a world file again and write it as a new level. An existing level is never replaced: the name gets
+    a -2, -3 ... suffix instead."""
+    r = world_upload()
+    wanted = request.args.get("name") or r["world"]["name"]
+    with lock:
+        exists = lambda n: (paths.levels_dir() / n).exists()
+        name = worldfile.free_name(wanted, exists)
+        worldfile.write_level(level_dir(name), r, name, stamp=now())
+    return jsonify(ok=True, name=name, warnings=r["warnings"])
+
+
+@app.errorhandler(400)
+@app.errorhandler(404)
+@app.errorhandler(409)
+@app.errorhandler(503)
+def err(e):
+    return jsonify(ok=False, error=getattr(e, "description", str(e))), e.code
+
+
+def main():
+    try:
+        paths.config()
+    except paths.ConfigError as e:
+        print(f"The editor cannot start: {e}", file=sys.stderr)
+        sys.exit(2)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=int(paths.config().get("port", 8765)))
+    a = ap.parse_args()
+    print(f"config: {paths.CONFIG_FILE}")
+    if firstrun.needed():
+        print("First start: checking the game files and preparing the editor's base data.", flush=True)
+        st = firstrun.run(export)
+        if st["state"] != "ok":
+            bar = "=" * 78
+            print(f"\n{bar}\nThe editor could not finish its first start: {st['title']}.\n{st['message']}\n"
+                  f"Open the page below for details and to retry.\n{bar}\n", flush=True)
+    recover_interrupted_builds()
+    print(f"level editor on http://127.0.0.1:{a.port}/")
+    app.run(host="127.0.0.1", port=a.port, debug=False, threaded=True)
+
+
+if __name__ == "__main__":
+    main()

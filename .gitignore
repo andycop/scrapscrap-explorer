@@ -1,0 +1,24 @@
+# pristine game files, builds, local environment
+backup/
+backup-*/
+out/
+.venv/
+__pycache__/
+*.pyc
+# your own settings (copy editor/config.example.json); derived from the game files: never commit
+editor/config.json
+editor/data/
+# old screenshots (superseded by docs/img)
+editor/shots/
+# exploratory scripts, kept locally only
+research/
+# browser automation output
+.playwright-mcp/
+# levels are your own work: only the example levels (source-only world files) are shared
+levels/*/
+levels/*.json
+!levels/examples/
+levels/*/build/
+levels/*/build_input/
+*.tmp
+windows-game/

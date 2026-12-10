@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Builds are atomic and only a finished, passed build can be installed.
+
+Through the editor's API (Flask test client) on a temporary levels folder: a build that crashes after writing game
+files leaves the previous build exactly as it was, comes back as a structured failure, is recorded, and cannot be
+installed; a build with failed checks replaces the old one but cannot be installed; a build without a record (made by
+an older editor, or interrupted) cannot be installed. The installer itself is replaced by a stub that fails the test
+if called, and the game folder is pointed at a fake path before any install request: nothing is ever installed.
+
+Reads the base data, the pristine backup and the game's code (read only). Run: python -I editor/tests/test_build_atomic.py
+"""
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from needs import require, config_file  # noqa: E402
+require("test_build_atomic", base=True, pristine=True)
+
+EDITOR = Path(__file__).resolve().parents[1]
+REPO = EDITOR.parent
+ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-atomic-test-"))
+REAL = config_file()
+real = json.loads(REAL.read_text(encoding="utf-8-sig")) if REAL.exists() else {}
+
+
+def absol(p):
+    p = Path(p).expanduser()
+    return str(p if p.is_absolute() else (REAL.parent / p).resolve())
+
+
+sys.path.insert(0, str(EDITOR))
+import paths  # noqa: E402
+game_dir = str(paths.game_data_dir())      # the real config's game folder, read only (the builder reads its code)
+CFG = ROOT / "config.json"
+CFG.write_text(json.dumps({
+    "game_data_dir": game_dir, "pristine_dir": absol(real.get("pristine_dir", "../backup")), "levels_dir": str(ROOT / "levels"),
+    "base_cache_dir": absol(real.get("base_cache_dir", "data/base")), "tools_dir": str(REPO / "tools"),
+    "build_dirs_extra": [], "install_log": str(ROOT / "install_log.json"),
+}), encoding="utf-8")
+os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
+paths.CONFIG_FILE, paths._cfg = CFG, None
+import installer  # noqa: E402
+import server  # noqa: E402
+
+installs = []
+installer.start = lambda *a, **k: installs.append(a) or (_ for _ in ()).throw(AssertionError("installer called"))
+
+failures, passed = [], 0
+
+
+def check(name, cond, detail=""):
+    global passed
+    if cond:
+        passed += 1
+        print(f"  ok    {name}")
+    else:
+        failures.append(name)
+        print(f"  FAIL  {name} {detail}")
+
+
+def snapshot(d):
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(d.iterdir()) if p.is_file()} if d.exists() else {}
+
+
+def try_install(name):
+    """POST /api/install with the game folder pointed somewhere harmless."""
+    saved = paths.config()["game_data_dir"]
+    paths.config()["game_data_dir"] = str(ROOT / "no-game")
+    try:
+        return c.post("/api/install", json={"level": name})
+    finally:
+        paths.config()["game_data_dir"] = saved
+
+
+c = server.app.test_client()
+name = "atomic"
+lv = paths.levels_dir() / name
+check("new level", c.post("/api/levels", json={"name": name}).status_code == 200)
+
+print("a good build")
+r = c.post(f"/api/levels/{name}/build", json={})
+j = r.get_json()
+check("built, checks passed", r.status_code == 200 and j["built"] is True, (r.status_code, j and j.get("fails")))
+good = snapshot(lv / "build")
+check("build folder holds game files and stats", {"level2", "sharedassets2.assets", "stats.json"} <= set(good), sorted(good))
+check("no work folder left", not (lv / "build.partial").exists() and not (lv / "build.old").exists())
+info = server.build_info(name)
+check("installable and up to date", info["installable"] and info["up_to_date"] and info["built"] is True, info)
+
+print("a build that crashes after writing its game files")
+import build_level  # noqa: E402
+real_sha = build_level.file_sha               # called right after the game files are written
+
+
+def boom(*a, **k):
+    raise RuntimeError("simulated fault after the game files were written")
+
+
+build_level.file_sha = boom
+r = c.post(f"/api/levels/{name}/build", json={})
+build_level.file_sha = real_sha
+j = r.get_json(silent=True) or {}
+check("structured failure, not an HTML page", r.status_code == 500 and j.get("crashed") is True and j.get("built") is False, (r.status_code, r.data[:200]))
+check("error keeps the 'builder crashed: ' prefix the editor shows", str(j.get("error", "")).startswith("builder crashed: RuntimeError"), j.get("error"))
+check("plain message says nothing was written", "nothing was written" in str(j.get("message")), j.get("message"))
+check("previous build untouched (every file identical)", snapshot(lv / "build") == good)
+check("no work folder left", not (lv / "build.partial").exists() and not (lv / "build.old").exists())
+info = server.build_info(name)
+check("recorded: not installable, crashed, not up to date", not info["installable"] and info["crashed"] and not info["up_to_date"], info)
+r = try_install(name)
+check("install refused with a reason", r.status_code == 409 and "cannot be installed" in r.get_data(as_text=True), (r.status_code, r.data[:200]))
+
+print("rebuilt after the crash")
+r = c.post(f"/api/levels/{name}/build", json={})
+check("built again", r.status_code == 200 and r.get_json()["built"] is True)
+check("installable again", server.build_info(name)["installable"])
+
+print("a build with failed checks")
+doc = json.loads((lv / "level.json").read_text(encoding="utf-8"))
+doc.setdefault("settings", {})["foundation"] = "no-such-mode"
+(lv / "level.json").write_text(json.dumps(doc), encoding="utf-8")
+r = c.post(f"/api/levels/{name}/build", json={})
+j = r.get_json()
+check("finishes with failed checks", r.status_code == 200 and j["built"] is False and j["fails"], j.get("fails"))
+info = server.build_info(name)
+check("replaced the old build (no game files from the previous build left)", not (lv / "build" / "level2").exists() and (lv / "build" / "stats.json").exists())
+check("not installable", not info["installable"], info)
+r = try_install(name)
+check("install refused", r.status_code == 409, r.status_code)
+
+print("a build without a record (older editor, or interrupted)")
+doc["settings"]["foundation"] = "original"
+(lv / "level.json").write_text(json.dumps(doc), encoding="utf-8")
+check("built", c.post(f"/api/levels/{name}/build", json={}).get_json()["built"] is True)
+(lv / "build_input" / "built_from.json").unlink()
+info = server.build_info(name)
+check("files exist but not installable, with a reason", info["exists"] and not info["installable"] and info["fails"], info)
+r = try_install(name)
+check("install refused", r.status_code == 409, r.status_code)
+(lv / "build_input" / "built_from.json").write_text(json.dumps(dict(source=server.source_fingerprint(lv), built=False, state="building")), encoding="utf-8")
+info = server.build_info(name)
+check("a build still running (or killed) is not installable or up to date", not info["installable"] and not info["up_to_date"], info)
+
+check("the installer was never called", not installs, installs)
+shutil.rmtree(ROOT, ignore_errors=True)
+print(f"\n{passed} passed, {len(failures)} failed")
+sys.exit(1 if failures else 0)

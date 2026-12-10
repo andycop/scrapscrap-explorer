@@ -1,0 +1,186 @@
+# SCRAPSCRAP Explorer
+
+An unofficial level editor for SCRAPSCRAP. It builds a new world from your own copy of the game: you reshape the
+ground, move buildings, puzzle terminals, relics, cranes and safes, add cranes and set their unlock price, pour the
+scrap where you want it, and install the result into the game to play it.
+
+The status bar keeps the level's economy in view: power cells, RAM and floppies available against what buying
+everything costs (power cells 6,289 for every player upgrade, RAM 23 for every PC level, floppies 99 for every robot
+and machine upgrade, plus each crane's price, 7 power cells and 1 RAM for a shipped crane). The map supplies about
+8,600 power cells from its scrap, 28 RAM and 108 floppies.
+
+![The editor with a level open](docs/img/overview.webp)
+
+The editor runs on your computer and you use it in your browser at `http://127.0.0.1:8765/`. Nothing is uploaded
+anywhere.
+
+The full manual is in [docs/manual.md](docs/manual.md).
+
+**Permission.** Published with the permission of the game's developers. This is not an official product, and no
+game files are included or shared.
+
+## Status
+
+Early and experimental.
+
+| Game version | Linux | Windows |
+|---|---|---|
+| Steam build 27212244 | supported | supported |
+| Steam build 27292262 (current) | supported | not supported yet |
+
+- Steam updates the game automatically, so most players are on the current version. On Windows the editor does not
+  support that version yet: its first start says the game files are not the ones it knows. Support follows in a
+  later release.
+- There is no installer or single program file yet. You run it from source with Python (see below).
+- Tested in Chromium-based browsers.
+
+## What you need
+
+- Your own copy of SCRAPSCRAP, installed through Steam. The editor works on your copy; it ships nothing from the game.
+- Python 3 (developed with Python 3.13).
+- About 2 GB of free disk space: about 0.9 GB for a backup of the original game files, and about 0.9 GB for each
+  level you build. After a game update the editor keeps a second backup for the new version.
+
+## Installing
+
+### Windows
+
+1. Install Python 3 from python.org. In the installer, tick **Add python.exe to PATH**.
+2. Download the latest release of this project and unzip it, for example to `Documents\scrapscrap-explorer`.
+3. Open a Command Prompt in that folder (in Explorer, type `cmd` in the address bar and press Enter) and run:
+
+   ```bat
+   py -m venv .venv
+   .venv\Scripts\pip install -r requirements.txt
+   .venv\Scripts\python editor\server.py
+   ```
+
+### Linux
+
+1. Install Python 3 and its venv module from your distribution (on Debian and Ubuntu: `python3-venv`).
+2. Download the latest release of this project and unpack it, or clone the repository.
+3. In a terminal, in that folder:
+
+   ```sh
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   .venv/bin/python editor/server.py
+   ```
+
+The first two commands are needed only once. Afterwards, start the editor with the last command alone.
+
+When the terminal shows `level editor on http://127.0.0.1:8765/`, open that address in your browser. Stop the
+editor with Ctrl+C in its terminal.
+
+**First start.** The editor looks for the game in the usual Steam folders, including extra Steam libraries. If it
+does not find it, the editor page asks for the game's `scrapscrap_Data` folder (in Steam: right-click the game,
+Manage, Browse local files). On the first start the editor checks that the game files are the original, unmodified
+ones, keeps a verified backup of them, and prepares itself. This takes about half a minute. If the game folder is
+wrong, or the files are modified or from a game version the editor does not know, the page explains what to do.
+Usually the fix is to let Steam verify the game files (right-click the game, Properties, Installed Files, Verify
+integrity) and press Retry.
+
+## Making a level in five steps
+
+1. **New.** Click New and give the level a name. A new level is an exact copy of the shipped map.
+2. **Edit.** Use the tools on the left: landscape generator, sculpt brush, roads, the object palettes and the scrap
+   pourer. The Validation panel and the status bar tell you what still needs attention. Every loose scrap piece has
+   to be placed somewhere before the level can be built.
+3. **Build.** Click Build. The editor saves the level, builds it (about a minute) and shows a report with its checks.
+4. **Install.** Close the game, then click Install to game.
+5. **Start a NEW game.** Saves made on another map do not match the new one. Back up your saves first if you want
+   to keep them.
+
+## Example level
+
+[`levels/examples/demo.scrapworld`](levels/examples/demo.scrapworld) is a finished level to try: six cranes pass the
+scrap from crane to crane all the way to the base, and three roads lead around the yard. Click Import world, choose
+the file, then Build and Install.
+
+## Restoring the original game
+
+Click Install (top right), then Restore original. The editor checks its backup and puts the original files back.
+Letting Steam verify the game files does the same. Start a new game afterwards.
+
+## When the game updates
+
+A game update replaces the game's files with the new originals, so an installed level is gone and the game plays
+its own map again. Your levels in the editor are not affected.
+
+- The editor notices the update and shows a red banner over the map. Building, installing and restoring are off
+  until it is set up for the new version, so nothing old is put into the new game. You can keep editing and saving.
+- When the game's files check out as Steam's own files for the new version, the banner has a button, **Set up for
+  the new game version**. It backs up the new original files (the old backup is kept), checks them, reads the map
+  again and reloads. If one of its checks fails, it stops and says which one and what to do.
+- Otherwise the banner says what is wrong, usually that a level is still installed. Let Steam verify the game files
+  (right-click the game, Properties, Installed Files, Verify integrity), then reload the page.
+- Opening a level made for the previous version asks once whether to continue with it on the new version, or to
+  make a copy. If the update changed something the level uses, the editor lists it and makes a copy, keeping the
+  original as it was.
+- Builds made before the update cannot be installed. Build the level again.
+
+## Safety
+
+- The editor works on your own copy of the game. Installing a level replaces two of the game's data files
+  (`level2` and `sharedassets2.assets`), and only when you click Install and confirm.
+- Before the first change, the editor keeps a verified backup of the original files, and it can restore them at any
+  time. It never overwrites that backup.
+- Install and restore refuse to run while the game is running.
+- Back up your saves before you play a custom level, and start a new game after every install or restore.
+- Use it at your own risk.
+
+## Sharing levels
+
+A level can be shared as a small `.scrapworld` file, usually a few hundred KB.
+
+- **Export world** (menu bar) saves the level and downloads `<level>.scrapworld`. You can add your name as the
+  author; it is remembered in this browser only.
+- **Import world** (menu bar), or drop a `.scrapworld` file onto the editor window. You see a preview, the author,
+  the notes and a few counts before you confirm. The level is added under a free name and opens; an existing level
+  is never replaced.
+
+A world file holds only the level's own changes and settings, never any game files. Whoever imports it needs their
+own copy of the game, and builds and installs it as usual. The editor checks every imported file and refuses
+anything that is not a well-formed world file. Even so, only open world files from people you trust. If the file
+was made for a different version of the game, the import goes ahead with a warning, and the level may need
+adjusting before it builds cleanly.
+
+## Limits and quirks of custom levels
+
+- **Hanging scrap.** Some stacks of scrap hang in the air until you get close, then come down. Consider it one of
+  the yard's atmospheric phenomena.
+- **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved and turned, but not added
+  or removed. The amount of scrap is fixed, and everything the original map has must be placed somewhere.
+- **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all
+  the way to the base when one crane's drop-off pad lies within the next one's reach. A crane price other than the
+  default (7 power cells, 1 RAM) has not been tried in game yet.
+- **Keep the default foundation.** Buildings that are moved should keep the "original" foundation setting. With
+  "surface", panel buildings collapse in game; "conform" is experimental.
+- **Crane heads pass through terrain.** A crane carries its load in a straight line at a fixed height, and the hook
+  goes straight through any hill in the way. The editor warns where a hill reaches the load.
+- **Crane numbers in the editor are estimates.** The crane table in the build report has the final ones.
+- **Only the central part of the world is editable** (600 x 600 m). The base stays where it is.
+- **Build a level on the machine you install it on.** A build belongs to the game version and the computer it was
+  made for; shared levels travel as world files and are built again.
+- Levels cannot be renamed or deleted from within the editor yet. Use Save as, or delete the level's folder in
+  `levels/` while the editor is not running.
+
+## Reporting a problem
+
+Open an issue on this project's GitHub page. Please include:
+
+- what you did and what happened, with a screenshot if it helps;
+- the technical detail the editor shows in its message window, if there is one, and the last lines of the
+  editor's terminal;
+- your system (Windows or Linux) and the game version, shown in the Install window;
+- if it is about a level, its world file (Export world).
+
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+## Disclaimer
+
+This is an unofficial fan project, published with the permission of the game's developers but not affiliated with
+or endorsed by them or the publisher of SCRAPSCRAP. It contains no game assets: it works with the files of your own
+installed copy, on your computer.
