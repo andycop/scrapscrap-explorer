@@ -27,9 +27,7 @@ Reads the base data, the pristine backup and the game's code (read only). Writes
 touches the game install or the levels folder.
 """
 import json
-import shutil
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -37,6 +35,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
+import needs  # noqa: E402
 require("test_stress", base=True, pristine=True)
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -51,7 +50,7 @@ KEEP = "--keep" in sys.argv
 OPT = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
 N_SEEDS = int(OPT.get("seeds", 20)) if FULL else 2
 ONLY = set(OPT["only"].split(",")) if "only" in OPT else None
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-stress-test-"))
+ROOT = needs.temp_root("scrapedit-stress-test-", keep=KEEP)
 base = C.load_base()
 N = C.N
 X0, Z0 = base.x0, base.z0
@@ -384,14 +383,10 @@ for key, label, make in CASES:
     state = "CRASH" if r.get("crashed") else "built" if r["ok"] else "refused"
     table.append((key, state, round(dt), len(r["fails"]), len(r["warnings"]), (r["fails"] or [""])[0][:110]))
     if not KEEP:
-        shutil.rmtree(lv, ignore_errors=True)
+        needs.remove(lv)
 
 print("\ncase  result   time  fails  warnings  first fail")
 for row in table:
     print(f"{row[0]:5s} {row[1]:8s} {row[2]:4d}s {row[3]:6d} {row[4]:9d}  {row[5]}")
-if not KEEP:
-    shutil.rmtree(ROOT, ignore_errors=True)
-else:
-    print(f"kept: {ROOT}")
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

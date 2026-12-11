@@ -30,8 +30,9 @@ REACH_OUT = 50.0            # m: beyond this the pad is out of reach (cranes.js 
 
 @functools.lru_cache(maxsize=2)
 def _generator(asm_path, meta_path, version):
+    import paths                                         # editor/paths.py: one processor's copy of a macOS binary
     gen = TypeTreeGenerator(version)
-    gen.load_il2cpp(Path(asm_path).read_bytes(), Path(meta_path).read_bytes())
+    gen.load_il2cpp(paths.game_code(asm_path), Path(meta_path).read_bytes())
     raw_get = gen.get_nodes
     gen.get_nodes = lambda assembly, fullname: raw_get(assembly.removesuffix(".dll"), fullname)
     return gen
@@ -45,9 +46,10 @@ def scene_env(data_dir, level2_dir):
     for f in (data_dir / "globalgamemanagers.assets", Path(level2_dir) / "level2"):
         env.load_file(f.read_bytes(), name=str(f))      # as bytes: a file left open could not be renamed on Windows
     sf = next(f for n, f in env.files.items() if n.endswith("level2"))
-    asm = next((data_dir.parent / n for n in ("GameAssembly.so", "GameAssembly.dll") if (data_dir.parent / n).exists()), None)
+    import paths
+    asm = paths.game_binary(data_dir)
     if asm is None:
-        raise FileNotFoundError(f"GameAssembly not found next to {data_dir}")
+        raise FileNotFoundError(f"the game's code (GameAssembly) was not found beside {data_dir}")
     env.typetree_generator = _generator(str(asm), str(data_dir / "il2cpp_data" / "Metadata" / "global-metadata.dat"), sf.unity_version)
     return env, sf
 

@@ -373,18 +373,34 @@ def main(argv=None):
     paths.replace_retry(tmp, out / "meta.json")
     e = meta["economy"]
     lines = []
-    def say(*a):                                                # print, and keep the log for the server
-        lines.append(" ".join(map(str, a))); print(*a)
-    say(f"exported in {time.time() - t0:.1f} s to {paths.display(out)}")
-    say(f"objects: {meta['counts']}; cliffs: {len(meta['cliffs'])}")
-    say(f"pieces: {e['total_pieces']} (layers {e['layer_pieces']}), loose {e['loose_pieces']} ({e['loose_in_grid']} on the tile), "
-          f"buildings {e['building_pieces']}, safes {e['safe_pieces']}; scrap {e['total_scrap']}")
-    say(f"height {meta['height_range'][0]:.1f}..{meta['height_range'][1]:.1f} m; game 1 m grid median diff {grid_check['median_abs_diff_vs_ours']}")
-    say(f"pile volume per piece {vol_per_piece:.3f} m3 (piece box mean {box_vol:.3f}); piles {len(piles)}; "
-          f"loose inside base radius {meta['calibration']['loose_inside_base_radius']}")
-    say("original cover (m):", {o["name"]: o["orig_cover"] for o in objects if "orig_cover" in o})
+    def say(text):                                              # printed, and kept in the log for the server
+        lines.append(text); print(text)
+    def note(text):                                             # figures for developers: in the log, printed only
+        lines.append(text)                                      # when this file is run by itself
+        if DETAILS:
+            print(text)
+    say(f"Read the game files in {time.time() - t0:.0f} s; the editor's base data is in {paths.display(out)}")
+    say(f"The map: {object_counts(meta['counts'])}, {len(meta['cliffs'])} cliffs")
+    say(f"Scrap: {e['total_pieces']:,} pieces ({e['loose_pieces']:,} loose, {e['building_pieces']:,} in buildings, "
+        f"{e['safe_pieces']:,} in safes), {e['total_scrap']:,} scrap in all")
+    note(f"layers {e['layer_pieces']}, loose on the tile {e['loose_in_grid']}")
+    note(f"height {meta['height_range'][0]:.1f}..{meta['height_range'][1]:.1f} m; game 1 m grid median diff {grid_check['median_abs_diff_vs_ours']}")
+    note(f"pile volume per piece {vol_per_piece:.3f} m3 (piece box mean {box_vol:.3f}); piles {len(piles)}; "
+         f"loose inside base radius {meta['calibration']['loose_inside_base_radius']}")
+    note("original cover (m): " + ", ".join(f"{o['name']} {o['orig_cover']}" for o in objects if "orig_cover" in o))
     return "\n".join(lines)
 
 
+DETAILS = False                                                 # True when run by itself: print the developer figures
+KIND_ORDER = ("building", "safe", "relic", "puzzle", "crane")
+
+
+def object_counts(counts):
+    """{"building": 83, "safe": 20, ...} as "83 buildings, 20 safes, ..." (plural s; one: no s)."""
+    kinds = [k for k in KIND_ORDER if k in counts] + sorted(k for k in counts if k not in KIND_ORDER)
+    return ", ".join(f"{counts[k]} {k}{'' if counts[k] == 1 else 's'}" for k in kinds)
+
+
 if __name__ == "__main__":
+    DETAILS = True
     main()

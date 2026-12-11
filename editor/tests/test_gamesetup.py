@@ -23,11 +23,11 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
+import needs  # noqa: E402
 require("test_gamesetup", base=False, pristine=True)
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -48,7 +48,7 @@ if man is None or not new_build:
     sys.exit(0)
 UPDATE = bool(old_key and new_key and old_key != new_key and old_key in paths.KNOWN_BUILDS)
 
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-gamesetup-test-"))
+ROOT = needs.temp_root("scrapedit-gamesetup-test-")
 failures, passed = [], 0
 
 
@@ -89,12 +89,14 @@ def stamp(folder):
 # fake Steam library: steamapps/appmanifest, steamapps/depotcache (Steam's depot manifest of the installed version) and
 # common/SCRAPSCRAP with the game's code and Steam's current files
 lib = ROOT / "lib" / "steamapps"
-game = lib / "common" / G.parent.name
-fd = game / G.name
+INST = paths.install_dir(G)                      # steamapps/common/SCRAPSCRAP; the data folder may be inside an .app
+REL = G.relative_to(INST)                        # scrapscrap_Data, or scrapscrap.app/Contents/Resources/Data
+game = lib / "common" / INST.name
+fd = game / REL
 fd.mkdir(parents=True)
-acf = next(f for f in G.parent.parent.parent.glob("appmanifest_*.acf") if G.parent.name in f.read_text(errors="replace"))
+acf = next(f for f in INST.parent.parent.glob("appmanifest_*.acf") if INST.name in f.read_text(errors="replace"))
 shutil.copyfile(acf, lib / acf.name)
-steamapps = G.parent.parent.parent
+steamapps = INST.parent.parent
 caches = [steamapps / "depotcache", steamapps.parent / "depotcache", Path.home() / ".steam" / "steam" / "depotcache",
           Path.home() / ".local" / "share" / "Steam" / "depotcache"]
 blk = acf.read_text(encoding="utf-8", errors="replace")
@@ -103,9 +105,9 @@ for depot, mid in re.findall(r'"(\d+)"\s*\{\s*"manifest"\s+"(\d+)"', blk[blk.fin
     f = next((c / f"{depot}_{mid}.manifest" for c in caches if (c / f"{depot}_{mid}.manifest").is_file()), None)
     if f:
         shutil.copyfile(f, lib / "depotcache" / f.name)
-for n in ("GameAssembly.so", "GameAssembly.dll"):
-    if (G.parent / n).exists():
-        place(G.parent / n, game / n)
+code = paths.game_binary(G)
+(game / code.relative_to(INST)).parent.mkdir(parents=True, exist_ok=True)
+place(code, game / code.relative_to(INST))
 for n in ("globalgamemanagers.assets", "globalgamemanagers"):
     if (G / n).exists():
         place(G / n, fd / n)
@@ -136,7 +138,7 @@ def scenario(label, base_cache_dir, mode="setup", versions="", fake_level2=None,
             shutil.copytree(old_base, work / base_cache_dir.replace("{build}", paths.KNOWN_BUILDS[old_key]["steam_build"]))
     gd = fd
     if fake_level2:
-        gd = work / "lib" / "steamapps" / "common" / G.parent.name / G.name
+        gd = work / "lib" / "steamapps" / "common" / INST.name / REL
         place_tree(ROOT / "lib", work / "lib")
         (gd / "level2").unlink()
         (gd / "level2").write_bytes(fake_level2)
@@ -191,7 +193,7 @@ def config(work):
 
 
 def done_with(work):
-    shutil.rmtree(work, ignore_errors=True)      # about 0.9 GB per new backup
+    needs.remove(work)      # about 0.9 GB per new backup
 
 
 if UPDATE:
@@ -268,6 +270,5 @@ check("no setup job, no local record, the configured backup folder",
       and (work / "backup" / "SHA256SUMS").read_text(encoding="utf-8") == NEW_SUMS, (j, config(work)))
 done_with(work)
 
-shutil.rmtree(ROOT, ignore_errors=True)
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

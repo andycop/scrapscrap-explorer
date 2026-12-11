@@ -6,13 +6,12 @@ unique scene paths and save ids, positions read back).
 Reads the pristine backup and the game's globalgamemanagers.assets and code (read only); writes only to a temporary
 folder. Run: python -I editor/tests/test_added_cranes.py
 """
-import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
+import needs  # noqa: E402
 require("test_added_cranes", base=False, pristine=True)
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -23,7 +22,7 @@ import paths  # noqa: E402
 import crane_place as CP  # noqa: E402
 from ss import yaw_quat  # noqa: E402
 
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-cranes-test-"))
+ROOT = needs.temp_root("scrapedit-cranes-test-")
 failures, passed = [], 0
 
 
@@ -144,6 +143,5 @@ try:
 except ValueError as e:
     check("unknown source refused", "source crane" in str(e), str(e))
 
-shutil.rmtree(ROOT, ignore_errors=True)
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

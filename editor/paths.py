@@ -35,7 +35,7 @@ DEFAULTS = {
     # installer: other folders holding builds (each subfolder with level2 + sharedassets2.assets), the game's process
     # names, the hashes of the shipped files (a first backup is only taken from files that match), the install log
     "build_dirs_extra": ["../out"],
-    "game_process_names": ["scrapscrap.x86_64", "scrapscrap.exe"],
+    "game_process_names": ["scrapscrap.x86_64", "scrapscrap.exe", "ScrapScrap"],
     # "original_sha256": {"level2": ..., "sharedassets2.assets": ...} may add one more accepted set of shipped files
     "install_log": "data/install_log.json",
 }
@@ -63,7 +63,10 @@ KNOWN_BUILDS = {
 for _b in KNOWN_BUILDS.values():
     _b["verified"] = "author"                            # checked by the editor's author on that version
 AUTHOR_BUILDS = frozenset(KNOWN_BUILDS)
-PLATFORM_BINARY = {"linux": "GameAssembly.so", "windows": "GameAssembly.dll"}
+PLATFORM_BINARY = {"linux": "GameAssembly.so", "windows": "GameAssembly.dll", "mac": "GameAssembly.dylib"}
+# On macOS the game is an app bundle: its data folder is scrapscrap.app/Contents/Resources/Data and its code is
+# scrapscrap.app/Contents/Frameworks/GameAssembly.dylib, a universal (x86_64 + arm64) library.
+MAC_DATA = ("Contents", "Resources", "Data")
 _HEX64 = frozenset("0123456789abcdef")
 
 
@@ -96,7 +99,7 @@ def load_local_builds():
         except (KeyError, TypeError):
             ok = False
         if ok:
-            KNOWN_BUILDS[k] = dict(label={"linux": "Linux", "windows": "Windows"}[v["platform"]], platform=v["platform"],
+            KNOWN_BUILDS[k] = dict(label=PLATFORM_LABEL[v["platform"]], platform=v["platform"],
                                    steam_build=str(v["steam_build"]), binary=PLATFORM_BINARY[v["platform"]],
                                    sha256={n: v["sha256"][n] for n in ("level2", "sharedassets2.assets", "globalgamemanagers.assets")},
                                    verified="self-check", adopted=str(v.get("adopted", "")))
@@ -121,7 +124,7 @@ def add_local_build(platform, steam_build, sha256, adopted=""):
     load_local_builds()
     _pb_cache.clear()
     return key
-PLATFORM_LABEL = {"linux": "Linux", "windows": "Windows"}
+PLATFORM_LABEL = {"linux": "Linux", "windows": "Windows", "mac": "macOS"}
 
 
 def replace_retry(src, dst, tries=20, wait=0.25):
@@ -191,13 +194,48 @@ def same_game(a, b):
     return bool(sa and sa == sb)
 
 
+def _is_mac_data(data_dir):
+    p = Path(data_dir)
+    return tuple(x.name for x in (p.parent.parent, p.parent, p)) == MAC_DATA and p.parent.parent.parent.suffix == ".app"
+
+
+def install_dir(data_dir):
+    """The game's install folder (steamapps/common/SCRAPSCRAP) for its data folder: the folder holding scrapscrap_Data,
+    or on macOS the folder holding scrapscrap.app (the data is in scrapscrap.app/Contents/Resources/Data)."""
+    p = Path(data_dir)
+    return p.parents[3] if _is_mac_data(p) else p.parent
+
+
+def game_binary(data_dir):
+    """The game's code (GameAssembly) for its data folder, or None."""
+    p = Path(data_dir)
+    cands = [p.parents[1] / "Frameworks" / PLATFORM_BINARY["mac"]] if _is_mac_data(p) else \
+        [p.parent / PLATFORM_BINARY[k] for k in ("linux", "windows")]
+    return next((c for c in cands if c.exists()), None)
+
+
 def game_platform(data_dir):
-    """"windows" or "linux" by the game binary next to the scrapscrap_Data folder, else None."""
-    root = Path(data_dir).parent
-    for k, binary in PLATFORM_BINARY.items():
-        if (root / binary).exists():
-            return k
-    return None
+    """"windows", "linux" or "mac" by the game's code beside its data folder, else None."""
+    b = game_binary(data_dir)
+    return next((k for k, n in PLATFORM_BINARY.items() if b and b.name == n), None)
+
+
+def game_code(binary):
+    """The bytes of the game's code for the type tree generator. A macOS universal binary holds one copy per processor;
+    the generator reads one (the layouts are the same in both), so one is cut out of the fat header."""
+    import platform
+    import struct
+    b = Path(binary).read_bytes()
+    if b[:4] != b"\xca\xfe\xba\xbe":
+        return b
+    n = struct.unpack(">I", b[4:8])[0]
+    slices = {}
+    for i in range(n):
+        cpu, _sub, off, size, _align = struct.unpack(">iiIII", b[8 + 20 * i: 28 + 20 * i])
+        slices[cpu] = (off, size)
+    want = 0x0100000C if platform.machine().lower() in ("arm64", "aarch64") else 0x01000007     # arm64, else x86_64
+    off, size = slices.get(want) or next(iter(slices.values()))
+    return b[off:off + size]
 
 _cfg = None
 
@@ -245,6 +283,7 @@ def path(key):
 
 
 GAME_SUBDIR = ("steamapps", "common", "SCRAPSCRAP", "scrapscrap_Data")
+GAME_SUBDIR_MAC = ("steamapps", "common", "SCRAPSCRAP", "scrapscrap.app") + MAC_DATA
 _found = {}
 
 
@@ -300,13 +339,16 @@ def find_game_data_dir(roots=None):
             pass
     hit = None
     for lib in libs:
-        d = lib.joinpath(*GAME_SUBDIR)
-        try:
-            if (d / "level2").is_file():
-                hit = d.resolve()
-                break
-        except OSError:
-            continue
+        for sub in (GAME_SUBDIR, GAME_SUBDIR_MAC):
+            d = lib.joinpath(*sub)
+            try:
+                if (d / "level2").is_file():
+                    hit = d.resolve()
+                    break
+            except OSError:
+                continue
+        if hit:
+            break
     if roots is None:
         _found["dir"] = hit
     return hit
@@ -324,7 +366,7 @@ def game_data_dir():
     if found:
         return found
     roots = steam_roots()                       # not found: show where it was expected (does not exist)
-    return (roots[0] if roots else Path.home() / "Steam").joinpath(*GAME_SUBDIR)
+    return (roots[0] if roots else Path.home() / "Steam").joinpath(*(GAME_SUBDIR_MAC if sys.platform == "darwin" else GAME_SUBDIR))
 def pristine_dir(): return path("pristine_dir")
 def levels_dir(): return path("levels_dir")
 _pb_cache = {}

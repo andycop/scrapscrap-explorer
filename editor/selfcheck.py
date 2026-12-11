@@ -72,7 +72,8 @@ def _fields(buf):
 def steam_manifest(data_dir):
     """{relative file path: (size, sha1 hex)} from Steam's depot manifest of the installed game version, or (None, why).
     Reads steamapps/appmanifest_*.acf (installed depot and manifest id) and depotcache/<depot>_<manifest>.manifest."""
-    game_dir = Path(data_dir).resolve().parent
+    import paths
+    game_dir = paths.install_dir(Path(data_dir).resolve())
     steamapps = game_dir.parent.parent
     acf = None
     for f in sorted(steamapps.glob("appmanifest_*.acf")):
@@ -148,16 +149,17 @@ def inner(src, data, work):
             rec("steam", False, why)
             return
         bad = []
+        import paths
+        rel = Path(data).resolve().relative_to(paths.install_dir(Path(data).resolve())).as_posix()   # as Steam names it
         for f in LEVEL_FILES:
-            want = man.get(f"{data.name}/{f}")
+            want = man.get(f"{rel}/{f}")
             if want is None:
                 bad.append(f"{f} is not in the manifest")
             elif (src / f).stat().st_size != want[0] or sha1(src / f) != want[1]:
                 bad.append(f"{f} differs from Steam's")
-        for rel in (f"{data.name}/globalgamemanagers.assets",):
-            want = man.get(rel)
-            if want and sha1(data.parent / rel) != want[1]:
-                bad.append(f"the game's {rel.split('/')[-1]} differs from Steam's")
+        want = man.get(f"{rel}/globalgamemanagers.assets")
+        if want and sha1(data / "globalgamemanagers.assets") != want[1]:
+            bad.append("the game's globalgamemanagers.assets differs from Steam's")
         rec("steam", not bad, "; ".join(bad) or "level2, sharedassets2.assets and the game's script list are Steam's own files")
     guard("steam", steam)
 
@@ -243,7 +245,9 @@ def inner(src, data, work):
         meta = json.loads((base_out / "meta.json").read_text(encoding="utf-8"))
         ec, cn = meta.get("economy", {}), meta.get("counts", {})
         ok = ec.get("loose_pieces", 0) > 0 and ec.get("total_pieces", 0) > 0 and all(cn.get(k, 0) > 0 for k in ("puzzle", "relic", "crane"))
-        detail = f"pieces {ec.get('total_pieces')}, loose {ec.get('loose_pieces')}, scrap {ec.get('total_scrap')}, objects {cn}"
+        import export_base
+        detail = (f"{ec.get('total_pieces', 0):,} pieces ({ec.get('loose_pieces', 0):,} loose), {ec.get('total_scrap', 0):,} scrap; "
+                  f"{export_base.object_counts(cn)}")
         rec("counts", ok, detail)
     guard("counts", counts)
 

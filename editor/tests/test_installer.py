@@ -7,13 +7,16 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-installer-test-"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import needs  # noqa: E402
+
+ROOT = needs.temp_root("scrapedit-installer-test-")
 GAME, BACKUP, LEVELS, OUT = ROOT / "game", ROOT / "backup", ROOT / "levels", ROOT / "out"
 FAKE_PROC = "fake-scrapgame-x"
 FILES = ("level2", "sharedassets2.assets")
@@ -104,7 +107,14 @@ else:
     print("SKIP  real process detection: no stand-in program found")
 
 # 4. install: takes the backup first, then installs, verifies
+POSIX = os.name == "posix"
+if POSIX:                                                  # Steam's game files are 0755; a new file would be 0644
+    for f in FILES:
+        (GAME / f).chmod(0o755)
+modes = lambda: {f: stat.S_IMODE((GAME / f).stat().st_mode) for f in FILES}  # noqa: E731
 installer.install(LEVELS / "lvA" / "build", "level lvA", meta=dict(level="lvA"))
+if POSIX:
+    check("install: the game files keep their mode (0755)", modes() == {f: 0o755 for f in FILES}, modes())
 sums = installer.read_sums(BACKUP)
 check("install: backup taken with SHA256SUMS", sums == ORIG and all(hashlib.sha256((BACKUP / f).read_bytes()).hexdigest() == ORIG[f] for f in FILES))
 check("install: game files are the build", game_hashes() == BUILD_A)
@@ -120,6 +130,8 @@ check("status: build from out/", st["kind"] == "build" and "x" in st["label"], s
 # 6. restore
 installer.restore()
 check("restore: originals back", game_hashes() == ORIG and installer.installed()["kind"] == "original")
+if POSIX:
+    check("restore: the game files keep their mode (0755)", modes() == {f: 0o755 for f in FILES}, modes())
 
 # 7. interrupted copy: the game files stay whole and no temp file remains
 calls = {"n": 0, "at": 1}          # chunk callbacks: 1 = in level2 (one 8 MB chunk), 4 = inside sharedassets2.assets
@@ -217,7 +229,6 @@ installer.game_running = real_running
 log = json.loads((ROOT / "install_log.json").read_text())
 check("install log written", len(log) >= 5 and log[-1]["kind"] == "original")
 
-shutil.rmtree(ROOT)
 bad = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(bad)}/{len(results)} passed" + (f"; FAILED: {bad}" if bad else ""))
 sys.exit(1 if bad else 0)

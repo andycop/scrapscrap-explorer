@@ -23,23 +23,22 @@ game files are included or shared.
 
 Early and experimental.
 
-| Game version | Linux | Windows |
-|---|---|---|
-| Steam build 27212244 | supported | supported |
-| Steam build 27292262 (current) | supported | supported |
+| Game version | Linux | Windows | macOS |
+|---|---|---|---|
+| Steam build 27212244 | supported | supported | not tested |
+| Steam build 27292262 (current) | supported | supported | supported, tested on Apple silicon; Intel Macs untested |
 
-- Both systems are supported on the current version, which most players have, since Steam updates the game
-  automatically. Tested from a clean install on Windows 11 and Linux.
+- Linux, Windows and macOS are supported on the current version, which most players have, since Steam updates the
+  game automatically. Tested from a clean install on Windows 11 and Linux, and on an Apple silicon Mac.
 - On a game version the editor has not seen before, its first start checks the game files against Steam's own record
   of that version, backs them up and runs its own checks on them.
-- Not tested on Mac.
 - There is no installer or single program file yet. You run it from source with Python (see below).
 - Tested in Chromium-based browsers.
 
 ## What you need
 
 - Your own copy of SCRAPSCRAP, installed through Steam. The editor works on your copy; it ships nothing from the game.
-- Python 3 (developed with Python 3.13).
+- Python 3.12 or later (developed with Python 3.13). On a Mac the Python that comes with macOS is too old.
 - About 2 GB of free disk space: about 0.9 GB for a backup of the original game files, and about 0.9 GB for each
   level you build. After a game update the editor keeps a second backup for the new version.
 
@@ -71,21 +70,36 @@ Early and experimental.
    .venv/bin/python editor/server.py
    ```
 
+### macOS
+
+1. Install Python 3.13 (or 3.12) with the macOS installer from python.org. This is the documented way; the Python
+   that comes with macOS is too old.
+2. Clone the repository with git, or download it as a zip (on its GitHub page: **Code**, **Download ZIP**) and unpack
+   it. (There is no release yet; once there is, you can download the latest release instead.)
+3. In Terminal, in that folder:
+
+   ```sh
+   python3.13 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   .venv/bin/python editor/server.py
+   ```
+
 The first two commands are needed only once. Afterwards, start the editor with the last command alone.
 
 When the terminal shows `level editor on http://127.0.0.1:8765/`, open that address in your browser. Stop the
 editor with Ctrl+C in its terminal.
 
 **First start.** The editor looks for the game in the usual Steam folders, including extra Steam libraries. If it
-does not find it, the editor page asks for the game's `scrapscrap_Data` folder (in Steam: right-click the game,
-Manage, Browse local files). On the first start the editor checks that the game files are the original, unmodified
-ones, keeps a verified backup of them, and prepares itself. This takes about half a minute. For a game version the
-editor has not seen before, it checks the files against Steam's own record of the installed version and runs its own
-checks on them, which takes about two minutes. The terminal shows each step, and the editor page opens only when
-this has finished: open the address once the terminal shows the `level editor on` line. If the game folder is wrong,
-the files are modified, or the checks fail, the page says what is wrong and what to do. Modified files usually mean a custom level
-is still installed: let Steam verify the game files (right-click the game, Properties, Installed Files, Verify
-integrity) and press Retry.
+does not find it, the editor page asks for the game's folder: the `SCRAPSCRAP` folder Steam installed it in, or the
+`scrapscrap_Data` folder inside it (in Steam: right-click the game, Manage, Browse local files; on a Mac the game is
+`scrapscrap.app` in that folder). On the first start the editor checks that the game files are the original,
+unmodified ones, keeps a verified backup of them, and prepares itself. Open the address at once: the page shows the
+progress and continues into the editor when it is done. This takes from half a minute to two minutes, depending on
+the computer. For a game version the editor has not seen before, it also checks the files against Steam's own
+record of the installed version and runs its own checks on them, which takes about two minutes. If the game folder
+is wrong, the files are modified, or the checks fail, the page says what is wrong and what to do. Modified files
+usually mean a custom level is still installed: let Steam verify the game files (right-click the game, Properties,
+Installed Files, Verify integrity) and press Retry.
 
 ## Making a level in five steps
 
@@ -93,7 +107,8 @@ integrity) and press Retry.
 2. **Edit.** Use the tools on the left: landscape generator, sculpt brush, roads, the object palettes and the scrap
    pourer. The Validation panel and the status bar tell you what still needs attention. Every loose scrap piece has
    to be placed somewhere before the level can be built.
-3. **Build.** Click Build. The editor saves the level, builds it (about a minute) and shows a report with its checks.
+3. **Build.** Click Build. The editor saves the level, builds it (from under half a minute on a fast computer to about
+   two minutes on a slow one) and shows a report with its checks.
 4. **Install.** Close the game, then click Install to game.
 5. **Start a NEW game.** Saves made on another map do not match the new one. Back up your saves first if you want
    to keep them.
@@ -108,6 +123,19 @@ the file, then Build and Install.
 
 Click Install (top right), then Restore original. The editor checks its backup and puts the original files back.
 Letting Steam verify the game files does the same. Start a new game afterwards.
+
+## On a Mac
+
+- The backup of the original files is kept in the editor's folder, never inside the game's app.
+- The first time you install a level, macOS may ask whether Terminal may change other apps (App Management), when
+  you started the editor from the Terminal app. Allow it: that is what lets the editor install and restore. Our Mac
+  test ran the editor from a remote shell, so this prompt has not been seen in testing.
+- While a custom level is installed, macOS's signature check of the game's app reports changed files. The game still
+  starts. Restore original makes the check valid again.
+- Restored files may lose a tag that macOS adds to the game's files. This is harmless, and letting Steam verify the
+  game files puts everything back exactly.
+- A level built on a Mac is not byte for byte the same as the same level built on Linux or Windows: the poured scrap
+  can land slightly differently. Both pass the same checks.
 
 ## When the game updates
 
@@ -181,7 +209,7 @@ Open an issue on this project's GitHub page. Please include:
 - what you did and what happened, with a screenshot if it helps;
 - the technical detail the editor shows in its message window, if there is one, and the last lines of the
   editor's terminal;
-- your system (Windows or Linux) and the game version, shown in the Install window;
+- your system (Windows, Linux or macOS) and the game version, shown in the Install window;
 - if it is about a level, its world file (Export world).
 
 ## Licence

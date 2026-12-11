@@ -12,18 +12,17 @@ Reads the base data, the pristine backup and the game's code (read only). Run: p
 import hashlib
 import json
 import os
-import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require, config_file  # noqa: E402
+import needs  # noqa: E402
 require("test_build_atomic", base=True, pristine=True)
 
 EDITOR = Path(__file__).resolve().parents[1]
 REPO = EDITOR.parent
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-atomic-test-"))
+ROOT = needs.temp_root("scrapedit-atomic-test-")
 REAL = config_file()
 real = json.loads(REAL.read_text(encoding="utf-8-sig")) if REAL.exists() else {}
 
@@ -39,7 +38,7 @@ game_dir = str(paths.game_data_dir())      # the real config's game folder, read
 CFG = ROOT / "config.json"
 CFG.write_text(json.dumps({
     "game_data_dir": game_dir, "pristine_dir": absol(real.get("pristine_dir", "../backup")), "levels_dir": str(ROOT / "levels"),
-    "base_cache_dir": absol(real.get("base_cache_dir", "data/base")), "tools_dir": str(REPO / "tools"),
+    "base_cache_dir": absol(real.get("base_cache_dir", paths.DEFAULTS["base_cache_dir"])), "tools_dir": str(REPO / "tools"),
     "builds_file": absol(real.get("builds_file", "data/builds.json")),    # game versions recorded on this computer (read)
     "build_dirs_extra": [], "install_log": str(ROOT / "install_log.json"),
 }), encoding="utf-8")
@@ -194,6 +193,5 @@ info = server.build_info(name)
 check("a build still running (or killed) is not installable or up to date", not info["installable"] and not info["up_to_date"], info)
 
 check("the installer was never called", not installs, installs)
-shutil.rmtree(ROOT, ignore_errors=True)
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

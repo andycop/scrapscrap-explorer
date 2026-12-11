@@ -11,11 +11,11 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require, config_file  # noqa: E402
+import needs  # noqa: E402
 require("test_migrate", base=True)
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -29,7 +29,7 @@ if not old_base or not (old_base / "meta.json").exists() or now == "27212244":
     print("SKIP  test_migrate: needs the base data of build 27212244 and a configured game version other than it")
     sys.exit(0)
 
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-migrate-test-"))
+ROOT = needs.temp_root("scrapedit-migrate-test-")
 failures, passed = [], 0
 
 
@@ -131,6 +131,5 @@ r = BL.build(ROOT / "levels" / "cut", ROOT / "out-cut", log=lambda *a: None, ima
 check("a level with cut-short files fails with a plain message, no crash", not r["ok"] and not r.get("crashed")
       and r["fails"] and r["fails"][0].startswith("the level's files cannot be read"), r["fails"][:1] or r.get("error"))
 
-shutil.rmtree(ROOT, ignore_errors=True)
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

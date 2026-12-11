@@ -103,7 +103,7 @@ def read_sums(folder):
 def game_running():
     """True when the game is running (psutil process scan; on Linux the name may be cut to 15 characters)."""
     import psutil
-    names = [n.lower() for n in paths.config().get("game_process_names", [])]
+    names = [n.lower() for n in paths.config().get("game_process_names", []) + paths.DEFAULTS["game_process_names"]]
     short = [n[:15] for n in names]
     for proc in psutil.process_iter(["name", "exe"]):
         try:
@@ -207,6 +207,15 @@ def copy_to_temp(src, dst, progress=None, abort_check=None):
     return h.hexdigest()
 
 
+def keep_mode(old, new):
+    """Give the staged file the permission bits of the game file it replaces (Steam's files are 0755 on Linux and
+    macOS; a new file would get 0644). On Windows only the read-only flag is copied."""
+    try:
+        shutil.copymode(old, new)
+    except FileNotFoundError:
+        pass
+
+
 def _replace_files(src_dir, expected, label, progress, phase, abort_check):
     """Stage both files next to the game files, check them, then rename them over the game files and verify."""
     gdir = paths.game_data_dir()
@@ -222,6 +231,7 @@ def _replace_files(src_dir, expected, label, progress, phase, abort_check):
             got = copy_to_temp(Path(src_dir) / f, gdir / f, progress, abort_check)
             if got != expected[f]:
                 raise InstallError(f"{f} from {label} changed while it was copied (hash mismatch). The game files were not changed.")
+            keep_mode(gdir / f, gdir / (f + TMP_SUFFIX))
         if game_running():
             raise InstallError("The game was started during the copy. Close it and try again; the game files were not changed.")
         phase("Replacing the game files")

@@ -9,9 +9,7 @@ Run: python -I editor/tests/test_worldfile.py
 import io
 import json
 import os
-import shutil
 import sys
-import tempfile
 import warnings
 import zipfile
 from pathlib import Path
@@ -22,6 +20,7 @@ warnings.filterwarnings("ignore", "Duplicate name")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
+import needs  # noqa: E402
 require("test_worldfile", base=True, examples=())
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -29,7 +28,7 @@ REPO = EDITOR.parent
 if not (REPO / "levels" / "examples" / "demo.scrapworld").exists():
     print("SKIP  test_worldfile: needs levels/examples/demo.scrapworld.")
     sys.exit(0)
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-world-test-"))
+ROOT = needs.temp_root("scrapedit-world-test-")
 LEVELS = ROOT / "levels"
 LEVELS.mkdir()
 from needs import config_file  # noqa: E402
@@ -43,7 +42,7 @@ CFG.write_text(json.dumps({
     "game_data_dir": str(ROOT / "no-game"),               # never used here
     "pristine_dir": absol(real.get("pristine_dir", "../backup")),   # read: SHA256SUMS only
     "levels_dir": str(LEVELS),
-    "base_cache_dir": absol(real.get("base_cache_dir", "data/base")),
+    "base_cache_dir": absol(real.get("base_cache_dir", "data/base-{build}")),   # the editor's default (paths.DEFAULTS)
     "tools_dir": absol(real.get("tools_dir", "../tools")),
     "builds_file": absol(real.get("builds_file", "data/builds.json")),   # game versions recorded on this computer (read)
     "build_dirs_extra": [], "install_log": str(ROOT / "install_log.json"),
@@ -277,5 +276,4 @@ seg = main_js[main_js.index("async function importWorld"): main_js.index("// dro
 check("import dialog never uses innerHTML or html attributes", "innerHTML" not in seg and "html:" not in seg)
 
 print(f"\n{passed} passed, {len(failures)} failed")
-shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if failures else 0)

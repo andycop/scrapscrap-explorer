@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Load game files with full field names for the game's own script classes (generated from its IL2CPP code).
 
-The folders are passed in and the game binary is found by name, so it works for the Windows build (GameAssembly.dll)
-as well as the Linux one (GameAssembly.so).
+The folders are passed in and the game binary is found beside the data folder (paths.game_binary), so it works for the
+Windows build (GameAssembly.dll), the Linux one (GameAssembly.so) and the macOS one (GameAssembly.dylib in the app bundle,
+a universal binary of which paths.game_code reads one processor's copy).
 """
 import struct
 from pathlib import Path
@@ -19,14 +20,14 @@ def environment(data_dir, pristine_dir, files=("sharedassets2.assets", "globalga
     for f in files:
         d = pristine_dir if f in PRISTINE else data_dir
         env.load_file((d / f).as_posix())
-    root = data_dir.parent
-    binary = next((root / n for n in ("GameAssembly.dll", "GameAssembly.so") if (root / n).exists()), None)
+    import paths
+    binary = paths.game_binary(data_dir)
     if binary is None:
-        raise FileNotFoundError(f"no GameAssembly.dll or GameAssembly.so in {root}")
+        raise FileNotFoundError(f"the game's code (GameAssembly) was not found beside {data_dir}")
     metadata = data_dir / "il2cpp_data" / "Metadata" / "global-metadata.dat"
     version = next((f.unity_version for f in env.files.values() if getattr(f, "unity_version", None)), "6000.0.58f2")
     gen = TypeTreeGenerator(version)
-    gen.load_il2cpp(binary.read_bytes(), metadata.read_bytes())
+    gen.load_il2cpp(paths.game_code(binary), metadata.read_bytes())
     raw_get = gen.get_nodes
     gen.get_nodes = lambda assembly, fullname: raw_get(assembly.removesuffix(".dll"), fullname)
     env.typetree_generator = gen
@@ -59,7 +60,8 @@ def steam_build_of(data_dir):
     """Steam's build id of the game install holding data_dir (from steamapps/appmanifest_*.acf), or None."""
     import re
     try:
-        game_dir = Path(data_dir).resolve().parent
+        import paths
+        game_dir = paths.install_dir(Path(data_dir).resolve())
         for acf in sorted(game_dir.parent.parent.glob("appmanifest_*.acf")):
             t = acf.read_text(encoding="utf-8", errors="replace")
             m, b = re.search(r'"installdir"\s+"([^"]*)"', t), re.search(r'"buildid"\s+"(\d+)"', t)

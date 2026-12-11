@@ -214,7 +214,7 @@ def run(export, set_up=False, busy=None):
             build, why = gamesetup.adoptable(paths.game_data_dir())
             if not build:
                 return _problem(*_not_adoptable(why))
-            phase(f"Setting up for Steam build {build}, a game version the editor does not know yet")
+            phase(f"Setting up the editor for Steam build {build} of the game")
             return _set_up(export, busy)
         if p and p[0] == "update":
             if not set_up:
@@ -241,13 +241,15 @@ def set_game_dir(text):
     p = Path(str(text).strip().strip('"')).expanduser()
     if not str(text).strip():
         return "Enter a folder."
-    if p.is_dir() and p.name.lower() != "scrapscrap_data" and (p / "scrapscrap_Data").is_dir():
-        p = p / "scrapscrap_Data"                 # the game folder itself was given
+    if p.is_dir() and not (p / "level2").exists():  # the game folder itself was given, or on macOS the app
+        p = next((p / s for s in ("scrapscrap_Data", "scrapscrap.app/Contents/Resources/Data", "Contents/Resources/Data")
+                  if (p / s / "level2").is_file()), p)
     if not p.is_dir():
         return f"{p} is not a folder."
     missing = [f for f in installer.FILES if not (p / f).exists()]
     if missing:
-        return f"{p} does not contain {' and '.join(missing)}. Choose the game's scrapscrap_Data folder."
+        return (f"{p} does not contain {' and '.join(missing)}. Choose the game's scrapscrap_Data folder (on macOS: "
+                "the game's folder or scrapscrap.app).")
     f = paths.CONFIG_FILE
     cfg = paths.read_config_file(f) if f.exists() else {}
     cfg["game_data_dir"] = str(p.resolve())

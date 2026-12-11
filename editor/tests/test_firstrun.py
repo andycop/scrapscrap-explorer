@@ -12,10 +12,12 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-firstrun-test-"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import needs  # noqa: E402
+
+ROOT = needs.temp_root("scrapedit-firstrun-test-")
 GAME, BACKUP, BASE = ROOT / "game" / "scrapscrap_Data", ROOT / "backup", ROOT / "base"
 FILES = ("level2", "sharedassets2.assets")
 
@@ -75,7 +77,7 @@ def reset(**cfg):
     """Fresh state: config written, no base data, firstrun idle."""
     CFG.write_text(json.dumps(dict(BASECFG, **cfg)))
     paths._cfg = None
-    shutil.rmtree(BASE, ignore_errors=True)
+    needs.remove(BASE)
     firstrun.STATE.update(state="idle", kind=None, title="", message="", phase="", done=0, total=0)
     exports.clear()
 
@@ -156,14 +158,14 @@ check(st["state"] == "problem" and st["kind"] == "backup" and tree(BACKUP) == be
 
 # 7. no config.json at all and no game in the Steam installs searched: a generic config is written, the page asks.
 # The Steam installs are injected (paths.steam_roots), so the real registry, Program Files and home are never used.
-shutil.rmtree(BACKUP, ignore_errors=True)
+needs.remove(BACKUP)
 real_roots = paths.steam_roots
 STEAM = ROOT / "Steam root"                     # a space, like "Program Files (x86)\Steam"
 paths.steam_roots = lambda: [ROOT / "no-steam-here", STEAM]
 CFG.unlink()
 paths._cfg = None
 paths._found.clear()
-firstrun.STATE.update(state="idle"); shutil.rmtree(BASE, ignore_errors=True); exports.clear()
+firstrun.STATE.update(state="idle"); needs.remove(BASE); exports.clear()
 st = firstrun.run(server.export)
 written = json.loads(CFG.read_text()) if CFG.exists() else {}
 check(written.get("game_data_dir") == "" and "SteamLibrary" not in CFG.read_text(), "no config: generic config.json written", written.get("game_data_dir"))
@@ -208,6 +210,11 @@ if sys.platform == "win32":
     os.environ["ProgramFiles(x86)"] = str(ROOT / "PF86")
     roots = [str(r) for r in paths.steam_roots()]
     chk("Windows: Program Files (x86)\\Steam searched", str(ROOT / "PF86" / "Steam") in roots, roots)
+elif sys.platform == "darwin":
+    os.environ["HOME"] = str(ROOT / "home")
+    roots = [str(r) for r in paths.steam_roots()]
+    chk("macOS: ~/Library/Application Support/Steam searched",
+        str(ROOT / "home" / "Library" / "Application Support" / "Steam") in roots, roots)
 else:
     os.environ["HOME"] = str(ROOT / "home")
     roots = [str(r) for r in paths.steam_roots()]
@@ -267,7 +274,7 @@ NEWB, DEPOT, MAN = "99999999", "2289801", "5550001"
 
 def fake_library(seed, build=NEWB, manifest=True):
     """A Steam library with the game at Steam build `build`; its depot manifest lists the files as they are now."""
-    shutil.rmtree(ROOT / "Steam Library", ignore_errors=True)
+    needs.remove(ROOT / "Steam Library")
     h = write_set(SGAME, seed)
     (SGAME / "globalgamemanagers.assets").write_bytes(blob(f"{seed}-ggm", 1 << 16))
     (SGAME.parent / "GameAssembly.so").write_bytes(b"stand-in for the game's code")
@@ -296,7 +303,7 @@ RECORD, RESULT = CFG.parent / "data" / "builds.json", CFG.parent / "data" / "fir
 def fresh_unknown(**cfg):
     """Settings for the fake library, no backup (BACKUP is the configured folder), no per-version folders yet."""
     for d in (BACKUP, NEWBACKUP, NEWBASE):
-        shutil.rmtree(d, ignore_errors=True)
+        needs.remove(d)
     RECORD.unlink(missing_ok=True)
     paths.KNOWN_BUILDS.pop(f"linux-{NEWB}", None)
     reset(game_data_dir=str(SGAME), **cfg)
@@ -402,9 +409,78 @@ for _ in range(200):
     import time; time.sleep(0.05)
 chk("updated game, files not Steam's own: set_up anyway stops before writing",
     firstrun.STATE["state"] == "problem" and not NEWBACKUP.exists(), firstrun.STATE)
-selfcheck.run = real_selfcheck
 paths.KNOWN_BUILDS.pop(f"linux-{OLDB}", None)
 paths.KNOWN_BUILDS.pop(f"linux-{NEWB}", None)
+
+# 18. macOS: the game is an app bundle (data in scrapscrap.app/Contents/Resources/Data, code a universal binary in
+# Contents/Frameworks); found in a Steam library, checked against Steam's record by the bundle's paths, set up
+import struct  # noqa: E402
+MLIB = ROOT / "Mac Steam" / "steamapps"
+MAPP = MLIB / "common" / "SCRAPSCRAP" / "scrapscrap.app"
+MDATA = MAPP / "Contents" / "Resources" / "Data"
+MACB = "88888888"
+
+
+def fat(slices):
+    """A universal Mach-O: fat header, then each (cpu type, bytes) slice at a 4096 aligned offset."""
+    head, body, off = struct.pack(">II", 0xCAFEBABE, len(slices)), b"", 4096
+    for cpu, data in slices:
+        head += struct.pack(">iiIII", cpu, 0, off + len(body), len(data), 12)
+        body += data + b"\0" * (-len(data) % 4096)
+    return head + b"\0" * (4096 - len(head)) + body
+
+
+def mac_library(seed):
+    needs.remove(ROOT / "Mac Steam")
+    write_set(MDATA, seed)
+    (MDATA / "globalgamemanagers.assets").write_bytes(blob(f"{seed}-ggm", 1 << 16))
+    (MAPP / "Contents" / "Frameworks").mkdir(parents=True)
+    (MAPP / "Contents" / "Frameworks" / "GameAssembly.dylib").write_bytes(fat([(0x01000007, b"x86_64 code"), (0x0100000C, b"arm64 code")]))
+    (MLIB / "appmanifest_5279840.acf").write_text(
+        '"AppState"\n{\n\t"appid"\t\t"5279840"\n\t"installdir"\t\t"SCRAPSCRAP"\n\t"buildid"\t\t"' + MACB + '"\n'
+        '\t"InstalledDepots"\n\t{\n\t\t"5279843"\n\t\t{\n\t\t\t"manifest"\t\t"777"\n\t\t}\n\t}\n}\n', encoding="utf-8")
+    body = b"".join(pb(1, 2, pb(1, 2, f"scrapscrap.app/Contents/Resources/Data/{n}".encode()) + pb(2, 0, (MDATA / n).stat().st_size)
+                           + pb(5, 2, hashlib.sha1((MDATA / n).read_bytes()).digest()))
+                    for n in ("level2", "sharedassets2.assets", "globalgamemanagers.assets"))
+    (MLIB.parent / "depotcache").mkdir(parents=True, exist_ok=True)          # macOS: Steam/depotcache
+    (MLIB.parent / "depotcache" / "5279843_777.manifest").write_bytes((0x71F617D0).to_bytes(4, "little")
+                                                                      + len(body).to_bytes(4, "little") + body)
+
+
+mac_library("steam-mac")
+chk("mac: the app bundle's data folder is found in the Steam library", paths.find_game_data_dir([ROOT / "Mac Steam"]) == MDATA.resolve(),
+    paths.find_game_data_dir([ROOT / "Mac Steam"]))
+chk("mac: platform, install folder and code found from the data folder",
+    paths.game_platform(MDATA) == "mac" and paths.install_dir(MDATA) == MAPP.parent
+    and paths.game_binary(MDATA) == MAPP / "Contents" / "Frameworks" / "GameAssembly.dylib",
+    (paths.game_platform(MDATA), paths.install_dir(MDATA), paths.game_binary(MDATA)))
+import platform as _pf  # noqa: E402
+want = b"arm64 code" if _pf.machine().lower() in ("arm64", "aarch64") else b"x86_64 code"
+chk("mac: one processor's copy is cut out of the universal binary", paths.game_code(paths.game_binary(MDATA)) == want,
+    paths.game_code(paths.game_binary(MDATA))[:20])
+plain = ROOT / "plain.so"
+plain.write_bytes(b"\x7fELF not universal")
+chk("mac: other binaries are read unchanged", paths.game_code(plain) == b"\x7fELF not universal")
+import gamefiles  # noqa: E402
+chk("mac: Steam's build number and record are found for the bundle",
+    gamefiles.steam_build_of(MDATA) == MACB and gamesetup.steam_verified(MDATA) == (True, None), gamesetup.steam_verified(MDATA))
+for given in (MAPP.parent, MAPP):
+    reset(game_data_dir="")
+    err = firstrun.set_game_dir(str(given))
+    chk(f"mac: choosing {given.name} on the page finds the data folder",
+        err is None and json.loads(CFG.read_text())["game_data_dir"] == str(MDATA.resolve()), err)
+MACBACKUP = ROOT / f"backup-{MACB}"
+needs.remove(MACBACKUP)
+fresh_unknown()
+reset(game_data_dir=str(MDATA))
+st = firstrun.run(server.export)
+rec = json.loads(RECORD.read_text()) if RECORD.exists() else {}
+chk("mac: a game version the editor does not know is set up on first start", st["state"] == "ok" and f"mac-{MACB}" in rec, (st, rec))
+chk("mac: the backup is made outside the app bundle", (MACBACKUP / "SHA256SUMS").is_file()
+    and not any(p.name.startswith("backup") for p in MAPP.rglob("*")), sorted(p.name for p in ROOT.iterdir()))
+chk("mac: the game's process name is known", "scrapscrap" in [n.lower() for n in paths.DEFAULTS["game_process_names"]])
+paths.KNOWN_BUILDS.pop(f"mac-{MACB}", None)
+selfcheck.run = real_selfcheck
 
 # 17. the server's start-up lines: no development server warning, request logging kept
 import logging  # noqa: E402
@@ -417,10 +493,14 @@ wl.setLevel(logging.INFO)
 server.quiet_server_banner()
 wl.info("\x1b[31mWARNING: This is a development server. Do not use it in a production deployment.\x1b[0m\n * Running on http://127.0.0.1:8765")
 wl.info("\x1b[33mPress CTRL+C to quit\x1b[0m")
-wl.info('127.0.0.1 - - "GET /api/setup HTTP/1.1" 200 -')
+wl.info('127.0.0.1 - - [11/Dec/2026 09:00:00] "GET /api/setup HTTP/1.1" 200 -')
+wl.info('127.0.0.1 - - [11/Dec/2026 09:00:01] "GET /api/install/job HTTP/1.1" 200 -')
+wl.info('127.0.0.1 - - [11/Dec/2026 09:00:02] "POST /api/setup HTTP/1.1" 200 -')
+wl.info('127.0.0.1 - - [11/Dec/2026 09:00:03] "GET /api/setup HTTP/1.1" 500 -')
+wl.info('127.0.0.1 - - [11/Dec/2026 09:00:04] "GET /api/levels HTTP/1.1" 200 -')
 wl.removeHandler(h)
-chk("server start: Flask's warning and banner dropped, requests still logged", len(seen) == 1 and "GET /api/setup" in seen[0], seen)
+chk("server start: Flask's warning and banner dropped, answered progress polls dropped, other requests logged",
+    len(seen) == 3 and "POST /api/setup" in seen[0] and '/api/setup HTTP/1.1" 500' in seen[1] and "GET /api/levels" in seen[2], seen)
 
-shutil.rmtree(ROOT, ignore_errors=True)
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

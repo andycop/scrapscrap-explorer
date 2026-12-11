@@ -32,6 +32,14 @@ class Game:
         for pid, (o, t) in self.transforms.items():
             self._paths.setdefault(self.path_of(t), []).append(pid)
 
+    def close(self):
+        """Let go of the game files. UnityPy keeps a file open while anything read from it lives; on Windows an open
+        file cannot be replaced or removed. Objects read from this Game must not be used afterwards."""
+        import gc
+        self.env = self.files = self.scene = None
+        self.transforms, self._paths = {}, {}
+        gc.collect()
+
     # ---- hierarchy
     def path_of(self, t):
         names = []

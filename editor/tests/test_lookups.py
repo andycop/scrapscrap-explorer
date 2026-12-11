@@ -10,11 +10,11 @@ import collections
 import json
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
+import needs  # noqa: E402
 require("test_lookups", base=True, pristine=True)
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ import compose as C  # noqa: E402
 import build_level as BL  # noqa: E402
 from ss import Game  # noqa: E402
 
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-lookups-test-"))
+ROOT = needs.temp_root("scrapedit-lookups-test-")
 failures, passed = [], 0
 
 
@@ -105,6 +105,5 @@ finally:
 check("refused with a plain message, no crash", not r["ok"] and not r.get("crashed") and any("base data does not match" in f for f in r["fails"]), r["fails"][:2])
 check("no game files written", not (lv / "build" / "level2").exists())
 
-shutil.rmtree(ROOT, ignore_errors=True)
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

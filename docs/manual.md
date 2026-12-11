@@ -555,7 +555,8 @@ notes: they describe the shipped map as it is.
 ## Build
 
 Click **Build**. The editor saves the level and builds the two game data files for it into the level's `build`
-folder. A build takes about half a minute to a minute and needs about 0.9 GB of disk space per
+folder. A build takes from under half a minute on a fast computer to about two minutes on a slow one, and needs
+about 0.9 GB of disk space per
 level. Only one build runs at a time; you can keep editing meanwhile.
 
 **Before building**, if Validation has errors, Build first lists them: for example "2 problems will make this build
@@ -610,7 +611,7 @@ from another browser tab) is refused while the first runs.
 ![Install window](img/install.png)
 
 Click **Install** (or the game readout next to it). The window shows the game folder and which version of the game
-it holds (Windows or Linux), what is installed now,
+it holds (Windows, Linux or macOS), what is installed now,
 whether the game is running, the state of this level's build ("up to date" or "older than the level", and its
 checks, or that the last build did not finish) and the backup of the original files, with the game version it holds
 (for example "Linux build" or "Windows build").
@@ -638,7 +639,8 @@ found". It is refreshed every 30 seconds and whenever you return to the browser 
 the originals.
 
 **Game updates.** A game update, or Steam verifying the files, puts the original files back and removes an installed
-level. The editor supports Steam build 27212244 and Steam build 27292262, on Linux and Windows. For another version
+level. The editor supports Steam build 27212244 and Steam build 27292262 on Linux and Windows, and Steam build
+27292262 on macOS (tested on Apple silicon). For another version
 it can set itself up, when the game's files are Steam's own for that version and its checks on them pass.
 After an update, builds made before it cannot be installed (build the level again), and the editor does not restore
 an old backup over the new version. See the red banner entry in
@@ -705,8 +707,10 @@ the cliff stays.
   way. Validation warns where a hill reaches the load.
 - **The base stays put.** The base and its plateau cannot be moved or reshaped.
 - **Only the central 600 x 600 m are edited.**
-- **Windows and Linux.** The editor supports Steam builds 27212244 and 27292262 of the game on Linux and Windows.
-  Build a level on the machine you install it on (shared world files work across both).
+- **Linux, Windows and macOS.** The editor supports Steam builds 27212244 and 27292262 of the game on Linux and
+  Windows, and 27292262 on macOS (tested on Apple silicon; Intel Macs untested). Build a level on the machine you
+  install it on (shared world files work across all three). Builds of the same level on different machines can differ
+  slightly in where the poured scrap lands.
 - Levels cannot be renamed or deleted from within the editor.
 
 ## Troubleshooting
@@ -761,18 +765,18 @@ and try again.
 with an internal fault"). Your level is not the cause, and nothing was installed. Try again; if it keeps happening,
 report it with the details shown in the build window.
 
-**The editor shows a "first start" page instead of the map.** The editor could not prepare itself, or is setting
-itself up for a new game version. The page says what is wrong or shows the progress, and the terminal shows the same.
+**The editor shows a "first start" page instead of the map.** The editor is preparing itself, or could not. The
+page shows the progress or says what is wrong, and the terminal shows the same.
 
 ![The first start page](img/first-start.png)
 
-- *The game folder was not found.* Enter the path of the game's `scrapscrap_Data` folder on the page and click
-  Save path and retry. (Steam shows the folder: right-click the game, Manage, Browse local files.)
+- *The game folder was not found.* Enter the path of the game's folder on the page (the `SCRAPSCRAP` folder, its
+  `scrapscrap_Data` folder, or on a Mac `scrapscrap.app`) and click Save path and retry. (Steam shows the folder:
+  right-click the game, Manage, Browse local files.)
 - *A game version new to the editor.* When the game is a version the editor has not seen before and its files are
   Steam's own for that version, the first start sets the editor up by itself: it backs up the two game files, runs
-  its checks on them and reads the map. The terminal shows each step; this takes about two minutes, and the editor
-  page opens only when it has finished, so open the address once the terminal shows the `level editor on` line.
-  Nothing in the game folder is changed.
+  its checks on them and reads the map. Open the address at once: the page shows each step and continues into the
+  editor when it is done, after about two minutes. Nothing in the game folder is changed.
 - *SCRAPSCRAP was updated to Steam build ...* The editor was set up for an older version of the game. Close the game
   and click **Set up for the new game version**: the page shows the progress while the editor keeps the old backup,
   backs up and checks the new files, and it opens the map when it is done. Your levels are not changed.

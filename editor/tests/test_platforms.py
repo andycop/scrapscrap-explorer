@@ -10,12 +10,12 @@ import io
 import json
 import shutil
 import sys
-import tempfile
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require, config_file  # noqa: E402
+import needs  # noqa: E402
 require("test_platforms", base=True, pristine=True, examples=("demo.scrapworld",))
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -28,7 +28,7 @@ import compose  # noqa: E402
 import worldfile as W  # noqa: E402
 import build_level as BL  # noqa: E402
 
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-platform-test-"))
+ROOT = needs.temp_root("scrapedit-platform-test-")
 failures, passed = [], 0
 
 
@@ -60,12 +60,26 @@ check("identical unknown hashes are the same game", paths.same_game(other, dict(
 check("unknown build is not the same game as a known one", not paths.same_game(other, lin) and not paths.same_game(lin, other))
 check("no hashes is not the same game", not paths.same_game({}, lin))
 
+def fake_game(name, platform):
+    """An empty game folder in the platform's own layout (macOS: an app bundle). Returns its data folder."""
+    if platform == "mac":
+        d = ROOT / name / "scrapscrap.app" / "Contents" / "Resources" / "Data"
+        code = d.parents[1] / "Frameworks" / paths.PLATFORM_BINARY["mac"]
+    else:
+        d = ROOT / name / "scrapscrap_Data"
+        code = d.parent / paths.PLATFORM_BINARY[platform]
+    d.mkdir(parents=True, exist_ok=True)
+    code.parent.mkdir(parents=True, exist_ok=True)
+    code.write_bytes(b"")
+    return d
+
+
 print("game folder platform")
-for key, binary in (("windows", "GameAssembly.dll"), ("linux", "GameAssembly.so")):
-    g = ROOT / f"game-{key}" / "scrapscrap_Data"
-    g.mkdir(parents=True)
-    (g.parent / binary).write_bytes(b"")
-    check(f"{binary} means {key}", paths.game_platform(g) == key)
+for key in ("windows", "linux", "mac"):
+    g = fake_game(f"game-{key}", key)
+    check(f"{paths.PLATFORM_BINARY[key]} means {key}", paths.game_platform(g) == key)
+check("macOS: the data folder is inside the app, the install folder holds the app",
+      paths.install_dir(ROOT / "game-mac" / "scrapscrap.app" / "Contents" / "Resources" / "Data") == ROOT / "game-mac")
 check("no game binary: platform unknown", paths.game_platform(ROOT / "nowhere" / "scrapscrap_Data") is None)
 
 print("pristine folder platform")
@@ -91,9 +105,7 @@ real_ggm = paths.game_data_dir() / "globalgamemanagers.assets"
 now_h = hashlib.sha256(real_ggm.read_bytes()).hexdigest()
 now_key = next((k for k, b in paths.KNOWN_BUILDS.items() if b["sha256"]["globalgamemanagers.assets"] == now_h), None)
 check("the installed game is a known version", now_key is not None, now_h[:12])
-gv = ROOT / "game-version" / "scrapscrap_Data"
-gv.mkdir(parents=True)
-(gv.parent / paths.KNOWN_BUILDS[now_key or "linux"]["binary"]).write_bytes(b"")
+gv = fake_game("game-version", paths.KNOWN_BUILDS[now_key or "linux"]["platform"])
 _sh.copyfile(real_ggm, gv / "globalgamemanagers.assets")
 for k, b in paths.KNOWN_BUILDS.items():
     if b["platform"] != paths.game_platform(gv):
@@ -201,9 +213,7 @@ except Exception as e:  # noqa: BLE001
     check("a damaged cache is made again", False, f"{type(e).__name__}: {e}")
 
 print("installer: a build made for another game version")
-fg = ROOT / "fakegame" / "scrapscrap_Data"
-fg.mkdir(parents=True)
-(fg.parent / paths.PLATFORM_BINARY[paths.game_platform(paths.game_data_dir())]).write_bytes(b"")
+fg = fake_game("fakegame", paths.game_platform(paths.game_data_dir()))
 shutil.copyfile(paths.game_data_dir() / "globalgamemanagers.assets", fg / "globalgamemanagers.assets")
 fb = ROOT / "fakebuild"
 fb.mkdir()
@@ -232,6 +242,5 @@ finally:
     installer._replace_files = saved_replace
 check("nothing written to the fake game folder", sorted(x.name for x in fg.iterdir()) == ["globalgamemanagers.assets"])
 
-shutil.rmtree(ROOT, ignore_errors=True)
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

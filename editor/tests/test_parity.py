@@ -9,15 +9,14 @@ folder. Never touches the game install. Takes about a minute per foundation mode
 Run: python -I editor/tests/test_parity.py [--quick]      (--quick: the default foundation mode only)
 """
 import json
-import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
+import needs  # noqa: E402
 require("test_parity", base=True, pristine=True, examples=("demo.scrapworld",))
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -31,7 +30,7 @@ import paths  # noqa: E402
 from foundations import bilinear  # noqa: E402
 from ss import Game  # noqa: E402
 
-ROOT = Path(tempfile.mkdtemp(prefix="scrapedit-parity-test-"))
+ROOT = needs.temp_root("scrapedit-parity-test-")
 MODES = ["original"] if "--quick" in sys.argv else ["original", "surface", "conform"]
 failures, passed = [], 0
 
@@ -66,6 +65,19 @@ doc["objects"][PARKED] = {"x": B0["x"] + B0["plateau_outer"] + float(np.hypot(o[
 XC, ZC = np.meshgrid(base.xc, base.zc)
 INNER = np.hypot(XC - B0["x"], ZC - B0["z"]) < B0["plateau_inner"]
 
+def written_heights(out, X, Z):
+    """The heights in the built files at X, Z. The game file readers are closed before it returns (Windows cannot
+    remove a folder with an open file)."""
+    g = Game(str(paths.game_data_dir()), str(out))
+    try:
+        core = g.core()
+        Hw = core.world_heights().astype(np.float64)
+        return bilinear(Hw, float(core.origin[0]), float(core.origin[2]), float(core.scale[0]), X, Z)
+    finally:
+        core = None
+        g.close()
+
+
 client = server.app.test_client()
 for mode in MODES:
     print(f"foundation {mode}")
@@ -90,11 +102,8 @@ for mode in MODES:
     E_lib = C.compose_heightmap(d, sculpt=sculpt, base=base)
     check("/api/compose serves the same terrain", resp.status_code == 200 and np.array_equal(E_api, E_lib))
     # negative control: the editor's terrain without foundations (as before) does not match the build
-    g = Game(str(paths.game_data_dir()), str(ROOT / f"out-{mode}"))
-    core = g.core()
-    Hw = core.world_heights().astype(np.float64)
     X, Z = np.meshgrid(base.xc, base.zc)
-    Hs = bilinear(Hw, float(core.origin[0]), float(core.origin[2]), float(core.scale[0]), X, Z)
+    Hs = written_heights(ROOT / f"out-{mode}", X, Z)
     check("written file read back agrees too", np.abs(Hs - E_lib).max() <= 0.05, f"(max {np.abs(Hs - E_lib).max():.4f} m)")
     d2 = json.loads(json.dumps(d)); d2["objects"].pop(PARKED)        # the same level without that one move
     dev = float(np.abs(E_lib - C.compose_heightmap(d2, sculpt=sculpt, base=base))[INNER].max())
@@ -103,5 +112,4 @@ for mode in MODES:
     check("control: terrain without foundations would differ (the old editor)", np.abs(Hs - E_old).max() > 1.0, f"(max {np.abs(Hs - E_old).max():.1f} m)")
 
 print(f"\n{passed} passed, {len(failures)} failed")
-shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if failures else 0)

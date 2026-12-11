@@ -50,7 +50,7 @@
     <div id="pcheck" class="kv hidden"><span>What stopped it</span><span id="pcheckname"></span><span>What to do</span><span id="ptodo"></span></div>
     <details id="plogbox" class="hidden"><summary>What the setup did</summary><ol id="plog" class="steps"></ol></details>
     <div id="pathbox">
-      <p>The game's data folder is called <code>scrapscrap_Data</code> and sits inside the game's install folder, for example <code>.../steamapps/common/SCRAPSCRAP/scrapscrap_Data</code>. In Steam: right-click the game, Manage, Browse local files.</p>
+      <p id="folderhint">Enter the game's install folder, <code>SCRAPSCRAP</code> in Steam's <code>steamapps/common</code> folder, or the <code>scrapscrap_Data</code> folder inside it. In Steam: right-click the game, Manage, Browse local files.</p>
       <div class="path"><input id="gamedir" type="text" spellcheck="false" placeholder="path to scrapscrap_Data"><button class="btn primary" id="save">Save path and retry</button></div>
     </div>
     <div class="row"><button class="btn" id="retry">Retry</button></div>
@@ -65,6 +65,16 @@
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
+// The editor runs on this computer, so the browser's system is the game's system: show that system's game folder.
+const SYS = (() => { const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
+  return /mac/.test(p) ? "mac" : /win/.test(p) ? "win" : "linux"; })();
+const FOLDER_HINT = {
+  win: "Enter the game's install folder, usually <code>C:\\Program Files (x86)\\Steam\\steamapps\\common\\SCRAPSCRAP</code>, or the <code>scrapscrap_Data</code> folder inside it.",
+  linux: "Enter the game's install folder, usually <code>~/.local/share/Steam/steamapps/common/SCRAPSCRAP</code>, or the <code>scrapscrap_Data</code> folder inside it.",
+  mac: "Enter the game's install folder, usually <code>~/Library/Application Support/Steam/steamapps/common/SCRAPSCRAP</code>, or the <code>scrapscrap.app</code> inside it.",
+};
+$("folderhint").innerHTML = `${FOLDER_HINT[SYS]} In Steam: right-click the game, Manage, Browse local files.`;
+$("gamedir").placeholder = SYS === "mac" ? "path to the SCRAPSCRAP folder or scrapscrap.app" : "path to the SCRAPSCRAP or scrapscrap_Data folder";
 let typed = false;
 $("gamedir").addEventListener("input", () => { typed = true; });
 

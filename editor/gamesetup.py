@@ -47,11 +47,13 @@ def steam_verified(gdir):
     """(True, None) if the game's level2, sharedassets2.assets and globalgamemanagers.assets are Steam's own files for
     the installed version, else (False, plain reason)."""
     man, why = selfcheck.steam_manifest(gdir)
+    g = Path(gdir).resolve()                             # the manifest names files from the install folder on:
+    rel = g.relative_to(paths.install_dir(g)).as_posix()     # scrapscrap_Data/..., or scrapscrap.app/Contents/...
     if man is None:
         return False, f"Steam's record of the installed game files was not found ({why})."
     bad = []
     for f in ("level2", "sharedassets2.assets", "globalgamemanagers.assets"):
-        want = man.get(f"{Path(gdir).name}/{f}")
+        want = man.get(f"{rel}/{f}")
         p = Path(gdir) / f
         if want is None or not p.is_file() or p.stat().st_size != want[0] or _sha(p, "sha1") != want[1]:
             bad.append(f)

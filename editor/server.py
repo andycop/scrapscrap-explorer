@@ -159,9 +159,15 @@ def new_document(name):
 
 # ---------------------------------------------------------------- static
 
+def setting_up():
+    """True until the editor has its base data, and while a first start is still running (it finishes the base data
+    after writing meta.json, so the page waits for the job, not for the file)."""
+    return firstrun.needed() or firstrun.STATE["state"] == "running"
+
+
 @app.get("/")
 def index():
-    page = "setup.html" if firstrun.needed() else "index.html"
+    page = "setup.html" if setting_up() else "index.html"
     r = send_from_directory(paths.static_dir(), page)
     r.headers["Cache-Control"] = "no-cache"
     return r
@@ -172,7 +178,7 @@ def index():
 def setup_state():
     """firstrun.STATE plus the folders, and the setup job's steps and log (job) while a game version is set up."""
     import gamesetup
-    st = dict(firstrun.STATE, needed=firstrun.needed(), game_data_dir=paths.display(paths.game_data_dir()),
+    st = dict(firstrun.STATE, needed=setting_up(), game_data_dir=paths.display(paths.game_data_dir()),
               config_file=paths.display(paths.CONFIG_FILE), backup_dir=paths.display(paths.pristine_dir()))
     st["job"] = gamesetup.job() if st["setup_build"] or st["kind"] in ("unsupported", "setup", "game_running") else None
     return st
@@ -209,6 +215,17 @@ def _first_start(set_up=False):
     if st["state"] == "ok":
         print("The editor is ready.", flush=True)
     return st
+
+
+def _first_start_at_launch(url):
+    """The first start, run beside the server (which already answers, so the page can show its progress)."""
+    st = _first_start()
+    if st["state"] != "ok":
+        bar = "=" * 78
+        todo = (f"Open {url} to set the editor up for the new game version." if st.get("offer")
+                else f"Open {url} for details and to retry.")
+        print(f"\n{bar}\nThe editor could not finish its first start: {st['title']}.\n{st['message']}\n"
+              f"{todo}\n{bar}\n", flush=True)
 
 
 @app.get("/static/<path:p>")
@@ -813,31 +830,34 @@ def main():
     ap.add_argument("--port", type=int, default=int(paths.config().get("port", 8765)))
     a = ap.parse_args()
     print(f"config: {paths.CONFIG_FILE}")
-    if firstrun.needed():
-        print("First start: checking the game files and preparing the editor's base data.", flush=True)
-        st = _first_start()
-        if st["state"] != "ok":
-            bar = "=" * 78
-            todo = ("Open the page below to set the editor up for the new game version." if st.get("offer")
-                    else "Open the page below for details and to retry.")
-            print(f"\n{bar}\nThe editor could not finish its first start: {st['title']}.\n{st['message']}\n"
-                  f"{todo}\n{bar}\n", flush=True)
+    url = f"http://127.0.0.1:{a.port}/"
     recover_interrupted_builds()
     quiet_server_banner()
-    print(f"level editor on http://127.0.0.1:{a.port}/ (running on this computer only; stop it with Ctrl+C)", flush=True)
+    print(f"level editor on {url} (running on this computer only; stop it with Ctrl+C)", flush=True)
+    if firstrun.needed():
+        print(f"First start: checking the game files and preparing the editor. Open {url} to follow it.", flush=True)
+        firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None,
+                              offer=None)
+        threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True).start()
     app.run(host="127.0.0.1", port=a.port, debug=False, threaded=True)
+
+
+POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
 
 
 def quiet_server_banner():
     """Drop Flask's and Werkzeug's start-up lines (the development server warning, "Running on", "Press CTRL+C"): the
-    editor serves only this computer (127.0.0.1) and prints its own line. Request and error logging are unchanged."""
+    editor serves only this computer (127.0.0.1) and prints its own line. Also drop the answered progress polls (GET
+    /api/setup and the .../job routes, about one a second while a page waits), which would bury the first start's
+    own lines. Other requests and errors are logged as before."""
     import logging
     import flask.cli
 
     class NoBanner(logging.Filter):
         def filter(self, record):
             m = record.getMessage()
-            return not ("development server" in m or "Press CTRL+C" in m or m.lstrip().startswith("* Running on"))
+            return not ("development server" in m or "Press CTRL+C" in m or m.lstrip().startswith("* Running on")
+                        or POLL_LINE.search(m))
 
     flask.cli.show_server_banner = lambda *a, **k: None
     logging.getLogger("werkzeug").addFilter(NoBanner())
