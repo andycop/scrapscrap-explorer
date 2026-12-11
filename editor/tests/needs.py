@@ -23,19 +23,28 @@ def config_file():
     return Path(os.environ["SCRAPEDIT_CONFIG"]).resolve() if os.environ.get("SCRAPEDIT_CONFIG") else EDITOR / "config.json"
 
 
-def _base_dir():
-    """(paths.base_dir(), paths.BASE_FORMAT) for the current settings ("data/base-{build}" names the game build),
-    without leaving paths imported: tests set SCRAPEDIT_CONFIG after require(), and paths reads it once, when first
-    imported."""
+def _with_paths(fn):
+    """fn(paths) for the current settings, without leaving paths imported: tests set SCRAPEDIT_CONFIG after require(),
+    and paths reads it once, when first imported."""
     was = "paths" in sys.modules
     if str(EDITOR) not in sys.path:
         sys.path.insert(0, str(EDITOR))
     import paths
     try:
-        return paths.base_dir(), paths.BASE_FORMAT
+        return fn(paths)
     finally:
         if not was:
             sys.modules.pop("paths", None)
+
+
+def _base_dir():
+    """(paths.base_dir(), paths.BASE_FORMAT) for the current settings ("data/base-{build}" names the game build)."""
+    return _with_paths(lambda p: (p.base_dir(), p.BASE_FORMAT))
+
+
+def game_dir():
+    """The game's scrapscrap_Data folder as the editor finds it (an empty game_data_dir searches the Steam libraries)."""
+    return _with_paths(lambda p: p.game_data_dir())
 
 
 def require(test, base=True, pristine=False, examples=()):
@@ -55,5 +64,17 @@ def require(test, base=True, pristine=False, examples=()):
         if not (REPO / "levels" / "examples" / name).exists():
             missing.append(f"the example level levels/examples/{name}")
     if missing:
-        print(f"SKIP  {test}: needs " + "; ".join(missing) + ". Start the editor once with the game installed, then rerun.")
+        print(f"SKIP  {test}: needs " + "; ".join(missing) + ". " + _first_start_hint())
         sys.exit(0)
+
+
+def _first_start_hint():
+    """Why the editor's last first start stopped (editor/firstrun.py writes data/first_start.json), else the general
+    advice."""
+    f = config_file().parent / "data" / "first_start.json"
+    try:
+        p = json.loads(f.read_text(encoding="utf-8"))
+        return (f"The editor's last first start stopped: {p['title']}. {p['message']} Fix that (the editor page "
+                "explains it), then rerun.")
+    except (OSError, ValueError, KeyError, TypeError):
+        return "Start the editor once with the game installed, then rerun."

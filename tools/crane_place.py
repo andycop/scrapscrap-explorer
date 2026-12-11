@@ -42,8 +42,8 @@ def scene_env(data_dir, level2_dir):
     for the game's script classes (needed to edit CraneView._saveId). Returns (env, level2 SerializedFile)."""
     data_dir = Path(data_dir)
     env = UnityPy.Environment()
-    env.load_file(str(data_dir / "globalgamemanagers.assets"))
-    env.load_file(str(Path(level2_dir) / "level2"))
+    for f in (data_dir / "globalgamemanagers.assets", Path(level2_dir) / "level2"):
+        env.load_file(f.read_bytes(), name=str(f))      # as bytes: a file left open could not be renamed on Windows
     sf = next(f for n, f in env.files.items() if n.endswith("level2"))
     asm = next((data_dir.parent / n for n in ("GameAssembly.so", "GameAssembly.dll") if (data_dir.parent / n).exists()), None)
     if asm is None:

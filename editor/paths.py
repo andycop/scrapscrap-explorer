@@ -117,11 +117,24 @@ def add_local_build(platform, steam_build, sha256, adopted=""):
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f.name + ".tmp")
     tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8")
-    tmp.replace(f)
+    replace_retry(tmp, f)
     load_local_builds()
     _pb_cache.clear()
     return key
 PLATFORM_LABEL = {"linux": "Linux", "windows": "Windows"}
+
+
+def replace_retry(src, dst, tries=20, wait=0.25):
+    """os.replace(src, dst), retried for a few seconds on PermissionError: on Windows a file or folder cannot be
+    replaced or renamed while another program (often the virus scanner, just after the file was written) has it open."""
+    import time
+    for i in range(tries):
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(wait)
 
 
 def platform_of(key):
@@ -369,10 +382,11 @@ def tools_on_path():
 
 
 def display(p):
-    """A path for messages: relative to the app folder when it is inside it, else absolute (works across drives)."""
+    """A path for messages: relative to the app folder when it is inside it, else absolute (works across drives).
+    With this system's separators (backslashes on Windows), as the player sees paths in Explorer."""
     p = Path(p).resolve()
     try:
-        return p.relative_to(APP_DIR.parent).as_posix()
+        return str(p.relative_to(APP_DIR.parent))
     except ValueError:
         return str(p)
 

@@ -638,7 +638,8 @@ found". It is refreshed every 30 seconds and whenever you return to the browser 
 the originals.
 
 **Game updates.** A game update, or Steam verifying the files, puts the original files back and removes an installed
-level. The editor knows these game versions: Steam build 27212244 (Linux and Windows) and Steam build 27292262 (Linux).
+level. The editor supports Steam build 27212244 and Steam build 27292262, on Linux and Windows. For another version
+it can set itself up, when the game's files are Steam's own for that version and its checks on them pass.
 After an update, builds made before it cannot be installed (build the level again), and the editor does not restore
 an old backup over the new version. See the red banner entry in
 [Troubleshooting](#troubleshooting) for what to do.
@@ -704,9 +705,8 @@ the cliff stays.
   way. Validation warns where a hill reaches the load.
 - **The base stays put.** The base and its plateau cannot be moved or reshaped.
 - **Only the central 600 x 600 m are edited.**
-- **Windows and Linux.** The editor supports Steam build 27212244 of the game on Linux and Windows, and the current
-  Steam build 27292262 on Linux. On Windows the current version is not supported yet: the first start refuses its files as not known. Build a level on the machine
-  you install it on (shared world files work across both).
+- **Windows and Linux.** The editor supports Steam builds 27212244 and 27292262 of the game on Linux and Windows.
+  Build a level on the machine you install it on (shared world files work across both).
 - Levels cannot be renamed or deleted from within the editor.
 
 ## Troubleshooting
@@ -761,17 +761,28 @@ and try again.
 with an internal fault"). Your level is not the cause, and nothing was installed. Try again; if it keeps happening,
 report it with the details shown in the build window.
 
-**The editor shows a "first start" page instead of the map.** The editor could not prepare itself. The page says
-why, the terminal shows the same message, and Retry tries again.
+**The editor shows a "first start" page instead of the map.** The editor could not prepare itself, or is setting
+itself up for a new game version. The page says what is wrong or shows the progress, and the terminal shows the same.
 
 ![The first start page](img/first-start.png)
 
 - *The game folder was not found.* Enter the path of the game's `scrapscrap_Data` folder on the page and click
   Save path and retry. (Steam shows the folder: right-click the game, Manage, Browse local files.)
-- *The game files are not the ones the editor knows.* The game has a custom level installed, was updated, or is a
-  version the editor does not know yet (it knows Steam build 27212244 on Linux and Windows, and Steam build 27292262
-  on Linux). Let Steam verify the
-  game files (right-click the game, Properties, Installed Files, Verify integrity) and press Retry.
+- *A game version new to the editor.* When the game is a version the editor has not seen before and its files are
+  Steam's own for that version, the first start sets the editor up by itself: it backs up the two game files, runs
+  its checks on them and reads the map. The terminal shows each step; this takes about two minutes, and the editor
+  page opens only when it has finished, so open the address once the terminal shows the `level editor on` line.
+  Nothing in the game folder is changed.
+- *SCRAPSCRAP was updated to Steam build ...* The editor was set up for an older version of the game. Close the game
+  and click **Set up for the new game version**: the page shows the progress while the editor keeps the old backup,
+  backs up and checks the new files, and it opens the map when it is done. Your levels are not changed.
+- *This game version is not supported yet.* The game's files are Steam's own, but the editor's checks on them
+  failed. The page says which check stopped it and lists the steps. Nothing in the game was changed. A later version
+  of the editor may support this game version; please report it (see Reporting a problem in the README).
+- *The game files are not the ones the editor knows.* The files match neither the versions the editor knows nor
+  Steam's own record of the installed version, usually because a custom level is still installed. Let Steam verify
+  the game files (right-click the game, Properties, Installed Files, Verify integrity) and press Retry.
+- *The game is running.* Close the game completely and press Retry.
 - *The backup is not usable.* The editor never overwrites a backup. Move the backup folder the page names away (`backup`,
   or `backup-<build>` after a game update), verify the game files in Steam, and press Retry.
 

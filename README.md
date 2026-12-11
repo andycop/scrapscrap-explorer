@@ -26,11 +26,12 @@ Early and experimental.
 | Game version | Linux | Windows |
 |---|---|---|
 | Steam build 27212244 | supported | supported |
-| Steam build 27292262 (current) | supported | not supported yet |
+| Steam build 27292262 (current) | supported | supported |
 
-- Steam updates the game automatically, so most players are on the current version. On Windows the editor does not
-  support that version yet: its first start says the game files are not the ones it knows. Support follows in a
-  later release.
+- Both systems are supported on the current version, which most players have, since Steam updates the game
+  automatically. Tested from a clean install on Windows 11 and Linux.
+- On a game version the editor has not seen before, its first start checks the game files against Steam's own record
+  of that version, backs them up and runs its own checks on them.
 - Not tested on Mac.
 - There is no installer or single program file yet. You run it from source with Python (see below).
 - Tested in Chromium-based browsers.
@@ -47,7 +48,8 @@ Early and experimental.
 ### Windows
 
 1. Install Python 3 from python.org. In the installer, tick **Add python.exe to PATH**.
-2. Download the latest release of this project and unzip it, for example to `Documents\scrapscrap-explorer`.
+2. Download this project: on its GitHub page click **Code**, then **Download ZIP**, and unzip it, for example to
+   `Documents\scrapscrap-explorer`. (There is no release yet; once there is, download the latest release instead.)
 3. Open a Command Prompt in that folder (in Explorer, type `cmd` in the address bar and press Enter) and run:
 
    ```bat
@@ -59,7 +61,8 @@ Early and experimental.
 ### Linux
 
 1. Install Python 3 and its venv module from your distribution (on Debian and Ubuntu: `python3-venv`).
-2. Download the latest release of this project and unpack it, or clone the repository.
+2. Clone the repository with git, or download it as a zip (on its GitHub page: **Code**, **Download ZIP**) and unpack
+   it. (There is no release yet; once there is, you can download the latest release instead.)
 3. In a terminal, in that folder:
 
    ```sh
@@ -76,9 +79,12 @@ editor with Ctrl+C in its terminal.
 **First start.** The editor looks for the game in the usual Steam folders, including extra Steam libraries. If it
 does not find it, the editor page asks for the game's `scrapscrap_Data` folder (in Steam: right-click the game,
 Manage, Browse local files). On the first start the editor checks that the game files are the original, unmodified
-ones, keeps a verified backup of them, and prepares itself. This takes about half a minute. If the game folder is
-wrong, or the files are modified or from a game version the editor does not know, the page explains what to do.
-Usually the fix is to let Steam verify the game files (right-click the game, Properties, Installed Files, Verify
+ones, keeps a verified backup of them, and prepares itself. This takes about half a minute. For a game version the
+editor has not seen before, it checks the files against Steam's own record of the installed version and runs its own
+checks on them, which takes about two minutes. The terminal shows each step, and the editor page opens only when
+this has finished: open the address once the terminal shows the `level editor on` line. If the game folder is wrong,
+the files are modified, or the checks fail, the page says what is wrong and what to do. Modified files usually mean a custom level
+is still installed: let Steam verify the game files (right-click the game, Properties, Installed Files, Verify
 integrity) and press Retry.
 
 ## Making a level in five steps
@@ -115,6 +121,8 @@ its own map again. Your levels in the editor are not affected.
   again and reloads. If one of its checks fails, it stops and says which one and what to do.
 - Otherwise the banner says what is wrong, usually that a level is still installed. Let Steam verify the game files
   (right-click the game, Properties, Installed Files, Verify integrity), then reload the page.
+- If the editor opens its first start page instead (for example after you install a newer version of the editor),
+  the page offers the same setup with one button, **Set up for the new game version**.
 - Opening a level made for the previous version asks once whether to continue with it on the new version, or to
   make a copy. If the update changed something the level uses, the editor lists it and makes a copy, keeping the
   original as it was.

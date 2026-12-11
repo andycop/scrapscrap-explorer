@@ -159,10 +159,22 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
         return {"ok": False, "crashed": True, "fails": [f"the builder stopped with an error ({type(e).__name__}: {e}); "
                                                          "nothing was written and the previous build is unchanged"],
                 "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb}
+    import gc
+    gc.collect()                                        # free the build's file readers: Windows cannot rename open files
     shutil.rmtree(old, ignore_errors=True)
-    if out_dir.exists():
-        os.replace(out_dir, old)
-    os.replace(work, out_dir)
+    try:                                                # swap in; on failure put the previous build back
+        if out_dir.exists():
+            EP.replace_retry(out_dir, old)
+        EP.replace_retry(work, out_dir)
+    except OSError as e:
+        if old.exists() and not out_dir.exists():
+            os.replace(old, out_dir)
+        shutil.rmtree(work, ignore_errors=True)
+        log(f"could not move the finished build into place: {e}")
+        return {"ok": False, "crashed": True, "fails": [f"the finished build could not be moved into place ({type(e).__name__}: "
+                                                         f"{e}); another program may hold one of its files open. The previous "
+                                                         "build is unchanged; build again."],
+                "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}"}
     shutil.rmtree(old, ignore_errors=True)
     return r
 

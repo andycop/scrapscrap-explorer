@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests for the first start (firstrun.py and the server's setup routes) against stand-in folders in a temporary
 directory (never the real game). The base data export is replaced by a stub that writes an empty meta.json.
+Sections 13 to 16 use a fake Steam library (app manifest, depot manifest in Steam's format, game code stand-in) for a
+game version the editor does not know and for a game updated past the backup; the self-checks are stubbed there
+(editor/tests/test_gamesetup.py runs them on the real files). Plain files only: no links, so it runs on Windows too.
 
 Run: python -I editor/tests/test_firstrun.py
 """
@@ -48,8 +51,9 @@ exports = []
 
 def fake_export():
     exports.append(1)
-    BASE.mkdir(parents=True, exist_ok=True)
-    (BASE / "meta.json").write_text(json.dumps({"format": server.paths.BASE_FORMAT}))
+    b = paths.base_dir()                          # BASE, or the per-version folder after a setup switched to it
+    b.mkdir(parents=True, exist_ok=True)
+    (b / "meta.json").write_text(json.dumps({"format": server.paths.BASE_FORMAT}))
 
 
 server.export = fake_export
@@ -89,6 +93,9 @@ check(all(f"{ORIG[f]}  {f}" in sums for f in FILES), "fresh: backup has SHA256SU
 check(all((BACKUP / f).read_bytes() == (GAME / f).read_bytes() for f in FILES), "fresh: backup files equal the game files")
 r = client.get("/")
 check(b"first start" not in r.data and r.status_code == 200, "fresh: / serves the editor afterwards")
+import gamesetup  # noqa: E402
+check(gamesetup.job() is None and not (CFG.parent / "data" / "builds.json").exists()
+      and json.loads(CFG.read_text())["pristine_dir"] == str(BACKUP), "fresh, known version: no setup job, no record, same backup folder")
 
 # 2. existing verified backup, game files now modified (a level installed): backup kept untouched, export runs
 before = tree(BACKUP)
@@ -235,6 +242,184 @@ chk("base data without a version (the first one): exported again", firstrun.need
 (BASE / "meta.json").write_text("not json")
 firstrun._fmt.clear()
 chk("unreadable base data: exported again", firstrun.needed())
+
+
+# 13. a game version the editor does not know, no backup, its files are Steam's own: set up automatically
+import selfcheck  # noqa: E402
+
+
+def pb(field, wt, v):
+    """One protobuf field (wire type 0 varint or 2 bytes), as in Steam's depot manifests."""
+    def varint(n):
+        out = bytearray()
+        while True:
+            out.append((n & 0x7F) | (0x80 if n > 0x7F else 0))
+            n >>= 7
+            if not n:
+                return bytes(out)
+    return varint(field << 3 | wt) + (varint(v) if wt == 0 else varint(len(v)) + v)
+
+
+LIB = ROOT / "Steam Library" / "steamapps"
+SGAME = LIB / "common" / "SCRAPSCRAP" / "scrapscrap_Data"
+NEWB, DEPOT, MAN = "99999999", "2289801", "5550001"
+
+
+def fake_library(seed, build=NEWB, manifest=True):
+    """A Steam library with the game at Steam build `build`; its depot manifest lists the files as they are now."""
+    shutil.rmtree(ROOT / "Steam Library", ignore_errors=True)
+    h = write_set(SGAME, seed)
+    (SGAME / "globalgamemanagers.assets").write_bytes(blob(f"{seed}-ggm", 1 << 16))
+    (SGAME.parent / "GameAssembly.so").write_bytes(b"stand-in for the game's code")
+    (LIB / "appmanifest_2289800.acf").write_text(
+        '"AppState"\n{\n\t"appid"\t\t"2289800"\n\t"installdir"\t\t"SCRAPSCRAP"\n\t"buildid"\t\t"' + build + '"\n'
+        '\t"InstalledDepots"\n\t{\n\t\t"' + DEPOT + '"\n\t\t{\n\t\t\t"manifest"\t\t"' + MAN + '"\n\t\t\t"size"\t\t"1"\n'
+        '\t\t}\n\t}\n}\n', encoding="utf-8")
+    if manifest:
+        body = b"".join(pb(1, 2, pb(1, 2, f"scrapscrap_Data\\{n}".encode()) + pb(2, 0, (SGAME / n).stat().st_size)
+                               + pb(5, 2, hashlib.sha1((SGAME / n).read_bytes()).digest()))
+                        for n in ("level2", "sharedassets2.assets", "globalgamemanagers.assets"))
+        (LIB / "depotcache").mkdir(parents=True, exist_ok=True)
+        (LIB / "depotcache" / f"{DEPOT}_{MAN}.manifest").write_bytes((0x71F617D0).to_bytes(4, "little")
+                                                                  + len(body).to_bytes(4, "little") + body)
+    return h
+
+
+selfcheck_ok = [True]
+real_selfcheck = selfcheck.run
+selfcheck.run = lambda src, gdir, log=print: ((True, [dict(ok=True, check="stub", detail="stubbed here")]) if selfcheck_ok[0] else
+                                              (False, [dict(ok=False, check="scripts", detail="12 script components without a class")]))
+NEWBACKUP, NEWBASE = ROOT / f"backup-{NEWB}", CFG.parent / "data" / f"base-{NEWB}"
+RECORD, RESULT = CFG.parent / "data" / "builds.json", CFG.parent / "data" / "first_start.json"
+
+
+def fresh_unknown(**cfg):
+    """Settings for the fake library, no backup (BACKUP is the configured folder), no per-version folders yet."""
+    for d in (BACKUP, NEWBACKUP, NEWBASE):
+        shutil.rmtree(d, ignore_errors=True)
+    RECORD.unlink(missing_ok=True)
+    paths.KNOWN_BUILDS.pop(f"linux-{NEWB}", None)
+    reset(game_data_dir=str(SGAME), **cfg)
+    gamesetup._job = None
+
+
+NEWH = fake_library("steam-new")
+fresh_unknown()
+st = firstrun.run(server.export)
+cfg = json.loads(CFG.read_text())
+chk("unknown version: first start sets the editor up", st["state"] == "ok" and len(exports) == 1, st)
+chk("unknown version: the backup is backup-<build>, beside the configured folder, with checksums",
+    all((NEWBACKUP / f).read_bytes() == (SGAME / f).read_bytes() for f in FILES) and (NEWBACKUP / "SHA256SUMS").is_file()
+    and not BACKUP.exists(), sorted(p.name for p in ROOT.iterdir()))
+rec = json.loads(RECORD.read_text()) if RECORD.exists() else {}
+chk("unknown version: recorded as checked on this computer, with the three hashes",
+    list(rec) == [f"linux-{NEWB}"] and len(rec[f"linux-{NEWB}"]["sha256"]) == 3
+    and paths.KNOWN_BUILDS[f"linux-{NEWB}"]["verified"] == "self-check", rec)
+chk("unknown version: the settings name the new backup and per-version base data",
+    Path(cfg["pristine_dir"]).name == NEWBACKUP.name and "{build}" in cfg["base_cache_dir"] and cfg["game_data_dir"] == str(SGAME), cfg)
+chk("unknown version: base data read, no first-start work left, no problem recorded",
+    (NEWBASE / "meta.json").is_file() and not firstrun.needed() and not RESULT.exists())
+chk("unknown version: the setup job's steps are kept for the page", (gamesetup.job() or {}).get("state") == "done", gamesetup.job())
+
+# 14. the same, but the files are not Steam's own, or Steam's record is missing, or a self-check fails
+fake_library("steam-new")
+(SGAME / "level2").write_bytes(blob("an editor level", 1 << 20))
+fresh_unknown()
+before = json.loads(CFG.read_text())
+st = firstrun.run(server.export)
+chk("not Steam's own: refused, says which file and to verify in Steam",
+    st["state"] == "problem" and st["kind"] == "modified" and "level2" in st["message"] and "not Steam's own" in st["message"]
+    and "Verify" in st["message"] and not exports, st)
+chk("not Steam's own: nothing written (no backup, no record, settings unchanged)",
+    not NEWBACKUP.exists() and not BACKUP.exists() and not RECORD.exists() and json.loads(CFG.read_text()) == before)
+chk("not Steam's own: the reason is kept for the tests' SKIP message",
+    RESULT.is_file() and json.loads(RESULT.read_text())["kind"] == "modified")
+
+fake_library("steam-new", manifest=False)
+fresh_unknown()
+st = firstrun.run(server.export)
+chk("no Steam record: refused, says Steam's record was not found and names the known builds",
+    st["kind"] == "modified" and "Steam's" in st["message"] and "not found" in st["message"] and "27212244" in st["message"]
+    and "Verify" in st["message"] and not NEWBACKUP.exists(), st["message"])
+
+fake_library("steam-new")
+fresh_unknown()
+selfcheck_ok[0] = False
+st = firstrun.run(server.export)
+selfcheck_ok[0] = True
+chk("a self-check fails: not supported yet, names the failed check",
+    st["kind"] == "unsupported" and st["title"] == "This game version is not supported yet" and "scripts" in st["message"]
+    and not exports, st)
+chk("a self-check fails: settings and record unchanged (the new backup folder is kept)",
+    json.loads(CFG.read_text())["pristine_dir"] == str(BACKUP) and not RECORD.exists() and NEWBACKUP.is_dir())
+j = client.get("/api/setup").get_json()
+chk("a self-check fails: /api/setup gives the job's log to the page",
+    j["kind"] == "unsupported" and j["job"] and any("scripts" in ln for ln in j["job"]["log"]), j)
+
+# 15. a backup of an older version, the game was updated: the page offers the setup and runs it on request
+OLDB = "11111111"
+OLDH = write_set(ROOT / "old-originals", "steam-old")
+fake_library("steam-new")
+fresh_unknown()
+paths.KNOWN_BUILDS[f"linux-{OLDB}"] = dict(label="Linux", platform="linux", steam_build=OLDB, binary="GameAssembly.so",
+                                          verified="author", sha256=dict(OLDH, **{"globalgamemanagers.assets": "0" * 64}))
+shutil.copytree(ROOT / "old-originals", BACKUP)
+(BACKUP / "SHA256SUMS").write_text("".join(f"{OLDH[f]}  {f}\n" for f in FILES))
+old = tree(BACKUP)
+reset(game_data_dir=str(SGAME), base_cache_dir="data/base-{build}")
+st = firstrun.run(server.export)
+chk("updated game: the first start offers the setup for the new version",
+    st["state"] == "problem" and st["kind"] == "update" and st["offer"] == {"build": NEWB} and NEWB in st["title"]
+    and OLDB in st["message"] and "move" not in st["message"].lower() and not exports, st)
+chk("updated game: nothing written until asked", not NEWBACKUP.exists() and not RECORD.exists() and tree(BACKUP) == old)
+r = client.post("/api/setup", json={"set_up": True})
+for _ in range(400):
+    if firstrun.STATE["state"] != "running":
+        break
+    import time; time.sleep(0.05)
+cfg = json.loads(CFG.read_text())
+chk("updated game: the setup runs from the page and finishes", r.status_code == 200 and firstrun.STATE["state"] == "ok"
+    and len(exports) == 1 and not client.get("/api/setup").get_json()["needed"], firstrun.STATE)
+chk("updated game: new backup beside the old one, settings switched", (NEWBACKUP / "SHA256SUMS").is_file()
+    and Path(cfg["pristine_dir"]).name == NEWBACKUP.name and (CFG.parent / "data" / f"base-{NEWB}" / "meta.json").is_file(), cfg)
+chk("updated game: the old backup is untouched", tree(BACKUP) == old)
+
+# 16. updated game whose new files are not Steam's own: no offer, the reason instead
+fake_library("steam-new")
+(SGAME / "sharedassets2.assets").write_bytes(blob("an editor level", 6 << 20))
+NEWBASE = CFG.parent / "data" / f"base-{NEWB}"
+fresh_unknown(base_cache_dir="data/base-{build}")
+shutil.copytree(ROOT / "old-originals", BACKUP)
+(BACKUP / "SHA256SUMS").write_text("".join(f"{OLDH[f]}  {f}\n" for f in FILES))
+reset(game_data_dir=str(SGAME), base_cache_dir="data/base-{build}")
+st = firstrun.run(server.export)
+chk("updated game, files not Steam's own: no offer, says which file and to verify in Steam",
+    st["kind"] == "update" and not st["offer"] and "sharedassets2.assets" in st["message"] and "Verify" in st["message"], st)
+r = client.post("/api/setup", json={"set_up": True})
+for _ in range(200):
+    if firstrun.STATE["state"] != "running":
+        break
+    import time; time.sleep(0.05)
+chk("updated game, files not Steam's own: set_up anyway stops before writing",
+    firstrun.STATE["state"] == "problem" and not NEWBACKUP.exists(), firstrun.STATE)
+selfcheck.run = real_selfcheck
+paths.KNOWN_BUILDS.pop(f"linux-{OLDB}", None)
+paths.KNOWN_BUILDS.pop(f"linux-{NEWB}", None)
+
+# 17. the server's start-up lines: no development server warning, request logging kept
+import logging  # noqa: E402
+seen = []
+h = logging.Handler()
+h.emit = lambda rec: seen.append(rec.getMessage())
+wl = logging.getLogger("werkzeug")
+wl.addHandler(h)
+wl.setLevel(logging.INFO)
+server.quiet_server_banner()
+wl.info("\x1b[31mWARNING: This is a development server. Do not use it in a production deployment.\x1b[0m\n * Running on http://127.0.0.1:8765")
+wl.info("\x1b[33mPress CTRL+C to quit\x1b[0m")
+wl.info('127.0.0.1 - - "GET /api/setup HTTP/1.1" 200 -')
+wl.removeHandler(h)
+chk("server start: Flask's warning and banner dropped, requests still logged", len(seen) == 1 and "GET /api/setup" in seen[0], seen)
 
 shutil.rmtree(ROOT, ignore_errors=True)
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")

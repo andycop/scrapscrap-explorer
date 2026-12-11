@@ -40,6 +40,7 @@ CFG = ROOT / "config.json"
 CFG.write_text(json.dumps({
     "game_data_dir": game_dir, "pristine_dir": absol(real.get("pristine_dir", "../backup")), "levels_dir": str(ROOT / "levels"),
     "base_cache_dir": absol(real.get("base_cache_dir", "data/base")), "tools_dir": str(REPO / "tools"),
+    "builds_file": absol(real.get("builds_file", "data/builds.json")),    # game versions recorded on this computer (read)
     "build_dirs_extra": [], "install_log": str(ROOT / "install_log.json"),
 }), encoding="utf-8")
 os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
@@ -92,8 +93,54 @@ check("no work folder left", not (lv / "build.partial").exists() and not (lv / "
 info = server.build_info(name)
 check("installable and up to date", info["installable"] and info["up_to_date"] and info["built"] is True, info)
 
-print("a build that crashes after writing its game files")
+print("a build that reads its own game files back (a repriced crane): nothing under the work folder is open at the swap")
 import build_level  # noqa: E402
+import psutil  # noqa: E402
+real_replace, open_at_swap = build_level.EP.replace_retry, []
+
+
+def watched_replace(src, dst, *a, **k):
+    """Windows cannot rename a folder while one of its files is open; Linux can, so look for open files directly."""
+    if Path(src).name.endswith(".partial"):
+        under = os.path.normcase(str(Path(src).resolve()))     # normcase: Windows paths ignore case
+        open_at_swap.extend(f.path for f in psutil.Process().open_files()
+                            if os.path.normcase(str(Path(f.path).resolve())).startswith(under))
+    return real_replace(src, dst, *a, **k)
+
+
+build_level.EP.replace_retry = watched_replace
+doc = json.loads((lv / "level.json").read_text(encoding="utf-8"))
+doc["objects"].setdefault("crane:Machine_Crane", {})["cost"] = {"power": 5, "ram": 1}
+(lv / "level.json").write_text(json.dumps(doc), encoding="utf-8")
+r = c.post(f"/api/levels/{name}/build", json={})
+build_level.EP.replace_retry = real_replace
+j = r.get_json(silent=True) or {}
+check("built, checks passed", r.status_code == 200 and j.get("built") is True, (r.status_code, j.get("fails")))
+check("no file under build.partial open when it is moved into place", not open_at_swap, open_at_swap)
+del doc["objects"]["crane:Machine_Crane"]["cost"]
+(lv / "level.json").write_text(json.dumps(doc), encoding="utf-8")
+check("built again without the price", c.post(f"/api/levels/{name}/build", json={}).get_json()["built"] is True)
+good = snapshot(lv / "build")
+
+print("the finished build cannot be moved into place (another program holds a file open)")
+def locked(src, dst, *a, **k):
+    if Path(src).name.endswith(".partial"):
+        raise PermissionError(13, "Access is denied (simulated)", str(src))
+    return real_replace(src, dst, *a, **k)
+
+
+build_level.EP.replace_retry = locked
+r = c.post(f"/api/levels/{name}/build", json={})
+build_level.EP.replace_retry = real_replace
+j = r.get_json(silent=True) or {}
+check("structured failure that names the real cause", j.get("crashed") is True and "could not be moved into place" in str(j.get("fails")),
+      (r.status_code, j.get("fails")))
+check("previous build back in place, every file identical", snapshot(lv / "build") == good)
+check("no work folder left", not (lv / "build.partial").exists() and not (lv / "build.old").exists())
+check("built again", c.post(f"/api/levels/{name}/build", json={}).get_json()["built"] is True)
+good = snapshot(lv / "build")
+
+print("a build that crashes after writing its game files")
 real_sha = build_level.file_sha               # called right after the game files are written
 
 

@@ -45,6 +45,7 @@ CFG.write_text(json.dumps({
     "levels_dir": str(LEVELS),
     "base_cache_dir": absol(real.get("base_cache_dir", "data/base")),
     "tools_dir": absol(real.get("tools_dir", "../tools")),
+    "builds_file": absol(real.get("builds_file", "data/builds.json")),   # game versions recorded on this computer (read)
     "build_dirs_extra": [], "install_log": str(ROOT / "install_log.json"),
 }), encoding="utf-8")
 os.environ["SCRAPEDIT_CONFIG"] = str(CFG)

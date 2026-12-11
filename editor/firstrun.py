@@ -7,6 +7,10 @@ checkout neither exists yet, so on the first start:
   2. without one, the game's two files are hashed, and only if they are the known shipped files are they copied into
      the backup folder with a SHA256SUMS file (installer.check_backup);
   3. the base data is exported from the backup.
+A game version the editor does not know, with no backup yet, is set up the way a Steam update is (gamesetup.py) when
+its files are Steam's own (depot manifest): backup-<build>, the self-checks, recorded as checked on this computer, base
+data. When the game was updated past an existing backup, the page offers that same setup (run(export, set_up=True));
+the old backup is kept.
 When something is wrong (game folder missing, files modified or from an unknown game version, damaged backup) the
 server still starts and the browser shows a setup page with the cause and the fix. The game path can be entered there.
 """
@@ -17,9 +21,14 @@ import installer
 import paths
 
 _lock = threading.Lock()
-STATE = dict(state="idle", kind=None, title="", message="", phase="", done=0, total=0)
+# offer: None, or {"build": Steam build} when the page can run the setup for that game version (POST /api/setup with
+# {"set_up": true}); setup_build: the version being set up while state is "running"
+STATE = dict(state="idle", kind=None, title="", message="", phase="", done=0, total=0, offer=None, setup_build=None)
+VERIFY = "Verify the game files in Steam (right-click the game, Properties, Installed Files, Verify integrity)"
 
-KNOWN_BUILDS = f"The editor knows the files of {paths.builds_text()} of the game; other builds are not supported yet."
+
+def known_builds():
+    return f"The editor knows the files of {paths.builds_text()} of the game; other builds are not supported yet."
 
 
 _fmt = {}
@@ -52,19 +61,48 @@ def _set(**kw):
     STATE.update(kw)
 
 
-def _problem(kind, title, message):
-    _set(state="problem", kind=kind, title=title, message=message, phase="")
+def result_file():
+    """Why the last first start stopped (data/first_start.json beside the settings), for the tests' SKIP messages.
+    Removed when a first start completes."""
+    return paths.CONFIG_FILE.parent / "data" / "first_start.json"
+
+
+def _record(problem=None):
+    try:
+        f = result_file()
+        if problem is None:
+            f.unlink(missing_ok=True)
+        else:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(problem, indent=1) + "\n", encoding="utf-8")
+    except OSError:
+        pass                                       # only a hint for the tests; the page shows the problem anyway
+
+
+def _ok():
+    _set(state="ok", kind=None, title="", message="", phase="", offer=None, setup_build=None)
+    _record(None)
+    return dict(STATE)
+
+
+def _problem(kind, title, message, offer=None):
+    _set(state="problem", kind=kind, title=title, message=message, phase="", offer=offer, setup_build=None)
+    _record(dict(kind=kind, title=title, message=message))
     return dict(STATE)
 
 
 def ensure_backup(phase=None, progress=None):
-    """Verify the backup, or create it from matching game files. Returns None, or a (kind, title, message) problem."""
+    """Verify the backup, or create it from matching game files. Returns None, or a (kind, title, message) problem.
+    kind "update": the backup is fine but the game was updated past it; kind "unknown": no backup, and the game files
+    are not shipped files the editor knows (run() then checks them with Steam)."""
     pdir, gdir = paths.pristine_dir(), paths.game_data_dir()
     cfg = paths.display(paths.CONFIG_FILE)
     if (pdir / installer.SUMS).exists():
         try:
             installer.check_backup(create=False, progress=progress, phase=phase)
             return None
+        except installer.GameUpdated as e:
+            return ("update", "SCRAPSCRAP was updated", str(e))
         except installer.InstallError as e:
             return ("backup", "The backup of the original game files is not usable",
                     f"{e} The backup folder is {paths.display(pdir)}. The editor never overwrites a backup; move that "
@@ -85,25 +123,78 @@ def ensure_backup(phase=None, progress=None):
     try:
         installer.check_backup(create=True, progress=progress, phase=phase)
         return None
+    except installer.NotOriginal as e:
+        return ("unknown", "The game files are not the ones the editor knows", str(e))
     except installer.InstallError as e:
-        if "not the shipped originals" in str(e):
-            return ("modified", "The game files are not the ones the editor knows",
-                    "The game's level2 and sharedassets2.assets do not match the shipped files the editor knows. They "
-                    "may be modified (a custom level is installed), or the game was updated, or this is a game build "
-                    f"the editor does not know yet. {KNOWN_BUILDS} Verify the game files in Steam (right-click the game, "
-                    "Properties, Installed Files, Verify integrity), then retry. Nothing was changed.")
         return ("backup", "The backup could not be made", str(e))
 
 
-def run(export):
-    """Do the first-start work. export() writes the base data. Returns the final STATE (a copy)."""
+def _why_steam(why):
+    """gamesetup.adoptable's reason, with what to do: its "not Steam's own files" reason already says it."""
+    return f"{why} {VERIFY}, then retry." if why.startswith("Steam's") else why
+
+
+def _not_adoptable(why):
+    """The problem shown when the game files are unknown and Steam does not vouch for them."""
+    if why.startswith("Steam's"):
+        return ("modified", "The game files are not the ones the editor knows",
+                "The game's level2 and sharedassets2.assets are not shipped files the editor knows, and the editor could "
+                f"not check them against Steam's own record of the installed version. {_why_steam(why)} "
+                f"{known_builds()} Nothing was changed.")
+    return ("modified", "The game files are not the ones the editor knows", f"{why} Nothing was changed.")
+
+
+def _offer_update():
+    """The problem shown when the game was updated past the backup: offer the setup, or say why it cannot run."""
+    import gamesetup
+    gdir = paths.game_data_dir()
+    build, why = gamesetup.adoptable(gdir)
+    old = paths.pristine_steam_build()
+    if build:
+        return _problem("update", f"SCRAPSCRAP was updated to Steam build {build}",
+                        f"The editor's backup holds the original files of Steam build {old}, which no longer match the game. "
+                        "Set the editor up for the new version: it keeps that backup, backs up and checks the new game "
+                        "files (about two minutes), then switches over. Nothing is changed until you start it.",
+                        offer=dict(build=build))
+    return _problem("update", "SCRAPSCRAP was updated",
+                    f"The editor's backup holds the original files of Steam build {old}, which no longer match the game, "
+                    f"and the new game files cannot be set up. {_why_steam(why)} Nothing was changed.")
+
+
+def _set_up(export, busy=None):
+    """Run the setup for the installed game version (gamesetup.run_now; it prints its own steps). Returns the final
+    STATE."""
+    import gamesetup
+    build = gamesetup.adoptable(paths.game_data_dir())[0]
+    _set(state="running", kind=None, title="", message="", offer=None, setup_build=build)
+    try:
+        j = gamesetup.run_now(export, busy=busy,           # done/total: steps, for the page's progress bar
+                              on_step=lambda t: _set(phase=t, done=gamesetup.STEPS.index(t) + 1, total=len(gamesetup.STEPS)))
+    except ValueError as e:
+        return _problem("busy", "The setup could not start", f"The editor cannot set itself up now: {e}.")
+    if j["state"] == "done":
+        return _ok()
+    problem, todo = j.get("problem") or "", j.get("todo") or ""
+    if problem.startswith("The editor cannot use this game version yet"):
+        return _problem("unsupported", "This game version is not supported yet",
+                        f"The game is Steam build {j.get('build')} and its files are Steam's own, but the editor's checks "
+                        f"on them failed. {problem.split(': ', 1)[-1]}. The new backup folder is kept and nothing else was "
+                        "changed; a later version of the editor may support this game version.")
+    if problem == "The game is running.":
+        return _problem("game_running", "The game is running", "Close SCRAPSCRAP, then retry. Nothing was changed.")
+    return _problem("setup", "The setup for this game version stopped", f"{problem} {todo}".strip())
+
+
+def run(export, set_up=False, busy=None):
+    """Do the first-start work. export() writes the base data. set_up: run the offered setup for an updated game
+    (kind "update"); busy() as for gamesetup.start. Returns the final STATE (a copy)."""
     if not _lock.acquire(blocking=False):
         return dict(STATE)
     try:
         if not needed():
-            _set(state="ok", kind=None, title="", message="", phase="")
-            return dict(STATE)
-        _set(state="running", kind=None, title="", message="", phase="Checking the game files", done=0, total=0)
+            return _ok()
+        _set(state="running", kind=None, title="", message="", phase="Checking the game files", done=0, total=0,
+             offer=None, setup_build=None)
 
         def phase(t):
             _set(phase=t)
@@ -118,6 +209,17 @@ def run(export):
         except OSError:
             pass
         p = ensure_backup(phase=phase, progress=progress)
+        if p and p[0] == "unknown":                 # a game version the editor does not know: set up if Steam vouches
+            import gamesetup
+            build, why = gamesetup.adoptable(paths.game_data_dir())
+            if not build:
+                return _problem(*_not_adoptable(why))
+            phase(f"Setting up for Steam build {build}, a game version the editor does not know yet")
+            return _set_up(export, busy)
+        if p and p[0] == "update":
+            if not set_up:
+                return _offer_update()
+            return _set_up(export, busy)
         if p:
             return _problem(*p)
         phase("Reading the original game files (about 15 seconds)")
@@ -127,9 +229,8 @@ def run(export):
             import traceback
             traceback.print_exc()
             return _problem("export", "Reading the game files failed",
-                            f"{type(e).__name__}: {e}. {KNOWN_BUILDS} Verify the game files in Steam, then retry.")
-        _set(state="ok", phase="", title="", message="")
-        return dict(STATE)
+                            f"{type(e).__name__}: {e}. {known_builds()} Verify the game files in Steam, then retry.")
+        return _ok()
     finally:
         _lock.release()
 
@@ -152,6 +253,6 @@ def set_game_dir(text):
     cfg["game_data_dir"] = str(p.resolve())
     tmp = f.with_name(f.name + ".tmp")
     tmp.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(f)
+    paths.replace_retry(tmp, f)
     paths._cfg = None                              # re-read on next use
     return None

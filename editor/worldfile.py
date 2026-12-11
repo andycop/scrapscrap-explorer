@@ -689,7 +689,7 @@ def write_level(level_dir, result, name, stamp=None):
                      ("level.json", json.dumps(doc, indent=1).encode("utf-8"))):
         tmp = level_dir / (fname + ".tmp")
         tmp.write_bytes(b)
-        tmp.replace(level_dir / fname)
+        paths.replace_retry(tmp, level_dir / fname)
     return doc
 
 

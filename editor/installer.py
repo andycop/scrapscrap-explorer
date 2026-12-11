@@ -36,6 +36,14 @@ class InstallError(Exception):
     """A refusal or failure with a message meant for the user."""
 
 
+class GameUpdated(InstallError):
+    """The backup is fine, but Steam has updated the game past it (firstrun offers the setup for the new version)."""
+
+
+class NotOriginal(InstallError):
+    """No backup yet, and the game's files are not shipped files the editor knows (firstrun checks them with Steam)."""
+
+
 # ---------------------------------------------------------------- hashing (cached by path, size and mtime)
 
 _hash_cache = {}
@@ -136,7 +144,7 @@ def check_backup(create=False, progress=None, phase=None):
         try:                                             # a Steam update: old originals must not go into the new game
             gamefiles.check_game_version(gdir, own)
         except ValueError as e:
-            raise InstallError(str(e)) from None
+            raise GameUpdated(str(e)) from None
         return sums
     # no verified backup yet
     if any((pdir / f).exists() for f in FILES):
@@ -154,7 +162,7 @@ def check_backup(create=False, progress=None, phase=None):
         phase and phase(f"Checking the game's {f}")
         hashes[f] = file_hash(g, progress)
     if not paths.identify(hashes):
-        raise InstallError("The game files are not the shipped originals (they are modified, or the game was updated), and there is "
+        raise NotOriginal("The game files are not the shipped originals (they are modified, or the game was updated), and there is "
                            "no verified backup to restore from. Verify the game files in Steam (Properties, Installed Files, Verify) "
                            "and try again. If the game was updated, use Set up for the new game version in the editor.")
     pdir.mkdir(parents=True, exist_ok=True)
@@ -164,12 +172,12 @@ def check_backup(create=False, progress=None, phase=None):
         if got != hashes[f]:
             (pdir / (f + TMP_SUFFIX)).unlink(missing_ok=True)
             raise InstallError(f"Reading {f} for the backup gave a different hash than a moment ago. Nothing was changed.")
-        os.replace(pdir / (f + TMP_SUFFIX), pdir / f)
+        paths.replace_retry(pdir / (f + TMP_SUFFIX), pdir / f)
         st = (gdir / f).stat()
         os.utime(pdir / f, ns=(st.st_atime_ns, st.st_mtime_ns))
     tmp = pdir / (SUMS + TMP_SUFFIX)
     tmp.write_text("".join(f"{hashes[f]}  {f}\n" for f in FILES), encoding="utf-8")
-    os.replace(tmp, pdir / SUMS)
+    paths.replace_retry(tmp, pdir / SUMS)
     return hashes
 
 
@@ -218,7 +226,7 @@ def _replace_files(src_dir, expected, label, progress, phase, abort_check):
             raise InstallError("The game was started during the copy. Close it and try again; the game files were not changed.")
         phase("Replacing the game files")
         for f in FILES:
-            os.replace(gdir / (f + TMP_SUFFIX), gdir / f)
+            paths.replace_retry(gdir / (f + TMP_SUFFIX), gdir / f)
     finally:
         for f in FILES:
             (gdir / (f + TMP_SUFFIX)).unlink(missing_ok=True)
@@ -273,14 +281,18 @@ def restore(progress=lambda n: None, phase=lambda s: None, abort_check=None):
 
 
 def plan_bytes(build_dir=None):
-    """Rough total bytes read and written by a job, for the progress bar."""
-    src = Path(build_dir) if build_dir else paths.pristine_dir()
+    """Total bytes read and written by a job, for the progress bar: check the backup (or take it: hash the game files
+    and copy them), then hash the build, copy it and verify it (a restore: copy and verify the backup)."""
+    def size(d):
+        return sum((Path(d) / f).stat().st_size for f in FILES)
     try:
-        size = sum((src / f).stat().st_size for f in FILES)
+        if (paths.pristine_dir() / SUMS).exists():
+            check = size(paths.pristine_dir())
+        else:
+            check = 3 * size(paths.game_data_dir())
+        return check + (3 * size(build_dir) if build_dir else 2 * size(paths.pristine_dir()))
     except OSError:
         return 0
-    first = 0 if (paths.pristine_dir() / SUMS).exists() else 2     # taking the backup: hash the game files, copy them
-    return size * ((4 + first) if build_dir else 3)                 # check backup, hash build, copy, verify
 
 
 # ---------------------------------------------------------------- install log and status
@@ -296,7 +308,7 @@ def log_install(entry):
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
     tmp.write_text(json.dumps(log[-200:], indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    paths.replace_retry(tmp, p)
 
 
 def build_candidates():
@@ -374,7 +386,7 @@ def start(kind, build_dir=None, label=None, meta=None, abort_check=None):
 
     def progress(n):
         with _job_lock:
-            _job["done"] += n
+            _job["done"] = min(_job["done"] + n, _job["total"]) if _job["total"] else _job["done"] + n
 
     def phase(s):
         with _job_lock:

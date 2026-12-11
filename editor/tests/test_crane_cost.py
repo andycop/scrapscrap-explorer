@@ -12,7 +12,7 @@ sys.path[:0] = [str(REPO / "tools"), str(REPO / "editor"), str(Path(__file__).re
 import needs  # noqa: E402
 
 needs.require("test_crane_cost", base=False, pristine=True)
-game = needs._cfg_path("game_data_dir", "")
+game = needs.game_dir()
 if not (game / "globalgamemanagers.assets").exists():
     print(f"SKIP  test_crane_cost: needs the game files ({game})")
     sys.exit(0)

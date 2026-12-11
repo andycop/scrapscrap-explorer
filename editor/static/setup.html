@@ -18,6 +18,10 @@
   .setup .meter { margin: 10px 0; }
   .setup .kv { margin-top: 16px; }
   .hidden { display: none; }
+  .setup .steps { margin: 10px 0 0; padding-left: 22px; font: 12px var(--mono); color: var(--dim); line-height: 1.6; }
+  .setup .steps li.now { color: var(--text, #fff); }
+  .setup .steps li.bad { color: var(--err); }
+  .setup details { margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -26,22 +30,32 @@
   <p class="hint" style="margin:0">Before the first use the editor keeps a verified backup of the two original game files it works with, and reads the original map from them.</p>
 
   <div id="running" class="hidden">
-    <h2>Preparing</h2>
+    <h2 id="rtitle">Preparing</h2>
     <p id="phase">Starting...</p>
     <div class="meter"><div id="bar" style="width:0%"></div></div>
-    <p class="hint">This takes about half a minute. The page continues by itself when it is done.</p>
+    <p class="hint" id="rhint">The page continues by itself when it is done.</p>
+    <ol id="steps" class="steps hidden"></ol>
+  </div>
+
+  <div id="offer" class="hidden">
+    <h2 id="otitle"></h2>
+    <p id="omsg"></p>
+    <p class="hint" id="ohint"></p>
+    <div class="row"><button class="btn primary" id="adopt"></button></div>
   </div>
 
   <div id="problem" class="hidden">
     <h2 id="ptitle" class="err"></h2>
     <p id="pmsg"></p>
+    <div id="pcheck" class="kv hidden"><span>What stopped it</span><span id="pcheckname"></span><span>What to do</span><span id="ptodo"></span></div>
+    <details id="plogbox" class="hidden"><summary>What the setup did</summary><ol id="plog" class="steps"></ol></details>
     <div id="pathbox">
       <p>The game's data folder is called <code>scrapscrap_Data</code> and sits inside the game's install folder, for example <code>.../steamapps/common/SCRAPSCRAP/scrapscrap_Data</code>. In Steam: right-click the game, Manage, Browse local files.</p>
       <div class="path"><input id="gamedir" type="text" spellcheck="false" placeholder="path to scrapscrap_Data"><button class="btn primary" id="save">Save path and retry</button></div>
     </div>
-    <p id="perr" class="err"></p>
     <div class="row"><button class="btn" id="retry">Retry</button></div>
   </div>
+  <p id="perr" class="err"></p>
 
   <div class="kv">
     <span>Settings file</span><span id="cfg">-</span>
@@ -61,28 +75,63 @@ async function call(method, body) {
   return j;
 }
 
+// The setup for a game version the editor has no backup of yet: its steps, from the setup job (job.log holds the step
+// lines and the checks' findings; a line starting "stopped:" is where it stopped).
+function logList(ol, job, running) {
+  ol.replaceChildren(...(job.log || []).map((t, k, all) => {
+    const li = document.createElement("li");
+    li.textContent = t;
+    if (t.startsWith("stopped:")) li.className = "bad";
+    else if (running && k === all.length - 1) li.className = "now";
+    return li;
+  }));
+}
+
 function show(st) {
   if (!st.needed) { location.reload(); return; }
   $("cfg").textContent = st.config_file; $("gd").textContent = st.game_data_dir; $("bk").textContent = st.backup_dir;
   if (!typed) $("gamedir").value = st.game_data_dir;
-  const running = st.state === "running";
+  const running = st.state === "running", offer = !running && st.kind === "update" && st.offer, job = st.job;
   $("running").classList.toggle("hidden", !running);
-  $("problem").classList.toggle("hidden", running);
+  $("offer").classList.toggle("hidden", !offer);
+  $("problem").classList.toggle("hidden", running || !!offer);
   if (running) {
-    $("phase").textContent = `${st.phase || "Working"}...`;
-    $("bar").style.width = `${st.total ? Math.min(99, 100 * st.done / st.total).toFixed(1) : 2}%`;
+    const setting = !!st.setup_build && job;
+    $("rtitle").textContent = st.setup_build ? `Setting up the editor for Steam build ${st.setup_build}` : "Preparing";
+    $("phase").textContent = `${st.phase || (job && job.step) || "Working"}...`;
+    const f = setting && job.steps ? (job.step_no - 0.5) / job.steps : st.total ? st.done / st.total : 0.02;
+    $("bar").style.width = `${Math.max(2, Math.min(99, 100 * f)).toFixed(1)}%`;
+    $("rhint").textContent = setting
+      ? "This game version is new to the editor, and its files are Steam's own. The editor backs them up and checks them; this takes about two minutes. Nothing in the game folder is changed. The page continues by itself when it is done."
+      : "The page continues by itself when it is done.";
+    $("steps").classList.toggle("hidden", !setting);
+    if (setting) logList($("steps"), job, true);
+  } else if (offer) {
+    $("otitle").textContent = st.title;
+    $("omsg").textContent = st.message;
+    $("ohint").textContent = "Your levels are not changed. Close the game first.";
+    $("adopt").textContent = "Set up for the new game version";
   } else {
     $("ptitle").textContent = st.title || "The editor is not set up yet";
     $("pmsg").textContent = st.message || "Press Retry to check the game files and prepare the editor.";
+    const failed = job && job.state === "failed" && job.problem;
+    $("pcheck").classList.toggle("hidden", !failed);
+    $("pcheckname").textContent = failed ? job.problem : ""; $("ptodo").textContent = failed ? (job.todo || "Press Retry.") : "";
+    $("plogbox").classList.toggle("hidden", !(job && (job.log || []).length));
+    if (job) logList($("plog"), job, false);
     $("pathbox").classList.toggle("hidden", !(st.kind === "game_dir" || st.kind === "modified" || !st.kind));
   }
 }
 
 async function poll() {
   try { show(await call("GET")); } catch (e) { $("perr").textContent = `The editor server does not answer: ${e.message}`; }
-  setTimeout(poll, 700);
+  setTimeout(poll, 1000);
 }
 
+$("adopt").addEventListener("click", async () => {
+  $("perr").textContent = ""; $("adopt").disabled = true;
+  try { show(await call("POST", { set_up: true })); } catch (e) { $("perr").textContent = e.message; } finally { $("adopt").disabled = false; }
+});
 $("retry").addEventListener("click", async () => { $("perr").textContent = ""; try { show(await call("POST", {})); } catch (e) { $("perr").textContent = e.message; } });
 $("save").addEventListener("click", async () => {
   $("perr").textContent = "";

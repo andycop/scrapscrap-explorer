@@ -370,7 +370,7 @@ def main(argv=None):
     pileh.astype("<f4").tofile(out / "pileh.f32")
     tmp = out / "meta.json.tmp"
     tmp.write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(out / "meta.json")
+    paths.replace_retry(tmp, out / "meta.json")
     e = meta["economy"]
     lines = []
     def say(*a):                                                # print, and keep the log for the server

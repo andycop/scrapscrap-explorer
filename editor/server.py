@@ -80,6 +80,8 @@ def export():
     log = export_base.main([])
     compose.load_base.cache_clear()
     foundations.make_cache(paths.base_dir())         # building bodies for the foundations (else made on first use)
+    import gc
+    gc.collect()                                     # free the game file readers: on Windows an open file blocks Steam updates
     return log
 
 
@@ -96,7 +98,7 @@ def write_atomic(path, data):
         tmp.write_text(data, encoding="utf-8")
     else:
         tmp.write_bytes(data)
-    tmp.replace(path)
+    paths.replace_retry(tmp, path)
 
 
 def read_json(path):
@@ -168,8 +170,12 @@ def index():
 # ---------------------------------------------------------------- first start
 
 def setup_state():
-    return dict(firstrun.STATE, needed=firstrun.needed(), game_data_dir=paths.display(paths.game_data_dir()),
-                config_file=paths.display(paths.CONFIG_FILE), backup_dir=paths.display(paths.pristine_dir()))
+    """firstrun.STATE plus the folders, and the setup job's steps and log (job) while a game version is set up."""
+    import gamesetup
+    st = dict(firstrun.STATE, needed=firstrun.needed(), game_data_dir=paths.display(paths.game_data_dir()),
+              config_file=paths.display(paths.CONFIG_FILE), backup_dir=paths.display(paths.pristine_dir()))
+    st["job"] = gamesetup.job() if st["setup_build"] or st["kind"] in ("unsupported", "setup", "game_running") else None
+    return st
 
 
 @app.get("/api/setup")
@@ -179,7 +185,8 @@ def setup_get():
 
 @app.post("/api/setup")
 def setup_post():
-    """Retry the first-start work, optionally with a new game folder (written to config.json)."""
+    """Retry the first-start work, optionally with a new game folder (written to config.json). {"set_up": true} runs
+    the offered setup for an updated game (firstrun.STATE["offer"]). Poll GET /api/setup."""
     body = request.get_json(force=True, silent=True) or {}
     if firstrun.STATE["state"] == "running":
         return jsonify(setup_state())
@@ -187,9 +194,21 @@ def setup_post():
         msg = firstrun.set_game_dir(body["game_data_dir"])
         if msg:
             abort(400, msg)
-    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None)
-    threading.Thread(target=firstrun.run, args=(export,), daemon=True).start()
+    set_up = bool(body.get("set_up"))
+    if set_up:
+        reason = _setup_busy()
+        if reason:
+            abort(409, reason)
+    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None, offer=None)
+    threading.Thread(target=_first_start, args=(set_up,), daemon=True).start()
     return jsonify(setup_state())
+
+
+def _first_start(set_up=False):
+    st = firstrun.run(_game_setup_export, set_up=set_up, busy=_setup_busy)
+    if st["state"] == "ok":
+        print("The editor is ready.", flush=True)
+    return st
 
 
 @app.get("/static/<path:p>")
@@ -796,14 +815,32 @@ def main():
     print(f"config: {paths.CONFIG_FILE}")
     if firstrun.needed():
         print("First start: checking the game files and preparing the editor's base data.", flush=True)
-        st = firstrun.run(export)
+        st = _first_start()
         if st["state"] != "ok":
             bar = "=" * 78
+            todo = ("Open the page below to set the editor up for the new game version." if st.get("offer")
+                    else "Open the page below for details and to retry.")
             print(f"\n{bar}\nThe editor could not finish its first start: {st['title']}.\n{st['message']}\n"
-                  f"Open the page below for details and to retry.\n{bar}\n", flush=True)
+                  f"{todo}\n{bar}\n", flush=True)
     recover_interrupted_builds()
-    print(f"level editor on http://127.0.0.1:{a.port}/")
+    quiet_server_banner()
+    print(f"level editor on http://127.0.0.1:{a.port}/ (running on this computer only; stop it with Ctrl+C)", flush=True)
     app.run(host="127.0.0.1", port=a.port, debug=False, threaded=True)
+
+
+def quiet_server_banner():
+    """Drop Flask's and Werkzeug's start-up lines (the development server warning, "Running on", "Press CTRL+C"): the
+    editor serves only this computer (127.0.0.1) and prints its own line. Request and error logging are unchanged."""
+    import logging
+    import flask.cli
+
+    class NoBanner(logging.Filter):
+        def filter(self, record):
+            m = record.getMessage()
+            return not ("development server" in m or "Press CTRL+C" in m or m.lstrip().startswith("* Running on"))
+
+    flask.cli.show_server_banner = lambda *a, **k: None
+    logging.getLogger("werkzeug").addFilter(NoBanner())
 
 
 if __name__ == "__main__":

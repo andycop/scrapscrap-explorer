@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Set the editor up for a new game version after a Steam update, in one step, without the user editing any settings.
+The first start uses the same steps (firstrun.py) when the game is a version the editor does not know and there is no
+backup yet, and when the game was updated past the backup before the editor was started again.
 
 status(gdir, pdir) says whether the game was updated past the editor's original files and, if so, whether the game's
 current files can be adopted (they are Steam's own files for the installed version, by Steam's depot manifest).
-start(export) runs the setup as a job (poll job()):
+start(export) runs the setup as a job in a thread (poll job()); run_now(export) runs it in the calling thread:
   1. the game is closed
   2. the game's files are Steam's own (depot manifest: size and SHA-1)
   3. back up the new original files into backup-<build> beside the current backup folder (the old one is kept)
@@ -54,10 +56,21 @@ def steam_verified(gdir):
         if want is None or not p.is_file() or p.stat().st_size != want[0] or _sha(p, "sha1") != want[1]:
             bad.append(f)
     if bad:
-        return False, (f"The game's {', '.join(bad)} {'is' if len(bad) == 1 else 'are'} not Steam's own files for this "
-                       "version (an editor level may be installed). Verify the game files in Steam (right-click the game, "
-                       "Properties, Installed Files, Verify integrity), then try again.")
+        what = "is not Steam's own file" if len(bad) == 1 else "are not Steam's own files"
+        return False, (f"The game's {', '.join(bad)} {what} for this version (an editor level may be installed). "
+                       "Verify the game files in Steam (right-click the game, Properties, Installed Files, Verify "
+                       "integrity), then try again.")
     return True, None
+
+
+def adoptable(gdir):
+    """(Steam build id, None) if the editor can set itself up for the game in gdir (its files are Steam's own for the
+    installed version, by Steam's depot manifest), else (None, plain reason)."""
+    build = gamefiles.steam_build_of(gdir)
+    ok, why = steam_verified(gdir)
+    if ok and build:
+        return build, None
+    return None, why or "Steam's build number of the installed game was not found."
 
 
 def status(gdir, pdir):
@@ -79,11 +92,9 @@ def status(gdir, pdir):
         updated = True
     if updated:
         out["update_build"] = gamefiles.steam_build_of(gdir)
-        ok, why = steam_verified(gdir)
-        if ok and out["update_build"]:
-            out["update_ready"] = True
-        else:
-            out["update_problem"] = why or "Steam's build number of the installed game was not found."
+        build, why = adoptable(gdir)
+        out["update_ready"] = bool(build)
+        out["update_problem"] = why
     _status_seen.clear()
     _status_seen[key] = out
     return out
@@ -91,7 +102,7 @@ def status(gdir, pdir):
 
 def job():
     with _lock:
-        return json.loads(json.dumps(_job)) if _job else None
+        return json.loads(json.dumps({k: v for k, v in _job.items() if k != "on_step"})) if _job else None
 
 
 def _set(**kw):
@@ -108,6 +119,9 @@ def _log(line):
 def _step(n):
     _set(step=STEPS[n], step_no=n + 1, message=STEPS[n])
     _log(STEPS[n])
+    cb = _job.get("on_step")
+    if cb:
+        cb(STEPS[n])
 
 
 def _fail(problem, todo=""):
@@ -115,9 +129,7 @@ def _fail(problem, todo=""):
     _log(f"stopped: {problem}")
 
 
-def start(export, busy=None):
-    """Start the setup job. busy() returns a reason the editor cannot do it now (a build or install runs), or None.
-    Returns the job, or raises ValueError with a plain reason."""
+def _begin(busy):
     global _job
     with _lock:
         if _job and _job["state"] == "running":
@@ -128,7 +140,27 @@ def start(export, busy=None):
     with _lock:
         _job = dict(state="running", step=STEPS[0], step_no=0, steps=len(STEPS), message="", log=[], problem="", todo="",
                     build=None, started=datetime.datetime.now().isoformat(timespec="seconds"))
+
+
+def start(export, busy=None):
+    """Start the setup job. busy() returns a reason the editor cannot do it now (a build or install runs), or None.
+    Returns the job, or raises ValueError with a plain reason."""
+    _begin(busy)
     threading.Thread(target=_run, args=(export,), daemon=True).start()
+    return job()
+
+
+def run_now(export, busy=None, on_step=None):
+    """The same setup in the calling thread (the first start). on_step(text) is called at each step. Returns the
+    finished job, or raises ValueError with a plain reason when it cannot start."""
+    _begin(busy)
+    with _lock:
+        _job["on_step"] = on_step
+    try:
+        _run(export)
+    finally:
+        with _lock:
+            _job.pop("on_step", None)
     return job()
 
 
@@ -139,7 +171,7 @@ def _write_config(updates):
     cfg.update(updates)
     tmp = f.with_name(f.name + ".tmp")
     tmp.write_text(json.dumps({k: v for k, v in cfg.items() if v is not None}, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(f)
+    paths.replace_retry(tmp, f)
     paths._cfg = None
     paths._pb_cache.clear()
     return before
@@ -152,11 +184,13 @@ def _run(export):
         if installer.game_running():
             return _fail("The game is running.", "Close SCRAPSCRAP, then press the button again.")
         _step(1)
-        build = gamefiles.steam_build_of(gdir)
-        ok, why = steam_verified(gdir)
-        if not ok or not build:
-            return _fail(why or "Steam's build number of the installed game was not found.",
-                         "Verify the game files in Steam, then try again.")
+        build, why = adoptable(gdir)
+        if not build:
+            return _fail(why, "Verify the game files in Steam, then try again.")
+        platform = paths.game_platform(gdir)
+        if platform is None:
+            return _fail(f"The game's code ({' or '.join(paths.PLATFORM_BINARY.values())}) was not found next to "
+                         f"{paths.display(gdir)}.", "Verify the game files in Steam, then try again.")
         _set(build=build)
         _log(f"the game is Steam build {build}; its files are Steam's own")
         _step(2)
@@ -199,7 +233,6 @@ def _run(export):
                          "The new backup folder is kept and nothing else was changed. The editor needs updating for this "
                          "game version.")
         _step(4)
-        platform = paths.game_platform(gdir)
         key = paths.identify(hashes)
         if key is None:
             key = paths.add_local_build(platform, build, dict(hashes, **{"globalgamemanagers.assets": _sha(gdir / "globalgamemanagers.assets", "sha256")}),

@@ -201,7 +201,7 @@ class Bodies:
         np.savez_compressed(tmp, version=np.int64(CACHE_VERSION), ids=np.array(self.ids), piece_body=self.piece_body,
                             piece_struct=self.piece_struct, pos=self.pos, rot=self.rot, half=self.half,
                             bottom_row=self.bottom_row, c_old=self.c_old, h0c=self.h0c, tile=self.tile, tile_geo=np.array(self.tile_geo))
-        tmp.replace(path)
+        paths.replace_retry(tmp, path)
 
     @classmethod
     def load(cls, path):
