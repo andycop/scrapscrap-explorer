@@ -70,17 +70,42 @@ export function toast(msg, isErr = false, ms = 2600) {
 }
 
 // Modal dialog. buttons: [[label, value, primary]]. body: element. Returns a promise of the chosen value.
-export function modal(title, body, buttons) {
+// opts.check(value), optional: called before the window closes on any value but null (Cancel, Escape). It may be async;
+// a text it returns (or the message of an error it throws) is shown inside the window, next to opts.input, and the
+// window stays open with everything entered kept; focus goes back to opts.input with its text selected.
+export function modal(title, body, buttons, opts = {}) {
   const m = document.getElementById("modal");
   document.getElementById("modal-title").textContent = title;
   const b = document.getElementById("modal-body"); b.replaceChildren(body);
   const acts = document.getElementById("modal-actions"); acts.replaceChildren();
   m.classList.remove("hidden");
   return new Promise((resolve) => {
-    const done = (v) => { m.classList.add("hidden"); document.removeEventListener("keydown", key, true); resolve(v); };
+    let busy = false, errEl = null;
+    const close = (v) => { m.classList.add("hidden"); document.removeEventListener("keydown", key, true); resolve(v); };
+    const showError = (msg) => {
+      if (!errEl) {
+        errEl = el("p", { class: "err", role: "alert" });
+        if (opts.input) opts.input.after(errEl); else body.append(errEl);
+      }
+      errEl.textContent = msg;
+      if (opts.input) { opts.input.focus(); opts.input.select && opts.input.select(); }
+    };
+    const done = async (v) => {
+      if (busy) return;
+      if (opts.check && v != null) {
+        busy = true;
+        for (const x of acts.querySelectorAll("button")) x.disabled = true;
+        let msg = null;
+        try { msg = await opts.check(v); } catch (e) { msg = (e && e.message) || String(e); }
+        busy = false;
+        for (const x of acts.querySelectorAll("button")) x.disabled = false;
+        if (msg) { showError(msg); return; }
+      }
+      close(v);
+    };
     const key = (e) => {
-      if (e.key === "Escape") { e.stopPropagation(); done(null); }
-      if (e.key === "Enter" && e.target.tagName !== "TEXTAREA") { e.stopPropagation(); e.preventDefault(); const p = buttons.find((x) => x[2]); done(p ? p[1] : null); }
+      if (e.key === "Escape") { e.stopPropagation(); if (!busy) close(null); }
+      if (e.key === "Enter" && e.target.tagName !== "TEXTAREA" && !(e.target.tagName === "BUTTON" && e.target.closest(".examples"))) { e.stopPropagation(); e.preventDefault(); const p = buttons.find((x) => x[2]); done(p ? p[1] : null); }
     };
     document.addEventListener("keydown", key, true);
     for (const [label, value, primary] of buttons) acts.append(el("button", { class: "btn" + (primary ? " primary" : ""), onclick: () => done(value) }, label));
@@ -89,9 +114,10 @@ export function modal(title, body, buttons) {
   });
 }
 
-export async function prompt(title, label, value) {
+// check(text), optional: as modal's opts.check, given the text typed; a text it returns keeps the window open.
+export async function prompt(title, label, value, check = null) {
   const inp = el("input", { type: "text", value: value || "" });
   const body = el("div", {}, el("div", { class: "hint" }, label), inp);
-  const ok = await modal(title, body, [["Cancel", null], ["OK", "ok", true]]);
+  const ok = await modal(title, body, [["Cancel", null], ["OK", "ok", true]], check ? { input: inp, check: () => check(inp.value) } : {});
   return ok ? inp.value.trim() : null;
 }

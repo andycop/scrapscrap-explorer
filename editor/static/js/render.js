@@ -792,7 +792,7 @@ export class View {
   }
 
   hitPad(sx, sy) {
-    if (!this.layers.crane.on) return null;
+    if (!S.base || !S.level || !this.layers.crane.on) return null;   // nothing loaded yet: nothing to hit
     let best = null, bestD = 10;
     for (const bo of S.base.meta.objects) {
       if (bo.kind !== "crane" || isUnplaced(bo.id)) continue;
@@ -805,6 +805,7 @@ export class View {
 
   // ---- hit testing
   hitObject(sx, sy, kinds) {
+    if (!S.base || !S.level) return null;                          // nothing loaded yet: nothing to hit
     const sc = S.view.scale;
     let best = null, bestD = Infinity;
     const order = ["safe", "relic", "puzzle", "crane", "building"];

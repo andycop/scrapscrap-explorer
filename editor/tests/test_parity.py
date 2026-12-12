@@ -3,7 +3,7 @@
 tools/build_level.py, and the heights written compared with the editor's composed terrain (compose.py, also served
 to the browser by /api/compose) at every 1 m cell centre.
 
-Reads the game files from the pristine backup (read only) and levels/examples/demo.scrapworld; writes only to a temporary
+Reads the game files from the pristine backup (read only) and levels/examples/six-cranes.scrapworld; writes only to a temporary
 folder. Never touches the game install. Takes about a minute per foundation mode.
 
 Run: python -I editor/tests/test_parity.py [--quick]      (--quick: the default foundation mode only)
@@ -17,7 +17,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
-require("test_parity", base=True, pristine=True, examples=("demo.scrapworld",))
+require("test_parity", base=True, pristine=True, examples=("six-cranes.scrapworld",))
 
 EDITOR = Path(__file__).resolve().parents[1]
 REPO = EDITOR.parent
@@ -48,7 +48,7 @@ def check(name, cond, detail=""):
 
 base = C.load_base()
 import worldfile  # noqa: E402
-example = needs.on_current_game(worldfile.read_world((REPO / "levels" / "examples" / "demo.scrapworld").read_bytes(), base, {}))
+example = needs.on_current_game(worldfile.read_world((REPO / "levels" / "examples" / "six-cranes.scrapworld").read_bytes(), base, {}))
 doc, sculpt, pour = example["level"], example["sculpt"], example["pour"]
 doc["terrain"] = dict(doc.get("terrain") or {}, mode="generated", seed=4242)
 blds = [o for o in base.meta["objects"] if o["kind"] == "building"]

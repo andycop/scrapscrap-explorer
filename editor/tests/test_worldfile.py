@@ -25,8 +25,8 @@ require("test_worldfile", base=True, examples=())
 
 EDITOR = Path(__file__).resolve().parents[1]
 REPO = EDITOR.parent
-if not (REPO / "levels" / "examples" / "demo.scrapworld").exists():
-    print("SKIP  test_worldfile: needs levels/examples/demo.scrapworld.")
+if not (REPO / "levels" / "examples" / "six-cranes.scrapworld").exists():
+    print("SKIP  test_worldfile: needs levels/examples/six-cranes.scrapworld.")
     sys.exit(0)
 ROOT = needs.temp_root("scrapedit-world-test-")
 LEVELS = ROOT / "levels"
@@ -57,7 +57,7 @@ needs.ignore_real_game()                         # the real game may be running 
 base = compose.load_base()
 client = server.app.test_client()
 EXAMPLES = REPO / "levels" / "examples"                 # example levels, as world files (source only)
-SOURCES = ["demo"]
+SOURCES = ["six-cranes"]
 failures, passed = [], 0
 
 
@@ -288,9 +288,9 @@ check("import dialog never uses innerHTML or html attributes", "innerHTML" not i
 
 print("cleared levels store the scrap grid absolute (pour.f64)")
 import hashlib  # noqa: E402
-DEMO_POUR_SHA = "aefef4e6828078272f6158eb3ba784f8f94135ad9df8c9bd9933dae0f4f88a8d"   # demo import, before pour.f64 existed
-r = W.read_world((EXAMPLES / "demo.scrapworld").read_bytes(), base, {})
-check("demo.scrapworld (delta format) imports to the same grid as before",
+DEMO_POUR_SHA = "aefef4e6828078272f6158eb3ba784f8f94135ad9df8c9bd9933dae0f4f88a8d"   # six-cranes (once demo) import, before pour.f64 existed
+r = W.read_world((EXAMPLES / "six-cranes.scrapworld").read_bytes(), base, {})
+check("six-cranes.scrapworld (delta format) imports to the same grid as before",
       hashlib.sha256(r["pour"].astype("<f4").tobytes()).hexdigest() == DEMO_POUR_SHA)
 r = client.post("/api/levels", json={"name": "abs-blank", "blank": True})
 check("blank level created", r.status_code == 200, r.status_code)

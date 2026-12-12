@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The example levels (levels/examples/*.scrapworld): blank-map and four-piles hold only the level's own source (no
-game data); each of them and demo imports into a fresh levels folder (moved onto the game version the editor builds
+game data); each of them and six-cranes imports into a fresh levels folder (moved onto the game version the editor builds
 for, as the editor does, needs.on_current_game), builds through the editor's build route and passes its checks with
 the expected contents.
 
   blank-map    nothing placed: no building, safe, puzzle, relic or crane, every cliff removed, 0 pieces of scrap
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
                in the built baked world)
-  demo         its edits (3 added cranes, 13 moved objects, 3 roads) and every loose piece of the map
+  six-cranes   its edits (3 added cranes, 13 moved objects, 3 roads) and every loose piece of the map
 
 Reads the base data, the pristine backup and the game folder (read only); writes only to a temporary folder (a
 config override, SCRAPEDIT_CONFIG). Never installs. About three minutes.
@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
 
-EXAMPLES = ("blank-map.scrapworld", "four-piles.scrapworld", "demo.scrapworld")
+EXAMPLES = ("blank-map.scrapworld", "four-piles.scrapworld", "six-cranes.scrapworld")
 require("test_examples_new", base=True, pristine=True, examples=EXAMPLES)
 if not (needs.game_dir() / "il2cpp_data").exists():
     print(f"SKIP  test_examples_new: needs the game folder ({needs.game_dir()}) to build.")
@@ -199,8 +199,8 @@ check("built: no container-sized piece in the piles (half length 3 m or more)", 
       round(float(half.max()), 2) if len(half) else None)
 check("built: the piles stay apart (more than 6 m between pieces of different piles)", gap > 6.0, round(gap, 1))
 
-print("demo (the example shipped before these two)")
-world, st, (pos, half) = import_and_build("demo.scrapworld", clean_map=False)
+print("six-cranes (the example shipped before these two, once called demo)")
+world, st, (pos, half) = import_and_build("six-cranes.scrapworld", clean_map=False)
 lc = st["level_contents"]
 check("its edits come through: 3 added cranes, 13 moved objects, 3 roads",
       world["counts"].get("added_cranes") == 3 and world["counts"].get("moved_objects") == 13 and world["counts"].get("roads") == 3,

@@ -55,6 +55,8 @@ export const api = {
   installJob() { return this.json("/api/install/job"); },
   async exportWorld(name, author) { return (await check(await fetch(`/api/levels/${enc(name)}/world`, post({ author })))).blob(); },
   inspectWorld(buf) { return this.json("/api/world/inspect", { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
+  examples() { return this.json(`/api/examples?t=${Date.now()}`); },
+  importExample(file) { return this.json("/api/examples/import", post({ file })); },
   importWorld(buf, name) { return this.json(`/api/world/import?name=${enc(name || "")}`, { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
 };
 

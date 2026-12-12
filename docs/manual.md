@@ -104,7 +104,8 @@ each currency buys.
 - **Undo clear** appears next to Clear map after a clear and puts the level back as it was before the clear,
   replacing any changes made since. It works until you clear that level again, also after closing the editor. Ctrl+Z
   cannot undo a clear.
-- **Open** lists your levels with their notes and when they were last saved.
+- **Open** lists your levels with their notes and when they were last saved, and under them the example levels
+  that come with the editor (Examples), each with an Open button.
 - **Save** (Ctrl+S) saves the open level. **Save as** saves it under a new name and continues with the copy. The
   old level stays as it was saved.
 - Level names may use letters, digits, `-` and `_`, up to 64 characters, and start with a letter or digit.
@@ -694,9 +695,14 @@ editor window. Before anything is added you see:
 Click **Import** and the level is added and opened. An existing level is never replaced: if the name is taken, the
 editor adds -2, -3 and so on. Then build and install it as usual, and start a new game.
 
-Three example levels come with the editor in `levels/examples`: `demo.scrapworld` (six cranes passing the scrap to
+Three example levels come with the editor in `levels/examples`: `six-cranes.scrapworld` (six cranes passing the scrap to
 the base), `blank-map.scrapworld` (a blank map to start your own level from) and `four-piles.scrapworld` (the blank
-map with four piles of 50 scrap pieces round the base, a quick level to clear by hand).
+map with four piles of 50 scrap pieces round the base, a quick level to clear by hand). You do not need Import world
+for them: click **Open** and click the **Open** button next to one under **Examples** (the welcome window of a fresh
+install lists them too). They are listed as six-cranes, blank-map and four-piles, the names the levels get. It is
+added as a level and opened, with the same checks and messages as Import world. An
+example you opened before opens that level again instead of adding a second copy. Import world is for files someone
+shared with you.
 
 **Safety.** Only open world files from people you trust. The editor checks each file thoroughly and refuses anything
 that is not a well-formed world file, with a message saying why, but treat world files like any other download. Author names and notes are shown as plain

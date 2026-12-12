@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require, config_file  # noqa: E402
 import needs  # noqa: E402
-require("test_platforms", base=True, pristine=True, examples=("demo.scrapworld",))
+require("test_platforms", base=True, pristine=True, examples=("six-cranes.scrapworld",))
 
 EDITOR = Path(__file__).resolve().parents[1]
 REPO = EDITOR.parent
@@ -153,14 +153,14 @@ paths.CONFIG_FILE, paths._cfg = saved
 print("builder: originals of the other platform")
 lv = ROOT / "lv"
 base = compose.load_base()
-ex = W.read_world((REPO / "levels" / "examples" / "demo.scrapworld").read_bytes(), base, {})
+ex = W.read_world((REPO / "levels" / "examples" / "six-cranes.scrapworld").read_bytes(), base, {})
 W.write_level(lv, ex, "lv")
 r = BL.build(lv, ROOT / "out", data_dir=ROOT / f"game-{otherp}" / "scrapscrap_Data", pristine_dir=paths.pristine_dir(), log=lambda *a: None)
 check("build refused before reading anything", not r["ok"] and any("separate backup folder" in f for f in r["fails"]), r["fails"])
 check("build wrote no game files", not (ROOT / "out" / "level2").exists())
 
 print("world files across platforms")
-data = (REPO / "levels" / "examples" / "demo.scrapworld").read_bytes()
+data = (REPO / "levels" / "examples" / "six-cranes.scrapworld").read_bytes()
 with zipfile.ZipFile(io.BytesIO(data)) as z:
     made_for = json.loads(z.read("world.json"))["game_build"]
 res = W.read_world(data, base, made_for)

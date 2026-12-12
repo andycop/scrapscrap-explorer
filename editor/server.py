@@ -5,7 +5,7 @@ Start: python -I editor/server.py [--port 8765]
 Folders come from editor/config.json (see paths.py). Binds to 127.0.0.1 only. The game install and the pristine
 backup are only written by installer.py, on an explicit install or restore from the UI.
 """
-import argparse, datetime, hashlib, json, re, shutil, sys, threading, traceback
+import argparse, datetime, hashlib, json, os, re, shutil, sys, threading, traceback
 from pathlib import Path
 
 import numpy as np
@@ -255,8 +255,36 @@ def setup_post():
 def _first_start(set_up=False):
     st = firstrun.run(_game_setup_export, set_up=set_up, busy=_setup_busy)
     if st["state"] == "ok":
-        print("The editor is ready.", flush=True)
+        say_ready()
     return st
+
+
+URL = None                                               # set at launch; None under tests, which start no server
+
+
+def say_ready():
+    print("\nThe editor is ready." + (f"\nVisit {URL} to edit your game files.\n" if URL else ""), flush=True)
+
+
+def desktop_here():
+    """True when the editor was started by a person at this computer's own desktop: from a terminal (not a script,
+    a test or a service), not over a remote connection, and on Linux with a display to open a window on."""
+    try:
+        if not sys.stdout.isatty() or os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"):
+            return False
+    except Exception:                                    # noqa: BLE001
+        return False
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    return True
+
+
+def open_browser(url):
+    try:
+        import webbrowser
+        webbrowser.open(url)
+    except Exception:                                    # noqa: BLE001 (the address is printed either way)
+        pass
 
 
 def _first_start_at_launch(url):
@@ -947,6 +975,11 @@ def world_upload():
     data = request.stream.read(worldfile.MAX_FILE + 1)
     if len(data) > worldfile.MAX_FILE:
         abort(400, "world file is too large")
+    return read_world_bytes(data)
+
+
+def read_world_bytes(data):
+    """A world file's bytes checked and read (worldfile.read_world), or a 400 that says why it is not imported."""
     try:
         return worldfile.read_world(data, base(), local_build())
     except worldfile.WorldError as e:
@@ -988,12 +1021,107 @@ def world_import():
     """Check a world file again and write it as a new level. An existing level is never replaced: the name gets
     a -2, -3 ... suffix instead."""
     r = world_upload()
-    wanted = request.args.get("name") or r["world"]["name"]
+    return import_world(r, request.args.get("name") or r["world"]["name"])
+
+
+def import_world(r, wanted):
+    """Write a world file read by read_world_bytes as a new level named wanted, or wanted-2, -3 ... if that exists."""
     with lock:
         exists = lambda n: (paths.levels_dir() / n).exists()
         name = worldfile.free_name(wanted, exists)
         worldfile.write_level(level_dir(name), r, name, stamp=now())
     return jsonify(ok=True, name=name, warnings=r["warnings"])
+
+
+# ---------------------------------------------------------------- example levels (levels/examples/*.scrapworld)
+
+EXAMPLE_ORDER = ("blank-map", "four-piles", "six-cranes")     # listed first, in this order; any other example after, by name
+_example_cache = {}
+
+
+def examples_dir():
+    """The example levels shipped with the editor: levels/examples next to the editor folder (beside the static files
+    when packaged), whatever levels folder the settings name."""
+    return paths.BUNDLE_DIR.parent / "levels" / "examples"
+
+
+def example_info(f, b):
+    """{name, description, created} of one example world file, read through worldfile.read_world (it has no cheaper
+    header read). Cached on the file's size and time and the base data folder. Raises if the file cannot be read."""
+    st = f.stat()
+    key = (f.name, st.st_size, st.st_mtime_ns, str(paths.base_dir()))
+    if key not in _example_cache:
+        if st.st_size > worldfile.MAX_FILE:
+            raise worldfile.WorldError("file is too large")
+        r = worldfile.read_world(f.read_bytes(), b, {})
+        notes = " ".join(r["world"]["notes"].split())
+        if not notes:                                   # no notes in the file: say what it holds
+            c = r["counts"]
+            notes = (f"Has {c['added_cranes']} added cranes, {c['moved_objects']} moved objects, {c['roads']} roads and "
+                     f"{c['pieces']:,} pieces of scrap.")
+        _example_cache[key] = dict(name=worldfile.safe_name(r["world"]["name"]), description=notes,
+                                   created=r["level"].get("created"))
+    return _example_cache[key]
+
+
+def example_level(info):
+    """The existing level made from an example, or None: a level named like the example (or with the -2, -3 ... an
+    import adds) whose document keeps the example's creation time. The plain name first, else the latest changed."""
+    if not info["created"]:
+        return None
+    root, name, found = paths.levels_dir(), info["name"], []
+    if not root.is_dir():
+        return None
+    for d in root.iterdir():
+        if d.name != name and not re.fullmatch(re.escape(name) + r"-[0-9]+", d.name):
+            continue
+        try:
+            doc = read_json(d / "level.json")
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and doc.get("created") == info["created"]:
+            found.append((d.name != name, "" if d.name == name else str(doc.get("modified") or ""), d.name))
+    if not found:
+        return None
+    plain = [f for f in found if not f[0]]
+    return plain[0][2] if plain else max(found, key=lambda f: f[1])[2]
+
+
+def example_entries():
+    """The readable example world files as [{file, name, description, already}], in EXAMPLE_ORDER. A file that cannot
+    be read is left out."""
+    folder, b, out = examples_dir(), base(), []
+    files = sorted(folder.glob("*" + worldfile.EXT)) if folder.is_dir() else []
+    for f in files:
+        try:
+            info = example_info(f, b)
+        except Exception:
+            continue
+        out.append(dict(file=f.name, name=info["name"], description=info["description"], already=example_level(info)))
+    rank = {n: i for i, n in enumerate(EXAMPLE_ORDER)}
+    out.sort(key=lambda e: (rank.get(e["name"], len(rank)), e["name"], e["file"]))
+    return out
+
+
+@app.get("/api/examples")
+def examples_list():
+    return jsonify(example_entries())
+
+
+@app.post("/api/examples/import")
+def examples_import():
+    """Import one of the example levels by its file name, exactly as an uploaded world file is imported."""
+    f = (request.get_json(silent=True) or {}).get("file")
+    if not isinstance(f, str) or not f or "/" in f or "\\" in f or ".." in f:
+        abort(400, "Give the file name of an example level, without a folder.")
+    if f not in {e["file"] for e in example_entries()}:
+        abort(400, f"There is no example level called {f[:80]}.")
+    try:
+        data = (examples_dir() / f).read_bytes()
+    except OSError as e:
+        abort(400, f"Not imported: the example cannot be read ({e.strerror or e}).")
+    r = read_world_bytes(data)
+    return import_world(r, r["world"]["name"])
 
 
 @app.errorhandler(400)
@@ -1012,9 +1140,11 @@ def main():
         sys.exit(2)
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=int(paths.config().get("port", 8765)))
+    ap.add_argument("--no-browser", action="store_true", help="do not open the editor's page in the browser at start")
     a = ap.parse_args()
     print(f"config: {paths.CONFIG_FILE}")
-    url = f"http://127.0.0.1:{a.port}/"
+    global URL
+    url = URL = f"http://127.0.0.1:{a.port}/"
     recover_interrupted_builds()
     quiet_server_banner()
     from werkzeug.serving import make_server
@@ -1025,6 +1155,10 @@ def main():
         firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None,
                               offer=None)
         threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True).start()
+    else:
+        say_ready()
+    if not a.no_browser and desktop_here():
+        threading.Timer(0.5, open_browser, args=(url,)).start()    # the port is already held, so the page answers
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -217,9 +217,15 @@ async function checkLevelGame(name) {
   const was = older ? "the previous game version" : "another game version";
   const items = (m.report.items || []).map((x) => issue(x.level || "warning", x.what, x.why || "", x.todo || ""));
   const copyName = async () => {
-    const want = await prompt("Make a copy for the new game version", `Name of the copy (made for Steam build ${to}; ${name} stays as it is)`, `${name}-${to}`);
+    let want = null;
+    await prompt("Make a copy for the new game version", `Name of the copy (made for Steam build ${to}; ${name} stays as it is). Spaces become dashes.`, `${name}-${to}`, async (text) => {
+      const n = levelName(text), bad = nameError(n);
+      if (bad) return bad;
+      try { await api.migrate(name, n); } catch (e) { return `The copy could not be made (${e.message}). ${name} was not changed. Try another name.`; }
+      want = n;
+      return null;
+    });
     if (!want) return;
-    try { await api.migrate(name, want); } catch (e) { return errorBox("Make a copy", issue("error", `The copy could not be made (${e.message}).`, `${name} was not changed.`, "Try another name.")); }
     await loadLevel(want);
     toast(`${want} is a copy of ${name} for Steam build ${to}. ${name} is unchanged.`, false, 7000);
   };
@@ -316,10 +322,13 @@ function updateUndoButtons() {
 }
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+// Every level name typed in the page goes through these two: the ends trimmed and each run of spaces made one "-",
+// then the server's rule (NAME_RE). nameError gives the message to show inside the window, or null.
+const levelName = (text) => String(text ?? "").trim().replace(/\s+/g, "-");
+const nameError = (name) => (NAME_RE.test(name) ? null : "Level names use letters, digits, - and _");
 async function askName(title, value) {
-  const name = await prompt(title, "Letters, digits, - and _.", value);
-  if (name == null) return null;
-  if (!NAME_RE.test(name)) { toast("Level names use letters, digits, - and _", true); return null; }
+  let name = null;
+  await prompt(title, "Letters, digits, - and _. Spaces become dashes.", value, (text) => { const n = levelName(text), bad = nameError(n); if (!bad) name = n; return bad; });
   return name;
 }
 
@@ -335,15 +344,22 @@ function startChoice(value = "map") {
   box.value = () => box.querySelector("input:checked").value;
   return box;
 }
-// Name and start of a new level. Returns { name, blank } or a button value from extra (or null).
-async function newLevelDialog(title, value, intro = null, extra = null) {
+// Name and start of a new level. create({ name, blank }) makes it while the window is open: if the name is refused,
+// or create fails, the window stays open and says why. Returns { name, blank } once made, or a button value from
+// extra (or null).
+async function newLevelDialog(title, value, intro, extra, create) {
   const inp = el("input", { type: "text", value }), starts = startChoice();
-  const body = el("div", {}, ...(intro || []), el("div", { class: "hint" }, "Start from"), starts, el("div", { class: "hint" }, "Name of the level (letters, digits, - and _)"), inp);
-  const v = await modal(title, body, [...(extra || [["Cancel", null]]), ["Create level", "ok", true]]);
-  if (v !== "ok") return v;
-  const name = inp.value.trim();
-  if (!NAME_RE.test(name)) { toast("Level names use letters, digits, - and _", true); return null; }
-  return { name, blank: starts.value() === "blank" };
+  const body = el("div", {}, ...(intro || []), el("div", { class: "hint" }, "Start from"), starts, el("div", { class: "hint" }, "Name of the level (letters, digits, - and _; spaces become dashes)"), inp);
+  let made = null;
+  const v = await modal(title, body, [...(extra || [["Cancel", null]]), ["Create level", "ok", true]], { input: inp, check: async (v) => {
+    if (v !== "ok") return null;
+    const r = { name: levelName(inp.value), blank: starts.value() === "blank" }, bad = nameError(r.name);
+    if (bad) return bad;
+    try { await create(r); } catch (e) { return `Could not create the level: ${e.message}`; }
+    made = r;
+    return null;
+  } });
+  return v === "ok" ? made : v;
 }
 const createdText = (name, blank) => blank
   ? `Created ${name}, a blank map. Shape the landscape first; every object waits in the Unplaced list (V).` : `Created ${name}`;
@@ -362,10 +378,11 @@ const levelBusy = (e, what) => (e.status === 409 ? `Wait for the build of this l
 
 const commands = {
   async new() {
-    const r = await newLevelDialog("New level", `level-${new Date().toISOString().slice(0, 10)}`);
+    const r = await newLevelDialog("New level", `level-${new Date().toISOString().slice(0, 10)}`, null, null, async (r) => {
+      if (S.dirty) await save();
+      await api.newLevel(r.name, r.blank);
+    });
     if (!r || typeof r !== "object") return;
-    if (S.dirty) await save();
-    try { await api.newLevel(r.name, r.blank); } catch (e) { toast(`Could not create the level: ${e.message}`, true, 6000); return; }
     await loadLevel(r.name); app.view.fit(); toast(createdText(r.name, r.blank), false, r.blank ? 7000 : 2600);
   },
   async clearmap() {
@@ -404,13 +421,15 @@ const commands = {
     toast(`${name} is back as it was before the clear.`, false, 5000);
   },
   async open() {
-    const levels = await api.levels();
+    const [levels, examples] = await Promise.all([api.levels(), api.examples().catch(() => [])]);
     const list = el("div", { class: "list" });
-    let chosen = null;
+    let chosen = null, example = null;
     for (const l of levels) list.append(el("div", { class: "it" + (l.name === S.name ? " sel" : ""), onclick: () => { chosen = l.name; document.getElementById("modal").done("ok"); } },
       el("div", {}, l.name, l.notes ? el("div", { class: "meta" }, l.notes) : null), el("span", { class: "meta" }, (l.modified || "").replace("T", " "))));
-    const r = await modal("Open level", list, [["Cancel", null]]);
-    if (r && chosen) { if (S.dirty) await save(); await loadLevel(chosen); }
+    const body = el("div", {}, list, examplesSection(examples, (e) => { example = e; document.getElementById("modal").done("ok"); }));
+    const r = await modal("Open level", body, [["Cancel", null]]);
+    if (r && example) await openExample(example);
+    else if (r && chosen) { if (S.dirty) await save(); await loadLevel(chosen); }
   },
   save() { return save(true); },
   async saveas() {
@@ -787,17 +806,56 @@ async function importWorld(file, open = true) {
     w.notes ? el("p", { style: "white-space:pre-wrap;max-height:120px;overflow:auto" }, w.notes) : null,
     ...info.warnings.map((m) => el("p", { class: "warn" }, m)),
     el("div", { class: "hint" }, "Import as level (an existing level is never replaced; a free name is used)"), nameIn);
-  if ((await modal("Import world", body, [["Cancel", null], ["Import", "ok", true]])) !== "ok") return null;
-  const want = nameIn.value.trim();
-  if (want && !NAME_RE.test(want)) { toast("Level names use letters, digits, - and _", true); return null; }
+  let r = null;
+  const v = await modal("Import world", body, [["Cancel", null], ["Import", "ok", true]], { input: nameIn, check: async () => {
+    const want = levelName(nameIn.value), bad = want && nameError(want);
+    if (bad) return bad;
+    try { r = await api.importWorld(buf, want || info.name); } catch (e) { return `Not imported: ${e.message.replace(/^Not imported: /, "")}`; }
+    return null;
+  } });
+  if (v !== "ok" || !r) return null;
+  if (!open) return r.name;
   try {
-    const r = await api.importWorld(buf, want || info.name);
-    if (!open) return r.name;
     if (S.dirty) await save();
     await loadLevel(r.name); app.view.fit();
     toast(`Imported as ${r.name}`, false, 4000);
     return r.name;
   } catch (e) { await errorBox("Import world", explainImport(e.message)); return null; }
+}
+
+// The example levels shipped with the editor (levels/examples), one click each: pick(example) is called by its Open
+// button. An example imported before opens that level instead of importing it again.
+// Each is listed by the name its level gets (blank-map, four-piles, six-cranes).
+function examplesSection(examples, pick) {
+  if (!examples.length) return null;
+  const list = el("div", { class: "list examples" });
+  for (const e of examples) {
+    const title = e.name;
+    list.append(el("div", { class: "it" },
+      el("div", {}, title,
+        e.description ? el("div", { class: "meta desc", title: e.description }, e.description) : null,
+        e.already ? el("div", { class: "meta" }, `Already in your levels as ${e.already}`) : null),
+      el("button", { type: "button", class: "btn", "aria-label": `Open ${title}`, onclick: () => pick(e) }, "Open")));
+  }
+  return el("div", {}, el("p", {}, el("b", {}, "Examples")), list);
+}
+// Open an example: the level made from it before, else import it as the Import world button does. Returns the level
+// name (null if it could not be imported); with open false it is only imported.
+async function openExample(e, open = true) {
+  let name = e.already, note = null;
+  if (!name) {
+    let r;
+    try { r = await api.importExample(e.file); } catch (err) { await errorBox("Import world", explainImport(err.message)); return null; }
+    name = r.name;
+    const warns = r.warnings || [];
+    note = { text: (warns.length ? [`Imported as ${name}.`, ...warns] : [`Imported as ${name}`]).join(" "), warn: warns.length > 0 };
+  }
+  const say = () => { if (note) toast(note.text, note.warn, note.warn ? 12000 : 4000); };
+  if (!open) { setTimeout(say, 500); return name; }
+  if (S.dirty) await save();
+  await loadLevel(name); app.view.fit();
+  say();
+  return name;
 }
 
 // No level yet (a fresh install, or every level folder removed): ask whether to make one or import a world file,
@@ -812,18 +870,26 @@ function chooseFile() {
 }
 async function firstLevel() {
   emit("busy", null);
+  const examples = await api.examples().catch(() => []);
   for (;;) {
-    const intro = [el("p", {}, "There are no levels yet. Make one, or import a world file (.scrapworld), for example the example level ",
-      el("code", {}, "levels/examples/demo.scrapworld"), " in the editor's folder.")];
-    const r = await newLevelDialog("Welcome", "level-1", intro, [["Import world file", "import"]]);
+    const intro = [el("p", {}, examples.length
+      ? "There are no levels yet. Open one of the example levels, make a new level, or import a world file (.scrapworld) someone shared with you."
+      : "There are no levels yet. Make one, or import a world file (.scrapworld) someone shared with you."),
+    examplesSection(examples, (e) => document.getElementById("modal").done({ example: e }))];
+    const r = await newLevelDialog("Welcome", "level-1", intro, [["Import world file", "import"]], (r) => api.newLevel(r.name, r.blank));
+    if (r && r.example) {
+      const name = await openExample(r.example, false);
+      if (name) return name;
+      continue;
+    }
     if (r === "import") {
       const f = await chooseFile();
       if (f) { const name = await importWorld(f, false); if (name) return name; }
       continue;
     }
     if (!r || typeof r !== "object") continue;
-    try { await api.newLevel(r.name, r.blank); if (r.blank) setTimeout(() => toast(createdText(r.name, true), false, 7000), 500); return r.name; }
-    catch (e) { toast(`Could not create the level: ${e.message}`, true, 6000); }
+    if (r.blank) setTimeout(() => toast(createdText(r.name, true), false, 7000), 500);
+    return r.name;
   }
 }
 

@@ -6,7 +6,7 @@ neighbours share their footings (editor/foundations.py footing_groups) and at mo
 none named; with Watching post 13 moved 0.5 m (moved buildings are shaped last, on their own footing) its foundation
 covers Slum hut 15 again, and the warning names it.
 
-Reads the game files from the pristine backup (read only) and levels/examples/demo.scrapworld; writes only to a
+Reads the game files from the pristine backup (read only) and levels/examples/six-cranes.scrapworld; writes only to a
 temporary folder. About two minutes.
 
 Run: python -I editor/tests/test_buried.py
@@ -64,7 +64,7 @@ check("the text names it and its neighbour", e1.get("text", "").startswith("Hous
       and "next to House" in e1.get("text", ""), e1.get("text"))
 
 print("the example level, built")
-require("test_buried", base=True, pristine=True, examples=("demo.scrapworld",))
+require("test_buried", base=True, pristine=True, examples=("six-cranes.scrapworld",))
 import compose as C  # noqa: E402
 import worldfile  # noqa: E402
 ROOT = needs.temp_root("scrapedit-buried-test-")
@@ -72,7 +72,7 @@ b = C.load_base()
 
 
 def built(name, edit=None):
-    ex = needs.on_current_game(worldfile.read_world((REPO / "levels" / "examples" / "demo.scrapworld").read_bytes(), b, {}))
+    ex = needs.on_current_game(worldfile.read_world((REPO / "levels" / "examples" / "six-cranes.scrapworld").read_bytes(), b, {}))
     if edit:
         edit(ex["level"])
     worldfile.write_level(ROOT / name, ex, name)

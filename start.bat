@@ -47,7 +47,7 @@ echo To stop the editor, close this window or press Ctrl+C.
 echo.
 rem Open the browser once the port answers (waits up to 2 minutes, in the background).
 start "" /b .venv\Scripts\python.exe -c "import socket, time, webbrowser; up = lambda: socket.socket().connect_ex(('127.0.0.1', %PORT%)) == 0; any(up() or time.sleep(1) for _ in range(120)) and webbrowser.open('%URL%')" >NUL 2>&1
-.venv\Scripts\python.exe editor\server.py %*
+.venv\Scripts\python.exe editor\server.py --no-browser %*
 if not errorlevel 1 exit /b 0
 echo.
 echo The editor stopped with an error, see the message above.

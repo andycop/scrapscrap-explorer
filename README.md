@@ -75,7 +75,7 @@ py -m venv .venv
 1. Install Python 3 and its venv module from your distribution (on Debian and Ubuntu: `python3-venv`).
 2. Clone the repository with git, or download it as a zip (on its GitHub page: **Code**, **Download ZIP**) and unpack
    it. Or download the latest release from this project's **Releases** page and unpack it.
-3. In a terminal, in that folder:
+3. In a terminal on Linux, in that folder:
 
    ```sh
    python3 -m venv .venv
@@ -89,7 +89,7 @@ py -m venv .venv
    that comes with macOS is too old.
 2. Clone the repository with git, or download it as a zip (on its GitHub page: **Code**, **Download ZIP**) and unpack
    it. Or download the latest release from this project's **Releases** page and unpack it.
-3. In Terminal, in that folder:
+3. In Terminal on the Mac, in that folder (`python3.13` is the name the python.org installer gives it):
 
    ```sh
    python3.13 -m venv .venv
@@ -97,10 +97,13 @@ py -m venv .venv
    .venv/bin/python editor/server.py
    ```
 
-The first two commands are needed only once. Afterwards, start the editor with the last command alone.
+The first command makes the editor its own copy of Python in the folder `.venv`; inside it the program is called
+plain `python`, which is why the other two lines say `.venv/bin/python` and `.venv/bin/pip`. The first two commands
+are needed only once. Afterwards, start the editor with the last command alone.
 
-When the terminal shows `level editor on http://127.0.0.1:8765/`, open that address in your browser. Stop the
-editor with Ctrl+C in its terminal.
+The editor opens its page in your browser. If it does not (for example over a remote connection), open the address
+the terminal shows after `The editor is ready.`: http://127.0.0.1:8765/. To keep it from opening the browser, add
+`--no-browser` to the last command. Stop the editor with Ctrl+C in its terminal.
 
 **First start.** The editor looks for the game in the usual Steam folders, including extra Steam libraries. If it
 does not find it, the editor page asks for the game's folder: the `SCRAPSCRAP` folder Steam installed it in (in
@@ -129,15 +132,16 @@ Installed Files, Verify integrity) and press Retry.
 
 ## Example levels
 
-[`levels/examples/demo.scrapworld`](levels/examples/demo.scrapworld) is a finished level to try: six cranes pass the
-scrap from crane to crane all the way to the base, and three roads lead around the yard. Click Import world, choose
-the file, then Build and Install.
+[`levels/examples/six-cranes.scrapworld`](levels/examples/six-cranes.scrapworld) is a finished level to try: six cranes pass the
+scrap from crane to crane all the way to the base, and three roads lead around the yard. Click Open and click the
+Open button next to six-cranes under Examples (on a fresh install, the welcome window lists the examples too), then Build and Install.
+An example you opened before opens again as your own level instead of being added a second time.
 
 [`levels/examples/blank-map.scrapworld`](levels/examples/blank-map.scrapworld) is a blank map: flat ground with no
-buildings, safes, puzzles, relics, cranes, cliffs or scrap. Start your own level from it.
+buildings, safes, puzzles, relics, cranes, cliffs or scrap. Start your own level from it. It is listed as blank-map under Examples.
 
 [`levels/examples/four-piles.scrapworld`](levels/examples/four-piles.scrapworld) is the blank map with four piles of
-50 scrap pieces round the base, 200 in all: a quick level to clear by hand.
+50 scrap pieces round the base, 200 in all: a quick level to clear by hand. It is listed as four-piles.
 
 ## Restoring the original game
 
