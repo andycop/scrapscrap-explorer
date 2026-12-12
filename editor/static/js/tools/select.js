@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Select / move / rotate. The same tool, filtered to one kind, serves as the palette entry for each object kind.
-import { S, place, isMoved, isUnplaced, KIND_INFO, OBJ_KINDS, fmt } from "../state.js";
+import { S, place, isMoved, isUnplaced, KIND_INFO, OBJ_KINDS, fmt, BASE_ID, baseAt } from "../state.js";
+import { basePanel, baseSnapshot, commitBase, dragBaseTo, nudgeBase, baseChangeText } from "../base.js";
 import { app, select, recompose } from "../app.js";
 import { history } from "../history.js";
 import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject, placeObject } from "../objects.js";
@@ -43,7 +44,7 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
     color: kinds ? KIND_INFO[kinds[0]].color : null,
     deactivate() { if (adding.crane) armAddCrane(false); if (adding.place) armPlace(null); },
     activate() {
-      if (kinds && S.selection && !kinds.includes(S.base.objById.get(S.selection).kind)) select(null);
+      if (kinds && S.selection && (S.selection === BASE_ID || !kinds.includes(S.base.objById.get(S.selection).kind))) select(null);
     },
     down(e) {
       if (e.button !== 0) return false;
@@ -58,7 +59,7 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
         addCraneAt(e.x, e.z);
         return true;
       }
-      if (S.selection) {
+      if (S.selection && S.selection !== BASE_ID) {
         const [hx, hy] = app.view.handlePos(S.selection);
         if (Math.hypot(e.sx - hx, e.sy - hy) < 9) {
           drag = { mode: "rotate", id: S.selection, before: snapshot(S.selection) };
@@ -75,6 +76,11 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
       const hit = app.view.hitObject(e.sx, e.sy, kinds);
       if (!hit) { if (S.selection) select(null); return false; }
       if (hit !== S.selection) select(hit);
+      if (hit === BASE_ID) {                   // the base: moved by whole metres, it does not turn
+        const a = baseAt();
+        drag = { mode: "base", id: hit, before: baseSnapshot(), start: a, dx: a.x - e.x, dz: a.z - e.z, moved: false };
+        return true;
+      }
       const p = place(hit), bo = S.base.objById.get(hit);
       drag = { mode: "move", id: hit, before: snapshot(hit), dx: p.x - e.x, dz: p.z - e.z, moved: false,
         pad0: bo.kind === "crane" ? { ...padOf(hit) } : null };
@@ -86,11 +92,15 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
         if ((!kinds || kinds.includes("crane")) && app.view.hitPad(e.sx, e.sy)) { app.setCursor("move"); return; }
         const hit = app.view.hitObject(e.sx, e.sy, kinds);
         let onHandle = false;
-        if (S.selection) { const [hx, hy] = app.view.handlePos(S.selection); onHandle = Math.hypot(e.sx - hx, e.sy - hy) < 9; }
+        if (S.selection && S.selection !== BASE_ID) { const [hx, hy] = app.view.handlePos(S.selection); onHandle = Math.hypot(e.sx - hx, e.sy - hy) < 9; }
         app.setCursor(onHandle ? "pointer" : hit ? "move" : "");
         return;
       }
-      if (drag.mode === "pad") {
+      if (drag.mode === "base") {
+        if (!drag.moved && Math.hypot(e.x + drag.dx - drag.start.x, e.z + drag.dz - drag.start.z) * S.view.scale < 3) return;
+        drag.moved = true;
+        dragBaseTo(e.x + drag.dx, e.z + drag.dz, drag.start);
+      } else if (drag.mode === "pad") {
         if (!drag.moved && Math.hypot(e.x + drag.dx - drag.ox, e.z + drag.dz - drag.oz) * S.view.scale < 3) return;
         drag.moved = true;
         let x = e.x + drag.dx, z = e.z + drag.dz;
@@ -117,6 +127,7 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
     },
     up() {
       if (!drag) return;
+      if (drag.mode === "base") { commitBase(drag.before, "Move the base"); drag = null; return; }
       const bo = S.base.objById.get(drag.id);
       commitPlacement(drag.id, drag.before, `${{ move: "Move", rotate: "Rotate", pad: "Move the pad of" }[drag.mode]} ${bo.name}`);
       drag = null;
@@ -125,6 +136,12 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
       if (e.key === "Escape" && adding.crane) { armAddCrane(false); return true; }
       if (e.key === "Escape" && adding.place) { armPlace(null); return true; }
       if (!S.selection) return false;
+      if (S.selection === BASE_ID) {
+        if (!e.key.startsWith("Arrow")) return false;
+        const st = e.shiftKey ? 10 : 1, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, st], ArrowDown: [0, -st] }[e.key];
+        nudgeBase(d[0], d[1]);
+        return true;
+      }
       const k = e.key.toLowerCase();
       if ((e.key === "Delete" || e.key === "Backspace") && S.base.objById.get(S.selection).added) { deleteObject(S.selection); return true; }
       if (k === "q" || k === "e") {
@@ -145,12 +162,13 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
       return false;
     },
     panel(body) {
-      if (S.selection && (!kinds || kinds.includes(S.base.objById.get(S.selection).kind))) {
+      if (S.selection === BASE_ID && !kinds) { basePanel(body); return; }
+      if (S.selection && S.selection !== BASE_ID && (!kinds || kinds.includes(S.base.objById.get(S.selection).kind))) {
         objectPanel(body, S.selection);
         if (!kinds) return;
       }
       if (!kinds) {
-        body.append(el("div", { class: "hint" }, "Click an object to select it, drag to move, drag the round handle to rotate (Shift snaps to 15 degrees). Q / E rotate, arrow keys nudge. Drag empty ground to pan."));
+        body.append(el("div", { class: "hint" }, "Click an object to select it, drag to move, drag the round handle to rotate (Shift snaps to 15 degrees). Q / E rotate, arrow keys nudge. Drag empty ground to pan. The base moves the same way (click its circle); it does not turn."));
         body.append(sub("Objects"));
         const g = el("div", { class: "kv" });
         for (const kind of ["building", "puzzle", "relic", "crane", "safe"]) {
@@ -158,6 +176,7 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
           const moved = on.filter((o) => isMoved(o.id)).length, away = all.length - on.length;
           g.append(el("span", {}, KIND_INFO[kind].label), el("span", {}, `${on.length} placed${away ? `, ${away} unplaced` : ""}, ${moved} moved`));
         }
+        g.append(el("span", {}, "Base"), el("span", {}, baseChangeText() || "where the game has it"));
         body.append(g);
         body.append(el("div", { class: "hint" }, "The level uses the objects the game ships. Move them, or put them away with Put away (they wait in the Unplaced list below and are left out of the level). The Cranes palette can also add cranes."));
         unplacedSection(body);

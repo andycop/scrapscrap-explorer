@@ -34,8 +34,9 @@ LEVEL_FORMAT = FORMAT
 FORMATS = (1, 2)                                       # world file formats this editor reads (and writes)
 # Format 2 is written only when a level uses what format 1 cannot hold: objects left out of the game
 # (objects[id].unplaced, the clean map), a building's rider scrap released or laid at a pose (objects[id].riders,
-# riders_at), settings.sink_all_cliffs or terrain old_relief "keep". Everything else is written as format 1, so
-# older editors keep reading it; they refuse a format 2 file ("unsupported world file format").
+# riders_at), settings.sink_all_cliffs, terrain old_relief "keep" or a base moved or lifted (level "base"). Everything
+# else is written as format 1, so older editors keep reading it; they refuse a format 2 file ("unsupported world file
+# format"; editor 1.0.1 reads format 2 but refuses a level with a base: "level has unknown fields: base").
 KIND = "scrapworld"
 EXT = ".scrapworld"
 EDITOR_VERSION = "scrapedit 1.0"
@@ -188,14 +189,26 @@ class Extent:
         return _num(x, *self.x, f"{what} x"), _num(z, *self.z, f"{what} z")
 
 
-def needs_format(doc):
+def base_changed(doc, base):
+    """True when a level document moves or lifts the base (a base that is not numbers counts as changed: the check
+    then says why it is refused)."""
+    if not isinstance(doc, dict) or doc.get("base") is None:
+        return False
+    try:
+        return compose.base_place(doc, base).changed
+    except ValueError:
+        return True
+
+
+def needs_format(doc, base=None):
     """The world file format a level needs: 2 if it leaves objects out of the game, places a building without its
-    rider scrap or lays its rider scrap at a pose (riders_at), sinks every cliff or keeps the old relief under
-    generated terrain, else 1."""
+    rider scrap or lays its rider scrap at a pose (riders_at), sinks every cliff, keeps the old relief under
+    generated terrain or moves or lifts the base (base: the base data, needed to tell), else 1."""
     objs = (doc or {}).get("objects") or {}
     if (any(compose.unplaced(p) or compose.riders_released(p) or "riders_at" in p for p in objs.values())
             or compose.sink_all_cliffs(doc) or ((doc or {}).get("terrain") or {}).get("old_relief") == "keep"
-            or compose.pour_pieces(doc) != ("local", 1)):
+            or compose.pour_pieces(doc) != ("local", 1)
+            or (base is not None and base_changed(doc, base))):
         return 2
     return 1
 
@@ -206,7 +219,7 @@ def check_level(doc, base, world_format=max(FORMATS)):
     (format 1 cannot hold unplaced objects or sink_all_cliffs). Raises WorldError."""
     ext = Extent(base)
     d = _dict(doc, "level", ("format", "name", "created", "modified", "grid", "settings", "terrain", "sculpt", "roads",
-                             "objects", "pour", "game"),
+                             "objects", "pour", "game", "base"),
               ("format", "settings", "terrain", "roads", "objects", "pour"))
     if d["format"] != LEVEL_FORMAT or isinstance(d["format"], bool):
         raise WorldError("unsupported level format")
@@ -231,6 +244,19 @@ def check_level(doc, base, world_format=max(FORMATS)):
                 raise WorldError("level game platform must be linux or windows")
             go["platform"] = gm["platform"]
         out["game"] = go
+
+    if d.get("base") is not None:                       # where the level puts the base; left out when as shipped
+        bd = _dict(d["base"], "level base", ("x", "z", "lift"), ("x", "z"))
+        for k in bd:
+            _num(bd[k], -1e6, 1e6, f"level base {k}")
+        msg = compose.base_problem({"base": bd}, base)
+        if msg:
+            raise WorldError(msg)
+        bv = compose.base_place({"base": bd}, base).doc()
+        if bv is not None:
+            if not v2:
+                raise WorldError("a moved or lifted base needs world file format 2")
+            out["base"] = bv
 
     if "grid" in d:
         g = _dict(d["grid"], "grid", ("nx", "nz", "cell", "x0", "z0", "order", "cell_centre", "sidecars"),
@@ -497,7 +523,19 @@ def full_objects(objs, base):
     return out
 
 
-def counts(doc, pour, base, world_format=1):
+def base_count(doc, base):
+    """Where a (checked) level puts the base, for the import window: None when as shipped, else moved, lifted, the
+    offset dx, dz and its length distance_m (metres, 0.1 m), and lift (metres)."""
+    bp = compose.base_place(doc, base)
+    if not bp.changed:
+        return None
+    return {"moved": bp.moved, "lifted": bp.lifted, "dx": round(bp.dx, 2), "dz": round(bp.dz, 2),
+            "distance_m": round(math.hypot(bp.dx, bp.dz), 1), "lift": round(bp.lift, 2)}
+
+
+def counts(doc, pour, base, world_format=1, with_base=False):
+    """Summary counts. with_base (the import window; never written to world.json, so older editors read the file's
+    own counts as before): also "base", base_count (None when the base is as shipped)."""
     objs = doc.get("objects") or {}
     moved = sum(1 for oid, p in objs.items() if oid in base.objects and p and
                 any(k in p and abs(float(p[k]) - float(base.objects[oid][k])) > 1e-6 for k in ("x", "z", "yaw")))
@@ -507,6 +545,8 @@ def counts(doc, pour, base, world_format=1):
            "roads": len(doc.get("roads") or [])}
     if world_format >= 2:
         out["unplaced_objects"] = sum(1 for oid, p in objs.items() if oid in base.objects and compose.unplaced(p))
+    if with_base:
+        out["base"] = base_count(doc, base)
     return out
 
 
@@ -557,8 +597,9 @@ def render_preview(doc, sculpt, pour, base, size=480):
         if p.get("added"):
             d.ellipse([x - r - 3, y - r - 3, x + r + 3, y + r + 3], outline=(255, 255, 255), width=2)
     sp = base.meta.get("spawn") or {}
-    if "x" in sp:
-        x, y = px(sp["x"], sp["z"])
+    if "x" in sp:                                       # the player's start, with the level's base
+        bp = compose.base_place(doc, base)
+        x, y = px(sp["x"] + bp.dx, sp["z"] + bp.dz)
         d.ellipse([x - 6, y - 6, x + 6, y + 6], outline=(0, 0, 0), fill=(120, 255, 140), width=2)
     buf = io.BytesIO()
     img.quantize(colors=192, method=Image.Quantize.MEDIANCUT).save(buf, "PNG", optimize=True)
@@ -595,7 +636,7 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None, exported=N
     """The bytes of a world file for a level (document, sculpt and pour grids as saved)."""
     sculpt = np.asarray(sculpt if sculpt is not None else np.zeros((N, N)), "<f4").reshape(N, N)
     pour = np.asarray(pour, "<f4").reshape(N, N)
-    fmt = needs_format(doc)
+    fmt = needs_format(doc, base)
     clean = check_level(doc, base, fmt)
     clean["objects"] = sparse_objects(clean["objects"], base)     # the game's own positions are not shared
     check_grids(sculpt, pour)
@@ -760,7 +801,7 @@ def read_world(data, base, local_build=None):
     if not local:
         warnings.append("The local game build is unknown (no pristine backup yet), so it cannot be compared.")
     return {"world": world, "level": level, "sculpt": sculpt, "pour": pour, "preview": preview,
-            "counts": counts(level, pour, base, fmt), "format": fmt, "warnings": warnings}
+            "counts": counts(level, pour, base, fmt, with_base=True), "format": fmt, "warnings": warnings}
 
 
 def write_level(level_dir, result, name, stamp=None):

@@ -8,7 +8,7 @@
 //   original crane: { x, z, yaw, pad?: { x, z } }            pad missing = the original DumpPad world position
 //   added crane:    { x, z, yaw, pad: { x, z }, added: true, source: "<original crane id>", save_id: "<32 hex>", name }
 import { N, bilinear, sculptClamp } from "./compose.js";
-import { S, place, isMoved, isUnplaced, CRANE_COST } from "./state.js";
+import { S, place, isMoved, isUnplaced, CRANE_COST, baseAt } from "./state.js";
 export { CRANE_COST };
 import { issue, metres } from "./issues.js";
 
@@ -309,7 +309,7 @@ function eachValidPadCell(x, z, liftRoot, padLiftM, fn) {
 // buildings and the base, near the base and about 34 m out (like the shipped pads).
 // Returns { x, z } or null when no ground within reach is at a usable height.
 export function planPad(x, z, liftRoot = ROOT_LIFT, padLiftM = PAD_LIFT) {
-  const b = S.base.meta.base, D = S.derived;
+  const b = baseAt(), D = S.derived;
   let best = null;
   eachValidPadCell(x, z, liftRoot, padLiftM, (k, cx, cz, dist, dy) => {
     const toBase = Math.hypot(cx - b.x, cz - b.z);
@@ -369,7 +369,7 @@ export async function clearSweep(id) {
     return S.exact && S.composeGen === gen;
   };
   let n = 0, prev = null;
-  const bp = S.base.meta.base;
+  const bp = baseAt();
   for (let pass = 0; pass < 3; pass++) {
     const g = craneGeom(id), target = g.limit - 0.5 - 0.25 * pass, H = S.H, Sc = S.sculpt, seen = new Map();
     let m = 0;

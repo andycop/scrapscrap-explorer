@@ -5,6 +5,7 @@
 export const N = 600;
 export const ROAD_DEFAULTS = { width: 6, falloff: 6, max_grade: 12, smooth: 8 };
 export const PAD_DEFAULTS = { enabled: false, margin: 2, feather: 6, height: null };
+export const BASE_SAME_M = 1e-6;          // compose.py BASE_SAME_M: a base offset or lift this small counts as none
 
 export function sstep(a, b, v) {
   let t = (v - a) / Math.max(b - a, 1e-9);
@@ -199,16 +200,29 @@ export function composeHeightmap(ctx) {
     const x = place.x ?? bo.x, z = place.z ?? bo.z, yaw = place.yaw ?? bo.yaw;
     pads[bo.id] = applyPad(H, x0, z0, x, z, yaw, bo.hx, bo.hz, pad.margin, pad.feather, pad.height, inflB);
   }
-  const b = base.meta.base, H0 = base.H0;
+  // the base plateau, at the level's base (level.base {x, z, lift}; compose.py base_place is the reference): the
+  // shipped plateau's ground carried to the new centre and raised by lift; nothing is restored at the old place
+  const b = base.meta.base, H0 = base.H0, lb = level.base;
+  let dx = 0, dz = 0, lift = 0;
+  if (lb && typeof lb === "object") {
+    dx = +lb.x - b.x; dz = +lb.z - b.z; lift = lb.lift == null ? 0 : +lb.lift;
+    if (!(Math.abs(dx) > BASE_SAME_M)) dx = 0;
+    if (!(Math.abs(dz) > BASE_SAME_M)) dz = 0;
+    if (!(Math.abs(lift) > BASE_SAME_M)) lift = 0;
+  }
+  const cx = dx === 0 ? b.x : +lb.x, cz = dz === 0 ? b.z : +lb.z, moved = dx !== 0 || dz !== 0;
   const R = b.plateau_outer + 1;
-  const i0 = Math.max(0, Math.floor(b.x - R - x0)), i1 = Math.min(N - 1, Math.ceil(b.x + R - x0));
-  const j0 = Math.max(0, Math.floor(b.z - R - z0)), j1 = Math.min(N - 1, Math.ceil(b.z + R - z0));
+  const i0 = Math.max(0, Math.floor(cx - R - x0)), i1 = Math.min(N - 1, Math.ceil(cx + R - x0));
+  const j0 = Math.max(0, Math.floor(cz - R - z0)), j1 = Math.min(N - 1, Math.ceil(cz + R - z0));
   for (let j = j0; j <= j1; j++)
     for (let i = i0; i <= i1; i++) {
-      const d = Math.hypot(x0 + i + 0.5 - b.x, z0 + j + 0.5 - b.z);
+      const xc = x0 + i + 0.5, zc = z0 + j + 0.5;
+      const d = Math.hypot(xc - cx, zc - cz);
       const k = j * N + i;
       const keep = sstep(b.plateau_inner, b.plateau_outer, d);
-      H[k] += (H0[k] - H[k]) * (1 - keep);
+      let target = moved ? bilinear(H0, x0, z0, xc - dx, zc - dz) : H0[k];
+      if (lift !== 0) target += lift;
+      H[k] += (target - H[k]) * (1 - keep);
       if (inflB) inflB[k] *= keep;
     }
   if (infl) for (let k = 0; k < N * N; k++) infl[k] *= inflB[k];

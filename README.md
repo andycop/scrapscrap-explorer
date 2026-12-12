@@ -1,8 +1,9 @@
 # SCRAPSCRAP Explorer
 
 An unofficial level editor for SCRAPSCRAP. It builds a new world from your own copy of the game: you reshape the
-ground, move buildings, puzzle terminals, relics, cranes and safes, add cranes and set their unlock price, pour the
-scrap where you want it, and install the result into the game to play it.
+ground, move the base (and the player's start with it), move buildings, puzzle terminals, relics, cranes and safes,
+add cranes and set their unlock price, pour the scrap where you want it, and install the result into the game to
+play it.
 
 The status bar keeps the level's economy in view, as plain numbers: the power cells, RAM, floppies, relics, cranes
 and scrap pieces the level has, and what buying everything costs (power cells 6,289 for every player upgrade, RAM 23 for every PC level, floppies 99 for every robot
@@ -220,7 +221,8 @@ adjusting before it builds cleanly.
 - **Crane heads pass through terrain.** A crane carries its load in a straight line at a fixed height, and the hook
   goes straight through any hill in the way. The editor warns where a hill reaches the load.
 - **Crane numbers in the editor are estimates.** The crane table in the build report has the final ones.
-- **Only the central part of the world is editable** (600 x 600 m). The base stays where it is.
+- **Only the central part of the world is editable** (600 x 600 m). The base can be moved on it, and raised or
+  lowered, but not turned.
 - **Build a level on the machine you install it on.** A build belongs to the game version and the computer it was
   made for; shared levels travel as world files and are built again.
 - Levels cannot be renamed or deleted from within the editor yet. Use Save as, or delete the level's folder in

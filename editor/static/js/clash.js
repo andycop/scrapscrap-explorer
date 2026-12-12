@@ -4,7 +4,7 @@
 // buildings against footprints, finds a free spot to move a building to, and lists the clashes for Validation and
 // for the map while dragging or drawing.
 import { N, ROAD_DEFAULTS } from "./compose.js";
-import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO } from "./state.js";
+import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO, baseAt, BASE_ID } from "./state.js";
 import { issue, metres } from "./issues.js";
 
 export const CRANE_CLEAR = 2;                 // metres a crane tower should keep from a building
@@ -149,6 +149,8 @@ export function liveClashes(selRoad = -1) {
   } else if (bo && bo.kind !== "building") {
     const p = place(sel), R = bo.radius || 1;
     for (const n of buildingsNear(p.x, p.z, R)) out.bad.set(n.id, `${objName(sel)} stands on ${objName(n.id)}`);
+  } else if (sel === BASE_ID) {
+    for (const { bo: n, dmin } of plateauClashes()) out.bad.set(n.id, `${objName(n.id)}: ${metres(plateauClear() - dmin)} inside the base's flat ground`);
   } else if (bo && bo.kind === "building") {
     const g = buildingGrid(), me = g.list.findIndex((o) => o.id === sel);
     for (const e of g.pairs.values()) {
@@ -163,6 +165,25 @@ export function liveClashes(selRoad = -1) {
     if (out.bad.has(e.id) && !out.quiet.has(e.id)) continue;
     out.bad.set(e.id, `${objName(e.id)}: in ${roads[ri].name || `Road ${ri + 1}`}`);
     if (ri === selRoad) out.quiet.delete(e.id); else out.quiet.add(e.id);
+  }
+  return out;
+}
+
+// Buildings reaching into the base plateau (its blend zone included), from the level's base: the moved ones, and once
+// the base itself is moved, the unmoved ones it now reaches more than a metre further into than where the game has it
+// (some of the game's own buildings stand in the blend zone). [{ bo, dmin: metres from the centre to its nearest part, kmin }]
+export function plateauClashes() {
+  const b = baseAt(), b0 = S.base.meta.base, R = plateauClear(), { x0, z0 } = S.base, out = [];
+  for (const bo of buildings()) {
+    const mine = changed(bo.id);
+    if ((!b.moved && !mine) || Math.hypot(place(bo.id).x - b.x, place(bo.id).z - b.z) > R + 60) continue;
+    let dmin = Infinity, kmin = -1, d0 = Infinity;
+    for (const k of footprint(bo.id)) {
+      const cx = x0 + (k % N) + 0.5, cz = z0 + ((k / N) | 0) + 0.5, d = Math.hypot(cx - b.x, cz - b.z);
+      if (d < dmin) { dmin = d; kmin = k; }
+      if (!mine) d0 = Math.min(d0, Math.hypot(cx - b0.x, cz - b0.z));
+    }
+    if (dmin < R && (mine || dmin < d0 - 1)) out.push({ bo, dmin, kmin });
   }
   return out;
 }
@@ -205,17 +226,17 @@ export function clashIssues(issues) {
         fix(e.id, { id: e.id, x: e.x, z: e.z, tool: "road", road: ri })));
   });
   // moved buildings that reach into the base plateau
-  { const b = S.base.meta.base, R = plateauClear(), { x0, z0 } = S.base;
-    for (const bo of buildings()) {
-      if (!changed(bo.id) || Math.hypot(place(bo.id).x - b.x, place(bo.id).z - b.z) > R + 60) continue;
-      let dmin = Infinity, kmin = -1;
-      for (const k of footprint(bo.id)) { const d = Math.hypot(x0 + (k % N) + 0.5 - b.x, z0 + ((k / N) | 0) + 0.5 - b.z); if (d < dmin) { dmin = d; kmin = k; } }
-      if (dmin >= R) continue;
+  // (when the base itself is moved, every building is checked against its new place)
+  for (const { bo, dmin, kmin } of plateauClashes()) {
+    const R = plateauClear(), { x0, z0 } = S.base, at = fix(bo.id, { id: bo.id, x: x0 + (kmin % N) + 0.5, z: z0 + ((kmin / N) | 0) + 0.5 });
+    if (!baseAt().moved)
       issues.push(issue("info", `${objName(bo.id)} reaches ${metres(R - dmin)} into the base plateau.`,
         "The ground a moved building brings with it reaches several metres past its outline, so here it would reshape the edge of the base plateau, which the base needs as it is.",
-        `Move it a little further from the base (its nearest part at least ${R} m from the base centre), or click Move building out of the way.`,
-        fix(bo.id, { id: bo.id, x: x0 + (kmin % N) + 0.5, z: z0 + ((kmin / N) | 0) + 0.5 })));
-    }
+        `Move it a little further from the base (its nearest part at least ${R} m from the base centre), or click Move building out of the way.`, at));
+    else
+      issues.push(issue("info", `${objName(bo.id)} stands ${metres(R - dmin)} inside the base's flat ground.`,
+        "The base levels the ground around it, so the ground under this building changes, and the building and the base can push into each other when the level starts.",
+        `Move the base or the building apart (the building's nearest part at least ${R} m from the base centre), or click Move building out of the way.`, at));
   }
   // buildings on each other, after a move
   for (const e of g.pairs.values()) {
@@ -234,7 +255,7 @@ export function clashIssues(issues) {
 // The nearest spot (same heading) where a building touches no other building, road corridor, crane tower (with its
 // clearance), crane pad, puzzle terminal, relic or safe, and stays on the map and out of the base. [x, z] or null.
 export function freeSpot(bid, maxR = 80) {
-  const { x0, z0 } = S.base, blocked = new Uint8Array(N * N), b = S.base.meta.base;
+  const { x0, z0 } = S.base, blocked = new Uint8Array(N * N), b = baseAt();
   const block = (x, z, r) => {
     for (let j = Math.max(0, Math.floor(z - r - z0)); j <= Math.min(N - 1, Math.floor(z + r - z0)); j++)
       for (let i = Math.max(0, Math.floor(x - r - x0)); i <= Math.min(N - 1, Math.floor(x + r - x0)); i++)

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Derived grids and validation: slope, reachability from the base, estimated scrap piles, contours, issues.
 import { N, bilinear } from "./compose.js";
-import { S, place, isMoved, isUnplaced, placedObjects, KIND_INFO, OBJ_KINDS, economy, fmt } from "./state.js";
+import { S, place, isMoved, isUnplaced, placedObjects, KIND_INFO, OBJ_KINDS, economy, fmt, baseAt, startAt } from "./state.js";
 import { craneIssues } from "./cranes.js";
 import { sculptIssues } from "./sculptcheck.js";
 import { clashIssues } from "./clash.js";
-import { issue, plural } from "./issues.js";
+import { issue, plural, metres } from "./issues.js";
 
 export function computeSlope(H, out) {
   for (let j = 0; j < N; j++) {
@@ -22,9 +22,10 @@ export function computeSlope(H, out) {
 
 // Flood fill over the terrain from the base: a step between neighbouring cells is walkable when its grade is
 // within the maximum walkable slope. Pass the ground plus pile heights to let piles count as walkable.
-export function computeReach(H, maxSlopeDeg, out) {
+// from: where the flood starts ({x, z}), the level's base by default.
+export function computeReach(H, maxSlopeDeg, out, from = null) {
   out.fill(0);
-  const b = S.base.meta.base, { x0, z0 } = S.base;
+  const b = from || baseAt(), { x0, z0 } = S.base;
   const start = Math.floor(b.z - z0) * N + Math.floor(b.x - x0);
   const t = Math.tan(maxSlopeDeg * Math.PI / 180), td = t * Math.SQRT2;
   const q = new Int32Array(N * N); let qh = 0, qt = 0;
@@ -155,7 +156,7 @@ export function objectReport(id) {
   if (inside && D.slope) out.slope = D.slope[j * N + i];
   if (inside && D.reach) out.reach = !!D.reach[j * N + i];
   if (D.pile && (bo.kind === "puzzle" || bo.kind === "relic")) out.cover = maxAround(D.pile, p.x, p.z, 2.5);
-  const b = S.base.meta.base;
+  const b = baseAt();
   out.baseDist = Math.hypot(p.x - b.x, p.z - b.z);
   return out;
 }
@@ -167,7 +168,7 @@ export function footprintRadius(bo) {
 // Validation: a list of issues (issues.js: level, what, why, todo, id, x, z, fix, blocks), errors first.
 export function computeIssues() {
   const issues = [];
-  const st = S.level.settings, D = S.derived, b = S.base.meta.base;
+  const st = S.level.settings, D = S.derived, b = baseAt();
   const maxSlope = +st.max_walk_slope || 45, coverMin = Number.isFinite(+st.cover_min) && st.cover_min !== null && st.cover_min !== "" ? +st.cover_min : 1;
   const generated = S.level.terrain.mode === "generated";
   D.cover = {};
@@ -265,7 +266,7 @@ export function computeIssues() {
       "Nothing to do unless you want fewer: erase some, or click Trim to take the difference away evenly.", { fix: "trim", tool: "pour" }));
   // scrap on unreachable or steep ground
   if (D.reach && D.slope) {
-    const sp = S.base.meta.spawn || b;
+    const sp = startAt();
     let unreach = 0, steep = 0, atSpawn = 0, ux = 0, uz = 0, sx = 0, sz = 0, umax = 0, smax = 0;
     const { x0, z0 } = S.base, P = S.pour;
     for (let j = 0; j < N; j++)
@@ -291,6 +292,15 @@ export function computeIssues() {
       issues.push(issue("info", `${fmt.int(atSpawn)} pieces of scrap lie within 3 m of the player's start.`,
         "The player may start inside scrap. How that plays is for you to find out.",
         "Nothing to do unless you want a clear start: erase the scrap at the green arrow.", { x: sp.x, z: sp.z, tool: "pour" }));
+  }
+  // a moved base near the game's outer wall (it stands at x and z = -300 and 300: 27 m inside the map's left edge and
+  // 37 m inside its bottom edge; the other two are beyond the map)
+  { const a = baseAt(), W = 300, r = a.plateau_inner;
+    const past = Math.max(-W - (a.x - r), a.x + r - W, -W - (a.z - r), a.z + r - W);
+    if (a.moved && past > 0.5)
+      issues.push(issue("info", `The base's flat ground reaches ${metres(past)} past the game's outer wall.`,
+        "The game has a wall around its world, 27 m inside the left edge of the map and 37 m inside the bottom edge. The player starts at the base, and what lies past the wall may be out of reach.",
+        "Nothing to do unless that matters to you: move the base further from the edge.", { id: "base", x: a.x, z: a.z, tool: "select" }));
   }
   // roads: the composed ground along each road should respect its grade
   (S.level.roads || []).forEach((road, ri) => {

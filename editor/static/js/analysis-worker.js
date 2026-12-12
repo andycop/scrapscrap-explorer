@@ -5,13 +5,14 @@ import { N } from "./compose.js";
 import { S } from "./state.js";
 import { computeSlope, computeReach, gaussianBlur, computePile, computeContours } from "./analysis.js";
 
-let H0 = null;
+let H0 = null, shipped = null;
 
 self.onmessage = (e) => {
   const m = e.data;
   if (m.type === "base") {               // the parts of the base data the kernels read
-    S.base = { meta: { base: m.base }, x0: m.x0, z0: m.z0 };
-    H0 = m.H0;
+    S.base = { meta: { base: m.base }, x0: m.x0, z0: m.z0 };     // base: the level's centre
+    shipped = m.shipped;
+    if (m.H0) H0 = m.H0;
     return;
   }
   const out = { job: m.job }, transfer = [];
@@ -22,7 +23,7 @@ self.onmessage = (e) => {
   out.reach = computeReach(surface, m.maxSlope, new Uint8Array(N * N)); transfer.push(out.reach.buffer);
   if (m.reach0) {                        // the original map, for comparison (once per walk slope)
     const s0 = gaussianBlur(H0, 1, new Float64Array(N * N), tmp);
-    out.reach0 = computeReach(s0, m.maxSlope, new Uint8Array(N * N)); transfer.push(out.reach0.buffer);
+    out.reach0 = computeReach(s0, m.maxSlope, new Uint8Array(N * N), shipped);   // from where the game has the base transfer.push(out.reach0.buffer);
   }
   out.contours = computeContours(m.H, 2, 5); transfer.push(out.contours.minor.buffer, out.contours.major.buffer);
   self.postMessage(out, transfer);

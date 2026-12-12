@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Shared editor state and a tiny event bus.
-import { N } from "./compose.js";
+import { N, BASE_SAME_M } from "./compose.js";
 
 export const S = {
   base: null,          // { meta, H0: Float64Array, scrap0: Float32Array, objById: Map, x0, z0 }
@@ -59,6 +59,52 @@ export function isMoved(id) {
   if (bo.kind === "crane" && p.pad && bo.pad && Math.hypot(p.pad.x - bo.pad.x, p.pad.z - bo.pad.z) > 1e-3) return true;
   return Math.abs(p.x - bo.x) > 1e-3 || Math.abs(p.z - bo.z) > 1e-3 || Math.abs(angDiff(p.yaw, bo.yaw)) > 1e-3;
 }
+
+// ---------------------------------------------------------------- the base
+// The level may move the base (level.json "base": {x, z, lift}; absent = where the game has it). baseAt() gives the
+// base as this level has it: the shipped meta.base with its centre moved, plus dx, dz, lift, moved and changed, by
+// the same rule as editor/compose.py (each offset within BASE_SAME_M of zero counts as zero). Everything that measures
+// from the base or the start point goes through baseAt() and startAt(). (In the analysis worker there is no level:
+// there meta.base already holds the level's centre.)
+export const BASE_ID = "base";              // the base's id as a selection
+export { BASE_SAME_M };
+export function baseAt(level = S.level) {
+  const b = S.base.meta.base, lb = level && level.base;
+  let dx = 0, dz = 0, lift = 0;
+  if (lb && typeof lb === "object") {
+    dx = +lb.x - b.x; dz = +lb.z - b.z; lift = lb.lift == null ? 0 : +lb.lift;
+    if (!(Math.abs(dx) > BASE_SAME_M)) dx = 0;          // also NaN: a malformed field counts as not moved here
+    if (!(Math.abs(dz) > BASE_SAME_M)) dz = 0;
+    if (!(Math.abs(lift) > BASE_SAME_M)) lift = 0;
+  }
+  const moved = dx !== 0 || dz !== 0;
+  return Object.assign({}, b, { x: dx === 0 ? b.x : +lb.x, z: dz === 0 ? b.z : +lb.z, dx, dz, lift, moved, changed: moved || lift !== 0 });
+}
+// Where the player starts in this level: the shipped start moved with the base, heading unchanged.
+export function startAt(level = S.level) {
+  const m = S.base.meta, sp = m.spawn || m.base, a = baseAt(level);
+  return { x: sp.x + a.dx, z: sp.z + a.dz, heading: sp.heading || 0 };
+}
+// Where the base may go (base meta x_range, z_range, lift_range from the server; worked out the same way here when an
+// older server does not send them): its centre keeps footprint_r from the map's edge, and its ground stays within
+// the heights the game's files can store.
+export function baseLimits() {
+  if (S.base.baseLimits) return S.base.baseLimits;
+  const b = S.base.meta.base, g = S.base.meta.grid, r = b.footprint_r ?? b.plateau_inner;
+  let lift = b.lift_range;
+  if (!lift) {
+    const [lo, hi] = S.base.meta.height_storable || [-140, 559], H0 = S.base.H0;
+    let mn = Infinity, mx = -Infinity;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      if (Math.hypot(g.x0 + i + 0.5 - b.x, g.z0 + j + 0.5 - b.z) > b.plateau_inner) continue;
+      const h = H0[j * N + i]; if (h < mn) mn = h; if (h > mx) mx = h;
+    }
+    lift = [lo + 0.01 - mn, hi - 0.01 - mx];
+  }
+  return (S.base.baseLimits = { r, x: b.x_range || [g.x0 + r, g.x0 + N - r], z: b.z_range || [g.z0 + r, g.z0 + N - r], lift });
+}
+// A short key of the level's base, for caches that depend on it.
+export function baseKey(level = S.level) { const a = baseAt(level); return `${a.x},${a.z},${a.lift}`; }
 
 export function angDiff(a, b) { return ((a - b + 540) % 360) - 180; }
 export function normYaw(a) { return ((a + 180) % 360 + 360) % 360 - 180; }

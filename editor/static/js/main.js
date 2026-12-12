@@ -292,7 +292,9 @@ async function save(announce = false, asName = null) {
       if (announce) toast(`Saved ${name}`);
     } catch (err) {
       S.dirty = S.dirty || wasDirty;
-      toast(`Saving failed (${err.message}). Your changes are still in the editor. Check that it still runs in its terminal, then press Save again.`, true, 9000);
+      // a refusal of what the level holds (the server says why, in plain words) is not a connection problem
+      if (err.status === 400) toast(`Not saved: ${err.message} Your changes are still in the editor; change that, then save again.`, true, 12000);
+      else toast(`Saving failed (${err.message}). Your changes are still in the editor. Check that it still runs in its terminal, then press Save again.`, true, 9000);
       throw err;
     } finally { updateSaveState(); }
   })();
@@ -802,7 +804,9 @@ async function importWorld(file, open = true) {
   const body = el("div", { class: "install-box" },
     el("img", { src: info.preview, alt: "Preview of the world", style: "width:100%;max-width:420px;display:block;margin:0 auto 8px;border-radius:4px" }),
     kv(["Name", w.name], ["Author", w.author || "(not given)"], ["Exported", (w.exported || "").replace("T", " ")],
-      ["Scrap pieces", c.pieces.toLocaleString()], ["Added cranes", String(c.added_cranes)], ["Moved objects", String(c.moved_objects)], ...(c.unplaced_objects ? [["Unplaced objects", String(c.unplaced_objects)]] : []), ["Roads", String(c.roads)]),
+      ["Scrap pieces", c.pieces.toLocaleString()], ["Added cranes", String(c.added_cranes)], ["Moved objects", String(c.moved_objects)], ...(c.unplaced_objects ? [["Unplaced objects", String(c.unplaced_objects)]] : []), ["Roads", String(c.roads)],
+      ...(c.base ? [["Base", [c.base.moved ? `moved ${Math.round(c.base.distance_m)} m` : null,
+        c.base.lifted ? `${c.base.lift > 0 ? "raised" : "lowered"} ${Math.abs(c.base.lift).toFixed(1)} m` : null].filter(Boolean).join(", ")]] : [])),
     w.notes ? el("p", { style: "white-space:pre-wrap;max-height:120px;overflow:auto" }, w.notes) : null,
     ...info.warnings.map((m) => el("p", { class: "warn" }, m)),
     el("div", { class: "hint" }, "Import as level (an existing level is never replaced; a free name is used)"), nameIn);
@@ -949,6 +953,15 @@ function buildReport(r) {
     row("Grid match", gf.measured === 0 ? "no poured scrap" : `${pct(1 - gf.misplaced_share_5m)} of pieces in the painted 5 m blocks`);
     const nOut = objRows.filter(leftOut).length;
     row("Objects", `${n(Math.max(0, ((s.objects || {}).changed || 0) - nOut))} placed in new positions`);
+    const sb = s.base;                 // where the build put the base (and the player's start)
+    if (sb && sb.changed) {
+      const bt = sb.built || {}, d = sb.delta || [0, 0, 0], st = sb.start || {}, rb = sb.read_back;
+      const parts = [];
+      if (sb.moved) parts.push(`moved to ${bt.x.toFixed(1)}, ${bt.z.toFixed(1)} (${Math.hypot(d[0], d[2]).toFixed(0)} m from where the game has it)`);
+      if (sb.lifted) parts.push(`${d[1] > 0 ? "raised" : "lowered"} ${Math.abs(d[1]).toFixed(1)} m`);
+      if (st.x != null) parts.push(`the player starts at ${st.x.toFixed(1)}, ${st.z.toFixed(1)}` + (st.height_above_ground != null ? `, ${st.height_above_ground.toFixed(1)} m above the ground` : ""));
+      row("Base", parts.join("; "), rb === "ok" || rb === undefined ? "ok" : "err");
+    } else if (sb) row("Base", "where the game has it");
     const un = s.unplaced || {}, unParts = ["building", "crane", "puzzle", "relic", "safe"].filter((k) => un[k] > 0)
       .map((k) => `${n(un[k])} ${{ building: "building", crane: "crane", puzzle: "puzzle terminal", relic: "relic", safe: "safe" }[k]}${un[k] === 1 ? "" : "s"}`);
     if (unParts.length) row("Unplaced", `${unParts.join(", ")}, left out of the level`);

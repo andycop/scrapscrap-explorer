@@ -3,7 +3,7 @@
 // with each one (build stats "cliffs": kept, moved with the ground, or removed; builds made before cliffs were
 // removed sank them instead, "sunk"). Hovering a line shows what
 // it is; clicking pins that note until the next click on the map.
-import { S } from "./state.js";
+import { S, startAt } from "./state.js";
 import { api } from "./api.js";
 import { el } from "./ui.js";
 
@@ -20,15 +20,15 @@ export const cliffState = { build: null, gen: 0, hover: null, pinned: null };
 
 let prepared = null;             // per cliff: bounding box and the nearest point to the spawn point
 function prep() {
-  if (prepared && prepared.meta === S.base.meta) return prepared.list;
-  const sp = S.base.meta.spawn || { x: S.base.meta.base.x, z: S.base.meta.base.z };
+  const sp = startAt();
+  if (prepared && prepared.meta === S.base.meta && prepared.x === sp.x && prepared.z === sp.z) return prepared.list;
   const list = (S.base.meta.cliffs || []).map((c) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const [x, z] of c.points) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
     const near = nearestOn(c, sp.x, sp.z);
     return { c, box: [x0, x1, z0, z1], near };
   });
-  prepared = { meta: S.base.meta, list };
+  prepared = { meta: S.base.meta, list, x: sp.x, z: sp.z };
   return list;
 }
 
@@ -122,7 +122,7 @@ function tipEl() {
 
 const DIRS = ["up", "up and right", "right", "down and right", "down", "down and left", "left", "up and left"];
 export function describe(c) {
-  const near = prep().find((q) => q.c === c).near, sp = S.base.meta.spawn || S.base.meta.base;
+  const near = prep().find((q) => q.c === c).near, sp = startAt();
   const ang = Math.atan2(near.x - sp.x, near.z - sp.z);           // 0 = +z = up on the map
   const dir = DIRS[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
   const lines = [c.name,

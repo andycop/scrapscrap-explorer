@@ -157,18 +157,42 @@ def new_document(name):
     )
 
 
-def plateau_height(b):
-    """The base plateau's ground height (median of the shipped ground within its inner radius), to 0.1 m."""
+def plateau_height(b, lift=0.0):
+    """The base plateau's ground height (median of the shipped ground within its inner radius) raised by the level's
+    base lift, to 0.1 m."""
     bb = b.meta["base"]
     X, Z = np.meshgrid(b.xc, b.zc)
-    return round(float(np.median(b.H0[np.hypot(X - bb["x"], Z - bb["z"]) <= bb["plateau_inner"]])), 1)
+    return round(float(np.median(b.H0[np.hypot(X - bb["x"], Z - bb["z"]) <= bb["plateau_inner"]])) + lift, 1)
 
 
-def blank_terrain(b):
-    """Plain ground at the base plateau's height: the generated terrain with every hill at zero (the tile edge and
-    the base plateau blend back to the shipped ground as for any generated terrain)."""
-    return dict(compose.TERRAIN_DEFAULTS, mode="generated", mean=plateau_height(b),
+def blank_terrain(b, lift=0.0):
+    """Plain ground at the base plateau's height (+ the level's base lift, so the plateau sits flush wherever the base
+    is): the generated terrain with every hill at zero (the tile edge and the base plateau blend back to the shipped
+    ground as for any generated terrain)."""
+    return dict(compose.TERRAIN_DEFAULTS, mode="generated", mean=plateau_height(b, lift),
                 broad=0.0, rolling=0.0, detail=0.0, micro=0.0, ridge=0.0)
+
+
+def set_base(doc, b):
+    """Check a level document's base (level.json "base") and store it normalised: left out when it is where the game
+    ships it. A base that cannot be built is a 400 with the plain reason (compose.base_problem)."""
+    msg = compose.base_problem(doc, b)
+    if msg:
+        abort(400, msg)
+    v = compose.base_place(doc, b).doc()
+    if v is None:
+        doc.pop("base", None)
+    else:
+        doc["base"] = v
+    return doc
+
+
+def base_lift(doc, b):
+    """The lift of a level's base (0 when it has none or it cannot be read)."""
+    try:
+        return compose.base_place(doc, b).lift
+    except ValueError:
+        return 0.0
 
 
 def clear_document(doc, b):
@@ -185,7 +209,7 @@ def clear_document(doc, b):
         p["unplaced"] = True
         out[o["id"]] = p
     doc["objects"] = out
-    doc["terrain"] = blank_terrain(b)
+    doc["terrain"] = blank_terrain(b, base_lift(doc, b))         # the level's base stays where it is
     doc["roads"] = []
     doc.setdefault("settings", {})["sink_all_cliffs"] = True
     pour = doc.setdefault("pour", {})
@@ -309,7 +333,12 @@ def static_files(p):
 
 @app.get("/api/base/meta")
 def base_meta():
-    return jsonify(base().meta)
+    """The base data (meta.json), with what a level's base may be (compose.base_limits) added to meta.base:
+    footprint_r, x_range, z_range, lift_range, spawn_offset."""
+    b = base()
+    L = compose.base_limits(b)
+    return jsonify(dict(b.meta, base=dict(b.meta["base"], **{k: L[k] for k in ("footprint_r", "x_range", "z_range",
+                                                                                "lift_range", "spawn_offset")})))
 
 
 @app.get("/api/base/riders")
@@ -421,14 +450,17 @@ def levels_new():
     d = level_dir(name)
     if (d / "level.json").exists() and not body.get("overwrite"):
         abort(409, f"level {name} already exists")
-    d.mkdir(parents=True, exist_ok=True)
     doc = new_document(name)
     if LEVEL_GAME_FIELD and current_game():
         doc["game"] = current_game()
     b = base()
+    if body.get("base") is not None:                     # where the level puts the base (optional)
+        doc["base"] = body["base"]
+        set_base(doc, b)
     blank = body.get("blank") is True                    # the clean map: start from plain ground with nothing on it
     if blank:
         clear_document(doc, b)
+    d.mkdir(parents=True, exist_ok=True)
     write_atomic(d / "sculpt.f32", np.zeros((N, N), "<f4").tobytes())
     write_atomic(d / "pour.f32", (np.zeros((N, N), "<f4") if blank else b.grid("scrap.f32").astype("<f4")).tobytes())
     write_atomic(d / "level.json", json.dumps(doc, indent=1))
@@ -449,6 +481,8 @@ def level_put(name):
     doc = request.get_json(force=True)
     if not isinstance(doc, dict) or doc.get("format") != 1:
         abort(400, "not a level document")
+    if "base" in doc:                                   # a base that cannot be built is not saved
+        set_base(doc, base())
     d.mkdir(parents=True, exist_ok=True)
     doc["name"] = name
     doc["modified"] = now()
@@ -618,7 +652,10 @@ def level_migrate(name):
 def level_composed(name):
     """The Python composition of the saved level (the reference the browser preview mirrors)."""
     doc, sculpt, _ = compose.load_level(level_dir(name))
-    H = compose.compose_heightmap(doc, sculpt=sculpt, base=base())
+    try:
+        H = compose.compose_heightmap(doc, sculpt=sculpt, base=base())
+    except ValueError as e:                             # the level's base is not numbers
+        abort(400, str(e))
     return Response(H.astype("<f4").tobytes(), mimetype="application/octet-stream")
 
 
@@ -639,6 +676,10 @@ def compose_live():
         abort(400, "level document is not valid JSON")
     if not isinstance(doc, dict) or doc.get("format") != 1:
         abort(400, "not a level document")
+    try:
+        compose.base_place(doc, base())                 # a base off the map still composes; not numbers cannot
+    except ValueError as e:
+        abort(400, str(e))
     if request.args.get("follow"):                    # also how much the ground follows the sculpting (foundations)
         F = np.ones((N, N), np.float32)
         H = compose.compose_heightmap(doc, sculpt=sculpt, base=base(), follow=F)
@@ -670,7 +711,12 @@ def level_build(name):
 def run_build(name, d):
     b = base()
     doc, sculpt, pour = compose.load_level(d)
-    H, st = compose.compose_heightmap(doc, sculpt=sculpt, base=b, stages=True)
+    if compose.base_problem(doc, b):                    # the builder refuses it with the reason; nothing to compose
+        bp = None
+        H, st = b.H0.astype(np.float32), {"pads": {}}
+    else:
+        bp = compose.base_place(doc, b)
+        H, st = compose.compose_heightmap(doc, sculpt=sculpt, base=b, stages=True)
     if pour is None:
         pour = np.zeros((N, N), np.float32)
     out = d / "build_input"
@@ -689,6 +735,7 @@ def run_build(name, d):
         moved=[oid for oid, p in (doc.get("objects") or {}).items() if oid in b.objects and (
             abs(p.get("x", 0) - b.objects[oid]["x"]) > 1e-3 or abs(p.get("z", 0) - b.objects[oid]["z"]) > 1e-3
             or abs(p.get("yaw", 0) - b.objects[oid]["yaw"]) > 1e-3)],
+        base=None if bp is None else dict(x=bp.x, z=bp.z, lift=bp.lift, moved=bp.moved, changed=bp.changed),
     )
     write_atomic(out / "report.json", json.dumps(report, indent=1))
     build_dir = d / "build"
@@ -726,7 +773,8 @@ def build_summary(st):
     pick = ("foundation", "unchanged", "identical_to_pristine", "seconds", "terrain", "terrain_old_relief", "cliffs_removed", "buildings", "scrap", "pour", "grid_fidelity",
             "pieces", "under_terrain", "floating_replay", "obstacle_overlap_max_m", "keepout_violations", "outside_region",
             "ground_contact_placed_buildings", "buried_buildings", "stay_put", "conform", "cranes", "added_cranes", "parity",
-            "game_build", "unplaced", "level_contents", "removed_pieces", "switched_off", "riders", "unsupported_in_changed_area")
+            "game_build", "unplaced", "level_contents", "removed_pieces", "switched_off", "riders", "unsupported_in_changed_area",
+            "base")
     out = {k: st[k] for k in pick if k in st}
     if "objects" in st:
         out["objects"] = st["objects"]
@@ -804,7 +852,7 @@ def build_info(name):
                 info["older_note"] = ("This build was made by an older version of the editor. Building it again would "
                                       "use the current foundation and ground rules.")
             if st:                                         # crane rows and object rows, to explain the checks in plain words
-                info["summary"] = {k: st[k] for k in ("cranes", "objects", "buried_buildings") if k in st}
+                info["summary"] = {k: st[k] for k in ("cranes", "objects", "buried_buildings", "base") if k in st}
         except Exception:
             pass
     elif info["exists"]:                                # no record of how it was built (old editor, or interrupted)

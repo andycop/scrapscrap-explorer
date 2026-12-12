@@ -10,7 +10,8 @@ Composition order (compose_heightmap):
   2. sculpt:   + the sculpt delta layer (sculpt.f32)
   3. roads:    each road spline in order grades the ground along it to a smooth profile with a grade limit
   4. pads:     each building with an enabled pad flattens its footprint (plus margin, feathered)
-  5. base:     the base plateau is always restored from the original and feathered into the result
+  5. base:     the base plateau is always restored from the original and feathered into the result, where the level
+               puts the base (level.json "base", see base_place): the shipped plateau's ground carried there, + lift
   6. clamp to the range the terrain can store
   7. foundations: the ground the build shapes under placed buildings (editor/foundations.py, shared with the build),
      shaped on the game tile and read back at the cell centres: the result is the ground the build writes
@@ -23,7 +24,7 @@ Usage as a library:
     base = load_base(); level, sculpt, pour = load_level("levels/mylevel")
     H = compose_heightmap(level, sculpt=sculpt, base=base)
 """
-import functools, json, sys
+import functools, json, math, sys
 from pathlib import Path
 
 import numpy as np
@@ -93,6 +94,113 @@ def bilinear(A, x0, z0, x, z):
     i, j = np.floor(fx).astype(int), np.floor(fz).astype(int)
     u, v = fx - i, fz - j
     return A[j, i] * (1 - u) * (1 - v) + A[j, i + 1] * u * (1 - v) + A[j + 1, i] * (1 - u) * v + A[j + 1, i + 1] * u * v
+
+
+# ---------------------------------------------------------------- where the level puts the base (level.json "base")
+# level.json "base": {"x", "z", "lift"}, optional. x, z: the world position of the base's centre (the Level/Base
+# transform); lift: how far the base and its ground are raised (+) or lowered (-) from the shipped height (default 0).
+# Absent, or equal to the shipped position (each value within BASE_SAME_M) with lift 0: the base is where the game
+# ships it, and the level builds exactly as a level without the field. No rotation.
+BASE_SAME_M = 1e-6
+BASE_NOT_NUMBERS = "The base position must be numbers: x and z in metres, and lift in metres (or left out)."
+
+
+class BasePlace:
+    """A level's base: centre x, z; offset dx, dz from the shipped centre (exactly 0 when within BASE_SAME_M); lift;
+    moved (dx or dz not 0), changed (moved or lifted)."""
+    __slots__ = ("x", "z", "dx", "dz", "lift", "moved", "lifted", "changed")
+
+    def __init__(self, x, z, dx, dz, lift):
+        self.x, self.z, self.dx, self.dz, self.lift = x, z, dx, dz, lift
+        self.moved = dx != 0.0 or dz != 0.0
+        self.lifted = lift != 0.0
+        self.changed = self.moved or self.lifted
+
+    def delta(self):
+        """The world offset (x, y, z) that takes the shipped base to this one."""
+        return (self.dx, self.lift, self.dz)
+
+    def doc(self):
+        """The level.json value (None: the shipped base, the field is left out)."""
+        return {"x": self.x, "z": self.z, "lift": self.lift} if self.changed else None
+
+
+def base_place(level, base):
+    """Where a level puts the base (a BasePlace). Raises ValueError(BASE_NOT_NUMBERS) when the field is not an object
+    of finite numbers (x and z default to the shipped centre, lift to 0)."""
+    s = base.meta["base"]
+    sx, sz = s["x"], s["z"]
+    v = (level or {}).get("base") if isinstance(level, dict) else None
+    if v is None:
+        return BasePlace(sx, sz, 0.0, 0.0, 0.0)
+    if not isinstance(v, dict):
+        raise ValueError(BASE_NOT_NUMBERS)
+
+    def num(k, default):
+        a = v.get(k)
+        if a is None:
+            return default
+        if isinstance(a, bool) or not isinstance(a, (int, float)) or not math.isfinite(a):
+            raise ValueError(BASE_NOT_NUMBERS)
+        return float(a)
+    x, z, lift = num("x", sx), num("z", sz), num("lift", 0.0)
+    dx, dz = x - sx, z - sz
+    if abs(dx) <= BASE_SAME_M:
+        x, dx = sx, 0.0
+    if abs(dz) <= BASE_SAME_M:
+        z, dz = sz, 0.0
+    if abs(lift) <= BASE_SAME_M:
+        lift = 0.0
+    return BasePlace(x, z, dx, dz, lift)
+
+
+def base_limits(base):
+    """What the base data allows for a level's base: footprint_r (the inner plateau's radius: the base's structure and
+    the flat ground under it, which must stay on the 600 m height map), x_range and z_range (the allowed centre),
+    lift_range (the inner plateau's shipped ground + lift must stay within what the game's height field stores, 1 cm
+    inside as compose clamps) and spawn_offset (the player's start, meta spawn, from the centre)."""
+    lim = getattr(base, "_base_limits", None)
+    if lim is None:
+        b = base.meta["base"]
+        R = float(b["plateau_inner"])
+        X, Z = np.meshgrid(base.xc, base.zc)
+        h = base.H0[np.hypot(X - b["x"], Z - b["z"]) <= R]
+        lo, hi = base.meta.get("height_storable", [-140.0, 559.0])
+        sp = base.meta.get("spawn") or {}
+        lim = dict(footprint_r=R, x_range=[base.x0 + R, base.x0 + N - R], z_range=[base.z0 + R, base.z0 + N - R],
+                   lift_range=[float(lo + 0.01 - h.min()), float(hi - 0.01 - h.max())],
+                   storable=[float(lo), float(hi)],
+                   spawn_offset={"x": float(sp.get("x", b["x"]) - b["x"]), "z": float(sp.get("z", b["z"]) - b["z"])})
+        base._base_limits = lim
+    return lim
+
+
+def base_problem(level, base):
+    """Why a level's base cannot be built, in plain words, or None: not numbers; too close to the edge of the height
+    map (base_limits footprint_r); raised or lowered beyond what the height data stores."""
+    try:
+        bp = base_place(level, base)
+    except ValueError as e:
+        return str(e)
+    if not bp.changed:
+        return None
+    L = base_limits(base)
+    (xl, xh), (zl, zh), (ll, lh) = L["x_range"], L["z_range"], L["lift_range"]
+    if not (xl <= bp.x <= xh and zl <= bp.z <= zh):
+        return (f"The base is too close to the edge of the map: everything within {L['footprint_r']:g} m of its centre "
+                f"must stand on the map's ground. Keep its centre between x {xl:.1f} and {xh:.1f}, and z {zl:.1f} and {zh:.1f}.")
+    if not (ll <= bp.lift <= lh):
+        lo, hi = L["storable"]
+        return (f"The base cannot be raised or lowered that far: the game can only store ground from {lo:.1f} m to "
+                f"{hi:.1f} m high. Keep its lift between {ll:.1f} and {lh:.1f} m.")
+    return None
+
+
+def plateau_ground(base, bp, X, Z):
+    """The base plateau's ground for a level's base at the 600 cell centres X, Z: the shipped ground, carried by the
+    base's offset (bilinear; cell-exact for whole metres) and raised by its lift."""
+    G = base.H0 if not bp.moved else bilinear(base.H0, base.x0, base.z0, X - bp.dx, Z - bp.dz)
+    return G + bp.lift if bp.lifted else G
 
 
 # ---------------------------------------------------------------- 1. terrain
@@ -317,9 +425,10 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         x, z, yaw = place.get("x", bo["x"]), place.get("z", bo["z"]), place.get("yaw", bo["yaw"])
         pads[oid] = apply_pad(H, base, x, z, yaw, bo["hx"], bo["hz"], pad["margin"], pad["feather"], pad["height"])
     b = base.meta["base"]
+    bp = base_place(level, base)                     # where the level puts the base: its plateau goes with it
     X, Z = np.meshgrid(base.xc, base.zc)
-    d = np.hypot(X - b["x"], Z - b["z"])
-    H += (base.H0 - H) * (1 - sstep(b["plateau_inner"], b["plateau_outer"], d))
+    d = np.hypot(X - bp.x, Z - bp.z)
+    H += (plateau_ground(base, bp, X, Z) - H) * (1 - sstep(b["plateau_inner"], b["plateau_outer"], d))
     lo, hi = base.meta.get("height_storable", [-140.0, 559.0])
     H = np.clip(H, lo + 0.01, hi - 0.01)
     # 7. foundations: computed from the float32 ground, where a change under 1 mm is no change (as the build)
@@ -334,7 +443,7 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         B = bodies or FN.bodies(base.dir)
         pl = FN.plan(level, pre, base, B)
         tox, toz, tc = B.tile_geo
-        tile = to_tile_heights(pre, base, B.tile, (tox, toz), tc, replace_weight(level, base))
+        tile = to_tile_heights(pre, base, B.tile, (tox, toz), tc, replace_weight(level, base), carry=bp)
         probe = tile + 1.0 if follow is not None and len(pl.order) else None
         if len(pl.order):
             FN.apply(tile, tox, toz, tc, B.tile, pl, B)
@@ -369,32 +478,48 @@ TERRAIN_RULE = 3
 def replace_weight(level, base):
     """Per 600 cell, how much of the original tile's fine relief the level takes out (0 to 1): all of it wherever
     generated terrain has any weight (fading in over RELIEF_FADE_M from where it starts), except on the base plateau
-    (always the original; the rim fades with the plateau's own blend). None for the original terrain and for
-    old_relief "keep" (rule 1 exactly)."""
+    (always the original; the rim fades with the plateau's own blend), wherever the level puts the base. None for
+    the original terrain and for old_relief "keep" (rule 1 exactly). Under a moved base, to_tile_heights (carry)
+    replaces the relief of the new place with the shipped plateau's own."""
     p = terrain_params(level or {})
     if p["mode"] != "generated" or p["old_relief"] == "keep":
         return None
     b = base.meta["base"]
+    bp = base_place(level, base)
     X, Z = np.meshgrid(base.xc, base.zc)
-    d = np.hypot(X - b["x"], Z - b["z"])
+    d = np.hypot(X - bp.x, Z - bp.z)
     fade = min(RELIEF_FADE_M, max(p["edge_blend"], 1e-6))
     return sstep(p["edge_keep"], p["edge_keep"] + fade, edge_distance(base)) * sstep(b["plateau_inner"], b["plateau_outer"], d)
 
 
-def to_tile_heights(composed, base, tile_heights, tile_origin_xz, tile_spacing, replace=None):
+def to_tile_heights(composed, base, tile_heights, tile_origin_xz, tile_spacing, replace=None, carry=None):
     """Map the composed 600 grid onto the game tile's own samples as a change from the original, so that heights
     are untouched wherever the level did not change them (tile seams stay exact). replace (replace_weight): where
     the level replaces the ground, the original tile's sub-metre relief (the tile minus the 600 grid interpolated)
-    is taken out in that proportion. None (the original terrain): exactly rule 1."""
+    is taken out in that proportion. None (the original terrain): exactly rule 1. carry (a BasePlace): when the
+    base is moved, under its plateau (weighted by the plateau's blend) the relief of the new place is replaced by
+    the shipped plateau's own relief, carried with the base, so the base stands on the ground it was made on."""
     n = tile_heights.shape[0]
     xs = tile_origin_xz[0] + np.arange(n) * tile_spacing
     zs = tile_origin_xz[1] + np.arange(n) * tile_spacing
     X, Z = np.meshgrid(xs, zs)
     delta = np.asarray(composed, np.float64) - base.H0
     out = tile_heights + bilinear(delta, base.x0, base.z0, X, Z)
-    if replace is not None:
+    if replace is not None or (carry is not None and carry.moved):
         relief = tile_heights - bilinear(base.H0, base.x0, base.z0, X, Z)
+    if replace is not None:
         out = out - bilinear(np.asarray(replace, np.float64), base.x0, base.z0, X, Z) * relief
+    if carry is not None and carry.moved:
+        b = base.meta["base"]
+        w = 1 - sstep(b["plateau_inner"], b["plateau_outer"], np.hypot(X - carry.x, Z - carry.z))
+        sel = w > 0
+        fx = np.clip((X[sel] - carry.dx - tile_origin_xz[0]) / tile_spacing, 0, n - 1.001)
+        fz = np.clip((Z[sel] - carry.dz - tile_origin_xz[1]) / tile_spacing, 0, n - 1.001)
+        i, j = np.floor(fx).astype(int), np.floor(fz).astype(int)
+        u, v = fx - i, fz - j
+        src = (relief[j, i] * (1 - u) * (1 - v) + relief[j, i + 1] * u * (1 - v) + relief[j + 1, i] * (1 - u) * v
+               + relief[j + 1, i + 1] * u * v)
+        out[sel] += w[sel] * (src - relief[sel])
     return out
 
 

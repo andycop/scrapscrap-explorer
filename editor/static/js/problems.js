@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Showing problems: one-click fixes, the clickable problem row (validation panel, build report, pre-flight, install
 // dialog), and the build's own checks turned into plain words.
-import { S, place } from "./state.js";
+import { S, place, startAt, BASE_ID } from "./state.js";
 import { app, select, setTool, recompose, runAnalysis } from "./app.js";
 import { history } from "./history.js";
 import { snapshot, commitPlacement, setPad, resetObject } from "./objects.js";
@@ -70,6 +70,9 @@ export function goTo(x) {
     if (S.tool !== `kind-${kind}` && S.tool !== "select") setTool(`kind-${kind}`);
     select(x.id, { center: true });
     if (x.x !== undefined && (x.x !== place(x.id).x || x.z !== place(x.id).z)) app.view.centerOn(x.x, x.z, 2.5);
+  } else if (x.id === BASE_ID) {
+    if (S.tool !== "select") setTool("select");
+    select(BASE_ID, { center: true, zoom: 2 });
   } else {
     if (x.tool && app.tools[x.tool] && S.tool !== x.tool) setTool(x.tool);
     if (x.x !== undefined) app.view.centerOn(x.x, x.z, 2);
@@ -207,7 +210,7 @@ const BUILD_TEXT = [
   [/^([\d,]+) poured scrap pieces? lies? within ([\d.]+) m of the player's start/, (m) => soft("warning", issue("warning",
     `${m[1]} poured scrap ${m[1] === "1" ? "piece lies" : "pieces lie"} within ${m[2]} m of the player's start.`,
     "The player may start inside scrap. How that plays is for you to find out.", "Nothing to do unless you want a clear start: erase the scrap at the green arrow.",
-    { x: (S.base.meta.spawn || S.base.meta.base).x, z: (S.base.meta.spawn || S.base.meta.base).z, tool: "pour" }))],
+    { x: startAt().x, z: startAt().z, tool: "pour" }))],
   [/^preview image not written/, () => issue("warning", "The preview picture could not be made.", "Only the picture is missing, the build itself is fine.", "Nothing to do.")],
 ];
 

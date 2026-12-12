@@ -16,6 +16,7 @@ For installation and the first start, see the [README](../README.md).
 - [Sculpt](#sculpt)
 - [Roads](#roads)
 - [Selecting and moving objects](#selecting-and-moving-objects)
+- [Moving the base](#moving-the-base)
 - [Buildings and foundations](#buildings-and-foundations)
 - [Puzzle terminals and relics](#puzzle-terminals-and-relics)
 - [Cranes](#cranes)
@@ -122,9 +123,10 @@ rename the folder while the editor is not running.
 
 The editor edits the central part of the world: 600 x 600 m, in 1 m steps.
 
-The **base** is the green circle near the middle. It cannot be moved. Cranes keep out of its 20 m circle; other
-objects may stand in it (Validation adds a note). The ground of the base plateau is always restored to the original, whatever you do
-to the terrain: fully up to 26 m from the centre, blending into your ground out to 44 m.
+The **base** is the green circle near the middle (it can be moved, see [Moving the base](#moving-the-base)). Cranes
+keep out of its 20 m circle; other objects may stand in it (Validation adds a note). The ground of the base plateau
+is always the base's own, whatever you do to the terrain: fully up to 26 m from the centre, blending into your
+ground out to 44 m.
 
 The **player spawn** is the green arrow in the base. In a new game the player appears there facing up on the map.
 
@@ -256,6 +258,32 @@ height above the ground in the shipped map; the build keeps that height wherever
 
 Objects can go anywhere on the map, the base included; only cranes keep out of the base keep-out radius. A move
 stops at the map's edge.
+
+## Moving the base
+
+The base can be moved to another place on the map, and raised or lowered. Its flat ground (the base plateau) goes
+with it, and the place where it stood becomes ordinary ground, shaped by the landscape, sculpting, roads and pads like
+anywhere else. The player starts at the base, so the start point moves with it. This has been played in game: the
+start point, the robots, the machines, the tower and the ending all work at the new place.
+
+![A moved base, selected, with its panel](img/base-move.webp)
+
+- With the Select tool (V), click the base's green circle to select it. Drag it to move it, or use the arrow keys
+  (1 m a press, 10 m with Shift). Ctrl+Z undoes a move.
+- In the side panel, type **X** and **Z**, and **Raise or lower** in metres (a minus value lowers it). Its flat
+  ground is raised or lowered with it.
+- **Put back where the game has it** moves it back to its own place and height.
+- The base stays on the map: everything within 26 m of its centre must stand on the map's ground. A drag stops
+  there, and a typed value is held there. How far it can be raised or lowered is limited only by the heights the
+  game's files can store.
+- The base does not turn.
+- Everything measured from the base follows it: reachability, the distances from the base, the crane rules, the
+  clear area around the player's start and the cliffs' directions. Validation notes buildings that stand in the
+  base's flat ground at its new place; **Move building out of the way** shifts one.
+- The game's outer wall stands 27 m inside the map's left edge and 37 m inside its bottom edge. Validation adds a
+  note when the base's flat ground reaches past it.
+- The build report shows where the build put the base and the player's start.
+- A level with a moved base needs this version of the editor or newer: older editors refuse its world file.
 
 ## Buildings and foundations
 
@@ -537,6 +565,8 @@ describe the shipped map as it is. A blank map shows two notes.
 | Road crossing a building | note | Route the road around it, or Move building out of the way. |
 | Buildings on top of each other | note | Move one apart, or Move building out of the way, if it matters. |
 | Moved building reaching into the base plateau | note | Move it further from the base, or Move building out of the way, if it matters. |
+| Building inside the flat ground of a moved base | note | Move the base or the building apart, or Move building out of the way, if it matters. |
+| Moved base's flat ground past the game's outer wall | note | Move the base further from the edge, if it matters. |
 
 The build adds its own notes in the build report, for example scrap that found no free spot, buildings that do not
 touch the ground, or building pieces that end up under the ground.
@@ -743,9 +773,9 @@ the cliff stays.
   game; "conform" is experimental.
 - **Crane heads pass through terrain.** Loads travel in a straight line at a fixed height, through any hill in the
   way. Validation warns where a hill reaches the load.
-- **The base stays put.** The base and its plateau cannot be moved or reshaped. Objects other than cranes may stand
-  in it.
-- **Only the central 600 x 600 m are edited.** Objects can go anywhere on it.
+- **The base can be moved, not turned.** Its plateau goes with it and keeps its shape; sculpting, roads and pads
+  do not change it. Objects other than cranes may stand in it.
+- **Only the central 600 x 600 m are edited.** Objects and the base can go anywhere on it.
 - **Linux, Windows and macOS.** The editor sets itself up for the game version Steam has installed (the README
   lists the versions it has been tested on; Intel Macs are untested). Build a level on the machine you
   install it on (shared world files work across all three). Builds of the same level on different machines can differ

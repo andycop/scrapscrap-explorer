@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Right-hand panels (object info, validation, level settings, layers) and the status bar.
-import { S, place, isMoved, KIND_INFO, economy, fmt, angDiff, ECON, YIELD, ridersReleased } from "./state.js";
+import { S, place, isMoved, KIND_INFO, economy, fmt, angDiff, ECON, YIELD, ridersReleased, baseAt, BASE_ID } from "./state.js";
 import { app, select, scheduleAnalysis, runAnalysis, recompose, isSettled } from "./app.js";
 import { history, valueCmd } from "./history.js";
 import { objectReport } from "./analysis.js";
@@ -38,7 +38,7 @@ export function objectPanel(body, id) {
   row("Ground", `${r.ground.toFixed(1)} m`);
   if (r.slope !== undefined) row("Slope", `${r.slope.toFixed(0)} deg`);
   if (r.reach !== undefined) row("Reachable", r.reach ? "yes" : "no");
-  row("From base", `${r.baseDist.toFixed(0)} m`, bo.kind === "crane" && r.baseDist < S.base.meta.base.radius ? "err" : "");
+  row("From base", `${r.baseDist.toFixed(0)} m`, bo.kind === "crane" && r.baseDist < baseAt().radius ? "err" : "");
   if (r.cover !== undefined) row("Scrap cover", `${r.cover.toFixed(1)} m est.` + (bo.orig_cover !== undefined ? ` (orig ${bo.orig_cover.toFixed(1)} m)` : ""));
   if (bo.kind === "building") {
     row("Pieces", `${bo.pieces} (scrap ${bo.scrap})`);
@@ -202,7 +202,7 @@ export const settingsTool = {
     body.append(sub("Base data"));
     const m = S.base.meta;
     body.append(el("div", { class: "kv" }, el("span", {}, "Exported"), el("span", {}, m.exported),
-      el("span", {}, "Base"), el("span", {}, `${m.base.x.toFixed(1)}, ${m.base.z.toFixed(1)}, keep-out ${m.base.radius} m`),
+      el("span", {}, "Base as shipped"), el("span", {}, `${m.base.x.toFixed(1)}, ${m.base.z.toFixed(1)}, keep-out ${m.base.radius} m`),
       el("span", {}, "Pieces"), el("span", {}, `${fmt.int(m.economy.total_pieces)} (${m.economy.layer_pieces.map(fmt.int).join(" + ")})`)));
     body.append(el("div", { class: "row" }, el("button", { class: "btn", onclick: async () => {
       const ok = await modal("Re-export base data", el("div", {}, "Reads the original map from the game files again (about 15 seconds) and reloads the editor. Unsaved changes are saved first."), [["Cancel", null], ["Re-export", "ok", true]]);
@@ -227,7 +227,7 @@ export function layersPanel(root) {
       st.on = cb.checked; row.classList.toggle("off", !st.on);
       if (L.id === "cliffs") { cliffState.hover = cliffState.pinned = null; layersPanel(root); }
       if (L.id === "hillshade" || L.id === "tint") v.invalidate("terrain"); else v.invalidate(L.id);
-      if (!st.on && S.selection && S.base.objById.get(S.selection).kind === L.id) select(null);
+      if (!st.on && S.selection && S.selection !== BASE_ID && S.base.objById.get(S.selection).kind === L.id) select(null);
     });
     op.addEventListener("input", () => {
       st.opacity = +op.value;

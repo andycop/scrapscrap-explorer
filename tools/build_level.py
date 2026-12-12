@@ -28,6 +28,9 @@ What it does
   rest       deco, probes and god rays follow the ground change under them; a cliff mesh stays where the ground
              within 5 m of its mesh did not change (0.25 m), moves with the ground where the change there is
              uniform, and is removed from level2 otherwise (tools/cliffdel.py; every cliff of a blank map too).
+  base       the level's base (level.json "base": x, z, lift; compose.base_place): its plateau is composed there,
+             its structure is the pour's obstacle there, and last of all the base and the three objects placed at
+             it are moved in level2 by the same offset and read back (tools/basemove.py).
 An unchanged level gives files byte-identical to the pristine ones.
 """
 import json, struct, sys, time, hashlib, shutil
@@ -53,6 +56,7 @@ import paths as EP                                                       # noqa:
 import unplace as U                                                      # noqa: E402
 import cliffdel as CD                                                    # noqa: E402
 import economy as ECO                                                    # noqa: E402
+import basemove as BM                                                    # noqa: E402
 
 # The pour, structure and check settings every build uses (tuned on the first pour experiments).
 # keepout_radius: a circle around the base centre that poured pieces aimed outside it may not spill into (0: none).
@@ -307,6 +311,12 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                      "use Reset sculpting in Validation, save, and build again")
         return done(False)                               # any finite sculpting builds: the ground is clamped to what the
                                                          # game's height field stores (base meta height_storable)
+    bmsg = C.base_problem(doc, base)                     # the level's base: on the height map, liftable that far
+    if bmsg:
+        fails.append(bmsg)
+        return done(False)
+    bp = C.base_place(doc, base)
+    bdelta = np.array(bp.delta(), np.float64)            # world offset of the base and everything that moves with it
     settings = doc.get("settings") or {}
     foundation = settings.get("foundation") or DEFAULT_FOUNDATION
     if foundation not in FOUNDATIONS:
@@ -335,8 +345,10 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     H0 = core.world_heights().astype(np.float64)
     xs = ox + np.arange(res) * tcell; zs = oz + np.arange(res) * tcell
     X, Z = np.meshgrid(xs, zs)
-    basepos = g.world_pos(g.find("Level/Base")[1])
-    pivot = basepos[[0, 2]]
+    basepos = g.world_pos(g.find("Level/Base")[1])       # the shipped base
+    start0 = g.world_pos(g.find(BM.START)[1])            # the shipped start (a child of the base)
+    basepos_new = basepos + bdelta                       # where the level puts it
+    pivot = basepos_new[[0, 2]]
 
     def bil(A, x, z):
         return FD.bilinear(A, ox, oz, tcell, x, z)
@@ -345,7 +357,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         return np.einsum("nij,nj->ni", np.abs(R), h)
 
     lap("reading_originals")
-    Hc = C.to_tile_heights(composed, base, H0, (ox, oz), tcell, C.replace_weight(doc, base))
+    Hc = C.to_tile_heights(composed, base, H0, (ox, oz), tcell, C.replace_weight(doc, base), carry=bp)
     lap("terrain_and_foundations")
     H = Hc.copy()
 
@@ -745,6 +757,10 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         if base.objects[oid]["kind"] in ("building", "safe"):
             obj_rows.append((oid, f"left out ({how_gone})"))
 
+    if bp.changed:                                       # scrap where the base was and where it goes is re-poured
+        RB = C.base_limits(base)["footprint_r"]
+        changed_spots += [(float(basepos[0]), float(basepos[2]), RB), (float(basepos_new[0]), float(basepos_new[2]), RB)]
+
     lap("objects")
     # ---------------------------------------------------------------- what changed, on the 1 m grid
     N = C.N
@@ -924,7 +940,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     sink_all = C.sink_all_cliffs(doc)
 
     any_change = (terrain_changed or active.any() or bool(obj_rows) or len(Q) or pour_relics or pour_safes or add_specs
-                  or removed.any() or parked.any() or bool(deact) or sink_all)
+                  or removed.any() or parked.any() or bool(deact) or sink_all or bp.changed)
     if not any_change:
         lap("scrap_matching")
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -935,6 +951,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             fails.append("unchanged level, but the written files differ from the pristine ones")
         lap("writing_files")
         log("level is unchanged: files are copies of the pristine ones")
+        stats["base"] = base_report(bp, base, basepos, start0, H, H0, bil, None, [], {}, fails, warns)
         (out_dir / "level_used.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
         return done(True)
     stats["unchanged"] = False
@@ -967,7 +984,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     ob = [(new_pos[rigid_now], R_new[rigid_now], half[rigid_now])]
     ob.append((new_pos[kept_safes], R_new[kept_safes], half[kept_safes]))
     cbx = [(crane_map(ci, c), crane_tf[ci][2].R @ R, h) for c, R, h, ci in crane_boxes] + added_boxes
-    base_boxes = base_structure_boxes(g)
+    base_boxes0 = base_structure_boxes(g)                # where the game ships them
+    base_boxes = [(c + bdelta, R, h) for c, R, h in base_boxes0] if bp.changed else base_boxes0
     stats["base_structure_obstacles"] = len(base_boxes)
     for grp in (cbx, pz_boxes, rl_boxes, base_boxes):
         if grp:
@@ -1036,7 +1054,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     stats["pour"] = {"seconds": round(t_pour, 2), "escaped": int((chosen >= 100).sum()), "fallback": int((chosen == -1).sum()),
                      "no_free_spot_rest_on_obstacle_top": int((chosen == -2).sum()), "relics_poured": nr, "safes_poured": ns}
     sp_ = base.meta.get("spawn") or {}
-    near_spawn = int((np.hypot(placed[:n_q, 0] - sp_.get("x", 0.0), placed[:n_q, 2] - sp_.get("z", 0.0)) < SPAWN_CLEAR_M).sum()) if n_q and sp_ else 0
+    near_spawn = int((np.hypot(placed[:n_q, 0] - sp_.get("x", 0.0) - bp.dx, placed[:n_q, 2] - sp_.get("z", 0.0) - bp.dz) < SPAWN_CLEAR_M).sum()) \
+        if n_q and sp_ else 0
     stats["pour"]["near_spawn"] = near_spawn
     if near_spawn:                                       # a note: the maker may want it there
         warns.append(f"{near_spawn:,} poured scrap pieces lie within {SPAWN_CLEAR_M:g} m of the player's start; "
@@ -1209,6 +1228,18 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         except CD.CliffLayoutError as e:
             fails.append(f"cliffs could not be removed from level2 ({e})")
         del before_
+    base_rows, base_facts = [], {}
+    if bp.changed:                                       # the base moved last, in the finished level2, and read back
+        before_ = (out_dir / SCENE).read_bytes()
+        try:
+            after_, base_rows = BM.move(before_, bdelta)
+            probs, base_facts = BM.verify(before_, after_, base_rows, bdelta)
+            fails.extend(f"moving the base: {m}" for m in probs)
+            (out_dir / SCENE).write_bytes(after_)
+            base_facts["read_back"] = "ok" if not probs else probs
+        except BM.BaseMoveError as e:
+            fails.append(f"moving the base: {e}")
+        del before_
     log(f"wrote {EP.display(out_dir)}; checking")
 
     lap("writing_files")
@@ -1218,7 +1249,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         if n_ == ASSETS and stored == "grown":
             want_size = len(g.raw[ASSETS])
         if n_ == SCENE and scene_size is not None and not add_specs:
-            want_size = scene_size                         # smaller by the removed cliffs' table entries
+            want_size = scene_size                         # smaller by the removed cliffs' table entries (the base
+                                                           # move keeps the size; verify checks that)
         if want_size != (out_dir / n_).stat().st_size and not (n_ == SCENE and add_specs):
             fails.append(f"{n_} changed size")
     if crane_changed or add_specs:                       # crane geometry, read back from the written level2
@@ -1435,11 +1467,13 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     if stats["pour"]["no_free_spot_rest_on_obstacle_top"]:
         warns.append(f"{stats['pour']['no_free_spot_rest_on_obstacle_top']} poured pieces found no free spot near their target and rest on top of a building or object")
 
+    stats["base"] = base_report(bp, base, basepos, start0, H, H0, bil, base_boxes0, base_rows, base_facts, fails, warns)
+
     lap("read_back_and_checks")
     if images:
         try:
             preview(out_dir / "preview.png", H, ox, oz, float(core.size), tcell, bpos[present], new_pos, np.where(unpl_b[np.maximum(struct_body, 0)], -1, struct_body),
-                    nb, active, marks, basepos, level_dir.name)
+                    nb, active, marks, basepos_new, level_dir.name)
         except Exception as ex:                          # an image must never fail a build
             warns.append(f"preview image not written: {ex}")
     lap("preview_image")
@@ -1501,6 +1535,44 @@ def settle_corrections(placed, R, half, chosen, order, H, ox, oz, tcell, ob_C, o
 
 
 SPAWN_CLEAR_M = 3.0          # poured scrap this close to the player's start (horizontally) is noted, never refused
+START_TOL_M = 0.05           # a moved base: the player's start stands this close to its shipped height above the ground
+BASE_GROUND_WARN_M = 0.10    # a moved base: its structure's ground may differ this much from the shipped ground (+ lift)
+
+
+def base_report(bp, base, basepos, start0, H, H0, bil, boxes0, rows, facts, fails, warns):
+    """stats "base": where the level put the base and the player's start, read back from the written level2 when the
+    base moved (tools/basemove.py), against where the game ships them, with the start's height above the ground.
+    Fails the build when the start does not stand on the ground as in the shipped map (START_TOL_M); warns when the
+    ground under the base's structure differs from the shipped (BASE_GROUND_WARN_M), or the structure reaches beyond
+    the part of the base that must stay on the map (compose.base_limits footprint_r)."""
+    R = C.base_limits(base)["footprint_r"]
+    d = np.array(bp.delta(), np.float64)
+    built = np.asarray(facts.get("base_after", basepos + d), np.float64) if bp.changed else np.asarray(basepos, np.float64)
+    start = np.asarray(facts.get("start_after", start0 + d), np.float64) if bp.changed else np.asarray(start0, np.float64)
+    xyz = lambda p: {"x": round(float(p[0]), 4), "y": round(float(p[1]), 4), "z": round(float(p[2]), 4)}
+    h0 = float(start0[1] - bil(H0, start0[0], start0[2]))
+    h1 = float(start[1] - bil(H, start[0], start[2]))
+    out = {"moved": bp.moved, "lifted": bp.lifted, "changed": bp.changed, "shipped": xyz(basepos), "built": xyz(built),
+           "delta": [bp.dx, bp.lift, bp.dz], "start": dict(xyz(start), height_above_ground=round(h1, 3)),
+           "start_shipped": dict(xyz(start0), height_above_ground=round(h0, 3)), "footprint_r": R,
+           "outside_objects": [r["object"] for r in rows[1:]], "transforms_moved": int(facts.get("transforms_moved", 0)),
+           "read_back": facts.get("read_back", "not moved") if bp.changed else "not moved"}
+    if boxes0:
+        corners = np.concatenate([c + (SG8 * h) @ Rm.T for c, Rm, h in boxes0])
+        reach = float(np.hypot(corners[:, 0] - basepos[0], corners[:, 2] - basepos[2]).max())
+        out["structure_reach_m"] = round(reach, 2)
+        if bp.changed:
+            cen = np.array([c for c, _, _ in boxes0])
+            dev = np.abs(bil(H, cen[:, 0] + bp.dx, cen[:, 2] + bp.dz) - (bil(H0, cen[:, 0], cen[:, 2]) + bp.lift))
+            out["ground_under_structure_m"] = round(float(dev.max()), 3)
+            if dev.max() > BASE_GROUND_WARN_M:
+                warns.append(f"the ground under the moved base differs from the shipped base's ground by up to {dev.max():.2f} m "
+                             "(a building's foundation may reach into the base plateau)")
+            if reach > R:
+                warns.append(f"the base's structure reaches {reach:.1f} m from its centre, beyond the {R:g} m the editor keeps on the map")
+    if bp.changed and abs(h1 - h0) > START_TOL_M:
+        fails.append(f"moving the base: the player's start is {h1:.2f} m above the ground, {h0:.2f} m in the shipped map")
+    return out
 
 
 def base_structure_boxes(g):

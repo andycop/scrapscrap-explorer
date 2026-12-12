@@ -3,7 +3,7 @@
 // more is allowed: the build adds copies of the map's own pieces);
 // the exact placement of pieces happens at build time, the editor shows an estimated pile.
 import { N } from "../compose.js";
-import { S, economy, fmt, recountPour } from "../state.js";
+import { S, economy, fmt, recountPour, startAt } from "../state.js";
 import { app, scheduleAnalysis, runAnalysis } from "../app.js";
 import { history, GridStroke, valueCmd } from "../history.js";
 import { el, slider, seg, sub, toast } from "../ui.js";
@@ -180,7 +180,7 @@ export function trimExcess() {
 // piles, evenly over walkable ground. It leaves the player's start clear (SPAWN_CLEAR m around the spawn point), so an
 // automatic spread never buries it; the brushes pour anywhere.
 export const SPAWN_CLEAR = 3;
-export const spawnPoint = () => S.base.meta.spawn || S.base.meta.base;
+export const spawnPoint = () => startAt();
 export function distributeRemainder() {
   runAnalysis();
   const P = S.pour, cap = capPieces(), b = spawnPoint(), { x0, z0 } = S.base, D = S.derived;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Moving and rotating placeable objects, with undo.
 import { N } from "./compose.js";
-import { S, emit, place, normYaw, isUnplaced, riderGrid, recountPour, economy, RIDERS_KEY, RIDERS_RELEASED, ridersReleased } from "./state.js";
+import { S, emit, place, normYaw, isUnplaced, riderGrid, recountPour, economy, RIDERS_KEY, RIDERS_RELEASED, ridersReleased, baseAt } from "./state.js";
 import { el, modal } from "./ui.js";
 import { history, valueCmd } from "./history.js";
 import { app, recompose, requestCompose, scheduleAnalysis, select } from "./app.js";
@@ -35,7 +35,7 @@ export function commitPlacement(id, before, label) {
 // except that a crane keeps out of the base radius (a crane rule). A value that is not a number keeps the current
 // position. Returns the constrained position.
 export function constrain(id, x, z) {
-  const bo = S.base.objById.get(id), b = S.base.meta.base, p = place(id), { x0, z0 } = S.base;
+  const bo = S.base.objById.get(id), b = baseAt(), p = place(id), { x0, z0 } = S.base;
   if (!Number.isFinite(x)) x = p.x;
   if (!Number.isFinite(z)) z = p.z;
   const r = bo.kind === "building" ? Math.min(bo.hx, bo.hz) : 0;

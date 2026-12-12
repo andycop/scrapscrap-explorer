@@ -8,7 +8,7 @@
 // very slow in Chrome (Skia's general stroker, about 0.5 s for the contours), while device-pixel hairlines are
 // roughly ten times cheaper. Contours and building piece outlines are therefore drawn as hairlines.
 import { N } from "./compose.js";
-import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO } from "./state.js";
+import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO, BASE_ID, baseAt, startAt, baseKey } from "./state.js";
 import { liveClashes } from "./clash.js";
 import { drawCliffs, drawCliffFocus, cliffState } from "./cliffs.js";
 import { padOf, craneGeom, sweepCells, padMask, craneRelays, NO_PICKUP, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "./cranes.js";
@@ -297,12 +297,13 @@ export class View {
     const lay = (id) => `${L[id].on ? 1 : 0}${L[id].opacity}`;
 
     // under the roads: contours, grid, the original cliff lines and the base
-    const parts = [];
-    parts.push(this.cached("under", `${this.gen.contours}|${lay("contours")}|${lay("grid")}|${lay("cliffs")}${cliffState.gen}`, moving, () => {
+    // (the base is drawn live on top while it is selected, so dragging it does not redraw the cache)
+    const parts = [], sel = S.selection, baseSel = sel === BASE_ID;
+    parts.push(this.cached("under", `${this.gen.contours}|${lay("contours")}|${lay("grid")}|${lay("cliffs")}${cliffState.gen}|${baseSel ? "-" : baseKey()}`, moving, () => {
       if (L.contours.on && D.contours) this.drawContours();
       if (L.grid.on) this.drawGrid();
       if (L.cliffs.on) drawCliffs(this);
-      this.drawBase();
+      if (!baseSel) this.drawBase();
     }));
     // roads have wide round-joined strokes, also slow to draw: cached, redrawn while a road is edited
     if (L.roads.on && (S.level.roads || []).length) {
@@ -310,10 +311,10 @@ export class View {
       parts.push(this.cached("roads", rs, moving, () => { this.drawRoads(); if (L.labels.on) this.drawRoadLabels(); }));
     }
     // objects except the selected one (that one is drawn live on top, so dragging it does not redraw the cache)
-    const sel = S.selection;
     parts.push(this.cached("over", this.objectSig(sel), moving, () => { this.skip = sel; this.drawObjects(); this.skip = null; }));
     this.blitLayers(parts);
-    if (sel) { this.only = sel; this.drawObjects(); this.only = null; }
+    if (baseSel) { this.drawBase(); if (L.spawn.on) this.drawSpawn(); }
+    else if (sel) { this.only = sel; this.drawObjects(); this.only = null; }
     if (this.layers.relays.on) this.drawRelays();
     this.drawSelection();
     this.drawClashes();
@@ -328,7 +329,7 @@ export class View {
     if (L.building.on) this.drawBuildings();
     if (L.crane.on) this.drawCraneReach();
     for (const kind of ["safe", "crane", "relic", "puzzle"]) if (L[kind].on) this.drawPoints(kind);
-    if (L.spawn.on && !this.only) this.drawSpawn();
+    if (L.spawn.on && !this.only && this.skip !== BASE_ID) this.drawSpawn();
     if (L.labels.on) this.drawLabels();
   }
 
@@ -364,7 +365,7 @@ export class View {
   }
 
   drawSpawn() {
-    const sp = S.base.meta.spawn; if (!sp) return;
+    const sp = startAt();
     const ctx = this.ctx, [sx, sy] = this.toScreen(sp.x, sp.z), a = (sp.heading || 0) * Math.PI / 180;
     if (!this.visible(sp.x, sp.z, 40)) return;
     ctx.save(); ctx.globalAlpha = this.layers.spawn.opacity;
@@ -389,7 +390,7 @@ export class View {
 
   // everything the cached object layer depends on, apart from the view
   objectSig(sel) {
-    const L = this.layers, parts = [sel || "", this.gen.issues, this.gen.cover, S.level.settings.cover_min];
+    const L = this.layers, parts = [sel || "", sel === BASE_ID ? "" : baseKey(), this.gen.issues, this.gen.cover, S.level.settings.cover_min];
     for (const id of ["ghost", "building", "puzzle", "relic", "crane", "safe", "spawn", "labels"]) parts.push(L[id].on ? L[id].opacity : "-");
     const objs = S.level.objects;
     for (const id in objs) {
@@ -484,7 +485,7 @@ export class View {
   }
 
   drawBase() {
-    const ctx = this.ctx, b = S.base.meta.base, [sx, sy] = this.toScreen(b.x, b.z), s = S.view.scale;
+    const ctx = this.ctx, b = baseAt(), [sx, sy] = this.toScreen(b.x, b.z), s = S.view.scale;
     ctx.save();
     ctx.beginPath(); ctx.arc(sx, sy, b.radius * s, 0, 7);
     ctx.fillStyle = "rgba(120,255,140,0.10)"; ctx.fill();
@@ -709,6 +710,14 @@ export class View {
 
   drawSelection() {
     const id = S.selection; if (!id) return;
+    if (id === BASE_ID) {                      // the base: its footprint (what must stay on the map), no turn handle
+      const b = baseAt(), [sx, sy] = this.toScreen(b.x, b.z), ctx = this.ctx, r = (b.footprint_r ?? b.plateau_inner) * S.view.scale;
+      ctx.save(); ctx.strokeStyle = "#4fd1c5"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sx, sy, Math.max(9, r), 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx - 6, sy); ctx.lineTo(sx + 6, sy); ctx.moveTo(sx, sy - 6); ctx.lineTo(sx, sy + 6); ctx.stroke();
+      ctx.restore();
+      return;
+    }
     const bo = S.base.objById.get(id), p = place(id), ctx = this.ctx, sc = S.view.scale;
     ctx.save();
     ctx.strokeStyle = "#4fd1c5"; ctx.lineWidth = 2;
@@ -832,6 +841,9 @@ export class View {
       }
       if (best && bestD < 1000) return best;
     }
-    return best;
+    if (best || kinds) return best;
+    // the base (only with the plain Select tool), after everything else: its circle or its label
+    const b = baseAt(), [bx, by] = this.toScreen(b.x, b.z), d = Math.hypot(bx - sx, by - sy);
+    return d <= Math.max(12, b.radius * sc) ? BASE_ID : null;
   }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Editor core: composition and analysis scheduling, terrain fetching, selection and tool switching.
 import { N, composeHeightmap, makeScratch } from "./compose.js";
-import { S, emit, recountPour } from "./state.js";
+import { S, emit, recountPour, baseAt, baseKey, BASE_ID } from "./state.js";
 import { api } from "./api.js";
 import { computeSlope, computeReach, computePile, computeContours, computeIssues, gaussianBlur } from "./analysis.js";
 
@@ -36,7 +36,22 @@ const buildingPlaces = () => {
   for (const bo of S.base.meta.objects) if (bo.kind === "building") { const p = S.level.objects[bo.id]; if (p) m.set(bo.id, JSON.stringify([p.x, p.z, p.yaw, p.pad, p.unplaced === true])); }
   return m;
 };
+// The same for the base: where it has moved since (or been raised or lowered), drop the difference at its old and new
+// place (the plateau and its blend).
+let exactBase = null;
+function dropStaleBase() {
+  const now = baseAt(), was = exactBase;
+  if (!exactF || !was || (was.x === now.x && was.z === now.z && was.lift === now.lift)) return;
+  const { x0, z0 } = S.base, R = now.plateau_outer + 2;
+  for (const at of [was, now]) {
+    const i0 = Math.max(0, Math.floor(at.x - R - x0)), i1 = Math.min(N - 1, Math.ceil(at.x + R - x0));
+    const j0 = Math.max(0, Math.floor(at.z - R - z0)), j1 = Math.min(N - 1, Math.ceil(at.z + R - z0));
+    for (let j = j0; j <= j1; j++) { exactF.fill(0, j * N + i0, j * N + i1 + 1); if (followF) followF.fill(1, j * N + i0, j * N + i1 + 1); }
+  }
+  exactBase = now;
+}
 function dropStaleFoundations() {
+  dropStaleBase();
   if (!exactF || !exactPlaces) return;
   const now = buildingPlaces(), { x0, z0 } = S.base;
   for (const [id, sig] of now) {
@@ -76,13 +91,13 @@ function scheduleExact() {
   exactTimer = setTimeout(async () => {
     if (gen !== S.composeGen || !S.level) return;
     let E;
-    const places = buildingPlaces();
+    const places = buildingPlaces(), base = baseAt();
     try { E = await api.composeExact(S.sculpt, S.level); } catch (err) { console.warn("exact terrain failed", err.message); return; }
     if (gen !== S.composeGen) return;                    // edited meanwhile: a newer request follows
     exactF ||= new Float64Array(N * N);
     for (let k = 0; k < N * N; k++) { exactF[k] = E[k] - Hquick[k]; S.H[k] = E[k]; }
     if (E.length >= 2 * N * N) { followF = E.slice(N * N, 2 * N * N); setInfl(); }
-    exactPlaces = places;
+    exactPlaces = places; exactBase = base;
     S.exact = true;
     app.view.invalidate("terrain", "held");
     scheduleAnalysis();
@@ -118,7 +133,7 @@ export function scheduleAnalysis(opts = {}) {
   analysisTimer = setTimeout(() => (worker() ? postAnalysis() : runAnalysisInSteps()), opts.now ? 0 : 160);
 }
 
-let W = null, wFailed = false, sentBase = null, pourTickAtPost = 0;
+let W = null, wFailed = false, sentBase = null, sentBaseKey = "", pourTickAtPost = 0;
 function worker() {
   if (W || wFailed) return W;
   try {
@@ -131,9 +146,11 @@ function worker() {
 
 function postAnalysis() {
   if (!S.level || !S.terrain) return;
-  if (sentBase !== S.base) {
-    W.postMessage({ type: "base", base: S.base.meta.base, x0: S.base.x0, z0: S.base.z0, H0: S.base.H0 });
-    sentBase = S.base;
+  const bk = baseKey();
+  if (sentBase !== S.base || sentBaseKey !== bk) {         // the level's base centre (the flood starts there)
+    const a = baseAt();
+    W.postMessage({ type: "base", base: Object.assign({}, S.base.meta.base, { x: a.x, z: a.z }), shipped: S.base.meta.base, x0: S.base.x0, z0: S.base.z0, H0: sentBase === S.base ? null : S.base.H0 });
+    sentBase = S.base; sentBaseKey = bk;
   }
   const st = S.level.settings, maxSlope = +st.max_walk_slope || 45, H = Float64Array.from(S.H);
   const msg = { job: analysisJob, H, maxSlope, reach0: !D.reach0 || D.reach0Slope !== maxSlope, vol: +st.pile_volume_per_piece || 0.85, blur: +st.pile_blur || 1.5 };
@@ -207,7 +224,7 @@ function analysisSteps() {
       D.reach0 ||= new Uint8Array(N * N);
       const s0 = new Float64Array(N * N);
       gaussianBlur(S.base.H0, 1, s0, D.tmp);
-      computeReach(s0, maxSlope, D.reach0); D.reach0Slope = maxSlope;
+      computeReach(s0, maxSlope, D.reach0, S.base.meta.base); D.reach0Slope = maxSlope;
       let u = 0; for (let k = 0; k < N * N; k++) if (!D.reach0[k]) u += S.base.scrap0[k];
       D.unreach0 = u;
     },
@@ -244,7 +261,7 @@ export function select(id, opts = {}) {
   S.selection = id;
   emit("selection");
   if (id && opts.center) {
-    const p = S.level.objects[id];
+    const p = id === BASE_ID ? baseAt() : S.level.objects[id];
     app.view.centerOn(p.x, p.z, opts.zoom || 2.5);
   }
   app.view.request();
