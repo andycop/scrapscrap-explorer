@@ -153,7 +153,7 @@ def check_backup(create=False, progress=None, phase=None):
     if not create:
         raise InstallError("There is no backup of the original game files yet.")
     if not gdir.is_dir():
-        raise InstallError(f"The game data folder {paths.display(gdir)} does not exist. Choose the game's scrapscrap_Data folder in the editor, then try again.")
+        raise InstallError(f"The game data folder {paths.display(gdir)} does not exist. Choose {paths.choose_folder_hint()} in the editor, then try again.")
     hashes = {}
     for f in FILES:
         g = gdir / f
@@ -216,7 +216,7 @@ def keep_mode(old, new):
         pass
 
 
-def _replace_files(src_dir, expected, label, progress, phase, abort_check):
+def _replace_files(src_dir, expected, label, progress, phase, abort_check, keep_time=False):
     """Stage both files next to the game files, check them, then rename them over the game files and verify."""
     gdir = paths.game_data_dir()
     for f in FILES:                                       # leftovers of an interrupted earlier run
@@ -236,6 +236,9 @@ def _replace_files(src_dir, expected, label, progress, phase, abort_check):
             raise InstallError("The game was started during the copy. Close it and try again; the game files were not changed.")
         phase("Replacing the game files")
         for f in FILES:
+            if keep_time:                                 # the backup holds Steam's modification time
+                st = (Path(src_dir) / f).stat()
+                os.utime(gdir / (f + TMP_SUFFIX), ns=(st.st_atime_ns, st.st_mtime_ns))
             paths.replace_retry(gdir / (f + TMP_SUFFIX), gdir / f)
     finally:
         for f in FILES:
@@ -249,7 +252,7 @@ def _replace_files(src_dir, expected, label, progress, phase, abort_check):
 def _preflight():
     gdir = paths.game_data_dir()
     if not gdir.is_dir():
-        raise InstallError(f"The game data folder {paths.display(gdir)} does not exist. Choose the game's scrapscrap_Data folder in the editor, then try again.")
+        raise InstallError(f"The game data folder {paths.display(gdir)} does not exist. Choose {paths.choose_folder_hint()} in the editor, then try again.")
     if game_running():
         raise InstallError("The game is running. Close it first, then try again.")
 
@@ -285,7 +288,7 @@ def restore(progress=lambda n: None, phase=lambda s: None, abort_check=None):
     """Copy the verified original files back into the game."""
     _preflight()
     sums = check_backup(create=False, progress=progress, phase=phase)
-    _replace_files(paths.pristine_dir(), sums, "the backup", progress, phase, abort_check)
+    _replace_files(paths.pristine_dir(), sums, "the backup", progress, phase, abort_check, keep_time=True)
     log_install(dict(kind="original", label="original files", sha256={f: sums[f] for f in FILES}))
     return sums
 
@@ -340,6 +343,18 @@ def build_candidates():
     return out
 
 
+def built_time(folder):
+    """When the build in folder finished: the build record's time (levels/<name>/build_input/built_from.json, written
+    when the build is complete), else the newest file in the folder. As "YYYY-MM-DD HH:MM"."""
+    try:
+        t = json.loads((Path(folder).parent / "build_input" / "built_from.json").read_text(encoding="utf-8"))["time"]
+        return datetime.datetime.fromisoformat(t).isoformat(sep=" ", timespec="minutes")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    mt = max(p.stat().st_mtime for p in Path(folder).iterdir() if p.is_file())
+    return datetime.datetime.fromtimestamp(mt).isoformat(sep=" ", timespec="minutes")
+
+
 def installed():
     """What the game folder holds now: the originals, a known build, or unknown modified files."""
     gdir = paths.game_data_dir()
@@ -360,8 +375,7 @@ def installed():
         if file_hash(folder / "level2") != g["level2"]:          # cheap test first (a few MB)
             continue
         if file_hash(folder / "sharedassets2.assets") == g["sharedassets2.assets"]:
-            mt = datetime.datetime.fromtimestamp((folder / "level2").stat().st_mtime).isoformat(timespec="minutes")
-            return dict(kind="build", label=f"{label} (built {mt.replace('T', ' ')})", level=level, folder=paths.display(folder))
+            return dict(kind="build", label=f"{label} (built {built_time(folder)})", level=level, folder=paths.display(folder))
     p = paths.path("install_log")
     try:
         for e in reversed(json.loads(p.read_text(encoding="utf-8")) if p.exists() else []):

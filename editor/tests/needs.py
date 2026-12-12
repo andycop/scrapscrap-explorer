@@ -65,6 +65,7 @@ def require(test, base=True, pristine=False, examples=()):
             missing.append(f"the example level levels/examples/{name}")
     if missing:
         print(f"SKIP  {test}: needs " + "; ".join(missing) + ". " + _first_start_hint())
+        print(f"\nSKIPPED: {test} did not run (nothing was tested)")
         sys.exit(0)
 
 
@@ -149,3 +150,48 @@ def _at_exit(root, keep):
         print(f"  FAIL  clean-up: {e}", flush=True)
         sys.stderr.flush()
         os._exit(1)
+
+
+
+def ignore_real_game():
+    """Tests never depend on whether the real game is running on this machine. Wraps installer.game_running so that,
+    for the duration of each call, it knows only the test's own stand-in process names: the game's real names (in
+    paths.DEFAULTS, and in a config that lists them) are left out. The real detection code still runs. Call after
+    the test has imported paths with its config; affects only this process."""
+    import installer
+    import paths
+    if getattr(installer.game_running, "ignores_real_game", False):
+        return
+    real = {n.lower() for n in paths.DEFAULTS["game_process_names"]} | {"scrapscrap"}
+    orig = installer.game_running
+
+    def game_running():
+        cfg = paths.config()
+        saved_d, saved_c = paths.DEFAULTS["game_process_names"], cfg.get("game_process_names")
+        paths.DEFAULTS["game_process_names"] = []
+        if isinstance(saved_c, list):
+            cfg["game_process_names"] = [n for n in saved_c if str(n).lower() not in real]
+        try:
+            return orig()
+        finally:
+            paths.DEFAULTS["game_process_names"] = saved_d
+            if isinstance(saved_c, list):
+                cfg["game_process_names"] = saved_c
+    game_running.ignores_real_game = True
+    game_running.real = orig
+    installer.game_running = game_running
+
+
+def on_current_game(world):
+    """A world file read by worldfile.read_world, moved onto the game version the editor builds for now, as the editor
+    does when the user continues with an imported level on this version (migrate.migrate_doc). The shipped examples
+    record the version they were made for; tests that build them must not depend on which version is installed.
+    Returns the same dict, its level, sculpt and pour replaced. Unchanged when the versions match."""
+    import migrate as MG
+    import paths
+    import worldfile
+    now = paths.KNOWN_BUILDS.get(paths.identify(worldfile.pristine_hashes(paths.pristine_dir())) or "", {}).get("steam_build")
+    lab = ((world["level"].get("game") or {}).get("steam_build") if isinstance(world["level"].get("game"), dict) else None)
+    if now and lab and str(lab) != str(now):
+        world["level"], world["sculpt"], world["pour"] = MG.migrate_doc(world["level"], world["sculpt"], world["pour"], lab, now)
+    return world

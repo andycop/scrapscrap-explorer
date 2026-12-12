@@ -38,7 +38,7 @@ class Layer:
         self.count = struct.unpack_from("<i", buf, at + 32)[0]
         self.rec_at = at + 36
         self.rec = np.frombuffer(buf, dtype=REC, count=self.count, offset=self.rec_at)     # writable view
-        assert np.abs(np.linalg.norm(self.rec["rot"], axis=1) - 1).max() < 1e-3, "piece records are not where expected"
+        assert self.count == 0 or np.abs(np.linalg.norm(self.rec["rot"], axis=1) - 1).max() < 1e-3, "piece records are not where expected"
         at = self.rec_at + self.count * REC.itemsize
         n_links = struct.unpack_from("<i", buf, at)[0]
         self.link_rows = np.frombuffer(buf, dtype=LINK, count=n_links, offset=at + 4).copy()

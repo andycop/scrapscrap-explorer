@@ -52,6 +52,7 @@ sys.path.insert(0, str(EDITOR))
 import compose  # noqa: E402
 import worldfile as W  # noqa: E402
 import server  # noqa: E402
+needs.ignore_real_game()                         # the real game may be running on this machine
 
 base = compose.load_base()
 client = server.app.test_client()
@@ -225,7 +226,17 @@ rejected("negative scrap", replace(data, "pour_delta.f64", neg.tobytes()), "out 
 inexact = np.zeros((600, 600), "<f8"); inexact[5, 5] = 0.1
 rejected("pour delta that is not float32 exact", replace(data, "pour_delta.f64", inexact.tobytes()), "exact")
 big = np.zeros((600, 600), "<f4"); big[0, 0] = 1e6
-rejected("sculpt beyond storable range", replace(data, "sculpt.f32", big.tobytes()), "more than")
+def accepted(name, data, test=lambda r: True):
+    try:
+        r = W.read_world(data, base, {})
+    except W.WorldError as e:
+        check(f"accepted: {name}", False, f"(refused: {e})")
+        return
+    check(f"accepted: {name}", test(r))
+
+
+accepted("sculpt beyond the storable range (the ground is clamped to what the game stores)", replace(data, "sculpt.f32", big.tobytes()),
+         lambda r: float(r["sculpt"][0, 0]) == 1e6)
 rejected("NaN literal in level.json", edit_json(data, "level.json", lambda d: d["settings"].update(cover_min=float("nan"))), "not allowed")
 lv = json.loads(dict(mem)["level.json"]); lv["settings"]["cover_min"] = "__X__"
 rejected("1e999 number (infinite) in level.json", replace(data, "level.json", json.dumps(lv).encode().replace(b'"__X__"', b"1e999")), "finite")
@@ -252,7 +263,7 @@ rejected("pour file name with a path", edit_json(data, "level.json", lambda d: d
 rejected("road with too many points", edit_json(data, "level.json", lambda d: d.update(roads=[{"points": [[0, 0]] * 1000}])), "more than")
 rejected("road id with markup", edit_json(data, "level.json", lambda d: d.update(roads=[{"id": "<img src=x>", "points": [[0, 0], [1, 1]]}])), "id")
 rejected("deeply nested JSON", replace(data, "level.json", b"[" * 100000 + b"]" * 100000), "")
-rejected("wrong world format", edit_json(data, "world.json", lambda w: w.update(format=2)), "format")
+rejected("wrong world format", edit_json(data, "world.json", lambda w: w.update(format=3)), "format")
 rejected("bad game build hash", edit_json(data, "world.json", lambda w: w.update(game_build={"level2": "zz"})), "sha256")
 rejected("preview not a PNG", replace(data, "preview.png", b"<svg onload=alert(1)>"), "PNG")
 from PIL import Image  # noqa: E402
@@ -274,6 +285,38 @@ check("markup passed on as text only (the dialog puts it in text nodes)", r["wor
 main_js = (EDITOR / "static" / "js" / "main.js").read_text(encoding="utf-8")
 seg = main_js[main_js.index("async function importWorld"): main_js.index("// drop a .scrapworld")]
 check("import dialog never uses innerHTML or html attributes", "innerHTML" not in seg and "html:" not in seg)
+
+print("cleared levels store the scrap grid absolute (pour.f64)")
+import hashlib  # noqa: E402
+DEMO_POUR_SHA = "aefef4e6828078272f6158eb3ba784f8f94135ad9df8c9bd9933dae0f4f88a8d"   # demo import, before pour.f64 existed
+r = W.read_world((EXAMPLES / "demo.scrapworld").read_bytes(), base, {})
+check("demo.scrapworld (delta format) imports to the same grid as before",
+      hashlib.sha256(r["pour"].astype("<f4").tobytes()).hexdigest() == DEMO_POUR_SHA)
+r = client.post("/api/levels", json={"name": "abs-blank", "blank": True})
+check("blank level created", r.status_code == 200, r.status_code)
+r = client.post("/api/levels/abs-blank/world", json={})
+zb = zipfile.ZipFile(io.BytesIO(r.data))
+check("blank level: members are the absolute set, no pour_delta.f64", sorted(zb.namelist()) == sorted(W.MEMBERS_ABS), zb.namelist())
+check("blank level: world file format 2", json.loads(zb.read("world.json"))["format"] == 2)
+check("blank level: stored grid is all zero", not np.frombuffer(zb.read("pour.f64"), "<f8").any())
+client.post("/api/levels", json={"name": "abs-clear"})
+r = client.post("/api/levels/abs-clear/clear")
+check("level cleared", r.status_code == 200, r.status_code)
+g = np.zeros((600, 600), "<f4"); g[300, 300] = 120; g[10, 590] = 79; g[599, 0] = 1
+(LEVELS / "abs-clear" / "pour.f32").write_bytes(g.tobytes())
+r = client.post("/api/levels/abs-clear/world", json={})
+cdata = r.data
+zc = zipfile.ZipFile(io.BytesIO(cdata))
+stored = np.frombuffer(zc.read("pour.f64"), "<f8") if "pour.f64" in zc.namelist() else np.zeros(1)
+check("cleared level: absolute grid, no delta member", sorted(zc.namelist()) == sorted(W.MEMBERS_ABS), zc.namelist())
+check("cleared level: stored grid sums to exactly 200", float(stored.sum()) == 200.0, float(stored.sum()))
+rc = W.read_world(cdata, base, {})
+check("cleared level: round trip gives the same grid bit for bit", np.array_equal(rc["pour"].view("<u4"), g.view("<u4")))
+code, j = import_http(cdata, "abs-clear-rt")
+check("cleared level: imports as a level", code == 200 and j.get("ok"), j)
+rejected("pour.f64 in a format 1 file", edit_json(cdata, "world.json", lambda w: w.update(format=1)), "format 2")
+rejected("both scrap grid members", zbytes(members_of(cdata) + [("pour_delta.f64", bytes(600 * 600 * 8))]), "exactly")
+rejected("negative absolute scrap", replace(cdata, "pour.f64", np.full(600 * 600, -1.0, "<f8").tobytes()), "out of range")
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

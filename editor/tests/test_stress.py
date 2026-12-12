@@ -17,7 +17,6 @@ leave a partial build folder behind. Every generated level also passes the edito
   p. crane prices only: shipped cranes repriced (edge values 0/0 and 9999/99), priced and unpriced added cranes;
      must build, and an unpriced clone of a repriced crane must keep the shipped 7 power, 1 RAM
   p-bad. a price out of range: must be refused by the level schema
-  s-bad. a saved sculpt grid of 500 m (older editors allowed it): the builder must refuse it
 
 Quick mode (routine runs, about 10 minutes):   python -I editor/tests/test_stress.py
 Full mode (20 random levels, about 40 minutes): python -I editor/tests/test_stress.py --full
@@ -177,13 +176,6 @@ def level_p():
     return doc, None, None
 
 
-def level_s_bad():
-    """Runaway sculpting saved by an older editor (500 m): the builder must refuse it with a plain message."""
-    sc = np.zeros((N, N), np.float32)
-    sc[280:320, 280:320] = 500.0
-    return new_doc("stress-s-bad"), sc, None
-
-
 def level_p_bad():
     """A price out of range: the level file is refused before building."""
     doc = new_doc("stress-p-bad")
@@ -309,11 +301,10 @@ def level_d(seed):
 
 SCHEMA_REFUSES = {"p-bad": "power cost is out of range"}
 MUST_BUILD = {"p", "b2"}
-BUILD_REFUSES = {"s-bad": "the sculpting changes the ground by up to 500 m"}
+BUILD_REFUSES = {}
 CASES = [("a", "everything moved and turned at once", level_a), ("b", "32 added cranes", level_b), ("b2", "32 added cranes on good pads", level_b2),
          ("c1", "map edges and steep ground", level_c1), ("c2", "stacked and inside the base keep-out", level_c2),
-         ("p", "crane prices, shipped and added", level_p), ("p-bad", "a crane price out of range", level_p_bad),
-         ("s-bad", "runaway sculpting from an older editor", level_s_bad)]
+         ("p", "crane prices, shipped and added", level_p), ("p-bad", "a crane price out of range", level_p_bad)]
 CASES += [(f"d{s}", f"random level, seed {s}", (lambda s=s: level_d(s))) for s in range(N_SEEDS)]
 
 

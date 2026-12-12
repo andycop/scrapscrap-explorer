@@ -49,6 +49,7 @@ os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import paths  # noqa: E402
 import installer  # noqa: E402
+needs.ignore_real_game()                         # the real game may be running on this machine
 
 assert paths.game_data_dir() == GAME.resolve(), "config override not used"
 results = []
@@ -89,12 +90,15 @@ installer.game_running = real_running
 # 3. real process detection: run a stand-in process with the configured name (a copy of sleep, or of ping on Windows)
 if sys.platform == "win32":
     stand_in = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "PING.EXE", FAKE_PROC + ".exe", ["-n", "30", "127.0.0.1"])
+elif sys.platform == "darwin":       # macOS kills a copy of a system program (/bin/sleep) at once; a copy of Python runs
+    stand_in = (Path(os.path.realpath(sys.executable)), FAKE_PROC, ["-c", "import time; time.sleep(30)"])
 else:
     stand_in = (Path(shutil.which("sleep") or "/nonexistent"), FAKE_PROC, ["30"])
+STAND_IN_ENV = dict(os.environ, PYTHONHOME=sys.base_prefix) if sys.platform == "darwin" else None  # the copy finds its library
 if stand_in[0].is_file():
     exe = ROOT / stand_in[1]
     shutil.copy(stand_in[0], exe)
-    proc = subprocess.Popen([str(exe), *stand_in[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen([str(exe), *stand_in[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=STAND_IN_ENV)
     time.sleep(0.5)
     try:
         check("detects a running process by name (psutil)", installer.game_running())
@@ -106,12 +110,28 @@ if stand_in[0].is_file():
 else:
     print("SKIP  real process detection: no stand-in program found")
 
+# 3b. the tests ignore the real game (needs.ignore_real_game): a process with the game's own name is not seen
+if stand_in[0].is_file() and sys.platform != "win32":
+    exe = ROOT / "scrapscrap.x86_64"
+    shutil.copy(stand_in[0], exe)
+    proc = subprocess.Popen([str(exe), *stand_in[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=STAND_IN_ENV)
+    time.sleep(0.5)
+    try:
+        check("a process with the real game's name is ignored by the tests", not installer.game_running()
+              and installer.game_running.real())         # (the unwrapped check does see it)
+    finally:
+        proc.kill(); proc.wait()
+
 # 4. install: takes the backup first, then installs, verifies
 POSIX = os.name == "posix"
 if POSIX:                                                  # Steam's game files are 0755; a new file would be 0644
     for f in FILES:
         (GAME / f).chmod(0o755)
 modes = lambda: {f: stat.S_IMODE((GAME / f).stat().st_mode) for f in FILES}  # noqa: E731
+mtimes = lambda: {f: (GAME / f).stat().st_mtime_ns for f in FILES}  # noqa: E731
+for f in FILES:                                            # Steam's files are older than anything the test writes
+    os.utime(GAME / f, ns=(1_600_000_000 * 10**9, 1_600_000_000 * 10**9))
+ORIG_MTIME = mtimes()
 installer.install(LEVELS / "lvA" / "build", "level lvA", meta=dict(level="lvA"))
 if POSIX:
     check("install: the game files keep their mode (0755)", modes() == {f: 0o755 for f in FILES}, modes())
@@ -120,6 +140,10 @@ check("install: backup taken with SHA256SUMS", sums == ORIG and all(hashlib.sha2
 check("install: game files are the build", game_hashes() == BUILD_A)
 st = installer.installed()
 check("status: build of lvA", st["kind"] == "build" and st.get("level") == "lvA", st["label"])
+(LEVELS / "lvA" / "build_input").mkdir(exist_ok=True)       # the build record: when the build finished
+(LEVELS / "lvA" / "build_input" / "built_from.json").write_text(json.dumps({"built": True, "time": "2026-12-11T09:34:05"}))
+check("status: the build is labelled with the time it finished", "built 2026-12-11 09:34" in installer.installed()["label"],
+      installer.installed()["label"])
 check("no temp files left", no_temp_files())
 
 # 5. status recognises a build from the extra folder (out/)
@@ -132,6 +156,7 @@ installer.restore()
 check("restore: originals back", game_hashes() == ORIG and installer.installed()["kind"] == "original")
 if POSIX:
     check("restore: the game files keep their mode (0755)", modes() == {f: 0o755 for f in FILES}, modes())
+check("restore: the game files get their original modification time back", mtimes() == ORIG_MTIME, (mtimes(), ORIG_MTIME))
 
 # 7. interrupted copy: the game files stay whole and no temp file remains
 calls = {"n": 0, "at": 1}          # chunk callbacks: 1 = in level2 (one 8 MB chunk), 4 = inside sharedassets2.assets

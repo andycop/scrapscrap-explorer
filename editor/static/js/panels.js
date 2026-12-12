@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Right-hand panels (object info, validation, level settings, layers) and the status bar.
-import { S, place, isMoved, KIND_INFO, economy, fmt, angDiff, ECON } from "./state.js";
+import { S, place, isMoved, KIND_INFO, economy, fmt, angDiff, ECON, YIELD, ridersReleased } from "./state.js";
 import { app, select, scheduleAnalysis, runAnalysis, recompose, isSettled } from "./app.js";
 import { history, valueCmd } from "./history.js";
 import { objectReport } from "./analysis.js";
-import { snapshot, commitPlacement, setPosition, setYaw, setPad, resetObject, deleteObject, setCraneCost } from "./objects.js";
-import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padFall, PAD_LO, PAD_HI, PAD_FAR, REACH_MIN, REACH_MAX, PAD_MAX_SLOPE, padMask } from "./cranes.js";
+import { snapshot, commitPlacement, setPosition, setYaw, setPad, resetObject, deleteObject, setCraneCost, putAway, riderPieces } from "./objects.js";
+import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padFall, PAD_LO, PAD_HI, PAD_FAR, REACH_MIN, REACH_MAX, PAD_MAX_SLOPE, padMask, padFarLimit } from "./cranes.js";
 import { FIXES, planPadFix, issueRow, issueList } from "./problems.js";
 import { metres } from "./issues.js";
 import { el, sub, numberField, toast, modal } from "./ui.js";
@@ -36,12 +36,13 @@ export function objectPanel(body, id) {
   row("Original", `${bo.x.toFixed(1)}, ${bo.z.toFixed(1)}, ${bo.yaw.toFixed(0)} deg`);
   row("Moved by", `${Math.hypot(p.x - bo.x, p.z - bo.z).toFixed(1)} m, ${angDiff(p.yaw, bo.yaw).toFixed(0)} deg`);
   row("Ground", `${r.ground.toFixed(1)} m`);
-  if (r.slope !== undefined) row("Slope", `${r.slope.toFixed(0)} deg`, r.slope > S.level.settings.max_walk_slope ? "warn" : "");
-  if (r.reach !== undefined) row("Reachable", r.reach ? "yes" : "no", r.reach ? "ok" : "err");
-  row("From base", `${r.baseDist.toFixed(0)} m`, r.baseDist < S.base.meta.base.radius ? "err" : "");
-  if (r.cover !== undefined) row("Scrap cover", `${r.cover.toFixed(1)} m est.` + (bo.orig_cover !== undefined ? ` (orig ${bo.orig_cover.toFixed(1)} m)` : ""), r.cover < S.level.settings.cover_min ? "warn" : "ok");
+  if (r.slope !== undefined) row("Slope", `${r.slope.toFixed(0)} deg`);
+  if (r.reach !== undefined) row("Reachable", r.reach ? "yes" : "no");
+  row("From base", `${r.baseDist.toFixed(0)} m`, bo.kind === "crane" && r.baseDist < S.base.meta.base.radius ? "err" : "");
+  if (r.cover !== undefined) row("Scrap cover", `${r.cover.toFixed(1)} m est.` + (bo.orig_cover !== undefined ? ` (orig ${bo.orig_cover.toFixed(1)} m)` : ""));
   if (bo.kind === "building") {
     row("Pieces", `${bo.pieces} (scrap ${bo.scrap})`);
+    if (riderPieces(id)) row("Scrap on it", ridersReleased(p) ? "none: placed without its scrap" : `${fmt.int(riderPieces(id))} loose pieces`);
     row("Footprint", `${(bo.hx * 2).toFixed(1)} x ${(bo.hz * 2).toFixed(1)} m`);
     row("Height", `${bo.top.toFixed(1)} m`);
     row("Made of", bo.templates.slice(0, 3).map(([n, c]) => `${n.replace("SD_", "")} ${c}`).join(", "));
@@ -71,7 +72,22 @@ export function objectPanel(body, id) {
     el("button", { class: "btn", onclick: () => app.view.centerOn(p.x, p.z, 3) }, "Center view"),
     bo.added ? el("button", { class: "btn", title: "Delete this added crane (Delete key)", onclick: () => deleteObject(id) }, "Delete crane")
       : el("button", { class: "btn", disabled: !isMoved(id) && !(p.pad && p.pad.enabled), onclick: () => { resetObject(id); refresh(); } }, "Reset to original"),
+    bo.added ? null : el("button", { class: "btn", title: putAwayHint(bo), onclick: () => putAway(id) }, "Put away"),
     el("button", { class: "btn", onclick: () => select(null) }, "Deselect")));
+  if (!bo.added) body.append(el("div", { class: "hint" }, putAwayHint(bo)));
+}
+
+// What Put away does, per kind, in plain numbers.
+function putAwayHint(bo) {
+  const what = {
+    building: `its ${bo.pieces} pieces are left out of the level` + (riderPieces(bo.id) && !ridersReleased(place(bo.id))
+      ? `, and the ${fmt.int(riderPieces(bo.id))} pieces of loose scrap resting on it go back to the pour budget (Remaining goes up by that many)` : ""),
+    puzzle: `it is left out of the level, with the ${YIELD.puzzleRam} RAM and ${YIELD.puzzleFloppies} floppies it gives`,
+    safe: `it is left out of the level, with the ${YIELD.safeFloppies} floppies and ${bo.scrap ?? 2} scrap it gives`,
+    relic: "it is left out of the level",
+    crane: "it is left out of the level, and its unlock price no longer counts",
+  }[bo.kind];
+  return `Put away takes it off the map: ${what}. It waits in the Unplaced list (V) and can be placed again; Undo brings it straight back.`;
 }
 
 function cranePanel(body, id, edit) {
@@ -85,7 +101,7 @@ function cranePanel(body, id, edit) {
   row("Pad height", Math.abs(r.dy) < 0.05 ? "level with the crane" : `${metres(r.dy, r.dy > 0 ? PAD_HI : -PAD_LO)} ${r.dy > 0 ? "higher" : "lower"} than the crane`, badH ? "err" : "ok");
   row("Allowed", `at most ${PAD_HI} m higher; any lower is fine`);
   if (padFall(r.dy)) row("Note", `the load is released about ${metres(padFall(r.dy))} above the pad and falls`);
-  row("Pad distance", `${r.dist.toFixed(1)} m (the arm reaches ${REACH_MIN} to ${REACH_MAX} m)`, r.dist > PAD_FAR || r.dist < REACH_MIN ? "warn" : "ok");
+  row("Pad distance", `${r.dist.toFixed(1)} m (the arm reaches ${REACH_MIN} to ${REACH_MAX} m)`, r.dist > padFarLimit(S.base.objById.get(id)) || r.dist < REACH_MIN ? "warn" : "ok");
   row("Load's path", r.count ? `ground in the way over ${r.count} m2, up to ${metres(r.worst)} too high` : "clear", r.count ? "warn" : "ok");
   if (r.padSlope !== undefined) row("Pad slope", `${r.padSlope.toFixed(0)} degrees`, r.padSlope > PAD_MAX_SLOPE ? "warn" : "ok");
   if (r.padReach !== undefined) row("Player can walk there", r.padReach ? "yes" : "no", r.padReach ? "ok" : "warn");
@@ -125,7 +141,7 @@ export const validateTool = {
   down() { return false; },
   panel(body) {
     const is = S.derived.issues, ne = is.filter((x) => x.level === "error").length, ni = is.filter((x) => x.level === "info").length, nw = is.length - ne - ni;
-    body.append(el("div", { class: "hint" }, "Live checks of the level. Errors (red) must be fixed or the build fails or the level misbehaves; warnings (amber) deserve a look; notes (blue) are for information. Click a problem to go to it; a button under it, where there is one, fixes it in one step."));
+    body.append(el("div", { class: "hint" }, "Live checks of the level. Errors (red) would break the build or the game files, or concern a crane; warnings (amber) are crane checks that deserve a look; notes (blue) say how something may look or play, and never stop a build. Click a problem to go to it; a button under it, where there is one, fixes it in one step."));
     if (!isSettled()) body.append(el("div", { class: "hint warn" }, "Updating after your last change: these checks may still change in a moment."));
     body.append(el("div", { class: "row" },
       el("span", { class: ne ? "err" : "ok", style: "font-weight:600" }, `${ne} error${ne === 1 ? "" : "s"}`),
@@ -167,13 +183,13 @@ export const settingsTool = {
     body.append(sub("Economy"));
     const e = economy(), kvE = el("div", { class: "kv" });
     for (const [key, label] of [["power", "Power cells"], ["ram", "RAM"], ["floppies", "Floppies"]]) {
-      const b = e[key], short = b.have < b.need;
-      kvE.append(el("span", {}, label), el("span", { class: short ? "warn" : "ok" },
-        `${fmt.int(b.have)} available, ${fmt.int(b.need)} to buy everything` + (short ? ` (${fmt.int(b.need - b.have)} short)` : "")));
+      const b = e[key];
+      kvE.append(el("span", {}, label), el("span", {}, `${fmt.int(b.have)} in this level, ${fmt.int(b.need)} to buy everything`));
     }
+    kvE.append(el("span", {}, "Relics"), el("span", {}, `${fmt.int(e.relics)} in this level`));
     body.append(kvE);
     body.append(el("div", { class: "hint" }, CURRENCY.power(e)), el("div", { class: "hint" }, CURRENCY.ram(e)), el("div", { class: "hint" }, CURRENCY.floppies(e)));
-    body.append(el("div", { class: "hint" }, "Cranes cost power cells and RAM to unlock (set the price in each crane's panel). More cranes, or dearer ones, than the supply covers make the player choose."));
+    body.append(el("div", { class: "hint" }, "Cranes cost power cells and RAM to unlock (set the price in each crane's panel). These are numbers only: a level may hold less or more than buying everything costs."));
     body.append(numberField("Cubes per cell", st.cubes_per_cell, (v) => set("Cubes per power cell", "cubes_per_cell", Math.max(0.1, v)), { min: 0.1, step: 0.5 }));
     body.append(el("div", { class: "hint" }, "Only changes the numbers shown here; it does not change the game, which uses 3."));
     body.append(sub("Validation"));
@@ -225,10 +241,10 @@ export function layersPanel(root) {
 // ---------------------------------------------------------------- the three currencies, in plain words
 export const CURRENCY = {
   power: (e) => `Power cells: the level's scrap makes about ${fmt.int(e.cells)} (10 scrap make a cube, ${e.cpc} cubes make a cell). ` +
-    `Buying every player upgrade costs ${fmt.int(ECON.upgradeCells)}, and unlocking the cranes ${fmt.int(e.cranePower)} more. They buy player upgrades and cranes.`,
-  ram: (e) => `RAM: the puzzle terminals give ${ECON.ramSupply} (2 each). Every PC level costs ${ECON.upgradeRam} in all, and unlocking the cranes ${e.craneRam} more. ` +
-    "PC levels raise the cap on upgrades. When RAM is short, the player has to choose.",
-  floppies: () => `Floppies: the puzzle terminals (2 each) and safes (4 each) give ${ECON.floppySupply}. Every robot and machine upgrade costs ${ECON.upgradeFloppies} in all.`,
+    `Buying every player upgrade costs ${fmt.int(ECON.upgradeCells)}, and unlocking the placed cranes ${fmt.int(e.cranePower)} more.`,
+  ram: (e) => `RAM: the ${e.puzzles} placed puzzle terminals give ${e.ram.have} (${YIELD.puzzleRam} each). Every PC level costs ${ECON.upgradeRam} in all, and unlocking the placed cranes ${e.craneRam} more.`,
+  floppies: (e) => `Floppies: the ${e.puzzles} placed puzzle terminals (${YIELD.puzzleFloppies} each) and ${e.safes} placed safes (${YIELD.safeFloppies} each) give ${e.floppies.have}. ` +
+    `Every robot and machine upgrade costs ${ECON.upgradeFloppies} in all.`,
 };
 
 // ---------------------------------------------------------------- status bar
@@ -237,13 +253,13 @@ export function updateStatus() {
   const e = economy(), is = S.derived.issues || [];
   const ne = is.filter((x) => x.level === "error").length, nw = is.filter((x) => x.level === "warning").length;
   const q = (id) => document.getElementById(id);
-  q("st-pieces").innerHTML = `Pieces <b>${fmt.int(e.pieces)}</b> / ${fmt.int(e.total)} <span class="${Math.abs(e.remaining) > 0.5 ? "warn" : "ok"}">(${(100 * e.pieces / e.total).toFixed(1)}%)</span>`;
-  q("st-scrap").innerHTML = `Scrap <b>${fmt.int(e.scrap)}</b>`;
-  for (const [key, el_, label] of [["power", "st-power", "Power cells"], ["ram", "st-ram", "RAM"], ["floppies", "st-floppy", "Floppies"]]) {
-    const b = e[key], pct = 100 * b.have / Math.max(1, b.need), node = q(el_);
-    node.innerHTML = `${label} <b>${fmt.int(b.have)}</b> / ${fmt.int(b.need)} <b class="${pct >= 100 ? "ok" : "warn"}">${pct.toFixed(0)}%</b>`;
-    node.title = CURRENCY[key](e);
-  }
+  const b = (v) => `<b>${fmt.int(v)}</b>`;
+  const relics = e.relics, cranes = e.cranes;
+  q("st-has").innerHTML = `<span class="lbl">This level has</span>RAM ${b(e.ram.have)}, floppies ${b(e.floppies.have)}, power cells ${b(e.power.have)}, ` +
+    `relics ${b(relics)}, cranes ${b(cranes)}, scrap pieces ${b(e.pieces)}`;
+  q("st-cost").innerHTML = `<span class="lbl">Buying everything</span>power cells ${b(e.power.need)}, RAM ${b(e.ram.need)}, floppies ${b(e.floppies.need)}`;
+  q("st-numbers").title = [CURRENCY.power(e), CURRENCY.ram(e), CURRENCY.floppies(e),
+    `Scrap pieces: ${fmt.int(e.pieces)} in this level (the game's map has ${fmt.int(e.total)}); ${fmt.int(Math.max(0, e.remaining))} loose pieces are not poured.`].join("\n");
   q("st-issues").innerHTML = `<span class="${ne ? "err" : "ok"}">&#9679;</span> <b>${ne}</b> errors <span class="${nw ? "warn" : "ok"}">&#9679;</span> <b>${nw}</b> warnings`;
   const bb = document.querySelector('[data-cmd="build"]'), nb = is.filter((x) => x.level === "error" && x.blocks).length;
   if (bb) {

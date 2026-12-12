@@ -9,6 +9,9 @@ A world file is a zip (deflate) holding exactly these members and nothing else:
   pour_delta.f64   the scrap grid as a difference from the shipped scrap grid, 600 x 600 float64 little endian.
                    Both grids are float32, so their difference is exact in float64 and float32(base + delta)
                    reproduces the level's pour grid bit for bit. Untouched cells store 0.
+  pour.f64         instead of pour_delta.f64, for a cleared level (settings.sink_all_cliffs, set by Clear the map and
+                   the blank map; world file format 2 only): the scrap grid itself, 600 x 600 float64 little endian,
+                   so the file holds no grid taken from the game. A file holds exactly one of the two.
   preview.png      a top-down render made by this module (hillshade, scrap, roads, object markers), no game art
 
 No build output, no base data, no shipped heightmap: original terrain is referenced by mode, not embedded.
@@ -26,7 +29,13 @@ import compose
 import paths
 
 N = compose.N
-FORMAT = 1
+FORMAT = 1                                             # level.json "format", and the world file format of most levels
+LEVEL_FORMAT = FORMAT
+FORMATS = (1, 2)                                       # world file formats this editor reads (and writes)
+# Format 2 is written only when a level uses what format 1 cannot hold: objects left out of the game
+# (objects[id].unplaced, the clean map), a building's rider scrap released or laid at a pose (objects[id].riders,
+# riders_at), settings.sink_all_cliffs or terrain old_relief "keep". Everything else is written as format 1, so
+# older editors keep reading it; they refuse a format 2 file ("unsupported world file format").
 KIND = "scrapworld"
 EXT = ".scrapworld"
 EDITOR_VERSION = "scrapedit 1.0"
@@ -38,10 +47,14 @@ CAPS = {                                               # uncompressed size of ea
     "level.json": 4 << 20,
     "sculpt.f32": N * N * 4,
     "pour_delta.f64": N * N * 8,
+    "pour.f64": N * N * 8,                             # the scrap grid itself (a cleared level, format 2)
     "preview.png": 4 << 20,
 }
-MEMBERS = tuple(CAPS)
-EXACT_SIZE = {"sculpt.f32": N * N * 4, "pour_delta.f64": N * N * 8}
+MEMBERS = ("world.json", "level.json", "sculpt.f32", "pour_delta.f64", "preview.png")    # scrap grid as a difference
+MEMBERS_ABS = ("world.json", "level.json", "sculpt.f32", "pour.f64", "preview.png")      # scrap grid absolute
+MEMBER_SETS = (MEMBERS, MEMBERS_ABS)
+MEMBERS_TEXT = "world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
+EXACT_SIZE = {"sculpt.f32": N * N * 4, "pour_delta.f64": N * N * 8, "pour.f64": N * N * 8}
 PREVIEW_MAX_PX = 1024
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -63,9 +76,10 @@ LEVEL_GAME_KEYS = ("steam_build", "platform", "migrated_from")
 MAX_ROADS, MAX_ROAD_POINTS, MAX_ROAD_LENGTH = 64, 256, 20000.0
 MAX_STROKES = 50000
 HEIGHT_LO, HEIGHT_HI = -140.0, 559.0
-SCULPT_LIMIT = 120.0                                   # metres, the most the editor's sculpting may change the ground
-SCULPT_ABS = SCULPT_LIMIT + 5                          # accepted (float rounding and older limits)
-POUR_MAX = 100000.0                                    # pieces per cell
+# Sculpting: any finite value (the ground is clamped to what the game's height field stores, base meta
+# height_storable, -140.6 to 559.4 m: int16 0 to 32766 over 700 m). Scrap per cell: up to the piece keys a level can
+# hold (2^31), the same limit the builder has.
+POUR_MAX = float(2 ** 31 - 1)                          # pieces per cell
 TEXT_MAX = {"name": 64, "author": 80, "notes": 4000, "object_name": 64, "road_name": 64, "grid_text": 200}
 
 
@@ -174,16 +188,30 @@ class Extent:
         return _num(x, *self.x, f"{what} x"), _num(z, *self.z, f"{what} z")
 
 
-def check_level(doc, base):
+def needs_format(doc):
+    """The world file format a level needs: 2 if it leaves objects out of the game, places a building without its
+    rider scrap or lays its rider scrap at a pose (riders_at), sinks every cliff or keeps the old relief under
+    generated terrain, else 1."""
+    objs = (doc or {}).get("objects") or {}
+    if (any(compose.unplaced(p) or compose.riders_released(p) or "riders_at" in p for p in objs.values())
+            or compose.sink_all_cliffs(doc) or ((doc or {}).get("terrain") or {}).get("old_relief") == "keep"
+            or compose.pour_pieces(doc) != ("local", 1)):
+        return 2
+    return 1
+
+
+def check_level(doc, base, world_format=max(FORMATS)):
     """Validate an untrusted level document. Returns a new document built only from known, checked fields
-    (machine-specific fields are not part of the schema). Raises WorldError."""
+    (machine-specific fields are not part of the schema). world_format: the format of the world file it came in
+    (format 1 cannot hold unplaced objects or sink_all_cliffs). Raises WorldError."""
     ext = Extent(base)
     d = _dict(doc, "level", ("format", "name", "created", "modified", "grid", "settings", "terrain", "sculpt", "roads",
                              "objects", "pour", "game"),
               ("format", "settings", "terrain", "roads", "objects", "pour"))
-    if d["format"] != FORMAT or isinstance(d["format"], bool):
+    if d["format"] != LEVEL_FORMAT or isinstance(d["format"], bool):
         raise WorldError("unsupported level format")
-    out = {"format": FORMAT}
+    v2 = world_format >= 2
+    out = {"format": LEVEL_FORMAT}
     if "name" in d:
         out["name"] = clean_text(d["name"], TEXT_MAX["name"], "level name")
     for k in ("created", "modified"):
@@ -218,7 +246,7 @@ def check_level(doc, base):
                 out["grid"][k] = clean_text(g[k], TEXT_MAX["grid_text"], f"grid {k}")
 
     s = _dict(d["settings"], "settings", ("notes", "foundation", "cubes_per_cell", "max_walk_slope", "cover_min",
-                                          "pile_volume_per_piece", "pile_blur"))
+                                          "pile_volume_per_piece", "pile_blur", "sink_all_cliffs"))
     so = {}
     if "notes" in s:
         so["notes"] = clean_text(s["notes"], TEXT_MAX["notes"], "notes")
@@ -230,12 +258,26 @@ def check_level(doc, base):
                       ("pile_volume_per_piece", 0.001, 1000), ("pile_blur", 0, 100)):
         if k in s:
             so[k] = _num(s[k], lo, hi, f"settings {k}")
+    if "sink_all_cliffs" in s:
+        if not isinstance(s["sink_all_cliffs"], bool):
+            raise WorldError("settings sink_all_cliffs must be true or false")
+        if s["sink_all_cliffs"]:
+            if not v2:
+                raise WorldError("settings sink_all_cliffs needs world file format 2")
+            so["sink_all_cliffs"] = True
     out["settings"] = so
 
-    t = _dict(d["terrain"], "terrain", tuple(compose.TERRAIN_DEFAULTS))
+    t = _dict(d["terrain"], "terrain", tuple(compose.TERRAIN_DEFAULTS) + ("old_relief",))
     to = {}
     for k, v in t.items():
-        if k == "mode":
+        if k == "old_relief":                          # absent means "smooth"; format 1 files leave the default out
+            if v not in compose.OLD_RELIEF:
+                raise WorldError("terrain old_relief must be one of: " + ", ".join(compose.OLD_RELIEF))
+            if v == "keep" and world_format < 2:
+                raise WorldError("terrain old_relief keep needs world file format 2")
+            if world_format >= 2:
+                to[k] = v
+        elif k == "mode":
             if v not in TERRAIN_MODES:
                 raise WorldError("unknown terrain mode")
             to[k] = v
@@ -296,6 +338,8 @@ def check_level(doc, base):
         keys = ["x", "z", "yaw"] + (["pad"] if kind in ("building", "crane") else []) + (["cost"] if kind == "crane" else [])
         if m:
             keys += ["added", "source", "save_id", "name"]
+        else:
+            keys += ["unplaced"] + (["riders", "riders_at"] if kind == "building" else [])
         p = _dict(p, w, keys, ("x", "z", "added", "source", "save_id") if m else ())
         po = {}
         if "x" in p or "z" in p:
@@ -325,6 +369,26 @@ def check_level(doc, base):
                 po["pad"] = {"x": px, "z": pz}
         elif "pad" in p:
             po["pad"] = None
+        if "unplaced" in p:                             # left out of the game (the clean map); false is the same as absent
+            if not isinstance(p["unplaced"], bool):
+                raise WorldError(f"{w} unplaced must be true or false")
+            if p["unplaced"]:
+                if not v2:
+                    raise WorldError(f"{w} unplaced needs world file format 2")
+                po["unplaced"] = True
+        if "riders" in p:                               # where its rider scrap is: "with" the building (absent) or "released"
+            if p["riders"] not in ("with", "released"):
+                raise WorldError(f'{w} riders must be "with" or "released"')
+            if p["riders"] == "released":
+                if not v2:
+                    raise WorldError(f"{w} riders needs world file format 2")
+                po["riders"] = "released"
+        if "riders_at" in p:                            # the pose its rider counts sit at in the scrap grid (absent: shipped)
+            if not v2:
+                raise WorldError(f"{w} riders_at needs world file format 2")
+            ra = _dict(p["riders_at"], f"{w} riders_at", ("x", "z", "yaw"), ("x", "z", "yaw"))
+            rx, rz = ext.xz(ra["x"], ra["z"], f"{w} riders_at")
+            po["riders_at"] = {"x": rx, "z": rz, "yaw": _num(ra["yaw"], -3600, 3600, f"{w} riders_at yaw")}
         if "cost" in p:                                 # crane unlock price (tools/crane_cost.py): power cells, RAM
             c = _dict(p["cost"], f"{w} cost", ("power", "ram"), ("power", "ram"))
             po["cost"] = {"power": _num(c["power"], 0, CRANE_COST_MAX["power"], f"{w} power cost", integer=True),
@@ -346,12 +410,25 @@ def check_level(doc, base):
         raise WorldError(f"more than {MAX_ADDED_CRANES} added cranes")
     out["objects"] = oo
 
-    pr = _dict(d["pour"], "pour", ("file", "height_cap", "budget", "strokes"))
+    pr = _dict(d["pour"], "pour", ("file", "height_cap", "budget", "strokes", "pieces", "seed"))
     if pr.get("file", "pour.f32") != "pour.f32":
         raise WorldError("pour file name must be pour.f32")
     pro = {"file": "pour.f32"}
     if "height_cap" in pr:
         pro["height_cap"] = _num(pr["height_cap"], 0, 1000, "pour height cap")
+    if "pieces" in pr:                                  # which pieces the pour draws; "local" (absent) is format 1
+        if pr["pieces"] not in compose.POUR_PIECES:
+            raise WorldError("pour pieces must be one of: " + ", ".join(compose.POUR_PIECES))
+        if pr["pieces"] != "local":
+            if world_format < 2:
+                raise WorldError("pour pieces mix needs world file format 2")
+            pro["pieces"] = pr["pieces"]
+    if "seed" in pr:                                    # the mix's order; 1 (absent) is format 1
+        sd = _num(pr["seed"], 0, 2 ** 31 - 1, "pour seed", integer=True)
+        if sd != 1:
+            if world_format < 2:
+                raise WorldError("pour seed needs world file format 2")
+            pro["seed"] = int(sd)
     if "budget" in pr:
         pro["budget"] = _num(pr["budget"], 0, 10 ** 8, "pour budget", integer=True)
     if "strokes" in pr:
@@ -380,11 +457,6 @@ def check_grids(sculpt, pour):
         raise WorldError("grids must be 600 x 600")
     if not np.isfinite(sculpt).all():
         raise WorldError("sculpt grid has values that are not finite")
-    worst = float(np.abs(sculpt).max())
-    if worst > SCULPT_ABS:
-        raise WorldError(f"the sculpting changes the ground by up to {worst:.0f} m, more than the {SCULPT_LIMIT:.0f} m the editor "
-                         "allows; open the level in the editor (it limits the sculpting), use Reset sculpting here in "
-                         "Validation, save, and try again")
     if not np.isfinite(pour).all():
         raise WorldError("scrap grid has values that are not finite")
     if pour.min() < 0 or pour.max() > POUR_MAX:
@@ -425,14 +497,17 @@ def full_objects(objs, base):
     return out
 
 
-def counts(doc, pour, base):
+def counts(doc, pour, base, world_format=1):
     objs = doc.get("objects") or {}
     moved = sum(1 for oid, p in objs.items() if oid in base.objects and p and
                 any(k in p and abs(float(p[k]) - float(base.objects[oid][k])) > 1e-6 for k in ("x", "z", "yaw")))
-    return {"pieces": int(round(float(pour.astype(np.float64).sum()))),
-            "added_cranes": sum(1 for oid in objs if ADDED_RE.match(oid)),
-            "moved_objects": moved,
-            "roads": len(doc.get("roads") or [])}
+    out = {"pieces": int(round(float(pour.astype(np.float64).sum()))),
+           "added_cranes": sum(1 for oid in objs if ADDED_RE.match(oid)),
+           "moved_objects": moved,
+           "roads": len(doc.get("roads") or [])}
+    if world_format >= 2:
+        out["unplaced_objects"] = sum(1 for oid, p in objs.items() if oid in base.objects and compose.unplaced(p))
+    return out
 
 
 # ---------------------------------------------------------------- preview
@@ -471,6 +546,7 @@ def render_preview(doc, sculpt, pour, base, size=480):
     objs = doc.get("objects") or {}
     places = [(oid, bo["kind"], objs.get(oid) or {}, bo) for oid, bo in base.objects.items()]
     places += [(oid, "crane", p, base.objects[p["source"]]) for oid, p in objs.items() if ADDED_RE.match(oid)]
+    places = [x for x in places if not compose.unplaced(x[2])]
     for oid, kind, p, bo in places:
         x, y = px(p.get("x", bo["x"]), p.get("z", bo["z"]))
         r = 4 if kind == "building" else 3
@@ -519,35 +595,40 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None, exported=N
     """The bytes of a world file for a level (document, sculpt and pour grids as saved)."""
     sculpt = np.asarray(sculpt if sculpt is not None else np.zeros((N, N)), "<f4").reshape(N, N)
     pour = np.asarray(pour, "<f4").reshape(N, N)
-    clean = check_level(doc, base)
+    fmt = needs_format(doc)
+    clean = check_level(doc, base, fmt)
     clean["objects"] = sparse_objects(clean["objects"], base)     # the game's own positions are not shared
     check_grids(sculpt, pour)
-    base_scrap = base.grid("scrap.f32").astype("<f4")
-    delta = pour.astype(np.float64) - base_scrap.astype(np.float64)       # exact: both are float32
-    if not np.array_equal((base_scrap.astype(np.float64) + delta).astype("<f4").view("<u4"), pour.view("<u4")):
-        raise WorldError("scrap grid difference is not exact")             # cannot happen for finite float32
+    absolute = fmt >= 2 and compose.sink_all_cliffs(doc)   # a cleared level: store the grid itself, not a difference
+    if absolute:
+        grid_name, grid = "pour.f64", pour.astype(np.float64)                 # exact: float32 in float64
+    else:
+        base_scrap = base.grid("scrap.f32").astype("<f4")
+        grid_name, grid = "pour_delta.f64", pour.astype(np.float64) - base_scrap.astype(np.float64)  # exact: both float32
+        if not np.array_equal((base_scrap.astype(np.float64) + grid).astype("<f4").view("<u4"), pour.view("<u4")):
+            raise WorldError("scrap grid difference is not exact")         # cannot happen for finite float32
     exported = exported or utc_now()
     world = {
-        "format": FORMAT, "kind": KIND,
+        "format": fmt, "kind": KIND,
         "name": clean_text(clean.get("name") or "world", TEXT_MAX["name"], "name"),
         "author": clean_text((author or "").strip(), TEXT_MAX["author"], "author"),
         "notes": clean["settings"].get("notes", ""),
         "created": clean.get("created"), "exported": exported,
         "editor_version": EDITOR_VERSION,
         "game_build": dict(game_build or {}),
-        "counts": counts(clean, pour, base),
+        "counts": counts(clean, pour, base, fmt),
     }
     members = {
         "world.json": json.dumps(world, indent=1, ensure_ascii=False).encode("utf-8"),
         "level.json": json.dumps(clean, indent=1, ensure_ascii=False).encode("utf-8"),
         "sculpt.f32": sculpt.astype("<f4").tobytes(),
-        "pour_delta.f64": delta.astype("<f8").tobytes(),
+        grid_name: grid.astype("<f8").tobytes(),
         "preview.png": render_preview(clean, sculpt, pour, base),
     }
     buf = io.BytesIO()
     stamp = datetime.datetime.now(datetime.timezone.utc).timetuple()[:6]
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for name in MEMBERS:
+        for name in (MEMBERS_ABS if absolute else MEMBERS):
             zi = zipfile.ZipInfo(name, date_time=stamp)
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
@@ -589,7 +670,7 @@ def read_world(data, base, local_build=None):
         raise WorldError(f"file is larger than {MAX_FILE >> 20} MB")
     data = bytes(data)
     if _eocd_entries(data) != len(MEMBERS):
-        raise WorldError("world file must contain exactly: " + ", ".join(MEMBERS))
+        raise WorldError("world file must contain exactly: " + MEMBERS_TEXT)
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
         infos = zf.infolist()
@@ -598,8 +679,8 @@ def read_world(data, base, local_build=None):
     except Exception:
         raise WorldError("not a world file (zip cannot be read)")
     names = [i.filename for i in infos]
-    if len(infos) != len(MEMBERS) or sorted(names) != sorted(MEMBERS):
-        raise WorldError("world file must contain exactly: " + ", ".join(MEMBERS))
+    if len(infos) != len(MEMBERS) or not any(sorted(names) == sorted(m) for m in MEMBER_SETS):
+        raise WorldError("world file must contain exactly: " + MEMBERS_TEXT)
     raw = {}
     for info in infos:
         if info.flag_bits & 0x1:
@@ -627,8 +708,11 @@ def read_world(data, base, local_build=None):
     w = _dict(_json(raw["world.json"], "world.json"), "world.json",
               ("format", "kind", "name", "author", "notes", "created", "exported", "editor_version", "game_build", "counts"),
               ("format", "kind", "name"))
-    if w["format"] != FORMAT or isinstance(w["format"], bool) or w["kind"] != KIND:
+    if isinstance(w["format"], bool) or w["format"] not in FORMATS or w["kind"] != KIND:
         raise WorldError("unsupported world file format (made by a newer editor?)")
+    fmt = int(w["format"])
+    if "pour.f64" in raw and fmt < 2:                   # the grid itself (a cleared level) is format 2 only
+        raise WorldError("pour.f64 needs world file format 2")
     world = {"name": clean_text(w["name"], TEXT_MAX["name"], "world name"),
              "author": clean_text(w.get("author"), TEXT_MAX["author"], "author"),
              "notes": clean_text(w.get("notes"), TEXT_MAX["notes"], "notes"),
@@ -641,17 +725,23 @@ def read_world(data, base, local_build=None):
             raise WorldError("game build hashes must be sha256 hex")
     world["game_build"] = dict(gb)
     if "counts" in w:
-        c = _dict(w["counts"], "counts", ("pieces", "added_cranes", "moved_objects", "roads"))
+        c = _dict(w["counts"], "counts", ("pieces", "added_cranes", "moved_objects", "roads") + (("unplaced_objects",) if fmt >= 2 else ()))
         for k, v in c.items():
             _num(v, 0, 10 ** 8, f"counts {k}", integer=True)
 
-    level = check_level(_json(raw["level.json"], "level.json"), base)
+    level = check_level(_json(raw["level.json"], "level.json"), base, fmt)
     level["objects"] = full_objects(level["objects"], base)      # the file holds only changed objects
     sculpt = np.frombuffer(raw["sculpt.f32"], "<f4").reshape(N, N).copy()
-    delta = np.frombuffer(raw["pour_delta.f64"], "<f8").reshape(N, N)
-    if not np.isfinite(delta).all():
-        raise WorldError("scrap grid has values that are not finite")
-    full = base.grid("scrap.f32").astype(np.float64) + delta
+    if "pour.f64" in raw:                               # the grid itself (a cleared level)
+        delta = np.frombuffer(raw["pour.f64"], "<f8").reshape(N, N)
+        if not np.isfinite(delta).all():
+            raise WorldError("scrap grid has values that are not finite")
+        full = delta.copy()
+    else:
+        delta = np.frombuffer(raw["pour_delta.f64"], "<f8").reshape(N, N)
+        if not np.isfinite(delta).all():
+            raise WorldError("scrap grid has values that are not finite")
+        full = base.grid("scrap.f32").astype(np.float64) + delta
     if not np.isfinite(full).all() or full.min() < 0 or full.max() > POUR_MAX:
         raise WorldError("scrap grid is out of range")
     pour = full.astype("<f4")
@@ -670,7 +760,7 @@ def read_world(data, base, local_build=None):
     if not local:
         warnings.append("The local game build is unknown (no pristine backup yet), so it cannot be compared.")
     return {"world": world, "level": level, "sculpt": sculpt, "pour": pour, "preview": preview,
-            "counts": counts(level, pour, base), "warnings": warnings}
+            "counts": counts(level, pour, base, fmt), "format": fmt, "warnings": warnings}
 
 
 def write_level(level_dir, result, name, stamp=None):

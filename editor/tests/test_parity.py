@@ -27,6 +27,7 @@ import compose as C  # noqa: E402
 import build_level as BL  # noqa: E402
 import server  # noqa: E402
 import paths  # noqa: E402
+needs.ignore_real_game()                         # the real game may be running on this machine
 from foundations import bilinear  # noqa: E402
 from ss import Game  # noqa: E402
 
@@ -47,7 +48,7 @@ def check(name, cond, detail=""):
 
 base = C.load_base()
 import worldfile  # noqa: E402
-example = worldfile.read_world((REPO / "levels" / "examples" / "demo.scrapworld").read_bytes(), base, {})
+example = needs.on_current_game(worldfile.read_world((REPO / "levels" / "examples" / "demo.scrapworld").read_bytes(), base, {}))
 doc, sculpt, pour = example["level"], example["sculpt"], example["pour"]
 doc["terrain"] = dict(doc.get("terrain") or {}, mode="generated", seed=4242)
 blds = [o for o in base.meta["objects"] if o["kind"] == "building"]

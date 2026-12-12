@@ -2,7 +2,7 @@
 """Self-checks for adopting a game version's original files (level2, sharedassets2.assets) the editor has not been
 told about: every check the editor relies on, run on the candidate files in a temporary folder.
 
-    python -I editor/selfcheck.py --src <folder with the candidate level2 and sharedassets2.assets> [--data <scrapscrap_Data>]
+    python -I editor/selfcheck.py --src <folder with the candidate level2 and sharedassets2.assets> [--data <game data folder>]
 
 Checks, each reported as passed or failed with a plain reason:
   steam       the files are Steam's own: size and SHA-1 equal Steam's depot manifest of the installed game version
@@ -300,8 +300,22 @@ def inner(src, data, work):
     return res
 
 
-def run(src, data=None, keep=False, log=print):
-    """Run every self-check on the candidate originals in src. Returns (all passed, [dict(check, ok, detail)])."""
+PLAIN = {                                                # each check in plain words, for the page
+    "steam": "The files are Steam's own",
+    "game": "The game folder holds these files",
+    "scripts": "Every script in the game files reads correctly",
+    "base": "Every map object has its own id",
+    "lookups": "The editor finds each object it needs exactly once",
+    "counts": "The map has its buildings, safes, relics, puzzles, cranes and scrap",
+    "roundtrip": "An unchanged level builds exactly like the original files",
+    "cranes": "Cranes can be copied and priced",
+    "selfcheck": "The self-checks ran",
+}
+
+
+def run(src, data=None, keep=False, log=print, say=None):
+    """Run every self-check on the candidate originals in src. Returns (all passed, [dict(check, ok, detail)]).
+    log gets each check's figures; say (if given) one plain sentence per check."""
     import paths
     src = Path(src).resolve()
     data = Path(data).resolve() if data else Path(paths.game_data_dir())
@@ -326,6 +340,10 @@ def run(src, data=None, keep=False, log=print):
         for want in ("steam", "game", "scripts", "base", "lookups", "counts", "roundtrip", "cranes"):
             if want not in names:
                 res.append(dict(check=want, ok=False, detail="did not run"))
+        if say:
+            for r in res:
+                text = PLAIN.get(r["check"], r["check"])
+                say(text if r["ok"] else f"Failed: {text[0].lower()}{text[1:]} ({r['detail']})")
         return all(r["ok"] for r in res), res
     finally:
         if not keep:

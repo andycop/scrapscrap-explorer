@@ -46,6 +46,7 @@ os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
 paths.CONFIG_FILE, paths._cfg = CFG, None
 import installer  # noqa: E402
 import server  # noqa: E402
+needs.ignore_real_game()                         # the real game may be running on this machine
 
 installs = []
 installer.start = lambda *a, **k: installs.append(a) or (_ for _ in ()).throw(AssertionError("installer called"))
@@ -91,6 +92,36 @@ check("build folder holds game files and stats", {"level2", "sharedassets2.asset
 check("no work folder left", not (lv / "build.partial").exists() and not (lv / "build.old").exists())
 info = server.build_info(name)
 check("installable and up to date", info["installable"] and info["up_to_date"] and info["built"] is True, info)
+
+print("a build made under an older footing rule (editor/foundations.py FOOTING_RULE)")
+import foundations as FN  # noqa: E402
+bf, sf = lv / "build_input" / "built_from.json", lv / "build" / "stats.json"
+rec, stats = json.loads(bf.read_text(encoding="utf-8")), json.loads(sf.read_text(encoding="utf-8"))
+check("the record names the footing rule", rec.get("footing_rule") == FN.FOOTING_RULE, rec.get("footing_rule"))
+check("this build put no building on a foundation", stats["buildings"]["placed_with_foundation"] == 0, stats["buildings"])
+bf.write_text(json.dumps({k: v for k, v in rec.items() if k != "footing_rule"}), encoding="utf-8")   # as older editors wrote it
+info = server.build_info(name)
+check("a record without one (rule 1), no building on a foundation: still up to date and installable",
+      info["up_to_date"] and info["installable"] and not info["older_rule"], info)
+sf.write_text(json.dumps({**stats, "buildings": {**stats["buildings"], "placed_with_foundation": 3}}), encoding="utf-8")
+info = server.build_info(name)
+check("the same with buildings on foundations: made under an older rule, still up to date and installable, with a note",
+      info["up_to_date"] and info["installable"] and info["older_rule"] and "older version of the editor" in (info["older_note"] or ""), info)
+_start, started = installer.start, []
+installer.start = lambda *a, **k: started.append(a) or {"state": "running"}    # stand-in: never touches a game folder
+try:
+    r = try_install(name)
+finally:
+    installer.start = _start
+check("install not refused for an older editor version (the installer is asked)", r.status_code == 200 and len(started) == 1,
+      (r.status_code, r.get_data(as_text=True)[:200]))
+sf.unlink()
+info = server.build_info(name)
+check("no stats to tell: made under an older rule, still up to date", info["up_to_date"] and info["older_rule"], info)
+bf.write_text(json.dumps(rec), encoding="utf-8")
+sf.write_text(json.dumps(stats), encoding="utf-8")
+info = server.build_info(name)
+check("with the current rule: up to date again", info["up_to_date"] and not info["older_rule"], info)
 
 print("a build that reads its own game files back (a repriced crane): nothing under the work folder is open at the swap")
 import build_level  # noqa: E402

@@ -9,9 +9,13 @@ Steps:
   plan       from the level and the composed ground BEFORE foundations (600 grid), decide per building
              (plan): placed (moved, pad on, or uneven ground change under it: gets a foundation), follow (ground
              under it changed by about the same everywhere: it moves up or down with it, terrain kept) or untouched,
-             and the footing height of each placed building. Computed once, used for every grid.
-  apply      shape the ground of any grid (apply): per placed building, unmoved ones first, moved ones last,
-             blend towards the foundation over the building's footprint plus a feathered margin.
+             and the footing height of each placed building: the new ground at its centre. Close neighbours (unmoved,
+             no pad, foundation cores overlapping) stand on one shared footing, at the highest lift any of them has,
+             so they keep the height differences they have on the shipped map. Computed once, used for every grid.
+  apply      shape the ground of any grid (apply): blend towards each placed building's foundation over its footprint
+             plus a feathered margin. Unmoved buildings first, together (each ground node takes the foundation with
+             the highest weight there, so no neighbour's margin covers a building), then padded and moved ones, the
+             last one winning.
                original  the building's own relief comes with it (clipped to 2.5 m when moved)
                surface   a flat pad at the footing height
                conform   the ground follows the building's underside (tools/foundation.py)
@@ -43,6 +47,11 @@ CONFORM_CLEAR, CONFORM_MAX_SLOPE = 0.03, 40.0
 PAD_DEFAULTS = dict(enabled=False, margin=2.0, feather=6.0, height=None)
 CACHE = "foundations.npz"
 CACHE_VERSION = 2
+GROUP_CORE = 0.99           # blend weight of a foundation's core: neighbours whose cores overlap share one footing
+# The footing rule, recorded with each build (server.build_info): a build made under an older rule is out of date.
+#   1  each placed building's footing from the ground at its own centre; overlapping foundations in placement order
+#   2  close neighbours share one footing (footing_groups); unmoved buildings' foundations by weight, not by order
+FOOTING_RULE = 2
 
 
 def sstep(a, b, v):
@@ -286,8 +295,11 @@ def plan(doc, pre, base, B):
     xs, zs = base.xc, base.zc
     D = pre - base.H0
     changed = np.abs(D) > TERRAIN_TOL
+    pl.unplaced = np.array([isinstance(objs.get(i), dict) and objs[i].get("unplaced") is True for i in B.ids], bool)
     for b in range(nb):
         p = pl.place[b]
+        if pl.unplaced[b]:                               # left out of the game: no foundation, its ground as composed
+            continue
         if p.moved or pl.pads[b]["enabled"]:
             pl.placed[b] = True; continue
         s = B.body_sel[b]
@@ -304,14 +316,75 @@ def plan(doc, pre, base, B):
     for b in np.flatnonzero(pl.placed):
         cnx, cnz = pl.place[b].xz(B.c_old[b, 0], B.c_old[b, 2])
         pl.footing[b] = float(bilinear(pre, ox, oz, 1.0, cnx, cnz))
+    pl.groups = footing_groups(pl, B, base) if mode != "conform" else []
+    for grp in pl.groups:                                # one footing: the group's highest lift, shipped differences kept
+        lift = max(pl.footing[b] - B.h0c[b] for b in grp)
+        for b in grp:
+            pl.footing[b] = float(B.h0c[b] + lift)
     pl.order = sorted(np.flatnonzero(pl.placed), key=lambda b: pl.place[b].moved)    # moved ones last: theirs wins
     return pl
 
 
+def footing_groups(pl, B, base):
+    """Close neighbours that share one footing: placed buildings, not moved and without a pad, whose foundation cores
+    (full blend weight, within about 2 m of their pieces) overlap on the editor grid, joined transitively. Lists of
+    2 or more body indices, each sorted, in order of their first building."""
+    mode = pl.mode
+    xs, zs, ox, oz = base.xc, base.zc, base.x0 + 0.5, base.z0 + 0.5
+    cover = {}
+    for b in np.flatnonzero(pl.placed):
+        if pl.place[b].moved or pl.pads[b]["enabled"]:
+            continue
+        hit = cached_footprint(B, b, *shape_of(B, b, mode, pl.pads[b]), base.H0, xs, zs, ox, oz, 1.0, base.H0.shape, p=pl.place[b], mode=mode)
+        if hit is None:
+            continue
+        j0, j1, i0, i1, w, _ = hit
+        jj, ii = np.nonzero(w > GROUP_CORE)
+        cover[int(b)] = set(((jj + j0) * 100000 + (ii + i0)).tolist())
+    parent = {b: b for b in cover}
+
+    def root(b):
+        while parent[b] != b:
+            parent[b] = parent[parent[b]]
+            b = parent[b]
+        return b
+    ks = sorted(cover)
+    for x in range(len(ks)):
+        for y in range(x + 1, len(ks)):
+            if not cover[ks[x]].isdisjoint(cover[ks[y]]):
+                parent[root(ks[y])] = root(ks[x])
+    groups = {}
+    for b in ks:
+        groups.setdefault(root(b), []).append(b)
+    return [g for g in groups.values() if len(g) > 1]
+
+
 # ---------------------------------------------------------------- apply (any grid)
 
-SHAPE_CACHE = 300               # footprints kept (they depend on the placement only, not on the terrain)
+SHAPE_CACHE = 600               # footprints kept (they depend on the placement only, not on the terrain)
 _shapes, _shape_lock = {}, threading.Lock()
+
+
+def shape_of(B, b, mode, pad):
+    """The pieces a building's foundation is shaped around and its blend distances (full weight to f0, none from f1)."""
+    if mode == "surface":
+        f0 = float(pad["margin"])
+        return B.struct_sel[b], f0, f0 + float(pad["feather"])
+    return B.body_sel[b], ORIGINAL_FEATHER[0], ORIGINAL_FEATHER[1]
+
+
+def cached_footprint(B, b, s, f0, f1, H0, xs, zs, ox, oz, c, shape, p, mode):
+    """footprint, kept: the same placement on the same grid gives the same shape."""
+    key = (id(B), id(H0), b, mode, p.nx, p.nz, p.yaw, f0, f1, ox, oz, c, shape)
+    with _shape_lock:
+        hit = _shapes.get(key)
+    if hit is None:
+        hit = footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c)
+        with _shape_lock:
+            _shapes[key] = hit
+            while len(_shapes) > SHAPE_CACHE:
+                _shapes.pop(next(iter(_shapes)))
+    return hit
 
 
 def footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c):
@@ -343,58 +416,66 @@ def footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c):
 def apply(H, ox, oz, c, H0, pl, B):
     """Shape the foundations into H in place (grid nodes at x = ox + i c, z = oz + j c; H0: the original heights on
     the same grid). Returns a dict: conform_shift per body, rotated structure (Rb) and bottom row per body (conform),
-    and stats. Conform: each building's vertical shift is decided by the first grid the plan is applied to (the
-    editor grid, in compose_heightmap) and reused on any other grid, so both agree."""
+    and stats.
+    original, surface: the unmoved buildings without a pad first, together: each grid node is blended towards the
+    foundation with the highest weight there (so a neighbour's feathered margin never covers a building's own core),
+    then moved and padded buildings one by one, the last one's foundation winning where they overlap.
+    conform: each building's vertical shift is decided by the first grid the plan is applied to (the editor grid, in
+    compose_heightmap) and reused on any other grid, so both agree."""
     n = H.shape[0]
     xs = ox + np.arange(n) * c; zs = oz + np.arange(H.shape[0]) * c
     out = {"conform_shift": np.zeros(B.nb), "Rb": {}, "bottom": {}, "conform_stats": []}
     mode = pl.mode
-    given = getattr(pl, "conform_shift", None)
     if mode == "conform":
-        import foundation as FD
-    for b in pl.order:
-        p, pad = pl.place[b], pl.pads[b]
-        if mode == "conform":
-            s = B.struct_sel[b]
-            a_old = np.array([B.c_old[b, 0], B.h0c[b], B.c_old[b, 2]])
-            cnx, cnz = p.xz(B.c_old[b, 0], B.c_old[b, 2])
-            pb = np.array([cnx, pl.footing[b], cnz]) + (B.pos[s] - a_old) @ p.R.T
-            Rb = rot_rows(p.q(B.rot[s])); out["Rb"][b] = Rb
-            bm = B.bottom_row[s].copy()
-            low = (pb[:, None, :] + np.einsum("nij,nkj->nki", Rb, FD.SG8[None] * B.half[s][:, None, :]))[..., 1].min(1)
-            if not bm.any():                             # nothing touched the ground: its lowest pieces are the bottom row
-                bm = low <= low.min() + 0.1
-            out["bottom"][b] = bm
-            if given is not None:                        # decided on the editor grid (the first apply of this plan)
-                dy = float(given[b])
-            else:
-                dy = float(np.median(bilinear(H, ox, oz, c, pb[bm, 0], pb[bm, 2]) - low[bm]))
-            out["conform_shift"][b] = dy
-            pb[:, 1] += dy
-            out["conform_stats"].append(FD.conform_building(H, ox, oz, c, pb, Rb, B.half[s], bm, sink=SURFACE_SINK,
-                                                            clear=CONFORM_CLEAR, max_slope_deg=CONFORM_MAX_SLOPE,
-                                                            margin=float(pad["margin"]), feather=float(pad["feather"])))
-            continue
-        if mode == "surface":
-            s = B.struct_sel[b]
-            f0 = float(pad["margin"]); f1 = f0 + float(pad["feather"])
-        else:
-            s = B.body_sel[b]
-            f0, f1 = ORIGINAL_FEATHER
-        key = (id(B), id(H0), b, mode, p.nx, p.nz, p.yaw, f0, f1, ox, oz, c, H.shape)
-        with _shape_lock:
-            hit = _shapes.get(key)
-        if hit is None:
-            hit = footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c)
-            with _shape_lock:
-                _shapes[key] = hit
-                while len(_shapes) > SHAPE_CACHE:
-                    _shapes.pop(next(iter(_shapes)))
+        return apply_conform(H, ox, oz, c, pl, B, out)
+    later = [b for b in pl.order if pl.place[b].moved or pl.pads[b]["enabled"]]
+    first = [b for b in pl.order if not (pl.place[b].moved or pl.pads[b]["enabled"])]
+    if first:
+        own_w, own_t = np.zeros_like(H), np.zeros_like(H)
+        for b in first:
+            hit = cached_footprint(B, b, *shape_of(B, b, mode, pl.pads[b]), H0, xs, zs, ox, oz, c, H.shape, p=pl.place[b], mode=mode)
+            if hit is None:
+                continue
+            j0, j1, i0, i1, w, relief = hit
+            wm = own_w[j0:j1, i0:i1]
+            win = w >= wm
+            own_t[j0:j1, i0:i1] = np.where(win, pl.footing[b] + relief, own_t[j0:j1, i0:i1])
+            own_w[j0:j1, i0:i1] = np.where(win, w, wm)
+        H += (own_t - H) * own_w
+    for b in later:
+        hit = cached_footprint(B, b, *shape_of(B, b, mode, pl.pads[b]), H0, xs, zs, ox, oz, c, H.shape, p=pl.place[b], mode=mode)
         if hit is None:
             continue
         j0, j1, i0, i1, w, relief = hit
         H[j0:j1, i0:i1] += (pl.footing[b] + relief - H[j0:j1, i0:i1]) * w
-    if mode == "conform" and len(pl.order):
+    return out
+
+
+def apply_conform(H, ox, oz, c, pl, B, out):
+    import foundation as FD
+    given = getattr(pl, "conform_shift", None)
+    for b in pl.order:
+        p, pad = pl.place[b], pl.pads[b]
+        s = B.struct_sel[b]
+        a_old = np.array([B.c_old[b, 0], B.h0c[b], B.c_old[b, 2]])
+        cnx, cnz = p.xz(B.c_old[b, 0], B.c_old[b, 2])
+        pb = np.array([cnx, pl.footing[b], cnz]) + (B.pos[s] - a_old) @ p.R.T
+        Rb = rot_rows(p.q(B.rot[s])); out["Rb"][b] = Rb
+        bm = B.bottom_row[s].copy()
+        low = (pb[:, None, :] + np.einsum("nij,nkj->nki", Rb, FD.SG8[None] * B.half[s][:, None, :]))[..., 1].min(1)
+        if not bm.any():                                 # nothing touched the ground: its lowest pieces are the bottom row
+            bm = low <= low.min() + 0.1
+        out["bottom"][b] = bm
+        if given is not None:                            # decided on the editor grid (the first apply of this plan)
+            dy = float(given[b])
+        else:
+            dy = float(np.median(bilinear(H, ox, oz, c, pb[bm, 0], pb[bm, 2]) - low[bm]))
+        out["conform_shift"][b] = dy
+        pb[:, 1] += dy
+        out["conform_stats"].append(FD.conform_building(H, ox, oz, c, pb, Rb, B.half[s], bm, sink=SURFACE_SINK,
+                                                        clear=CONFORM_CLEAR, max_slope_deg=CONFORM_MAX_SLOPE,
+                                                        margin=float(pad["margin"]), feather=float(pad["feather"])))
+    if len(pl.order):
         for b in pl.order:
             p = pl.place[b]; s = B.struct_sel[b]
             a_old = np.array([B.c_old[b, 0], B.h0c[b], B.c_old[b, 2]])

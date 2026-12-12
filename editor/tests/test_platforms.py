@@ -24,6 +24,7 @@ sys.path[:0] = [str(EDITOR), str(REPO / "tools")]
 import paths  # noqa: E402
 import gamefiles  # noqa: E402
 import installer  # noqa: E402
+needs.ignore_real_game()                         # the real game may be running on this machine
 import compose  # noqa: E402
 import worldfile as W  # noqa: E402
 import build_level as BL  # noqa: E402

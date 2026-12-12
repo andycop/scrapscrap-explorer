@@ -194,6 +194,13 @@ def same_game(a, b):
     return bool(sa and sa == sb)
 
 
+def choose_folder_hint():
+    """How to name the game folder to the user on this computer."""
+    if sys.platform == "darwin":
+        return "the game's folder (SCRAPSCRAP, or scrapscrap.app inside it)"
+    return "the game's folder (SCRAPSCRAP, or scrapscrap_Data inside it)"
+
+
 def _is_mac_data(data_dir):
     p = Path(data_dir)
     return tuple(x.name for x in (p.parent.parent, p.parent, p)) == MAC_DATA and p.parent.parent.parent.suffix == ".app"

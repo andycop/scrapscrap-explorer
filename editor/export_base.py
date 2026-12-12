@@ -11,7 +11,7 @@ x = X0 + i + 0.5, z = Z0 + j + 0.5, with X0, Z0 the gameplay tile origin):
   pileh.f32      original measured pile height above ground per cell (max piece top minus ground), metres
   meta.json      grid, base, placeable objects, piles, economy and calibration numbers
 
-Usage: python -I editor/export_base.py [--data <scrapscrap_Data>] [--src <pristine folder>] [--out <folder>]
+Usage: python -I editor/export_base.py [--data <game data folder>] [--src <pristine folder>] [--out <folder>]
 """
 import argparse
 import collections, json, struct, sys, time
@@ -136,7 +136,7 @@ def union_groups(n, pairs):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default=str(paths.game_data_dir()), help="the game's scrapscrap_Data folder")
+    ap.add_argument("--data", default=str(paths.game_data_dir()), help="the game's data folder (scrapscrap_Data, on macOS scrapscrap.app/Contents/Resources/Data)")
     ap.add_argument("--src", default=str(paths.pristine_dir()), help="folder with pristine level2 and sharedassets2.assets")
     ap.add_argument("--out", default=str(paths.base_dir()), help="base cache folder to write")
     args = ap.parse_args(argv)

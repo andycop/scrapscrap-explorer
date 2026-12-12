@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Derived grids and validation: slope, reachability from the base, estimated scrap piles, contours, issues.
 import { N, bilinear } from "./compose.js";
-import { S, place, isMoved, KIND_INFO, economy, fmt } from "./state.js";
+import { S, place, isMoved, isUnplaced, placedObjects, KIND_INFO, OBJ_KINDS, economy, fmt } from "./state.js";
 import { craneIssues } from "./cranes.js";
 import { sculptIssues } from "./sculptcheck.js";
 import { clashIssues } from "./clash.js";
@@ -173,57 +173,60 @@ export function computeIssues() {
   D.cover = {};
   let noPad = 0;
   for (const bo of S.base.meta.objects) {
+    if (isUnplaced(bo.id)) continue;                     // left out of the game: nothing to check
     const p = place(bo.id), r = objectReport(bo.id), name = label(bo);
     const at = { id: bo.id, x: p.x, z: p.z };
     const add = (level, what, why, todo, extra = {}) => issues.push(issue(level, `${name} ${what}`, why, todo, { ...at, ...extra }));
     const putBack = bo.added ? undefined : "reset";
-    if (!r.inside) {
-      add("error", "is off the editable map.", "Only things on the map can be built into the level.",
-        "Drag it back onto the map" + (putBack ? ", or click Put back to return it to its original place." : "."), { fix: putBack });
-      continue;
-    }
+    if (!r.inside) continue;                             // off the map (moves are held at its edge): nothing to check
     const reachR = bo.kind === "building" ? Math.min(bo.hx, bo.hz) : 0;
-    if (r.baseDist < b.radius + reachR)
-      add("error", `stands inside the base (${r.baseDist.toFixed(0)} m from its centre).`, "The base area has to stay clear for the player.",
-        "Move it outside the green circle" + (putBack ? ", or click Put back." : "."), { fix: putBack });
+    if (r.baseDist < b.radius + reachR) {
+      if (bo.kind === "crane")                           // cranes keep out of the base (a crane rule)
+        add("error", `stands inside the base (${r.baseDist.toFixed(0)} m from its centre).`, "The base area has to stay clear for the player.",
+          "Move it outside the green circle" + (putBack ? ", or click Put back." : "."), { fix: putBack });
+      else
+        add("info", `stands inside the base (${r.baseDist.toFixed(0)} m from its centre).`, "The original map keeps the base clear. How it plays with something there is for you to find out.",
+          "Nothing to do unless you want it elsewhere" + (putBack ? ": Put back returns it to its original place." : "."), { fix: putBack });
+    }
     if (r.cover !== undefined) {
       D.cover[bo.id] = r.cover;
       if (r.cover < coverMin)
-        add("warning", `is not buried: about ${r.cover.toFixed(1)} m of scrap covers it, ${coverMin} m is wanted.`,
+        add("info", `is not buried: about ${r.cover.toFixed(1)} m of scrap covers it, ${coverMin} m is set in Level settings.`,
           "Puzzle terminals and relics are meant to be dug out, so one in plain sight is found too easily.",
           "Pour more scrap over it with the Scrap pourer (P).");
     }
     const what = KIND_INFO[bo.kind].one.toLowerCase();
+    const soft = bo.kind === "crane" ? "warning" : "info";   // crane checks stay as they were (crane rules)
     if (bo.kind !== "building") {
       if (!r.reach) {
         const j0 = Math.floor(bo.z - S.base.z0), i0 = Math.floor(bo.x - S.base.x0);
         const wasUnreachable = D.reach0 && !D.reach0[j0 * N + i0] && !isMoved(bo.id);
         if (wasUnreachable)
-          add("warning", "stands on ground that cannot be walked to from the base, as in the original map.",
+          add(soft, "stands on ground that cannot be walked to from the base, as in the original map.",
             "The player probably gets there by climbing, as in the original.", "Nothing to do unless you want an easier way up.");
         else
-          add(bo.kind === "crane" ? "warning" : "error", "stands on ground the player cannot walk to from the base.",
+          add(soft, "stands on ground the player cannot walk to from the base.",
             `Without a walkable way there the player may never reach this ${what}.`,
             "Move it to ground connected to the base, or make a way up with the Sculpt brush or a road." + (putBack ? " Put back returns it to its original place." : ""),
             { fix: putBack });
       }
       else if (r.slope > maxSlope)
-        add("warning", `stands on steep ground (${r.slope.toFixed(0)} degrees).`,
+        add(soft, `stands on steep ground (${r.slope.toFixed(0)} degrees).`,
           "On a slope this steep part of it hangs in the air or sinks into the ground.",
           "Move it to flatter ground, or flatten the ground under it with the Sculpt brush (Flatten).");
     } else {
       const pad = p.pad || {};
       if (!pad.enabled && isMoved(bo.id))
-        add("warning", "was moved but has no pad.", "Without a flat pad under it, it may float above the ground or sink into it.",
+        add("info", "was moved but has no pad.", "Without a flat pad under it, it may float above the ground or sink into it.",
           "Click Add pad to flatten the ground under it.", { fix: "pad-one" });
       else if (!pad.enabled && generated) noPad++;
       if (!r.reach)
-        add("warning", "stands on ground that cannot be walked to from the base.", "The player cannot get to it.",
+        add("info", "stands on ground that cannot be walked to from the base.", "The player cannot get to it.",
           "Fine if you meant it. Otherwise move it, or make a way up with the Sculpt brush or a road.");
     }
   }
   // overlaps: only pairs involving a moved object (the shipped map places some safes inside huts on purpose)
-  const boxes = S.base.meta.objects.map((bo) => {
+  const boxes = placedObjects().map((bo) => {
     const p = place(bo.id), hx = bo.kind === "building" ? bo.hx : bo.radius || 1, hz = bo.kind === "building" ? bo.hz : bo.radius || 1;
     return { bo, x: p.x, z: p.z, yaw: bo.kind === "building" ? p.yaw : 0, hx, hz, moved: isMoved(bo.id) };
   });
@@ -235,26 +238,35 @@ export function computeIssues() {
       if (A.bo.kind === "building" || B.bo.kind === "building") continue;   // buildings: clash.js, by their real outline
       if (Math.hypot(A.x - B.x, A.z - B.z) > Math.hypot(A.hx, A.hz) + Math.hypot(B.hx, B.hz)) continue;
       if (obbOverlap(A, B))
-        issues.push(issue("warning", `${label(A.bo)} overlaps ${label(B.bo, true)}.`, "Overlapping things push into each other in the game, and pieces can be thrown around.",
+        issues.push(issue("info", `${label(A.bo)} overlaps ${label(B.bo, true)}.`, "Overlapping things push into each other in the game, and pieces can be thrown around.",
           "Move one of them apart.", { x: A.x, z: A.z, id: A.bo.id }));
     }
   }
   if (noPad)
-    issues.push(issue("warning", `${plural(noPad, "building")} on the generated terrain ${noPad === 1 ? "has" : "have"} no pad.`,
+    issues.push(issue("info", `${plural(noPad, "building")} on the generated terrain ${noPad === 1 ? "has" : "have"} no pad.`,
       "They keep their original height, so on the new ground they may float or sink.", "Click Pad all to give every building a flat pad.",
       { fix: "pad-all", tool: "kind-building" }));
   const e = economy();
   if (e.remaining > 0.5)
-    issues.push(issue("error", `${plural(Math.round(e.remaining), "scrap piece")} ${Math.round(e.remaining) === 1 ? "is" : "are"} not placed yet.`,
-      "The game's amount of scrap is fixed, so the build stops until every piece is placed.",
-      "Pour them where you want them, or click Distribute to spread them over the existing piles.", { fix: "distribute", tool: "pour", blocks: true }));
+    issues.push(issue("info", `${plural(Math.round(e.remaining), "loose scrap piece")} of the map's ${fmt.int(e.budget)} ${Math.round(e.remaining) === 1 ? "is" : "are"} not poured.`,
+      "The build places the scrap that is poured and leaves the rest out of the level.",
+      "Nothing to do unless you want them in the level: pour them, or click Distribute to spread them over the existing piles.", { fix: "distribute", tool: "pour" }));
+  const away = S.base.meta.objects.filter((bo) => isUnplaced(bo.id));
+  if (away.length) {
+    const parts = OBJ_KINDS.map((k) => [k, away.filter((bo) => bo.kind === k).length]).filter(([, n]) => n)
+      .map(([k, n]) => plural(n, KIND_INFO[k].one.toLowerCase()));
+    issues.push(issue("info", `${plural(away.length, "object")} ${away.length === 1 ? "is" : "are"} unplaced (${parts.join(", ")}).`,
+      "Unplaced objects are left out of the level when it is built.", "Nothing to do unless you want them in the level: place them from the Unplaced list (V).",
+      { tool: "select" }));
+  }
   if (e.remaining < -0.5)
-    issues.push(issue("error", `${plural(Math.round(-e.remaining), "scrap piece")} too many ${Math.round(-e.remaining) === 1 ? "is" : "are"} placed.`,
-      "The game's amount of scrap is fixed, so the build stops until it matches exactly.",
-      "Erase some scrap with the Scrap pourer, or click Trim to take the extra away evenly.", { fix: "trim", tool: "pour", blocks: true }));
-  // scrap on unreachable, steep or base ground
+    issues.push(issue("info", `${fmt.int(e.budget - e.remaining)} loose scrap pieces are poured, ${fmt.int(-e.remaining)} more than the game's ${fmt.int(e.budget)}.`,
+      "The build adds copies of the map's own pieces for the difference. Big heaps slow the game while they are being disturbed, more so on slower computers.",
+      "Nothing to do unless you want fewer: erase some, or click Trim to take the difference away evenly.", { fix: "trim", tool: "pour" }));
+  // scrap on unreachable or steep ground
   if (D.reach && D.slope) {
-    let unreach = 0, steep = 0, inBase = 0, ux = 0, uz = 0, sx = 0, sz = 0, umax = 0, smax = 0;
+    const sp = S.base.meta.spawn || b;
+    let unreach = 0, steep = 0, atSpawn = 0, ux = 0, uz = 0, sx = 0, sz = 0, umax = 0, smax = 0;
     const { x0, z0 } = S.base, P = S.pour;
     for (let j = 0; j < N; j++)
       for (let i = 0; i < N; i++) {
@@ -262,23 +274,23 @@ export function computeIssues() {
         if (v <= 0) continue;
         if (!D.reach[k]) { unreach += v; if (v > umax) { umax = v; ux = x0 + i + 0.5; uz = z0 + j + 0.5; } }
         else if (D.slope[k] > maxSlope) { steep += v; if (v > smax) { smax = v; sx = x0 + i + 0.5; sz = z0 + j + 0.5; } }
-        if (Math.hypot(x0 + i + 0.5 - b.x, z0 + j + 0.5 - b.z) < b.radius) inBase += v;
+        if (Math.hypot(x0 + i + 0.5 - sp.x, z0 + j + 0.5 - sp.z) < 3) atSpawn += v;
       }
     const u0 = D.unreach0 || 0;
     if (unreach >= 1)
-      issues.push(issue(unreach > u0 + 0.01 * e.budget ? "error" : "warning",
+      issues.push(issue("info",
         `${fmt.int(unreach)} pieces of scrap lie on ground the player cannot walk to (the original map has ${fmt.int(u0)}).`,
         "Scrap out of reach cannot be collected, so the player has less to work with.",
         "Move that scrap to walkable ground with the Scrap pourer's Move mode. The Reachability layer shows where the player can walk.",
         { x: ux, z: uz, tool: "pour" }));
     if (steep >= 1)
-      issues.push(issue("warning", `${fmt.int(steep)} pieces of scrap lie on ground steeper than ${maxSlope} degrees.`,
+      issues.push(issue("info", `${fmt.int(steep)} pieces of scrap lie on ground steeper than ${maxSlope} degrees.`,
         "Scrap on steep slopes slides down when the game starts, so it ends up lower than painted.",
         "Fine in most places. Move it to flatter ground where its exact place matters.", { x: sx, z: sz, tool: "pour" }));
-    if (inBase >= 1)
-      issues.push(issue("warning", `${fmt.int(inBase)} pieces of scrap lie inside the base.`,
-        "The original map has some there too, but a lot of scrap clutters the base.", "Erase or move it if it is in the way.",
-        { x: b.x, z: b.z, tool: "pour" }));
+    if (atSpawn >= 1)
+      issues.push(issue("info", `${fmt.int(atSpawn)} pieces of scrap lie within 3 m of the player's start.`,
+        "The player may start inside scrap. How that plays is for you to find out.",
+        "Nothing to do unless you want a clear start: erase the scrap at the green arrow.", { x: sp.x, z: sp.z, tool: "pour" }));
   }
   // roads: the composed ground along each road should respect its grade
   (S.level.roads || []).forEach((road, ri) => {
@@ -292,7 +304,7 @@ export function computeIssues() {
       if (g > worst) { worst = g; wx = pts[a][0]; wz = pts[a][1]; }
     }
     if (worst > (road.max_grade ?? 12) * 1.15 + 1)
-      issues.push(issue("warning", `${road.name || "Road " + (ri + 1)} is much steeper in one place than you set (${worst.toFixed(0)}% instead of at most ${road.max_grade ?? 12}%).`,
+      issues.push(issue("info", `${road.name || "Road " + (ri + 1)} is much steeper in one place than you set (${worst.toFixed(0)}% instead of at most ${road.max_grade ?? 12}%).`,
         "A building pad or the base flattens the ground across the road there, so the road is broken at that spot.",
         "Move the road or the building so they do not cross.", { x: wx, z: wz, tool: "road" }));
   });

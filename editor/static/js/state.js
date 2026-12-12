@@ -69,27 +69,61 @@ export function normYaw(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
 export const ECON = { upgradeCells: 6289, upgradeRam: 23, upgradeFloppies: 99, ramSupply: 28, floppySupply: 108 };
 export const CRANE_COST = { power: 7, ram: 1 };     // unlock price of every shipped crane (power cells, RAM)
 
+// An object left out of the game (the clean map): not drawn, not checked, not counted. It keeps its place, so
+// placing it again without moving it puts it back where it was.
+export function isUnplaced(id) {
+  const p = S.level && S.level.objects[id];
+  return !!p && p.unplaced === true;
+}
+// The loose scrap resting on a building (/api/base/riders?counts=1): { cells: [lx, lz, ...] its 1 m cells in the
+// building's own frame, count: pieces, grid: [cell index, pieces, ...] the shipped scrap grid cells that count them }.
+// (An older server sends only the flat cell list.) riderCells: the cells or null; riderGrid: the grid list or null.
+export function riderCells(id) {
+  const r = S.base && S.base.riders && S.base.riders[id];
+  return !r ? null : Array.isArray(r) ? r : r.cells || null;
+}
+export function riderGrid(id) {
+  const r = S.base && S.base.riders && S.base.riders[id];
+  return r && !Array.isArray(r) && Array.isArray(r.grid) && r.count > 0 ? r.grid : null;
+}
+// A placed building standing bare: its resting scrap is loose scrap like any other (level.json objects[id].riders).
+export const RIDERS_KEY = "riders", RIDERS_RELEASED = "released";
+export const ridersReleased = (p) => !!p && p[RIDERS_KEY] === RIDERS_RELEASED;
+
+export const placedObjects = () => S.base.meta.objects.filter((bo) => !isUnplaced(bo.id));
+
+// The numbers of what this level holds (same rules as editor/economy.py): RAM and floppies from the placed puzzle
+// terminals and safes, power cells from the placed scrap, building and safe pieces only where they are placed.
+export const YIELD = { puzzleRam: 2, puzzleFloppies: 2, safeFloppies: 4 };
 export function economy() {
   const e = S.base.meta.economy, st = S.level.settings;
-  let cranePower = 0, craneRam = 0, cranes = 0;
+  let cranePower = 0, craneRam = 0, cranes = 0, puzzles = 0, safes = 0, relics = 0;
+  let buildingPieces = 0, buildingScrap = 0, safePieces = 0, safeScrap = 0;
   for (const bo of S.base.meta.objects) {
     const p = S.level.objects[bo.id];
-    if (bo.kind !== "crane" || !p) continue;
-    cranes++; cranePower += p.cost?.power ?? CRANE_COST.power; craneRam += p.cost?.ram ?? CRANE_COST.ram;
+    if (isUnplaced(bo.id)) continue;
+    if (bo.kind === "crane") {
+      if (!p) continue;
+      cranes++; cranePower += p.cost?.power ?? CRANE_COST.power; craneRam += p.cost?.ram ?? CRANE_COST.ram;
+    } else if (bo.kind === "puzzle") puzzles++;
+    else if (bo.kind === "relic") relics++;
+    else if (bo.kind === "safe") { safes++; safePieces += 1; safeScrap += bo.scrap ?? e.safe_scrap / Math.max(1, e.safe_pieces); }
+    else if (bo.kind === "building") { buildingPieces += bo.pieces; buildingScrap += bo.scrap; }
   }
   const poured = S.pourSum + (S.pourCarry || 0);      // pieces carried by the move brush still count as placed
   const perLoose = e.loose_scrap / e.loose_pieces;
-  const fixedPieces = e.building_pieces + e.safe_pieces;
-  const pieces = poured + fixedPieces;
-  const scrap = poured * perLoose + e.building_scrap + e.safe_scrap;
+  const pieces = poured + buildingPieces + safePieces;
+  const scrap = poured * perLoose + buildingScrap + safeScrap;
   const cubes = scrap / e.scrap_per_cube;
   const cpc = Math.max(0.1, +st.cubes_per_cell || 3);
   const cells = cubes / cpc;
+  const ram = YIELD.puzzleRam * puzzles, floppies = YIELD.puzzleFloppies * puzzles + YIELD.safeFloppies * safes;
   return {
-    pieces, total: e.total_pieces, scrap, cubes, cells, cpc, cranes, cranePower, craneRam,
+    pieces, total: e.total_pieces, scrap, cubes, cells, cpc, cranes, cranePower, craneRam, puzzles, safes, relics,
+    buildingPieces, safePieces,
     power: { have: cells, need: ECON.upgradeCells + cranePower },
-    ram: { have: ECON.ramSupply, need: ECON.upgradeRam + craneRam },
-    floppies: { have: ECON.floppySupply, need: ECON.upgradeFloppies },
+    ram: { have: ram, need: ECON.upgradeRam + craneRam },
+    floppies: { have: floppies, need: ECON.upgradeFloppies },
     budget: S.level.pour.budget ?? e.loose_pieces,
     remaining: (S.level.pour.budget ?? e.loose_pieces) - poured,
   };

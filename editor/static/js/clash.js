@@ -4,7 +4,7 @@
 // buildings against footprints, finds a free spot to move a building to, and lists the clashes for Validation and
 // for the map while dragging or drawing.
 import { N, ROAD_DEFAULTS } from "./compose.js";
-import { S, place, isMoved, KIND_INFO } from "./state.js";
+import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO } from "./state.js";
 import { issue, metres } from "./issues.js";
 
 export const CRANE_CLEAR = 2;                 // metres a crane tower should keep from a building
@@ -14,7 +14,7 @@ const PAD = 0.35;                             // cell centres this close to a pi
 const plateauClear = () => S.base.meta.base.plateau_outer;
 
 const changed = (id) => { const bo = S.base.objById.get(id); return !!(bo && (bo.added || isMoved(id))); };
-const buildings = () => S.base.meta.objects.filter((o) => o.kind === "building");
+const buildings = () => S.base.meta.objects.filter((o) => o.kind === "building" && !isUnplaced(o.id));
 // "Slum hut 1", "Crane (3)", "Puzzle terminal FlowConnect", "Safe Large 20"
 export const objName = (id) => {
   const bo = S.base.objById.get(id), one = KIND_INFO[bo.kind].one;
@@ -41,7 +41,7 @@ export function footprint(id, p = place(id)) {
         if (Math.abs(cb * dx - sb * dz) <= hx + PAD && Math.abs(sb * dx + cb * dz) <= hz + PAD) add(i, j);
       }
   }
-  const r = S.base.riders && S.base.riders[id];
+  const r = riderCells(id);
   if (r) for (let q = 0; q < r.length; q += 2) {
     const wx = p.x + c * r[q] + s * r[q + 1], wz = p.z - s * r[q] + c * r[q + 1];
     add(Math.floor(wx - x0), Math.floor(wz - z0));
@@ -57,7 +57,7 @@ export function footprint(id, p = place(id)) {
 let gridSig = null, grid = null;
 export function buildingGrid() {
   const list = buildings();
-  const sig = list.map((bo) => { const p = place(bo.id); return `${p.x},${p.z},${p.yaw}`; }).join("|") + `|${!!S.base.riders}`;
+  const sig = list.map((bo) => { const p = place(bo.id); return `${bo.id},${p.x},${p.z},${p.yaw}`; }).join("|") + `|${!!S.base.riders}`;
   if (sig === gridSig) return grid;
   const owner = new Int16Array(N * N), pairs = new Map();
   list.forEach((bo, n) => {
@@ -176,7 +176,7 @@ export function clashIssues(issues) {
   // crane towers, puzzle terminals, relics and safes on or next to buildings (only where something was moved or added:
   // the shipped map puts some safes inside huts on purpose)
   for (const bo of S.base.meta.objects) {
-    if (bo.kind === "building") continue;
+    if (bo.kind === "building" || isUnplaced(bo.id)) continue;
     const p = place(bo.id), crane = bo.kind === "crane", R = bo.radius || 1;
     for (const n of buildingsNear(p.x, p.z, crane ? R + CRANE_CLEAR : R)) {
       if (!changed(bo.id) && !changed(n.id)) continue;
@@ -189,7 +189,7 @@ export function clashIssues(issues) {
           "Move the crane to open ground, or click Move building out of the way to shift the building to the nearest free spot.",
           fix(n.id, { id: bo.id, x: p.x, z: p.z })));
       else
-        issues.push(issue("warning", `${objName(bo.id)} stands on ${objName(n.id)}.`,
+        issues.push(issue("info", `${objName(bo.id)} stands on ${objName(n.id)}.`,
           "Things that overlap a building push into it when the level starts and can be thrown around or end up inside it.",
           "Move it next to the building, or click Move building out of the way.", fix(n.id, { id: bo.id, x: p.x, z: p.z })));
     }
@@ -198,7 +198,7 @@ export function clashIssues(issues) {
   (S.level.roads || []).forEach((road, ri) => {
     const name = road.name || `Road ${ri + 1}`;
     for (const e of roadClashes(road, ri))
-      issues.push(issue("warning",
+      issues.push(issue("info",
         e.surface ? `${name} runs through ${objName(e.id)}.` : `The shoulder of ${name} runs into ${objName(e.id)}.`,
         "Buildings keep their own ground and win over roads, so the road is interrupted there: it steps up or down to the building's ground.",
         "Move the road around the building, or click Move building out of the way.",
@@ -211,7 +211,7 @@ export function clashIssues(issues) {
       let dmin = Infinity, kmin = -1;
       for (const k of footprint(bo.id)) { const d = Math.hypot(x0 + (k % N) + 0.5 - b.x, z0 + ((k / N) | 0) + 0.5 - b.z); if (d < dmin) { dmin = d; kmin = k; } }
       if (dmin >= R) continue;
-      issues.push(issue("warning", `${objName(bo.id)} reaches ${metres(R - dmin)} into the base plateau.`,
+      issues.push(issue("info", `${objName(bo.id)} reaches ${metres(R - dmin)} into the base plateau.`,
         "The ground a moved building brings with it reaches several metres past its outline, so here it would reshape the edge of the base plateau, which the base needs as it is.",
         `Move it a little further from the base (its nearest part at least ${R} m from the base centre), or click Move building out of the way.`,
         fix(bo.id, { id: bo.id, x: x0 + (kmin % N) + 0.5, z: z0 + ((kmin / N) | 0) + 0.5 })));
@@ -222,7 +222,7 @@ export function clashIssues(issues) {
     const A = g.list[e.a], B = g.list[e.b];
     if (e.cells < 3 || (!changed(A.id) && !changed(B.id))) continue;
     const mover = changed(B.id) ? B : A, other = mover === A ? B : A;
-    issues.push(issue("warning", `${objName(mover.id)} overlaps ${objName(other.id)}.`,
+    issues.push(issue("info", `${objName(mover.id)} overlaps ${objName(other.id)}.`,
       "Overlapping buildings push into each other when the level starts, and pieces can be thrown around.",
       `Move one of them apart, or click Move building out of the way to shift ${objName(mover.id)}.`,
       fix(mover.id, { id: mover.id, x: S.base.x0 + (e.k % N) + 0.5, z: S.base.z0 + Math.floor(e.k / N) + 0.5 })));
@@ -250,7 +250,7 @@ export function freeSpot(bid, maxR = 80) {
   }
   (S.level.roads || []).forEach((road, ri) => { const c = roadCorridor(road, ri); if (c) for (const k of c.cells) blocked[k] = 1; });
   for (const bo of S.base.meta.objects) {
-    if (bo.kind === "building") continue;
+    if (bo.kind === "building" || isUnplaced(bo.id)) continue;
     const p = place(bo.id);
     if (bo.kind === "crane") {
       block(p.x, p.z, (bo.radius || 6) + CRANE_CLEAR);

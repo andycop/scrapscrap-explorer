@@ -157,6 +157,48 @@ def new_document(name):
     )
 
 
+def plateau_height(b):
+    """The base plateau's ground height (median of the shipped ground within its inner radius), to 0.1 m."""
+    bb = b.meta["base"]
+    X, Z = np.meshgrid(b.xc, b.zc)
+    return round(float(np.median(b.H0[np.hypot(X - bb["x"], Z - bb["z"]) <= bb["plateau_inner"]])), 1)
+
+
+def blank_terrain(b):
+    """Plain ground at the base plateau's height: the generated terrain with every hill at zero (the tile edge and
+    the base plateau blend back to the shipped ground as for any generated terrain)."""
+    return dict(compose.TERRAIN_DEFAULTS, mode="generated", mean=plateau_height(b),
+                broad=0.0, rolling=0.0, detail=0.0, micro=0.0, ridge=0.0)
+
+
+def clear_document(doc, b):
+    """The clean map, applied to a level document in place: plain ground, no roads, every object of the map left out
+    (unplaced, where it was, so placing it again puts it back there), added cranes removed, no scrap poured (all of it
+    back in the budget), every cliff removed. Settings and notes stay. The sidecars are zeroed by the caller."""
+    e = b.meta["economy"]
+    objs = doc.get("objects") or {}
+    out = {}
+    for o in b.meta["objects"]:
+        p = dict(objs.get(o["id"]) or dict(x=o["x"], z=o["z"], yaw=o["yaw"]))
+        if o["kind"] == "building" and "pad" not in p:
+            p["pad"] = dict(compose.PAD_DEFAULTS)
+        p["unplaced"] = True
+        out[o["id"]] = p
+    doc["objects"] = out
+    doc["terrain"] = blank_terrain(b)
+    doc["roads"] = []
+    doc.setdefault("settings", {})["sink_all_cliffs"] = True
+    pour = doc.setdefault("pour", {})
+    pour.update(file="pour.f32", budget=e["loose_pieces"], strokes=[], pieces="mix")
+    pour.setdefault("height_cap", 8.0)
+    doc.setdefault("sculpt", {})["file"] = "sculpt.f32"
+    return doc
+
+
+UNDO_CLEAR = "undo-clear"                               # levels/<name>/undo-clear/: the level before Clear the map
+LEVEL_FILES = ("level.json", "sculpt.f32", "pour.f32")
+
+
 # ---------------------------------------------------------------- static
 
 def setting_up():
@@ -245,9 +287,14 @@ def base_meta():
 @app.get("/api/base/riders")
 def base_riders():
     """The loose scrap riding on each building (it moves with the building and its ground is held with it): per
-    building, the 1 m cells it covers in the building's own frame (the frame of its outline in meta.json)."""
+    building, the 1 m cells it covers in the building's own frame (the frame of its outline in meta.json).
+    With ?counts=1, per building {"cells": (the same list), "count": pieces, "grid": [cell index, pieces, ...]}: the
+    shipped pour grid cells (index j * 600 + i, j along z) its riders lie in, and how many in each. The shipped scrap
+    grid counts them there, so the page takes exactly these out of the pour grid when it puts the building away, and
+    puts them back when it places it back with its scrap."""
     import foundations as FN
     b = base()
+    with_counts = request.args.get("counts") in ("1", "true")
     B = FN.bodies(b.dir)
     out = {}
     for k, bid in enumerate(B.ids):
@@ -262,7 +309,29 @@ def base_riders():
         a = np.radians(bo["yaw"]); c, s = np.cos(a), np.sin(a)
         dx, dz = P[:, 0] - bo["x"], P[:, 2] - bo["z"]
         cells = np.unique(np.round(np.stack([c * dx - s * dz, s * dx + c * dz], 1)).astype(int), axis=0)
-        out[bid] = cells.ravel().tolist()
+        if not with_counts:
+            out[bid] = cells.ravel().tolist()
+            continue
+        gi = np.clip(np.floor(P[:, 0] - b.x0).astype(int), 0, N - 1) + N * np.clip(np.floor(P[:, 2] - b.z0).astype(int), 0, N - 1)
+        u, n = np.unique(gi, return_counts=True)
+        out[bid] = {"cells": cells.ravel().tolist(), "count": int(len(sel)),
+                    "grid": np.stack([u, n], 1).ravel().astype(int).tolist()}
+    return jsonify(out)
+
+
+def rider_counts():
+    """Loose scrap pieces riding on each building of the shipped map (the builder's riders), {building id: count}."""
+    import foundations as FN
+    B = FN.bodies(base().dir)
+    ps = np.asarray(B.piece_struct, bool)
+    return {str(bid): int((~ps[np.asarray(B.body_sel[k])]).sum()) for k, bid in enumerate(B.ids)}
+
+
+@app.get("/api/base/rider_counts")
+def base_rider_counts():
+    """{building id: number of loose pieces riding on it} (buildings with none are listed with 0)."""
+    out = {o["id"]: 0 for o in base().meta["objects"] if o["kind"] == "building"}
+    out.update(rider_counts())
     return jsonify(out)
 
 
@@ -329,8 +398,11 @@ def levels_new():
     if LEVEL_GAME_FIELD and current_game():
         doc["game"] = current_game()
     b = base()
+    blank = body.get("blank") is True                    # the clean map: start from plain ground with nothing on it
+    if blank:
+        clear_document(doc, b)
     write_atomic(d / "sculpt.f32", np.zeros((N, N), "<f4").tobytes())
-    write_atomic(d / "pour.f32", b.grid("scrap.f32").astype("<f4").tobytes())
+    write_atomic(d / "pour.f32", (np.zeros((N, N), "<f4") if blank else b.grid("scrap.f32").astype("<f4")).tobytes())
     write_atomic(d / "level.json", json.dumps(doc, indent=1))
     return jsonify(doc)
 
@@ -391,11 +463,6 @@ def level_grid_put(name, g):
         abort(400, f"grid must be {GRID_BYTES} bytes, got {len(data)}")
     if not np.isfinite(np.frombuffer(data, "<f4")).all():
         abort(400, "grid has non-finite values")
-    if g == "sculpt":
-        worst = float(np.abs(np.frombuffer(data, "<f4")).max())
-        if worst > worldfile.SCULPT_ABS:
-            abort(400, f"the sculpting changes the ground by up to {worst:.0f} m, more than the {worldfile.SCULPT_LIMIT:.0f} m "
-                       "the editor allows; reload the level in the editor, which limits it")
     d.mkdir(parents=True, exist_ok=True)
     with lock:
         write_atomic(d / f"{g}.f32", data)
@@ -415,6 +482,75 @@ def level_copy(name):
         if (src / f).exists():
             shutil.copyfile(src / f, dst / f)
     return jsonify(ok=True)
+
+
+def level_not_building(name):
+    if build_lock.locked() and building_level == name:
+        abort(409, "this level is being built; wait for the build to finish")
+
+
+@app.post("/api/levels/<name>/clear")
+def level_clear(name):
+    """Clear the map: the saved level becomes the clean map (clear_document) as one saved change. The level as it was
+    (level.json and its two grids) is kept in levels/<name>/undo-clear/ until the next Clear; POST .../clear/undo puts
+    it back. Returns the new document and the grids are zero (the page reloads them)."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    level_not_building(name)
+    with lock:
+        doc = read_json(d / "level.json")
+        u = d / UNDO_CLEAR
+        if u.exists():
+            shutil.rmtree(u)
+        u.mkdir()
+        for f in LEVEL_FILES:
+            if (d / f).exists():
+                shutil.copyfile(d / f, u / f)
+        clear_document(doc, base())
+        doc["modified"] = now()
+        zero = np.zeros((N, N), "<f4").tobytes()
+        write_atomic(d / "sculpt.f32", zero)
+        write_atomic(d / "pour.f32", zero)
+        write_atomic(d / "level.json", json.dumps(doc, indent=1))
+    return jsonify(ok=True, doc=doc, undo=True)
+
+
+@app.get("/api/levels/<name>/clear/undo")
+def level_clear_undo_info(name):
+    """Whether Clear the map can be undone, and when the kept copy was made."""
+    u = level_dir(name) / UNDO_CLEAR / "level.json"
+    return jsonify(available=u.exists(), cleared=(read_json(u).get("modified") if u.exists() else None))
+
+
+@app.post("/api/levels/<name>/clear/undo")
+def level_clear_undo(name):
+    """Undo Clear the map: the kept level.json and grids go back in place (any edit since the clear is replaced)."""
+    d = level_dir(name)
+    u = d / UNDO_CLEAR
+    if not (u / "level.json").exists():
+        abort(404, "there is no cleared level to put back")
+    level_not_building(name)
+    with lock:
+        for f in LEVEL_FILES:
+            if (u / f).exists():
+                write_atomic(d / f, (u / f).read_bytes())
+        shutil.rmtree(u)
+        doc = read_json(d / "level.json")
+    return jsonify(ok=True, doc=doc)
+
+
+@app.get("/api/levels/<name>/contents")
+def level_contents(name):
+    """The saved level in numbers: objects per kind (placed, unplaced) and resources against the shipped map and
+    against what buying everything costs (editor/economy.py)."""
+    import economy
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    doc = read_json(d / "level.json")
+    poured = float(np.fromfile(d / "pour.f32", "<f4").astype(np.float64).sum()) if (d / "pour.f32").exists() else 0.0
+    return jsonify(economy.level_contents(doc, base(), poured, rider_counts()))
 
 
 @app.get("/api/levels/<name>/migration")
@@ -532,8 +668,10 @@ def run_build(name, d):
     # The record of the last build attempt. It says "not built" while the build runs (and stays so if the process
     # dies), and is rewritten last, after the builder has swapped a complete build into build/ (or left the
     # previous build untouched after a crash). Only a record with built=True makes a build installable.
+    import foundations as FN
     record = lambda **kw: write_atomic(out / "built_from.json", json.dumps(dict(dict(source=fingerprint, built=False, fails=[], warnings=[],
-                                                                                    time=now()), **kw), indent=1))
+                                                                                    time=now(), footing_rule=FN.FOOTING_RULE,
+                                                                                    terrain_rule=compose.TERRAIN_RULE), **kw), indent=1))
     record(state="building")
     try:
         paths.tools_on_path()
@@ -557,9 +695,10 @@ def run_build(name, d):
 
 def build_summary(st):
     """The numbers the build panel shows, from build_level's stats."""
-    pick = ("foundation", "unchanged", "identical_to_pristine", "seconds", "terrain", "buildings", "scrap", "pour", "grid_fidelity",
+    pick = ("foundation", "unchanged", "identical_to_pristine", "seconds", "terrain", "terrain_old_relief", "cliffs_removed", "buildings", "scrap", "pour", "grid_fidelity",
             "pieces", "under_terrain", "floating_replay", "obstacle_overlap_max_m", "keepout_violations", "outside_region",
-            "ground_contact_placed_buildings", "stay_put", "conform", "cranes", "added_cranes", "parity", "game_build")
+            "ground_contact_placed_buildings", "buried_buildings", "stay_put", "conform", "cranes", "added_cranes", "parity",
+            "game_build", "unplaced", "level_contents", "removed_pieces", "switched_off", "riders", "unsupported_in_changed_area")
     out = {k: st[k] for k in pick if k in st}
     if "objects" in st:
         out["objects"] = st["objects"]
@@ -578,29 +717,72 @@ def source_fingerprint(d):
     return h.hexdigest()
 
 
+def no_foundations(stats):
+    """A build's stats say it put no building on a foundation (so no footing rule could have changed it)."""
+    n = (stats.get("buildings") or {}).get("placed_with_foundation") if isinstance(stats, dict) else None
+    return isinstance(n, int) and n == 0
+
+
+def terrain_rule_matters(b, st):
+    """Whether a build's ground depends on the terrain rule: made from generated terrain that smooths the old relief
+    (its stats say so; older builds: the level it was built from, level_used.json). The original terrain and
+    old_relief "keep" are the same under every rule. Unknown counts as mattering (the safe side: build again)."""
+    if isinstance(st, dict) and "terrain_generated" in st:
+        return bool(st["terrain_generated"]) and st.get("terrain_old_relief", "smooth") != "keep"
+    try:
+        p = compose.terrain_params(read_json(b / "level_used.json"))
+        return p["mode"] == "generated" and p["old_relief"] != "keep"
+    except Exception:
+        return True
+
+
 def build_info(name):
-    """Whether a level has a build, and whether it is up to date with the saved level."""
+    """Whether a level has a build, and whether it is up to date with the saved level. A build made under an older
+    footing rule (foundations.FOOTING_RULE; records without one are rule 1) stays up to date and installable;
+    older_rule says so and older_note gives the page a sentence to show, unless the rule could not change it: its stats say it put no building on a foundation (buildings
+    placed_with_foundation 0), so every building and its ground stayed as shipped under either rule. The same for
+    the terrain rule (compose.TERRAIN_RULE; records without one are rule 1): only builds of generated terrain that
+    smooths the old relief can differ, so builds of the original terrain, or with old_relief "keep", are never
+    marked for it. A build made for another game version (its stats game_build differs from the original files the
+    editor uses now) is not installable: other_game_version and other_game_reason say why."""
+    import foundations as FN
     d = level_dir(name)
     b, bf = d / "build", d / "build_input" / "built_from.json"
     info = dict(level=name, exists=all((b / f).exists() for f in installer.FILES), up_to_date=False, built_at=None,
-                built=None, fails=[], warnings=[], folder=paths.display(b), installable=False, crashed=False, state=None)
+                built=None, fails=[], warnings=[], folder=paths.display(b), installable=False, crashed=False, state=None,
+                older_rule=False, older_note=None, other_game_version=False, other_game_reason=None)
     if bf.exists() and (d / "level.json").exists():
         try:
             meta = read_json(bf)
+            try:
+                st = read_json(b / "stats.json") if (b / "stats.json").exists() else {}
+            except Exception:
+                st = {}
+            same_rule = ((meta.get("footing_rule", 1) == FN.FOOTING_RULE or no_foundations(st))
+                         and (meta.get("terrain_rule", 1) == compose.TERRAIN_RULE or not terrain_rule_matters(b, st)))
             info.update(built_at=meta.get("time"), built=meta.get("built"), fails=meta.get("fails", []), warnings=meta.get("warnings", []),
                         crashed=bool(meta.get("crashed")), interrupted=bool(meta.get("interrupted")), state=meta.get("state"),
-                        up_to_date=meta.get("source") == source_fingerprint(d) and not meta.get("crashed") and not meta.get("interrupted")
-                        and meta.get("state") != "building")
+                        older_rule=not same_rule,
+                        up_to_date=meta.get("source") == source_fingerprint(d) and not meta.get("crashed")
+                        and not meta.get("interrupted") and meta.get("state") != "building")
             info["installable"] = info["exists"] and meta.get("built") is True and not info["crashed"]
-            if (b / "stats.json").exists():                # crane rows and object rows, to explain the checks in plain words
-                st = read_json(b / "stats.json")
-                info["summary"] = {k: st[k] for k in ("cranes", "objects") if k in st}
+            made_for = (st.get("stats") or st).get("game_build") if isinstance(st, dict) else None
+            now = paths.pristine_key()                     # the game version of the originals (installer.install's check)
+            if made_for and now and made_for != now:
+                info.update(installable=False, other_game_version=True, other_game_reason=(
+                    f"This build was made for {paths.build_label(made_for)}, but the game is now {paths.build_label(now)}. "
+                    "Carry the level over to this version of the game and build it again."))
+            if not same_rule:
+                info["older_note"] = ("This build was made by an older version of the editor. Building it again would "
+                                      "use the current foundation and ground rules.")
+            if st:                                         # crane rows and object rows, to explain the checks in plain words
+                info["summary"] = {k: st[k] for k in ("cranes", "objects", "buried_buildings") if k in st}
         except Exception:
             pass
     elif info["exists"]:                                # no record of how it was built (old editor, or interrupted)
         info["built_at"] = datetime.datetime.fromtimestamp((b / "level2").stat().st_mtime).isoformat(timespec="seconds")
         info["fails"] = ["there is no record that this build finished and passed its checks; build the level again"]
-    if info["exists"] and not info["installable"] and not info["fails"]:
+    if info["exists"] and not info["installable"] and not info["fails"] and not info["other_game_version"]:
         info["fails"] = ["the last build did not finish; build the level again"]
     return info
 
@@ -666,6 +848,8 @@ def install_start():
     info = build_info(name)
     if not info["exists"]:
         abort(409, f"level {name} has no build yet")
+    if info["other_game_version"]:                      # made for another game version: refused before anything runs
+        abort(409, info["other_game_reason"])
     if not info["installable"]:                         # failed checks, a crash, or no record of a finished build
         abort(409, f"the build of level {name} cannot be installed: {'; '.join(info['fails'][:2]) or 'it did not pass its checks'}. "
                    "Build the level again and fix the problems it reports.")
@@ -833,13 +1017,20 @@ def main():
     url = f"http://127.0.0.1:{a.port}/"
     recover_interrupted_builds()
     quiet_server_banner()
+    from werkzeug.serving import make_server
+    srv = make_server("127.0.0.1", a.port, app, threaded=True)   # holds the port first: if it is in use, only that is said
     print(f"level editor on {url} (running on this computer only; stop it with Ctrl+C)", flush=True)
     if firstrun.needed():
         print(f"First start: checking the game files and preparing the editor. Open {url} to follow it.", flush=True)
         firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None,
                               offer=None)
         threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True).start()
-    app.run(host="127.0.0.1", port=a.port, debug=False, threaded=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
 
 
 POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job)(\?[^ "]*)? HTTP/[\d.]+" 200 ')

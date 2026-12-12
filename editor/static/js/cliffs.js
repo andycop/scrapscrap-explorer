@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Cliffs layer: the original map's cliff lines (base meta "cliffs"), coloured by what the level's last build did
-// with each one (build stats "cliffs": kept, moved with the ground, or sunk out of sight). Hovering a line shows what
+// with each one (build stats "cliffs": kept, moved with the ground, or removed; builds made before cliffs were
+// removed sank them instead, "sunk"). Hovering a line shows what
 // it is; clicking pins that note until the next click on the map.
 import { S } from "./state.js";
 import { api } from "./api.js";
@@ -10,7 +11,8 @@ export const CLIFF_STYLE = {
   none: { color: "#d7a6ff", label: "cliff line of the original map" },
   kept: { color: "#6fdc8c", label: "kept" },
   moved_with_ground: { color: "#8fc3ff", label: "moved with the ground" },
-  sunk: { color: "#ff6fae", label: "sunk out of sight", dash: [6, 4] },
+  removed: { color: "#ff6fae", label: "removed", dash: [6, 4] },
+  sunk: { color: "#ff6fae", label: "sunk out of sight (an older build)", dash: [6, 4] },
 };
 
 // what the last build did with each cliff: null until known, then { built_at, up_to_date, rows: Map name -> row | null }
@@ -133,7 +135,8 @@ export function describe(c) {
     const r = b.rows.get(c.name), a = r && r.action;
     lines.push(a === "kept" ? "Last build: kept where it was."
       : a === "moved_with_ground" ? `Last build: moved with the ground (${r.dy > 0 ? "up" : "down"} ${Math.abs(r.dy).toFixed(1)} m).`
-        : a === "sunk" ? "Last build: sunk out of sight, because the ground here changed."
+        : a === "removed" ? "Last build: removed, because the ground here changed."
+        : a === "sunk" ? "Last build: sunk out of sight, because the ground here changed (an older build; a new build removes it)."
           : "Last build: no record for this cliff.");
     if (!b.up_to_date) lines.push("The level has changed since that build.");
   }
@@ -164,9 +167,10 @@ export function cliffLegend() {
       ? "Build the level to see which cliffs it keeps."
       : "The last build did not record its cliffs: build again to see which it keeps."));
   } else {
-    const count = { kept: 0, moved_with_ground: 0, sunk: 0, none: 0 };
+    const count = { kept: 0, moved_with_ground: 0, removed: 0, sunk: 0, none: 0 };
     for (const c of cl) count[cliffAction(c)]++;
-    for (const k of ["kept", "moved_with_ground", "sunk"]) box.append(item(k, count[k]));
+    for (const k of ["kept", "moved_with_ground", "removed"]) box.append(item(k, count[k]));
+    if (count.sunk) box.append(item("sunk", count.sunk));
     if (count.none) box.append(item("none", count.none));
     box.append(el("div", { class: "hint" }, `From the last build${b.up_to_date ? "" : " (the level has changed since)"}. Hover over a line for details.`));
   }

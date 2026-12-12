@@ -10,6 +10,7 @@ For installation and the first start, see the [README](../README.md).
 - [The screen](#the-screen)
 - [Navigation and shortcuts](#navigation-and-shortcuts)
 - [Levels: new, open, save, undo](#levels-new-open-save-undo)
+- [Starting from a blank map](#starting-from-a-blank-map)
 - [The map](#the-map)
 - [Landscape generator](#landscape-generator)
 - [Sculpt](#sculpt)
@@ -36,7 +37,7 @@ For installation and the first start, see the [README](../README.md).
 
 The window has five parts.
 
-**Menu bar (top).** New, Open, Save, Save as, Export world, Import world, Undo and Redo (the two arrow icons) and Fit on the left. In the middle, the name of the open
+**Menu bar (top).** New, Open, Save, Save as, Clear map (and Undo clear after a clear), Export world, Import world, Undo and Redo (the two arrow icons) and Fit on the left. In the middle, the name of the open
 level and whether it is saved ("saved 11:42:32") or has "unsaved changes". On the right:
 
 - the game readout, for example "Game: original files". It shows what is installed in the game right now, and adds
@@ -76,84 +77,33 @@ The lower part is the layer list, see [Layers](#layers).
 
 | Item | Meaning |
 |---|---|
-| Pieces 246,106 / 246,106 (100.0%) | Scrap pieces placed out of the total in the game. Placed means poured loose pieces, plus the 4,349 pieces that make up buildings and the 20 safes. The percentage is green when every loose piece is placed and amber otherwise. |
-| Scrap 256,829 | The scrap value of everything placed. Pieces yield different amounts, so this is more than the number of pieces. |
-| Power cells 8,561 / 6,331 135% | Power cells the level's scrap makes (10 scrap make a cube, 3 cubes make a cell), against what buying everything costs: 6,289 for every player upgrade plus the unlock price of every crane. |
-| RAM 28 / 29 97% | RAM the puzzle terminals give (14 terminals, 2 each), against what everything costs: 23 for every PC level plus the RAM price of every crane. |
-| Floppies 108 / 99 109% | Floppies the puzzle terminals (2 each) and the 20 safes (4 each) give, against the 99 that every robot and machine upgrade costs. |
-| 0 errors, 59 warnings | Validation results. Notes are not counted. Click to open the Validation panel. |
+| This level has | What the level holds, in numbers: RAM (2 from each placed puzzle terminal), floppies (2 from each placed puzzle terminal, 4 from each placed safe), power cells (made from the scrap: 10 scrap make a cube, 3 cubes make a cell), relics, cranes and scrap pieces (poured loose pieces plus the pieces of placed buildings and safes). The game's map has RAM 28, floppies 108, power cells about 8,561, relics 18, cranes 3 and 246,106 scrap pieces. |
+| Buying everything | What buying everything in the game costs: power cells (6,289 for every player upgrade plus the unlock price of every placed crane), RAM (23 for every PC level plus the RAM price of every placed crane) and floppies (99 for every robot and machine upgrade). |
+| 0 errors, 0 warnings | Validation results. Notes are not counted. Click to open the Validation panel. |
 | Cursor readout (right) | Under the mouse: x and z in metres, ground height h, slope in degrees, estimated scrap pile height and pieces in that 1 m cell (the last two only where there is scrap). |
 
-The figures are those of the example level, which has six cranes (three of them added) at the default price; an unchanged
-map needs 6,310 power cells and 26 RAM. Each budget is green at 100% or more and amber when the level is short, as
-RAM is here. Hover over one for what that currency buys.
-
-### Layers
-
-The layer list switches parts of the map on and off. The slider next to each layer sets its opacity.
-
-| Layer | Shows |
-|---|---|
-| Hillshade | Shaded relief of the ground. |
-| Height tint | Colour by height, dark low, light high. |
-| Contours | Height lines. |
-| Slope | Steep ground, shaded from 15 degrees up and solid red where it is steeper than the maximum walkable slope (off by default). |
-| Reachability | Hatches the ground you cannot walk to from the base (off by default, see [Validation](#validation)). |
-| Held ground | Blue stripes on ground a building or the base keeps, where sculpting and roads have no effect (see [Buildings keep their ground](#buildings-keep-their-ground)). Always shown while the Sculpt or Road tool is on. |
-| Scrap density | Where the loose scrap is, as orange piles. |
-| Original map ghost | Where every object stood in the shipped map, dashed, with a line to its new place if it moved, and the shipped scrap as a blue area (off by default). Safes are left out when zoomed far out. |
-| Cliffs | The cliffs of the original map as lines (off by default). After a build they are coloured by what the build did with each: kept, moved with the ground, or sunk out of sight (dashed). Hover over a line for its name, where it is from the player spawn and its height; click it to keep that note open. See [Cliffs](#cliffs). |
-| Roads | Road splines. |
-| Buildings and pads | Building outlines, the pieces they are made of, the scrap riding on them (light squares), and flattened pads. |
-| Puzzles, Relics, Cranes, Safes | The objects of each kind. Cranes also show their reach ring and drop-off pad. |
-| Crane relays | An arrow from each crane's drop-off pad to the crane that picks the scrap up from there (off by default, see [Cranes](#cranes)). |
-| Player spawn | The green arrow at the base: where the player appears and which way they face. |
-| Grid (50 m) | A 50 m grid (off by default). |
-| Labels | Object and road names. |
-
-Switching off an object layer also makes those objects impossible to click, which helps when things overlap.
-
-## Navigation and shortcuts
-
-| Action | How |
-|---|---|
-| Zoom | Mouse wheel, centred on the cursor |
-| Pan | Drag with the right or middle mouse button, or hold Space and drag. With the select tools, dragging empty ground also pans. |
-| Fit the whole map | F, or Fit in the menu bar |
-| Undo | Ctrl+Z |
-| Redo | Ctrl+Shift+Z or Ctrl+Y |
-| Save | Ctrl+S |
-| Deselect | Esc |
-| Choose a tool | The keys in the palette table above |
-
-Shortcuts for the select tools and object palettes:
-
-| Action | How |
-|---|---|
-| Move an object | Drag it. Hold Shift to snap to whole metres. |
-| Rotate an object | Drag the round handle. Hold Shift to snap to 15 degrees. |
-| Rotate by 15 degrees | Q (left) or E (right). With Shift: 1 degree. |
-| Nudge by 1 m | Arrow keys. With Shift: 10 m. |
-| Move a crane tower and its pad together | Ctrl+drag the tower, or Ctrl+arrow keys |
-| Move a crane's drop-off pad | Drag the small ring at the end of the crane's line |
-| Delete an added crane | Delete or Backspace |
-| Cancel "Add crane" | Esc |
-
-Shortcuts in the other tools:
-
-| Tool | Keys |
-|---|---|
-| Sculpt | [ and ] make the brush smaller or larger. Alt+click picks the flatten height. |
-| Road spline | Click adds a point, Shift+click inserts a point on the nearest segment, Alt+click removes a point, Delete removes the selected point (or the road if no point is selected), Enter or Esc finishes the road. |
-| Scrap pourer | X cycles Pour, Erase and Move. Alt+click switches between Pour and Erase. [ and ] change the brush size. In Move mode, hold Shift while dragging to keep picking up. |
-| Measure | Drag to measure, Esc clears. |
-
-Keys do nothing while you type in a text or number field.
+The picture shows the example level, which has six cranes (three of them added) at the default price. The two
+lines are numbers only. A level may hold less than buying everything costs (a survival level with too few
+upgrades, say) or more; the editor does not judge it, and either way the level builds. Hover over the lines for what
+each currency buys.
 
 ## Levels: new, open, save, undo
 
-- **New** creates a level that is an exact copy of the shipped map: every object where the game has it, the
-  original ground and the original scrap.
+- **New** asks for a name and how to start:
+  - **The game's map**: an exact copy of the shipped map, with every object where the game has it, the original
+    ground and the original scrap.
+  - **Blank map**: plain ground with nothing placed and no scrap poured. Every object waits in the Unplaced list,
+    see [Starting from a blank map](#starting-from-a-blank-map).
+
+  When there are no levels yet, the editor offers the same choice on opening, or to import a world file.
+- **Clear map** turns the open level into a blank map: plain flat ground at the height of the base (blending back
+  into the hills at the map's edge), no sculpting and no roads, every building, crane, puzzle terminal, relic and
+  safe put away in the Unplaced list (each keeps its place), added cranes deleted, no scrap poured (all 241,737 loose
+  pieces wait to be poured) and every cliff removed. Notes and level settings stay. It saves pending
+  changes first and asks before it clears.
+- **Undo clear** appears next to Clear map after a clear and puts the level back as it was before the clear,
+  replacing any changes made since. It works until you clear that level again, also after closing the editor. Ctrl+Z
+  cannot undo a clear.
 - **Open** lists your levels with their notes and when they were last saved.
 - **Save** (Ctrl+S) saves the open level. **Save as** saves it under a new name and continues with the copy. The
   old level stays as it was saved.
@@ -171,8 +121,8 @@ rename the folder while the editor is not running.
 
 The editor edits the central part of the world: 600 x 600 m, in 1 m steps.
 
-The **base** is the green circle near the middle. It cannot be moved. Its keep-out radius (20 m) must stay clear
-of objects and poured scrap. The ground of the base plateau is always restored to the original, whatever you do
+The **base** is the green circle near the middle. It cannot be moved. Cranes keep out of its 20 m circle; other
+objects may stand in it (Validation adds a note). The ground of the base plateau is always restored to the original, whatever you do
 to the terrain: fully up to 26 m from the centre, blending into your ground out to 44 m.
 
 The **player spawn** is the green arrow in the base. In a new game the player appears there facing up on the map.
@@ -181,8 +131,8 @@ The **player spawn** is the green arrow in the base. In a new game the player ap
 
 Where the ground tools overlap, roads win over sculpting, building pads win over roads, and the base plateau wins
 over sculpting, roads and pads. So a road cannot cut through a building pad, and sculpting cannot change the base
-plateau. Keep moved buildings outside the plateau (44 m from the base centre): the ground a moved building brings
-reaches past its outline and would reshape the plateau's edge. Validation warns when one is closer.
+plateau. A moved building inside the plateau (44 m from the base centre) brings ground that reaches past its outline
+and reshapes the plateau's edge; Validation adds a note when one is closer.
 
 ## Landscape generator
 
@@ -198,6 +148,9 @@ Replaces the original terrain with seeded random hills.
   hills and Detail to Micro. Ridges adds sharp ridges on high ground.
 - **Blend to original**: Edge kept is how much of the original ground stays untouched at the tile edge, Edge blend
   how far the generated ground blends into it. This keeps the edge of the tile matching the world around it.
+- **Old ground**: **Keep the ridges of the game's old ground** leaves the jagged lines where the game's cliffs and
+  roads were. Untick it (the default) for smooth ground. The ridges are finer than the editor's map, so they show
+  only in the game. Generated terrain only.
 - **Regenerate** applies the current settings, **Defaults** resets them.
 
 The base plateau is always kept and feathered into the new ground.
@@ -225,8 +178,7 @@ shows the deepest cut and the highest raise, and **Clear sculpt layer** removes 
 Roads, buildings and the base plateau win where they overlap, so the brush does nothing there (and works partly
 at their soft edges). The blue Held ground stripes, shown while the Sculpt tool is on, mark where buildings and the
 base keep the ground (see [Buildings keep their ground](#buildings-keep-their-ground)). To change that ground,
-change the road, the pad height or the building instead. Sculpting can move the ground at most 120 m, and never far outside the height range of the
-shipped map.
+change the road, the pad height or the building instead. Sculpting can move the ground anywhere the game's files can store it: from about -140 m to 559 m.
 
 ## Roads
 
@@ -250,7 +202,34 @@ Settings per road:
 
 The **Profile** chart shows the ground along the road (grey) and the graded road (orange). Length, rise and the
 steepest graded stretch are listed below it. If a building pad or the base plateau later overrides part of a
-road, the road may end up steeper than its limit; Validation warns about that.
+road, the road may end up steeper than its limit; Validation adds a note about that.
+
+## Starting from a blank map
+
+![A blank map with three objects placed and the Unplaced list](img/unplaced.webp)
+
+A level built from scratch goes best in this order, because each step builds on the one before:
+
+1. **Landscape.** Shape the ground with the [Landscape generator](#landscape-generator) and the [Sculpt](#sculpt)
+   brush while nothing stands on it.
+2. **Roads.** Lay the [roads](#roads) over the finished ground.
+3. **Cranes.** Place the [cranes](#cranes) and their drop-off pads where the scrap will be carried.
+4. **Buildings.** Place the [buildings](#buildings-and-foundations).
+5. **Relics and puzzles.** Place the relics and puzzle terminals, and the safes.
+6. **Scrap.** Pour the scrap last, with the [Scrap pourer](#scrap-pourer), over everything else.
+
+Make a blank map with **New**, Blank map, or clear an existing level with **Clear map**. Then place objects from the
+**Unplaced** list (Select tool, V, or each object palette): click an entry, then click the map where it should go;
+or drag the entry onto the map. **Place where it was** puts it back where it stood before. Ctrl+Z undoes a placement
+like any move.
+
+A level does not need every object or every piece of scrap. Whatever stays unplaced, and whatever scrap is not
+poured, is left out of the built level. The status bar shows what the level holds; Validation lists unplaced
+objects and unpoured scrap as notes, not errors.
+
+A blank map's ground is smooth. To keep the jagged ridges the game's old cliffs and roads leave behind instead, tick
+**Keep the ridges of the game's old ground** in the Landscape generator. They show only in the
+game, not on the editor's map.
 
 ## Selecting and moving objects
 
@@ -260,12 +239,22 @@ Select tool (V) or one of the object palettes (1 to 5):
 - Drag it to move it, drag the round handle to turn it.
 - Type exact values into X, Z and Yaw in the side panel.
 - **Center view** centres the map on it, **Reset to original** puts it back where the shipped map has it.
+- **Put away** takes it off the map: it is left out of the level and waits in the **Unplaced** list (in the Select
+  tool's panel and in its object palette), keeping its place. Click it there, then click the map to place it again,
+  or drag it onto the map. Ctrl+Z undoes a Put away. Added cranes are deleted instead.
+- **A building's scrap.** Many buildings carry loose scrap on or inside them. Putting a building away puts that
+  scrap back into the pour budget, so the Scrap pourer's Remaining goes up by that many pieces. Placing it again
+  takes them from the budget, so it comes back with its scrap. When fewer pieces are left unpoured than it carries,
+  the editor asks: **Place it without its scrap** (the building stands bare, and the scrap stays where the pourer
+  has it) or **Cancel**. The building's panel shows how much scrap is on it. Its scrap moves with it: wherever
+  the building stands, the Scrap pourer counts that scrap under it.
 
 The panel also shows where the object stood originally and how far it moved, the ground height and slope under
 it, whether it can be walked to from the base, and its distance from the base. "Above ground ... (kept)" is its
 height above the ground in the shipped map; the build keeps that height wherever you put it.
 
-Objects cannot be moved into the base keep-out radius or off the tile.
+Objects can go anywhere on the map, the base included; only cranes keep out of the base keep-out radius. A move
+stops at the map's edge.
 
 ## Buildings and foundations
 
@@ -309,6 +298,13 @@ roads. So:
 - A road that crosses a building is interrupted there: it steps up or down to the building's ground.
 - The ground moves with the building when you move it.
 
+**Close neighbours share one foundation.** Buildings that stand within a few metres of each other (not moved, no
+pad) stand on one shared foundation, at the height of the highest of them, and keep the height differences they
+have in the shipped map, so one neighbour's foundation does not bury another. A moved or padded building gets its
+own foundation, shaped last; if that covers a neighbour, the build names the buried building in its notes.
+A build made by an older version of the editor can still be installed; the Install window adds a note that building
+it again would use the current foundation and ground rules.
+
 The **Held ground** layer shows this ground as blue stripes (stronger where the hold is complete, fading at the
 soft edge). It is always shown while the Sculpt or Road tool is on. To change held ground, move the building, set
 its pad height, or route the road around it.
@@ -322,9 +318,11 @@ scrap), not the box around it:
 
 - a crane tower inside a building, or closer than 2 m to one (error when inside the crane's footing, otherwise a
   warning);
-- a puzzle terminal, relic or safe standing on a building;
-- a road whose surface or shoulder crosses a building;
-- buildings on top of each other.
+- a puzzle terminal, relic or safe standing on a building (a note);
+- a road whose surface or shoulder crosses a building (a note);
+- buildings on top of each other (a note).
+
+Apart from the crane checks these are notes: they all build, and the game copes with them.
 
 Only places where something was moved or added are checked against unmoved buildings, because the shipped map puts
 some safes inside huts on purpose. Roads are always checked. Each entry has **Move building out of the way**: it
@@ -344,11 +342,11 @@ them out.
 
 The editor estimates how much scrap covers each one (the tallest estimated pile within 2.5 m) and shows it in the
 list and the panel, next to the cover it had in the original map. If the cover is less than the wanted cover
-(Level settings, default 1 m), a dashed yellow ring appears around it and Validation warns "not buried". Pour more
-scrap over it to fix that.
+(Level settings, default 1 m), a dashed yellow ring appears around it and Validation adds a note "not buried". Pour more
+scrap over it if you want it hidden.
 
-They must also be reachable on foot from the base. One that cannot be reached is an error, unless it was already
-out of reach in the shipped map (then it is a warning: the player probably reaches it by climbing).
+Validation adds a note for one that cannot be reached on foot from the base (if it was already out of reach in the
+shipped map, the player probably reaches it by climbing).
 
 ## Cranes
 
@@ -376,8 +374,9 @@ drawn solid and shaded, the others dashed.
   base, so with a higher pad the scrap would be dropped inside the hillside. This is an error in the editor and
   makes the build fail. A pad may be as far below the crane as you like: the crane lowers its load as far as it
   can (23 m) and lets go, and the scrap falls the rest of the way. The crane panel then shows how far it falls.
-- **Pad distance.** The shipped pads are 31 to 44 m from their crane. A pad farther than 44 m gets a warning
-  (beyond 50 m the crane cannot reach it at all), and so does a pad closer than 3.2 m.
+- **Pad distance.** The shipped pads are 31 to 44.1 m from their crane. A pad farther than 44 m gets a warning, or
+  for a shipped crane farther than its own shipped distance where that is more (Crane (1) ships at 44.1 m). Beyond
+  50 m the crane cannot reach it at all, and a pad closer than 3.2 m gets a warning too.
 - **The path the load travels.** The crane carries its load at a fixed height, in a straight line, and passes
   straight through hills. Where the ground within reach, or between the crane and its pad, rises into that path,
   the load would be dragged through the hill. Validation warns, and that ground shows in red while the crane is
@@ -430,7 +429,7 @@ numbers.
 
 There are 20 safes. You can move and turn them like any other object. They are small: they are hidden when you
 zoom out a long way and their labels appear only when you zoom in. Some safes stand inside huts in the shipped map
-on purpose, so overlap warnings only appear for objects you moved.
+on purpose, so overlap notes only appear for objects you moved.
 
 ## Scrap pourer
 
@@ -439,16 +438,19 @@ on purpose, so overlap warnings only appear for objects you moved.
 The scrap pourer paints where the loose scrap lies. You paint an amount of pieces per square metre; the build then
 places real pieces to match.
 
-**Budget.** The game has 241,737 loose pieces, and a level must place exactly that many: no more, no less. A new
-level starts with all of them placed where the shipped map has them, so "Remaining" is 0 and there is nothing left
-to pour. To pour somewhere new, first erase or move scrap elsewhere. The 4,369 pieces in buildings and safes are not
-pourable.
+**Budget.** The game has 241,737 loose pieces. A level made from the game's map starts with all of them placed
+where the shipped map has them, so "Remaining" is 0 and there is nothing left to pour; to pour somewhere new, first
+erase or move scrap elsewhere, or simply pour more. A blank map starts with none poured, so Remaining is 241,737.
+Any amount builds: pieces left unpoured are left out of the level, and when more than 241,737 are poured the build
+adds copies of the map's own pieces for the difference (the panel then shows how many are above the map's amount).
+How a level with more scrap than the game was made with plays and runs is for you to find out. The pieces of placed
+buildings and safes are not pourable.
 
 **Modes** (X cycles them):
 
 | Mode | Effect |
 |---|---|
-| Pour | Adds pieces from the remaining budget under the brush. Nothing is poured inside the base radius. |
+| Pour | Adds pieces under the brush, from the remaining budget and beyond it, anywhere on the map, the base included. In the game the pieces rest on and against the base's own structures. |
 | Erase | Takes pieces away; they go back into the budget. |
 | Move | Press to pick up the scrap under the brush, drag, and release to lay it down there. Hold Shift while dragging to keep picking up along the way. The total does not change. If there is not enough room under the height cap, it spreads further out, and as a last resort the rest goes back where it came from. |
 
@@ -457,8 +459,8 @@ limits how high a pile may grow.
 
 **Actions:**
 
-- **Distribute remainder** spreads the remaining pieces over the existing piles, or over walkable ground outside
-  the base if there are no piles.
+- **Distribute remainder** spreads the remaining pieces over the existing piles, or over walkable ground if there
+  are no piles. It leaves 3 m around the player's start clear.
 - **Original scrap** puts the scrap back as it is in the shipped map.
 - **Clear all** removes all loose scrap (it all goes back into the budget).
 
@@ -495,42 +497,48 @@ ground the build will actually write (with the foundations under moved buildings
 walkable slope from Level settings. It does not count climbing scrap piles or buildings, or jumping, so it is
 cautious: some things that were already out of reach in the shipped map are only warned about.
 
-There are three levels: **errors** (red) make the build fail or break the level, **warnings** (amber) deserve a
-look, and **notes** (blue) are for information. A brand-new level shows no errors, about nine warnings and three
-notes: they describe the shipped map as it is.
+There are three levels. **Errors** (red) are about the game files or a crane: things the build cannot write, or
+that stop a crane working. **Warnings** (amber) are crane checks that deserve a look. **Notes** (blue) say how
+something may look or play; they are never counted as problems and never stop Build or Install. The editor does not
+decide what a level should be: an object in the base, scrap out of reach or buildings on top of each other all
+build, and how they play is for you to find out. A new level from the game's map shows no errors, no warnings and about ten notes: they
+describe the shipped map as it is. A blank map shows two notes.
 
 | Check | Level | What to do (button) |
 |---|---|---|
-| Object off the map | error | Move it back onto the map (Put back). |
-| Object inside the base | error | Move it out of the green circle (Put back). |
-| Puzzle terminal, relic or safe where the player cannot walk | error (warning if it was already so in the shipped map) | Move it, or make a way up with sculpt or a road. |
-| Crane where the player cannot walk | warning | As above. |
-| Object on steep ground | warning | Move it to flatter ground, or flatten the ground. |
-| Puzzle terminal or relic not buried | warning | Pour more scrap over it. |
-| Building moved without a pad | warning | Switch its pad on (Add pad). |
-| Buildings without pads on generated terrain | warning | Pad all. |
-| Building where the player cannot walk | warning | Usually fine if intended. |
-| Moved object overlaps another object (not a building) | warning | Move one of them. |
-| Scrap not placed yet | error, the build refuses | Pour, or Distribute, until Remaining is 0. |
-| Too many scrap pieces | error, the build refuses | Erase scrap, or Trim, until Remaining is 0. |
-| Scrap where the player cannot walk | error if clearly more than in the shipped map (by over 1% of the scrap), else warning | Move that scrap to reachable ground. |
-| Scrap on steep ground | warning | Scrap on slopes slides; move it if it matters. |
-| Scrap inside the base | warning | The shipped map has some there too. |
-| Road steeper than its limit | warning | A building pad or the base plateau overrides part of the road; move one of them. |
+| Crane inside the base | error | Move it out of the green circle (Put back). |
+| Crane where the player cannot walk, or on steep ground | warning | Move it, or make a way up with sculpt or a road. |
 | Crane pad more than 7 m higher than the crane | error, the build fails | Move the pad lower or the crane higher (Plan pad). |
 | Crane pad off the map | error | Move the pad (Plan pad). |
-| Crane pad farther than 44 m, or closer than 3.2 m | warning | Move the pad (Plan pad). |
+| Crane pad farther than 44 m (or than a shipped crane's own shipped distance, if more), or closer than 3.2 m | warning | Move the pad (Plan pad). |
 | Ground in the path the load travels | warning | Clear sweep, or move the crane to higher ground. |
 | Crane pad inside a building, on steep ground, or where the player cannot walk | warning | Move the pad (Plan pad). |
-| Cranes close together at a similar height | note | Only cosmetic. |
-| Sculpting at its limit, or large sculpting hidden under a road, pad, building or the base | error | Reset sculpting here, or paint over it with the Sculpt tool's Erase mode. |
-| Sculpted step of more than 15 m between neighbouring metres | warning | Smooth it, or Reset sculpting here. |
 | Crane tower inside a building | error | Move the crane, or Move building out of the way. |
 | Crane tower closer than 2 m to a building | warning | As above. |
-| Puzzle terminal, relic or safe on a building | warning | Move it, or Move building out of the way. |
-| Road crossing a building | warning | Route the road around it, or Move building out of the way. |
-| Buildings on top of each other | warning | Move one apart, or Move building out of the way. |
-| Moved building reaching into the base plateau (its nearest part closer than 44 m to the base centre) | warning | Move it further from the base, or Move building out of the way. |
+| Cranes close together at a similar height | note | Only cosmetic. |
+| Object (not a crane) inside the base | note | Nothing to do unless you want it elsewhere (Put back). |
+| Puzzle terminal, relic, safe or building where the player cannot walk | note | Move it, or make a way up with sculpt or a road, if you want it reachable. |
+| Object on steep ground | note | Move it to flatter ground, or flatten the ground, if it matters. |
+| Puzzle terminal or relic not buried | note | Pour more scrap over it if you want it hidden. |
+| Building moved without a pad | note | Switch its pad on (Add pad) if it floats or sinks. |
+| Buildings without pads on generated terrain | note | Pad all. |
+| Moved object overlaps another object (not a building) | note | Move one of them if it matters. |
+| Loose scrap not poured | note | Nothing to do unless you want it in the level: pour it, or Distribute. The build leaves it out. |
+| Unplaced objects | note | Nothing to do unless you want them in the level: place them from the Unplaced list. |
+| More loose scrap than the game's 241,737 | note | Nothing to do unless you want fewer: erase some, or Trim. The build adds copies for the difference. |
+| Scrap where the player cannot walk | note | Move that scrap to reachable ground if you want it collected. |
+| Scrap within 3 m of the player's start | note | The player may start inside scrap; erase it at the green arrow if you want a clear start. |
+| Scrap on steep ground | note | Scrap on slopes slides; move it if it matters. |
+| Road steeper than its limit | note | A building pad or the base plateau overrides part of the road; move one of them if it matters. |
+| Large sculpting, at its limit, or hidden under a road, pad, building or the base | note | Reset sculpting here, or paint over it with the Sculpt tool's Erase mode, if it shows. |
+| Sculpted step of more than 15 m between neighbouring metres | note | Smooth it, or Reset sculpting here, if you did not mean a wall. |
+| Puzzle terminal, relic or safe on a building | note | Move it, or Move building out of the way, if it matters. |
+| Road crossing a building | note | Route the road around it, or Move building out of the way. |
+| Buildings on top of each other | note | Move one apart, or Move building out of the way, if it matters. |
+| Moved building reaching into the base plateau | note | Move it further from the base, or Move building out of the way, if it matters. |
+
+The build adds its own notes in the build report, for example scrap that found no free spot, buildings that do not
+touch the ground, or building pieces that end up under the ground.
 
 ## Level settings
 
@@ -538,13 +546,14 @@ notes: they describe the shipped map as it is.
 
 - **Notes**: free text, shown in the Open list.
 - **Foundation**: original, surface or conform, see [Buildings and foundations](#buildings-and-foundations).
-- **Economy**: the three budgets of the status bar in full, with what each currency buys:
+- **Economy**: the numbers of the status bar in full, with what each currency buys:
   - **Power cells** buy player upgrades and unlock cranes. They come from the scrap: about 8,600 on the shipped map.
-  - **RAM** buys PC levels, which raise the cap on upgrades, and unlocks cranes. The map has 28.
-  - **Floppies** buy robot and machine upgrades. The map has 108.
+  - **RAM** buys PC levels, which raise the cap on upgrades, and unlocks cranes. The shipped map has 28, 2 from each
+    puzzle terminal.
+  - **Floppies** buy robot and machine upgrades. The shipped map has 108, from the puzzle terminals and safes.
 
-  Crane prices are the designer's lever on scarcity: more cranes, or dearer ones, than the RAM supply covers make
-  the player choose between cranes and PC levels. **Cubes per cell** only changes the numbers shown; the game uses 3.
+  Putting puzzle terminals and safes away, leaving scrap unpoured and setting crane prices all change these numbers.
+  The editor shows them and does not judge them. **Cubes per cell** only changes the numbers shown; the game uses 3.
 - **Validation**: Max walk slope (default 45 degrees) is used for the slope layer, reachability and the walkable
   checks. Cover wanted (default 1 m) is the cover puzzle terminals and relics should have.
 - **Pile estimate**: m3 per piece and Spread shape the estimated scrap piles. Leave them at their defaults.
@@ -578,23 +587,29 @@ if you report a problem. Then come the details:
 | Foundation | The foundation mode, and what is known about it in game |
 | Editor match | How closely the built ground matches what the editor shows |
 | Terrain | How much ground changed and by how much at most |
-| Buildings | Buildings placed with a foundation, buildings that follow the ground, untouched buildings |
+| Buildings | Buildings placed with a foundation (and how many share one), buildings that follow the ground, untouched buildings |
 | Scrap | Pieces kept exactly in place, pieces poured, pieces riding on moved buildings |
-| Grid match | How closely the placed pieces follow your painted scrap, at 5 m resolution |
+| Grid match | How closely the poured pieces follow your painted scrap, at 5 m resolution (scrap riding on moved buildings is not counted; "no poured scrap" when there is none) |
 | Objects | Objects placed in new positions |
-| Cliffs | Cliff faces kept, moved with the ground, or sunk out of sight where the ground changed under them |
+| Unplaced | Objects left out of the level, per kind |
+| Loose scrap | When some is left out: loose pieces placed out of those the map has, and how many are left out |
+| This level has, Buying everything | The same numbers as the status bar, for the built level |
+| Cliffs | Cliff faces kept, moved with the ground, or removed where the ground changed under them |
 | Added cranes | The cranes you added |
 | Checks | Pieces under the ground, pieces floating, the largest overlap with buildings |
 
 Then the **crane table**, one row per crane: how much higher or lower the drop-off pad is than the crane (red when
-more than 7 m higher), the pad distance (amber when farther than 44 m), and how far the load drops onto the pad.
+more than 7 m higher), the pad distance (amber when farther than the pad distance rule allows), and how far the load
+drops onto the pad.
 Last comes a preview image of the level.
 
 Typical **problems**: a crane pad too high, scrap not all placed (then nothing is written at all), poured pieces deep
 under the ground or floating, or a building reaching too far into the ground with the chosen foundation. **A build
 with problems cannot be installed**: fix them and build again.
 
-Typical points **worth a look**: a crane pad a little farther than 44 m (the shipped Crane (1) is at 44.1 m), or a few
+Typical points **worth a look**: a building with pieces under the ground (one entry per building, worst first, with
+how many pieces and how deep, and the building next to it whose ground usually causes it; click one to go to the
+building), a crane pad a little farther than usual (see Pad distance under Cranes), or a few
 poured pieces that found no free spot and rest on top of a building.
 
 **If a build does not finish** (a fault in the builder, or the editor server stopped or did not answer), a window
@@ -629,7 +644,12 @@ Every install and restore asks for confirmation and names the two files it will 
 - Install changes two of the game's data files. The editor made a verified backup of the originals on its first
   start, and checks that backup before every install and restore. It never overwrites the backup.
 - Progress is shown in a window that you can hide and keep editing.
-- **Start a new game** after installing or restoring. Saves made on another map do not match it.
+- **Start a new game** after installing or restoring, unless the level only adds scrap. A saved game lists the
+  pieces you already destroyed by their numbers, so an old save still loads on a changed level:
+  - A level that only **adds** scrap to the map you already played can be continued from an old save. The new
+    scrap appears in your cleaned-up world.
+  - A level that **moves or removes** things should be started as a new game. Otherwise the gaps from the old save
+    land in odd places.
 
 The game readout in the menu bar shows "original files", the name of the installed level (with "older build" if
 the level has been built again since), "modified (unknown)" for files the editor does not recognise, or "not
@@ -639,12 +659,15 @@ found". It is refreshed every 30 seconds and whenever you return to the browser 
 the originals.
 
 **Game updates.** A game update, or Steam verifying the files, puts the original files back and removes an installed
-level. The editor supports Steam build 27212244 and Steam build 27292262 on Linux and Windows, and Steam build
-27292262 on macOS (tested on Apple silicon). For another version
-it can set itself up, when the game's files are Steam's own for that version and its checks on them pass.
+level. The editor sets itself up for the new version on its next start, when the game's files are Steam's own for that
+version and its checks on them pass. The README lists the versions it has been tested on.
 After an update, builds made before it cannot be installed (build the level again), and the editor does not restore
 an old backup over the new version. See the red banner entry in
 [Troubleshooting](#troubleshooting) for what to do.
+
+**If the game updates while a level is installed:** close the game, let Steam verify the game files (right-click the
+game, Properties, Installed Files, Verify integrity), then click **Set up for the new game version** in the editor.
+After that, build your level again and install it.
 
 ## Sharing levels
 
@@ -671,6 +694,10 @@ editor window. Before anything is added you see:
 Click **Import** and the level is added and opened. An existing level is never replaced: if the name is taken, the
 editor adds -2, -3 and so on. Then build and install it as usual, and start a new game.
 
+Three example levels come with the editor in `levels/examples`: `demo.scrapworld` (six cranes passing the scrap to
+the base), `blank-map.scrapworld` (a blank map to start your own level from) and `four-piles.scrapworld` (the blank
+map with four piles of 50 scrap pieces round the base, a quick level to clear by hand).
+
 **Safety.** Only open world files from people you trust. The editor checks each file thoroughly and refuses anything
 that is not a well-formed world file, with a message saying why, but treat world files like any other download. Author names and notes are shown as plain
 text only.
@@ -683,9 +710,10 @@ ahead, with a warning. The level may then need adjusting before it builds cleanl
 The original map has 44 cliffs: rock faces placed on the ground, not part of the ground itself. They do not follow
 new ground. When you build, the builder looks at the ground within 5 m of each cliff. A cliff whose ground changed
 by no more than 0.25 m stays where it is. One whose ground rose or fell by about the same amount everywhere (within
-0.5 m) moves with it. Any other cliff is sunk out of sight, since it would otherwise hang in the air or stick out of
-a hill. With generated terrain the ground changes everywhere, so every cliff is sunk.
-The build report counts them (Cliffs: kept, moved, sunk out of sight).
+0.5 m) moves with it. Any other cliff is removed from the level, since it would otherwise hang in the air or stick
+out of a hill. With generated terrain the ground changes everywhere, so every cliff is removed.
+The build report counts them (Cliffs: kept, moved, removed). Builds made by older versions of the editor sank these
+cliffs out of sight instead; the Cliffs layer shows them as such until the level is built again.
 
 To find where the cliffs were, switch on the **Cliffs** layer. It draws each original cliff line, coloured by the last
 build. Hover over a line to see its name, how far and in which direction it is from the player spawn, and how high
@@ -696,28 +724,33 @@ the cliff stays.
 
 - **Hanging scrap.** Some stacks of scrap hang in the air until you get close, then come down. Consider it one of
   the yard's atmospheric phenomena.
-- **Only cranes can be added**, and only added cranes can be removed. Buildings, puzzle terminals, relics and safes
-  can be moved and turned, but not added or removed. Added cranes work in game like the shipped ones: they unlock,
-  automate and pass scrap on to each other.
-- **The counts are fixed.** Every one of the 241,737 loose scrap pieces must be placed, and everything the shipped
-  map has must be placed somewhere on the map.
+- **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away
+  (left out of the level), but there are never more of them than the shipped map has. Added cranes work in game
+  like the shipped ones: they unlock, automate and pass scrap on to each other.
+- **Anything goes, within the files.** The editor stops only what the build cannot write or what stops a crane
+  working. Objects in the base, scrap anywhere, buildings overlapping or out of reach: all build, and how they play
+  is for you to find out (Validation lists them as notes).
+- **Objects: at most the shipped ones; scrap: any amount.** A level can use fewer objects than the game's map (plus
+  added cranes), and any amount of loose scrap: fewer pieces than the map's 241,737, or more (the build adds copies
+  of the map's own pieces). More scrap than the game was made with may change how it plays and runs.
 - **Keep the default foundation.** Use "original" for moved buildings. With "surface", panel buildings collapse in
   game; "conform" is experimental.
 - **Crane heads pass through terrain.** Loads travel in a straight line at a fixed height, through any hill in the
   way. Validation warns where a hill reaches the load.
-- **The base stays put.** The base and its plateau cannot be moved or reshaped.
-- **Only the central 600 x 600 m are edited.**
-- **Linux, Windows and macOS.** The editor supports Steam builds 27212244 and 27292262 of the game on Linux and
-  Windows, and 27292262 on macOS (tested on Apple silicon; Intel Macs untested). Build a level on the machine you
+- **The base stays put.** The base and its plateau cannot be moved or reshaped. Objects other than cranes may stand
+  in it.
+- **Only the central 600 x 600 m are edited.** Objects can go anywhere on it.
+- **Linux, Windows and macOS.** The editor sets itself up for the game version Steam has installed (the README
+  lists the versions it has been tested on; Intel Macs are untested). Build a level on the machine you
   install it on (shared world files work across all three). Builds of the same level on different machines can differ
   slightly in where the poured scrap lands.
 - Levels cannot be renamed or deleted from within the editor.
 
 ## Troubleshooting
 
-**The build reports "... scrap pieces are not placed yet" or "... scrap pieces too many are placed".** The amount of scrap is
-fixed. Open the Scrap pourer: Remaining must be 0. Pour or click Distribute if it is positive, erase or click Trim
-if it is negative. Nothing is written until it matches.
+**The build notes "... loose scrap pieces, ... more than the game's 241,737".** This is information, not a
+problem: the level has more loose scrap than the shipped map, and the build added copies of the map's own pieces.
+Erase some, or click Trim in Validation, if you want the game's amount back.
 
 **"Crane ...: its drop-off pad is ... higher than the crane."** The crane cannot lift its load that high, so it
 would drop the scrap inside the hillside. Click the entry, then Plan pad: the pad moves to a spot that works (the
@@ -727,7 +760,7 @@ first.
 **The landscape around a road, pad or building has huge spikes or pits.** Older versions of the editor let the
 Flatten and Smooth brushes keep pushing the sculpting wherever a road, pad, building or the base held the ground, so
 it grew to hundreds of metres out of sight and showed at the edges. When you open such a level, the editor limits
-the sculpting to 120 m and says so; Validation (K) then lists the six worst areas as "The sculpting here changes the
+the sculpting to the heights the game's files can store and says so; Validation (K) then lists the six worst areas as "The sculpting here changes the
 ground by up to ... m" (and how many more there are). Click **Reset sculpting here** on each entry (it removes the sculpting in that area, fading out at
 its edge, in one undo step), check the ground, then save. For a small spot, the Sculpt tool's **Erase** mode does
 the same under the brush. Re-sculpt the area afterwards if you had shaped it on purpose.
@@ -770,13 +803,13 @@ page shows the progress or says what is wrong, and the terminal shows the same.
 
 ![The first start page](img/first-start.png)
 
-- *The game folder was not found.* Enter the path of the game's folder on the page (the `SCRAPSCRAP` folder, its
-  `scrapscrap_Data` folder, or on a Mac `scrapscrap.app`) and click Save path and retry. (Steam shows the folder:
+- *The game folder was not found.* Enter the path of the game's folder on the page (the `SCRAPSCRAP` folder, or the
+  folder inside it: `scrapscrap_Data` on Windows and Linux, `scrapscrap.app` on a Mac) and click Save path and retry. (Steam shows the folder:
   right-click the game, Manage, Browse local files.)
 - *A game version new to the editor.* When the game is a version the editor has not seen before and its files are
   Steam's own for that version, the first start sets the editor up by itself: it backs up the two game files, runs
   its checks on them and reads the map. Open the address at once: the page shows each step and continues into the
-  editor when it is done, after about two minutes. Nothing in the game folder is changed.
+  editor when it is done, after up to two minutes. Nothing in the game folder is changed.
 - *SCRAPSCRAP was updated to Steam build ...* The editor was set up for an older version of the game. Close the game
   and click **Set up for the new game version**: the page shows the progress while the editor keeps the old backup,
   backs up and checks the new files, and it opens the map when it is done. Your levels are not changed.

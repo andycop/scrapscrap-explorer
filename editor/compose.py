@@ -36,6 +36,24 @@ TERRAIN_DEFAULTS = dict(mode="original", seed=1, mean=-24.0, broad=7.5, rolling=
                         ridge=1.8, edge_keep=40.0, edge_blend=100.0)
 # dominant wavelength in metres of each noise octave of the generated terrain
 OCTAVES = (("broad", 270.0), ("rolling", 115.0), ("detail", 48.0), ("micro", 12.0), ("ridge", 170.0))
+# What generated terrain does with the shipped map's own fine relief (the ground's detail finer than the 1 m grid:
+# old cliff edges and road cuts): "smooth" takes it out wherever generated terrain has any weight, "keep" leaves it
+# (faint ridges and spikes along old cliff lines; terrain rule 1). Absent means "smooth".
+OLD_RELIEF = ("smooth", "keep")
+# Which pieces a pour draws (level pour.pieces): "local" (absent): a re-poured cell keeps the pieces that started in
+# it first, the rest come from nearby on the original map (scrap stays what it was where it was); "mix": every poured
+# slot draws evenly from all the pieces being poured (on a cleared map, the whole shipped mix), in an order set by
+# pour.seed (absent: 1), so a pile shows the typical mix wherever it is and terrain edits never reshuffle it.
+POUR_PIECES = ("local", "mix")
+
+
+def pour_pieces(level):
+    """(pieces mode, seed) of a level's pour."""
+    p = (level or {}).get("pour") or {}
+    mode = p.get("pieces") if p.get("pieces") in POUR_PIECES else POUR_PIECES[0]
+    seed = p.get("seed", 1)
+    return mode, int(seed) if isinstance(seed, (int, float)) and not isinstance(seed, bool) else 1
+RELIEF_FADE_M = 10.0          # how far in from where generated terrain starts the fine relief fades out
 ROAD_DEFAULTS = dict(width=6.0, falloff=6.0, max_grade=12.0, smooth=8.0)
 PAD_DEFAULTS = dict(enabled=False, margin=2.0, feather=6.0, height=None)
 
@@ -80,8 +98,10 @@ def bilinear(A, x0, z0, x, z):
 # ---------------------------------------------------------------- 1. terrain
 
 def terrain_params(level):
+    t = level.get("terrain") or {}
     p = dict(TERRAIN_DEFAULTS)
-    p.update({k: v for k, v in (level.get("terrain") or {}).items() if k in TERRAIN_DEFAULTS})
+    p.update({k: v for k, v in t.items() if k in TERRAIN_DEFAULTS})
+    p["old_relief"] = t.get("old_relief") if t.get("old_relief") in OLD_RELIEF else OLD_RELIEF[0]
     return p
 
 
@@ -104,6 +124,20 @@ def _octave(seed, octave, wavelength):
     return a
 
 
+def edge_distance(base):
+    """Per 600 cell, the distance in from the tile edge, measured on a rounded square (superellipse, p = 4) so the
+    corners blend softly."""
+    X, Z = np.meshgrid(base.xc, base.zc)
+    half = N / 2
+    u = np.abs(X - (base.x0 + half)) / half; v = np.abs(Z - (base.z0 + half)) / half
+    return half * (1 - (u ** 4 + v ** 4) ** 0.25)
+
+
+def generated_weight(p, base):
+    """Where generated terrain replaces the original (1) or blends into it towards the tile edge (0 at the edge)."""
+    return sstep(p["edge_keep"], p["edge_keep"] + p["edge_blend"], edge_distance(base))
+
+
 def generated_terrain(params, base):
     """Stage 1: original heights, or generated hills blended into the original towards the tile edge."""
     p = dict(TERRAIN_DEFAULTS); p.update(params or {})
@@ -114,12 +148,7 @@ def generated_terrain(params, base):
     hills = p["broad"] * broad + p["rolling"] * oc["rolling"] + p["detail"] * oc["detail"] + p["micro"] * oc["micro"]
     hills = hills + p["ridge"] * np.abs(oc["ridge"]) * sstep(-0.2, 1.0, broad)   # ridges on the high ground only
     G = p["mean"] + hills
-    X, Z = np.meshgrid(base.xc, base.zc)
-    # distance in from the tile edge, measured on a rounded square (superellipse, p = 4) so the corners blend softly
-    half = N / 2
-    u = np.abs(X - (base.x0 + half)) / half; v = np.abs(Z - (base.z0 + half)) / half
-    d_edge = half * (1 - (u ** 4 + v ** 4) ** 0.25)
-    w = sstep(p["edge_keep"], p["edge_keep"] + p["edge_blend"], d_edge)
+    w = generated_weight(p, base)
     return base.H0 + (G - base.H0) * w
 
 
@@ -201,6 +230,26 @@ def apply_road(H, road, base):
     return S, s, h, p
 
 
+# ---------------------------------------------------------------- unplaced objects (the clean map)
+
+def unplaced(place):
+    """True for a level entry that leaves its object out of the game (level.json objects[id].unplaced)."""
+    return isinstance(place, dict) and place.get("unplaced") is True
+
+
+def riders_released(place):
+    """True for a building whose rider scrap (loose scrap resting on or in it) is released: loose scrap in the budget
+    that follows the pour grid, not carried with the building (level.json objects[id].riders == "released"). An
+    unplaced building always releases its riders."""
+    return isinstance(place, dict) and (place.get("riders") == "released" or place.get("unplaced") is True)
+
+
+def sink_all_cliffs(level):
+    """True when the level asks for every cliff to go (settings.sink_all_cliffs, a blank map; the builder removes
+    them from level2, the name is kept for older level files)."""
+    return ((level or {}).get("settings") or {}).get("sink_all_cliffs") is True
+
+
 # ---------------------------------------------------------------- 4. building pads
 
 def pad_params(place):
@@ -263,7 +312,7 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
             continue
         place = objs.get(oid) or {}
         pad = pad_params(place)
-        if not pad["enabled"]:
+        if not pad["enabled"] or unplaced(place):
             continue
         x, z, yaw = place.get("x", bo["x"]), place.get("z", bo["z"]), place.get("yaw", bo["yaw"])
         pads[oid] = apply_pad(H, base, x, z, yaw, bo["hx"], bo["hz"], pad["margin"], pad["feather"], pad["height"])
@@ -285,7 +334,7 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         B = bodies or FN.bodies(base.dir)
         pl = FN.plan(level, pre, base, B)
         tox, toz, tc = B.tile_geo
-        tile = to_tile_heights(pre, base, B.tile, (tox, toz), tc)
+        tile = to_tile_heights(pre, base, B.tile, (tox, toz), tc, replace_weight(level, base))
         probe = tile + 1.0 if follow is not None and len(pl.order) else None
         if len(pl.order):
             FN.apply(tile, tox, toz, tc, B.tile, pl, B)
@@ -308,15 +357,45 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
     return H.astype(np.float32)
 
 
-def to_tile_heights(composed, base, tile_heights, tile_origin_xz, tile_spacing):
+# Terrain rules. Rule 1 kept the original tile's own sub-metre relief (finer than the 600 grid) under generated
+# terrain, so faint ghosts of the old roads and cliffs (up to about 5 m) stayed. Rule 2 (2026-12-11) faded it out
+# with the generated terrain's blend weight, which left up to about 1 m in the blend band. Rule 3 (2026-12-11): the
+# level chooses (terrain old_relief): "smooth" takes it out fully wherever generated terrain has any weight (a 10 m
+# fade where it starts), "keep" is rule 1 exactly. Levels on the original terrain, and "keep", are the same under
+# every rule. Builds record the rule (built_from.json terrain_rule).
+TERRAIN_RULE = 3
+
+
+def replace_weight(level, base):
+    """Per 600 cell, how much of the original tile's fine relief the level takes out (0 to 1): all of it wherever
+    generated terrain has any weight (fading in over RELIEF_FADE_M from where it starts), except on the base plateau
+    (always the original; the rim fades with the plateau's own blend). None for the original terrain and for
+    old_relief "keep" (rule 1 exactly)."""
+    p = terrain_params(level or {})
+    if p["mode"] != "generated" or p["old_relief"] == "keep":
+        return None
+    b = base.meta["base"]
+    X, Z = np.meshgrid(base.xc, base.zc)
+    d = np.hypot(X - b["x"], Z - b["z"])
+    fade = min(RELIEF_FADE_M, max(p["edge_blend"], 1e-6))
+    return sstep(p["edge_keep"], p["edge_keep"] + fade, edge_distance(base)) * sstep(b["plateau_inner"], b["plateau_outer"], d)
+
+
+def to_tile_heights(composed, base, tile_heights, tile_origin_xz, tile_spacing, replace=None):
     """Map the composed 600 grid onto the game tile's own samples as a change from the original, so that heights
-    are untouched wherever the level did not change them (tile seams stay exact)."""
+    are untouched wherever the level did not change them (tile seams stay exact). replace (replace_weight): where
+    the level replaces the ground, the original tile's sub-metre relief (the tile minus the 600 grid interpolated)
+    is taken out in that proportion. None (the original terrain): exactly rule 1."""
     n = tile_heights.shape[0]
     xs = tile_origin_xz[0] + np.arange(n) * tile_spacing
     zs = tile_origin_xz[1] + np.arange(n) * tile_spacing
     X, Z = np.meshgrid(xs, zs)
     delta = np.asarray(composed, np.float64) - base.H0
-    return tile_heights + bilinear(delta, base.x0, base.z0, X, Z)
+    out = tile_heights + bilinear(delta, base.x0, base.z0, X, Z)
+    if replace is not None:
+        relief = tile_heights - bilinear(base.H0, base.x0, base.z0, X, Z)
+        out = out - bilinear(np.asarray(replace, np.float64), base.x0, base.z0, X, Z) * relief
+    return out
 
 
 # ---------------------------------------------------------------- level files

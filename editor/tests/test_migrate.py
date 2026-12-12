@@ -27,6 +27,7 @@ old_base = M.base_dir_for("27212244")
 now = paths.pristine_steam_build()
 if not old_base or not (old_base / "meta.json").exists() or now == "27212244":
     print("SKIP  test_migrate: needs the base data of build 27212244 and a configured game version other than it")
+    print("\nSKIPPED: test_migrate did not run (nothing was tested)")
     sys.exit(0)
 
 ROOT = needs.temp_root("scrapedit-migrate-test-")

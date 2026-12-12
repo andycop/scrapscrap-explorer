@@ -47,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import paths      # noqa: E402
 import firstrun   # noqa: E402
 import server     # noqa: E402
+needs.ignore_real_game()                         # the real game may be running on this machine
 
 exports = []
 
@@ -294,7 +295,7 @@ def fake_library(seed, build=NEWB, manifest=True):
 
 selfcheck_ok = [True]
 real_selfcheck = selfcheck.run
-selfcheck.run = lambda src, gdir, log=print: ((True, [dict(ok=True, check="stub", detail="stubbed here")]) if selfcheck_ok[0] else
+selfcheck.run = lambda src, gdir, log=print, say=None: ((True, [dict(ok=True, check="stub", detail="stubbed here")]) if selfcheck_ok[0] else
                                               (False, [dict(ok=False, check="scripts", detail="12 script components without a class")]))
 NEWBACKUP, NEWBASE = ROOT / f"backup-{NEWB}", CFG.parent / "data" / f"base-{NEWB}"
 RECORD, RESULT = CFG.parent / "data" / "builds.json", CFG.parent / "data" / "first_start.json"

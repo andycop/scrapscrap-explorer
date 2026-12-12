@@ -33,7 +33,7 @@ const setInfl = () => {
 // buildings, so where a building has moved since, it no longer applies: drop it there (old and new spot).
 const buildingPlaces = () => {
   const m = new Map();
-  for (const bo of S.base.meta.objects) if (bo.kind === "building") { const p = S.level.objects[bo.id]; if (p) m.set(bo.id, JSON.stringify([p.x, p.z, p.yaw, p.pad])); }
+  for (const bo of S.base.meta.objects) if (bo.kind === "building") { const p = S.level.objects[bo.id]; if (p) m.set(bo.id, JSON.stringify([p.x, p.z, p.yaw, p.pad, p.unplaced === true])); }
   return m;
 };
 function dropStaleFoundations() {

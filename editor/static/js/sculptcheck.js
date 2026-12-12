@@ -78,12 +78,12 @@ export function sculptIssues(issues) {
     const more = n === SHOW - 1 && areas.length > SHOW ? ` There are ${areas.length - SHOW} more areas like this; fix this one and the next shows.` : "";
     const fix = { x: a.x, z: a.z, tool: "sculpt", fix: "reset-sculpt", tiles: a.tiles };
     if (a.kinds & (LIMIT | HIDE))
-      issues.push(issue("error",
-        `The sculpting here changes the ground by up to ${a.depth.toFixed(0)} m${a.kinds & LIMIT ? ", as far as the editor lets sculpting go there" : ""}${a.kinds & HIDE ? ", mostly under a road, pad or the base plateau" : ""}.`,
+      issues.push(issue("info",
+        `The sculpting here changes the ground by up to ${a.depth.toFixed(0)} m${a.kinds & LIMIT ? ", as far as the game's files can store the ground" : ""}${a.kinds & HIDE ? ", mostly under a road, pad or the base plateau" : ""}.`,
         "Values this large usually come from a brush held where a road, pad, building or the base holds the ground. They show as spikes and pits wherever that cover ends, or after something moves.",
         `Click Reset sculpting here to remove the sculpting in this area, or paint over it with the Sculpt tool's Erase mode.${more}`, fix));
     else
-      issues.push(issue("warning",
+      issues.push(issue("info",
         `The sculpted ground has a ${a.jump.toFixed(0)} m step between neighbouring metres here.`,
         "The game stretches its ground over such a step as a wall the player cannot climb, which is rarely what you want.",
         `Smooth it with the Sculpt tool, or click Reset sculpting here to remove the sculpting in this area.${more}`, fix));

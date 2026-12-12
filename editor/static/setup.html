@@ -20,7 +20,9 @@
   .hidden { display: none; }
   .setup .steps { margin: 10px 0 0; padding-left: 22px; font: 12px var(--mono); color: var(--dim); line-height: 1.6; }
   .setup .steps li.now { color: var(--text, #fff); }
-  .setup .steps li.bad { color: var(--err); }
+  .setup .steps li.bad, .setup .steps .res li.bad { color: var(--err); }
+  .setup .steps .res { list-style: none; padding-left: 14px; margin: 0; color: var(--dim); }
+  .setup .steps li.now .res, .setup .steps li.bad .res { color: var(--dim); }
   .setup details { margin-top: 12px; }
 </style>
 </head>
@@ -50,8 +52,8 @@
     <div id="pcheck" class="kv hidden"><span>What stopped it</span><span id="pcheckname"></span><span>What to do</span><span id="ptodo"></span></div>
     <details id="plogbox" class="hidden"><summary>What the setup did</summary><ol id="plog" class="steps"></ol></details>
     <div id="pathbox">
-      <p id="folderhint">Enter the game's install folder, <code>SCRAPSCRAP</code> in Steam's <code>steamapps/common</code> folder, or the <code>scrapscrap_Data</code> folder inside it. In Steam: right-click the game, Manage, Browse local files.</p>
-      <div class="path"><input id="gamedir" type="text" spellcheck="false" placeholder="path to scrapscrap_Data"><button class="btn primary" id="save">Save path and retry</button></div>
+      <p id="folderhint">Enter the game's install folder, <code>SCRAPSCRAP</code> in Steam's <code>steamapps/common</code> folder. In Steam: right-click the game, Manage, Browse local files.</p>
+      <div class="path"><input id="gamedir" type="text" spellcheck="false" placeholder="path to the SCRAPSCRAP folder"><button class="btn primary" id="save">Save path and retry</button></div>
     </div>
     <div class="row"><button class="btn" id="retry">Retry</button></div>
   </div>
@@ -85,16 +87,26 @@ async function call(method, body) {
   return j;
 }
 
-// The setup for a game version the editor has no backup of yet: its steps, from the setup job (job.log holds the step
-// lines and the checks' findings; a line starting "stopped:" is where it stopped).
+// The setup for a game version the editor has no backup of yet: its steps, from the setup job. job.step_names are the
+// step titles; a log line equal to one of them starts that step, every other line is a result of the step before it,
+// and a line starting "Stopped:" is where it stopped. Steps are numbered, results are listed under their step.
 function logList(ol, job, running) {
-  ol.replaceChildren(...(job.log || []).map((t, k, all) => {
-    const li = document.createElement("li");
-    li.textContent = t;
-    if (t.startsWith("stopped:")) li.className = "bad";
-    else if (running && k === all.length - 1) li.className = "now";
-    return li;
-  }));
+  const names = new Set(job.step_names || []), items = [];
+  let cur = null;
+  for (const t of job.log || []) {
+    if (names.has(t) || (!names.size && !/^stopped:/i.test(t))) {     // without step names every line is a step
+      cur = document.createElement("li"); cur.append(document.createTextNode(t)); items.push(cur);
+      continue;
+    }
+    if (!cur) { cur = document.createElement("li"); items.push(cur); }
+    let ul = cur.querySelector("ul");
+    if (!ul) { ul = document.createElement("ul"); ul.className = "res"; cur.append(ul); }
+    const li = document.createElement("li"); li.textContent = t;
+    if (/^stopped:/i.test(t) || /^failed:/i.test(t)) { li.className = "bad"; cur.classList.add("bad"); }
+    ul.append(li);
+  }
+  if (running && items.length) items[items.length - 1].classList.add("now");
+  ol.replaceChildren(...items);
 }
 
 function show(st) {
@@ -112,7 +124,7 @@ function show(st) {
     const f = setting && job.steps ? (job.step_no - 0.5) / job.steps : st.total ? st.done / st.total : 0.02;
     $("bar").style.width = `${Math.max(2, Math.min(99, 100 * f)).toFixed(1)}%`;
     $("rhint").textContent = setting
-      ? "This game version is new to the editor, and its files are Steam's own. The editor backs them up and checks them; this takes about two minutes. Nothing in the game folder is changed. The page continues by itself when it is done."
+      ? "This game version is new to the editor, and its files are Steam's own. The editor backs them up and checks them; this takes up to two minutes. Nothing in the game folder is changed. The page continues by itself when it is done."
       : "The page continues by itself when it is done.";
     $("steps").classList.toggle("hidden", !setting);
     if (setting) logList($("steps"), job, true);

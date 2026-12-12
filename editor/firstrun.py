@@ -114,12 +114,12 @@ def ensure_backup(phase=None, progress=None):
     if not gdir.is_dir() or not all((gdir / f).exists() for f in installer.FILES):
         if not paths.game_dir_set():
             return ("game_dir", "The game folder was not found",
-                    "The editor did not find SCRAPSCRAP in the usual Steam folders. Enter the path of the game's "
-                    "scrapscrap_Data folder on the editor page and retry.")
+                    "The editor did not find SCRAPSCRAP in the usual Steam folders. Enter the path of "
+                    f"{paths.choose_folder_hint()} on the editor page and retry.")
         what = "does not exist" if not gdir.is_dir() else "does not contain level2 and sharedassets2.assets"
         return ("game_dir", "The game folder was not found",
-                f"The game data folder {paths.display(gdir)} {what}. Enter the path of the game's scrapscrap_Data "
-                "folder on the editor page and retry.")
+                f"The game data folder {paths.display(gdir)} {what}. Enter the path of {paths.choose_folder_hint()} "
+                "on the editor page and retry.")
     try:
         installer.check_backup(create=True, progress=progress, phase=phase)
         return None
@@ -154,7 +154,7 @@ def _offer_update():
         return _problem("update", f"SCRAPSCRAP was updated to Steam build {build}",
                         f"The editor's backup holds the original files of Steam build {old}, which no longer match the game. "
                         "Set the editor up for the new version: it keeps that backup, backs up and checks the new game "
-                        "files (about two minutes), then switches over. Nothing is changed until you start it.",
+                        "files (up to two minutes), then switches over. Nothing is changed until you start it.",
                         offer=dict(build=build))
     return _problem("update", "SCRAPSCRAP was updated",
                     f"The editor's backup holds the original files of Steam build {old}, which no longer match the game, "
@@ -248,8 +248,7 @@ def set_game_dir(text):
         return f"{p} is not a folder."
     missing = [f for f in installer.FILES if not (p / f).exists()]
     if missing:
-        return (f"{p} does not contain {' and '.join(missing)}. Choose the game's scrapscrap_Data folder (on macOS: "
-                "the game's folder or scrapscrap.app).")
+        return f"{p} does not contain {' and '.join(missing)}. Choose {paths.choose_folder_hint()}."
     f = paths.CONFIG_FILE
     cfg = paths.read_config_file(f) if f.exists() else {}
     cfg["game_data_dir"] = str(p.resolve())

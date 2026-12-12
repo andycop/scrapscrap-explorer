@@ -8,7 +8,7 @@
 // very slow in Chrome (Skia's general stroker, about 0.5 s for the contours), while device-pixel hairlines are
 // roughly ten times cheaper. Contours and building piece outlines are therefore drawn as hairlines.
 import { N } from "./compose.js";
-import { S, place, isMoved, KIND_INFO } from "./state.js";
+import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO } from "./state.js";
 import { liveClashes } from "./clash.js";
 import { drawCliffs, drawCliffFocus, cliffState } from "./cliffs.js";
 import { padOf, craneGeom, sweepCells, padMask, craneRelays, NO_PICKUP, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "./cranes.js";
@@ -22,7 +22,7 @@ export const LAYERS = [
   { id: "held", label: "Held ground", title: "Ground a building or the base keeps: sculpting and roads have no effect there. Always shown while the Sculpt or Road tool is on.", on: false, opacity: 0.7, sw: "#5aa0ff" },
   { id: "scrap", label: "Scrap density", on: true, opacity: 0.8, sw: "#d9762b" },
   { id: "ghost", label: "Original map ghost", on: false, opacity: 0.6, sw: "#6fd3ff" },
-  { id: "cliffs", label: "Cliffs", title: "The cliffs of the original map. Cliffs do not follow new ground: where the ground changed, a build sinks them out of sight. After a build the lines show what it did with each one.", on: false, opacity: 1, sw: "#d7a6ff" },
+  { id: "cliffs", label: "Cliffs", title: "The cliffs of the original map. Cliffs do not follow new ground: where the ground changed, a build removes them. After a build the lines show what it did with each one.", on: false, opacity: 1, sw: "#d7a6ff" },
   { id: "roads", label: "Roads", on: true, opacity: 1, sw: "#f2e9dc" },
   { id: "building", label: "Buildings and pads", on: true, opacity: 1, sw: KIND_INFO.building.color },
   { id: "puzzle", label: "Puzzles", on: true, opacity: 1, sw: KIND_INFO.puzzle.color },
@@ -385,7 +385,7 @@ export class View {
     if (!n) { n = this.nextId = (this.nextId || 0) + 1; this.ids.set(o, n); }
     return n;
   }
-  keep(id) { return this.only ? id === this.only : id !== this.skip; }
+  keep(id) { return !isUnplaced(id) && (this.only ? id === this.only : id !== this.skip); }   // unplaced: not drawn
 
   // everything the cached object layer depends on, apart from the view
   objectSig(sel) {
@@ -395,7 +395,7 @@ export class View {
     for (const id in objs) {
       if (id === sel) continue;
       const p = objs[id], pad = p.pad;
-      parts.push(id, p.x, p.z, p.yaw, pad ? (pad.enabled === undefined ? `${pad.x}/${pad.z}` : `${pad.enabled}${pad.margin}/${pad.feather}`) : "");
+      parts.push(id, p.unplaced ? "u" : "", p.x, p.z, p.yaw, pad ? (pad.enabled === undefined ? `${pad.x}/${pad.z}` : `${pad.enabled}${pad.margin}/${pad.feather}`) : "");
     }
     return parts.join(",");
   }
@@ -667,7 +667,7 @@ export class View {
 
   // one path of 1 m squares, one per cell of scrap riding on a building
   riderPath(bo, p) {
-    const r = S.base.riders && S.base.riders[bo.id], ctx = this.ctx;
+    const r = riderCells(bo.id), ctx = this.ctx;
     ctx.beginPath();
     if (!r) return;
     const c = Math.cos(p.yaw * Math.PI / 180), s = Math.sin(p.yaw * Math.PI / 180);
@@ -795,7 +795,7 @@ export class View {
     if (!this.layers.crane.on) return null;
     let best = null, bestD = 10;
     for (const bo of S.base.meta.objects) {
-      if (bo.kind !== "crane") continue;
+      if (bo.kind !== "crane" || isUnplaced(bo.id)) continue;
       const pad = padOf(bo.id), [px, py] = this.toScreen(pad.x, pad.z);
       const d = Math.hypot(px - sx, py - sy) - (bo.id === S.selection ? 2 : 0);
       if (d < bestD) { bestD = d; best = bo.id; }
@@ -812,7 +812,7 @@ export class View {
       if (kinds && !kinds.includes(kind)) continue;
       if (!this.layers[kind].on) continue;
       for (const bo of S.base.meta.objects) {
-        if (bo.kind !== kind) continue;
+        if (bo.kind !== kind || isUnplaced(bo.id)) continue;
         const p = place(bo.id);
         if (kind === "building") {
           const [wx, wz] = this.toWorld(sx, sy), c = Math.cos(p.yaw * Math.PI / 180), s = Math.sin(p.yaw * Math.PI / 180);

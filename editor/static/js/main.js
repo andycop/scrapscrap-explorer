@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Bootstrap: load base data and a level, build the UI, route input to the active tool, save and autosave.
-import { N, sculptClampAll, SCULPT_LIMIT } from "./compose.js";
-import { S, on, emit } from "./state.js";
+import { N, sculptClampAll, storable } from "./compose.js";
+import { S, on, emit, fmt } from "./state.js";
 import { api } from "./api.js";
 import { history } from "./history.js";
-import { app, setTool, select, updateTerrain, runAnalysis, isSettled, whenSettled, recompose } from "./app.js";
+import { app, setTool, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
 import { View } from "./render.js";
 import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
 import { metres } from "./issues.js";
@@ -12,8 +12,9 @@ import { issue } from "./issues.js";
 import { el, toast, modal, prompt } from "./ui.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
 import { layersPanel, updateStatus, updateCursor, validateTool, settingsTool } from "./panels.js";
-import { makeSelectTool } from "./tools/select.js";
-import { syncAddedCranes, farPads, PAD_HI, PAD_FAR, REACH_MIN } from "./cranes.js";
+import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
+import { placeObject } from "./objects.js";
+import { syncAddedCranes, farPads, padFarLimit, PAD_HI, REACH_MIN } from "./cranes.js";
 import terrainTool from "./tools/terrain.js";
 import sculptTool from "./tools/sculpt.js";
 import roadTool from "./tools/road.js";
@@ -154,8 +155,19 @@ canvas.addEventListener("wheel", (e) => {
   app.view.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-d * 0.0015));
 }, { passive: false });
 
+// an entry of the Unplaced list dragged onto the map: place it there
+canvas.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes(DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } });
+canvas.addEventListener("drop", (e) => {
+  const id = e.dataTransfer && e.dataTransfer.getData(DRAG_TYPE);
+  if (!id || !S.level || !S.base.objById.has(id)) return;
+  e.preventDefault(); e.stopPropagation();
+  const ev = evt(e);
+  armPlace(null);
+  placeObject(id, ev.x, ev.z);
+});
+
 document.addEventListener("keydown", (e) => {
-  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (!S.level || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (ctrl && k === "z") { e.preventDefault(); doUndo(e.shiftKey ? "redo" : "undo"); return; }
   if (ctrl && k === "y") { e.preventDefault(); doUndo("redo"); return; }
@@ -181,8 +193,8 @@ function normalize(doc) {
   return doc;
 }
 
-// A level saved by an older editor can hold sculpting far beyond what the ground can sensibly take (a brush held
-// over a road, pad or building used to push the layer without limit). Limit it on load and say so.
+// A level can hold sculpting beyond the heights the game's files can store, or values that are not numbers. Limit it
+// to what the files can store on load and say so.
 function limitSculpt() {
   let worst = 0;
   for (let k = 0; k < S.sculpt.length; k++) { const a = Math.abs(S.sculpt[k]); if (a > worst || a !== a) worst = a !== a ? Infinity : a; }
@@ -191,7 +203,7 @@ function limitSculpt() {
   recompose();
   S.dirty = true; updateSaveState();
   toast(`This level had sculpting that changed the ground by up to ${Number.isFinite(worst) ? worst.toFixed(0) : "an invalid number of"} m on ${n.toLocaleString("en-US")} m2. ` +
-    `The editor limits sculpting to ${SCULPT_LIMIT} m and has limited it there; save to keep that. Validation (K) shows the areas, with Reset sculpting here.`, true, 15000);
+    `The game's files store ground from ${storable(S.base)[0].toFixed(0)} m to ${storable(S.base)[1].toFixed(0)} m, so the editor has limited it to that; save to keep that. Validation (K) shows the areas, with Reset sculpting here.`, true, 15000);
 }
 
 // A level made for another game version (Steam build): when nothing in it needs changing, one question, Continue
@@ -245,8 +257,10 @@ async function loadLevel(name) {
   await updateTerrain();
   limitSculpt();
   checkLevelGame(name);                                 // not awaited: the level is usable while the question is open
+  refreshUndoClear();
   cliffState.pinned = cliffState.hover = null;
   loadCliffBuild(name, app.view).then(() => app.renderLayers());
+  scheduleAnalysis({ pour: true });                     // a new scrap grid: count it and estimate its piles again
   runAnalysis();
   app.view.invalidate("terrain", "scrap", "ghost", "slope", "reach");
   emit("busy", null);
@@ -268,7 +282,7 @@ async function save(announce = false, asName = null) {
       await api.putGrid(name, "pour", S.pour);
       const r = await api.putLevel(name, Object.assign({}, S.level, { name }));
       S.level.modified = r.modified; S.savedAt = r.modified;
-      if (asName) { S.name = asName; S.level.name = asName; localStorage.setItem("scrapedit.level", asName); document.getElementById("lvl-name").textContent = asName; }
+      if (asName) { S.name = asName; S.level.name = asName; localStorage.setItem("scrapedit.level", asName); document.getElementById("lvl-name").textContent = asName; refreshUndoClear(); }
       if (announce) toast(`Saved ${name}`);
     } catch (err) {
       S.dirty = S.dirty || wasDirty;
@@ -309,13 +323,85 @@ async function askName(title, value) {
   return name;
 }
 
+// The two ways to start a new level, one sentence each.
+const STARTS = [
+  ["map", "The game's map", "An exact copy of the shipped map, with every object and all its scrap, ready to change."],
+  ["blank", "Blank map", "Plain ground with nothing placed and no scrap poured; every object waits in the Unplaced list."],
+];
+function startChoice(value = "map") {
+  const box = el("div", { class: "starts" });
+  for (const [v, title, line] of STARTS)
+    box.append(el("label", {}, el("input", { type: "radio", name: "start", value: v, checked: v === value }), el("b", {}, title), el("div", { class: "hint" }, line)));
+  box.value = () => box.querySelector("input:checked").value;
+  return box;
+}
+// Name and start of a new level. Returns { name, blank } or a button value from extra (or null).
+async function newLevelDialog(title, value, intro = null, extra = null) {
+  const inp = el("input", { type: "text", value }), starts = startChoice();
+  const body = el("div", {}, ...(intro || []), el("div", { class: "hint" }, "Start from"), starts, el("div", { class: "hint" }, "Name of the level (letters, digits, - and _)"), inp);
+  const v = await modal(title, body, [...(extra || [["Cancel", null]]), ["Create level", "ok", true]]);
+  if (v !== "ok") return v;
+  const name = inp.value.trim();
+  if (!NAME_RE.test(name)) { toast("Level names use letters, digits, - and _", true); return null; }
+  return { name, blank: starts.value() === "blank" };
+}
+const createdText = (name, blank) => blank
+  ? `Created ${name}, a blank map. Shape the landscape first; every object waits in the Unplaced list (V).` : `Created ${name}`;
+
+// Clear map: the saved level becomes a blank map on the server (one saved change, kept for Undo clear).
+async function refreshUndoClear() {
+  const b = document.querySelector('[data-cmd="undoclear"]'), name = S.name;
+  if (!b || !name) return;
+  let info = null;
+  try { info = await api.clearUndoInfo(name); } catch (_) { /* older server or no level: nothing to offer */ }
+  if (S.name !== name) return;
+  b.hidden = !(info && info.available);
+  b.dataset.cleared = (info && info.cleared) || "";
+}
+const levelBusy = (e, what) => (e.status === 409 ? `Wait for the build of this level to finish, then ${what} again.` : `Try again. If it keeps failing, check that the editor still runs in its terminal.`);
+
 const commands = {
   async new() {
-    const name = await askName("New level from the original map", `level-${new Date().toISOString().slice(0, 10)}`);
-    if (!name) return;
+    const r = await newLevelDialog("New level", `level-${new Date().toISOString().slice(0, 10)}`);
+    if (!r || typeof r !== "object") return;
     if (S.dirty) await save();
-    try { await api.newLevel(name); } catch (e) { toast(`Could not create the level: ${e.message}`, true, 6000); return; }
-    await loadLevel(name); app.view.fit(); toast(`Created ${name}`);
+    try { await api.newLevel(r.name, r.blank); } catch (e) { toast(`Could not create the level: ${e.message}`, true, 6000); return; }
+    await loadLevel(r.name); app.view.fit(); toast(createdText(r.name, r.blank), false, r.blank ? 7000 : 2600);
+  },
+  async clearmap() {
+    if (!S.level) return;
+    const name = S.name, e = S.base.meta.economy;
+    const body = el("div", { class: "install-box" },
+      el("p", {}, `Clear map turns ${name} into a blank map:`),
+      el("ul", {},
+        el("li", {}, "the ground becomes plain and flat at the height of the base (blending back into the hills at the map's edge), with no sculpting and no roads;"),
+        el("li", {}, "every building, crane, puzzle terminal, relic and safe is put away in the Unplaced list, keeping its place, so you can place it again;"),
+        el("li", {}, "added cranes are deleted;"),
+        el("li", {}, `all scrap is taken off the map: the ${fmt.int(e.loose_pieces)} loose pieces wait to be poured;`),
+        el("li", {}, "every cliff is removed.")),
+      el("p", {}, "Your notes and level settings stay. Unsaved changes are saved first."),
+      el("p", {}, el("b", {}, "Undo clear"), " (next to Clear map) puts the level back as it was until you clear it again. Ctrl+Z cannot undo a clear."));
+    if (await modal(`Clear the map of ${name}?`, body, [["Cancel", null, true], ["Clear the map", "ok"]]) !== "ok") return;
+    try { if (S.dirty) await save(); } catch (_) { return; }          // save says why it failed
+    try { await api.clearMap(name); }
+    catch (err) { return errorBox("Clear map", issue("error", `The map could not be cleared (${err.message}).`, `${name} was not changed.`, levelBusy(err, "clear it"))); }
+    await loadLevel(name);
+    toast(`Cleared ${name}. Shape the landscape first; every object waits in the Unplaced list (V). Undo clear puts it back as it was.`, false, 8000);
+  },
+  async undoclear() {
+    if (!S.level) return;
+    const name = S.name, when_ = document.querySelector('[data-cmd="undoclear"]').dataset.cleared;
+    const body = el("div", { class: "install-box" },
+      el("p", {}, `Undo clear puts ${name} back as it was before Clear map${when_ ? ` (as saved ${when(when_)})` : ""}.`),
+      el("p", {}, "Everything you changed since the clear is replaced."));
+    if (await modal(`Undo the clear of ${name}?`, body, [["Cancel", null], ["Undo clear", "ok", true]]) !== "ok") return;
+    while (saving) await saving;
+    const wasDirty = S.dirty;
+    S.dirty = false;                                     // the edits since the clear are replaced: no autosave meanwhile
+    try { await api.undoClear(name); }
+    catch (err) { S.dirty = wasDirty; updateSaveState(); refreshUndoClear(); return errorBox("Undo clear", issue("error", `The clear could not be undone (${err.message}).`, `${name} was not changed.`, levelBusy(err, "undo the clear"))); }
+    await loadLevel(name);
+    toast(`${name} is back as it was before the clear.`, false, 5000);
   },
   async open() {
     const levels = await api.levels();
@@ -436,8 +522,10 @@ function buildState(b) {
   if (b && b.interrupted) return ["the last build was interrupted (the editor was closed or restarted); build again", "err"];
   if (b && (b.crashed || failedBuilds.has(S.name))) return ["the last build did not finish; build again", "err"];
   if (!b || !b.exists) return ["no build yet", "warn"];
+  if (b.other_game_version) return [`built ${when(b.built_at)} for another version of the game; build it again`, "err"];
   const checks = b.built === true ? "checks passed" : b.built === false ? `${plural(b.fails.length, "problem")} to fix` : "checks unknown";
-  return [`built ${when(b.built_at)}, ${b.up_to_date && !S.dirty ? "up to date" : "older than the level"}, ${checks}`, b.up_to_date && !S.dirty && b.built !== false ? "ok" : "warn"];
+  const text = `built ${when(b.built_at)}${b.older_rule ? " by an older version of the editor" : ""}, ${b.up_to_date && !S.dirty ? "up to date" : "older than the level"}, ${checks}`;
+  return [text, b.up_to_date && !S.dirty && b.built !== false ? "ok" : "warn"];
 }
 // A problem in a dialog: x is an issue (what, why, what to do) or a plain message from the installer.
 async function errorBox(title, x) {
@@ -459,7 +547,8 @@ async function installDialog() {
     [`Build of ${S.name}`, ...buildState(b)],
     ["Backup of originals", st.backup.exists ? `${st.backup.folder}${st.backup.build ? ` (${st.backup.build})` : ""}` : `not taken yet (made in ${st.backup.folder} on the first install)`]));
   if (S.dirty) body.append(el("p", { class: "hint warn" }, "The level has unsaved changes; Build and install saves and builds first."));
-  if (blocked) {
+  if (blocked && b.other_game_version) body.append(el("p", { class: "err" }, b.other_game_reason || "This build was made for another version of the game. Build the level again."));
+  else if (blocked) {
     const ex = explainBuild({ fails: b.fails, warnings: [], summary: b.summary || {} });
     body.append(el("p", { class: "err" }, `This build cannot be installed: it has ${plural(ex.fails.length, "problem")}. Fix ${ex.fails.length === 1 ? "it" : "them"} (click one to go to it), then build again.`),
       issueList(ex.fails, { before: () => document.getElementById("modal").done(null) }));
@@ -488,8 +577,12 @@ async function installFlow() {
   if (st.running) return errorBox("Install", "The game is running.");
   if (!b.exists) return errorBox("Install", issue("error", `${S.name} has not been built yet.`, "Only a built level can be installed.", "Click Build first, or use Build and install."));
   if (failedBuilds.has(S.name) || !b.up_to_date || S.dirty)
-    return errorBox("Install", issue("error", failedBuilds.has(S.name) ? "The last build of this level did not finish." : "The build is older than the level.",
+    return errorBox("Install", issue("error", failedBuilds.has(S.name) ? "The last build of this level did not finish."
+      : !b.up_to_date && b.older_rule && !S.dirty && b.older_note == null ? "The build was made by an older version of the editor, which built some things differently." : "The build is older than the level.",
       "Only a build that finished for the level as it is saved now can be installed.", "Use Build and install."));
+  if (b.other_game_version)
+    return errorBox("Install", issue("error", "This build was made for another version of the game.", b.other_game_reason || "Installing it would break the game as it is now.",
+      "Open the level again and choose Continue (or Make a copy) when it asks about the game version, then build it again."));
   if (b.installable !== true) {
     const ex = explainBuild({ fails: b.fails, warnings: [], summary: b.summary || {} });
     return modal("Install", el("div", { class: "install-box" },
@@ -499,8 +592,10 @@ async function installFlow() {
   const body = el("div", { class: "install-box" },
     el("p", {}, `This overwrites two files in the game folder ${st.game_dir}:`), FILES(),
     el("p", {}, `with the build of level ${S.name} made ${when(b.built_at)} (${b.folder}). The game has now: ${st.installed.label}.`));
-  if (b.built === true) body.append(el("p", { class: "ok" }, `All build checks passed${b.warnings.length ? ` (${plural(b.warnings.length, "warning")})` : ""}.`));
+  const nw = b.built === true ? explainBuild({ fails: [], warnings: b.warnings || [], summary: b.summary || {} }).warnings.length : 0;   // notes are not warnings
+  if (b.built === true) body.append(el("p", { class: "ok" }, `All build checks passed${nw ? ` (${plural(nw, "warning")})` : ""}.`));
   else body.append(el("p", { class: "warn" }, "The results of this build's checks are not known (it was made before the editor recorded them)."));
+  if (b.older_note) body.append(el("p", { class: "info" }, `Note: ${b.older_note}`));
   body.append(el("p", {}, st.backup.exists
     ? `The original files stay in ${st.backup.folder}; Restore original puts them back.`
     : `First the original files are copied to ${st.backup.folder} and checked, so Restore original can put them back.`));
@@ -510,11 +605,19 @@ async function installFlow() {
 }
 
 // The game folder is missing: ask for it here (stored by the server), never send the user to a config file.
+// The editor runs on this computer, so the browser's system is the game's system (as on the first start page).
+const SYS = (() => { const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
+  return /mac/.test(p) ? "mac" : /win/.test(p) ? "win" : "linux"; })();
+const GAME_FOLDER = {
+  win: { inside: "the scrapscrap_Data folder inside it", example: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\SCRAPSCRAP" },
+  linux: { inside: "the scrapscrap_Data folder inside it", example: "~/.local/share/Steam/steamapps/common/SCRAPSCRAP" },
+  mac: { inside: "scrapscrap.app inside it", example: "~/Library/Application Support/Steam/steamapps/common/SCRAPSCRAP" },
+}[SYS];
 async function askGameFolder(title, was, why) {
-  const inp = el("input", { type: "text", value: "", placeholder: "for example /home/me/.steam/steam/steamapps/common/SCRAPSCRAP/scrapscrap_Data" });
+  const inp = el("input", { type: "text", value: "", placeholder: `for example ${GAME_FOLDER.example}` });
   const err = el("p", { class: "err" });
   const body = el("div", { class: "install-box" }, issueList([issue("error", `The game folder was not found (${was}).`, why,
-    "Enter the game's folder (SCRAPSCRAP, or the scrapscrap_Data folder inside it) and click Use this folder. In Steam: right-click the game, Manage, Browse local files shows it.")]), inp, err);
+    `Enter the game's folder (SCRAPSCRAP, or ${GAME_FOLDER.inside}) and click Use this folder. In Steam: right-click the game, Manage, Browse local files shows it.`)]), inp, err);
   inp.addEventListener("keydown", (e) => e.stopPropagation());
   for (;;) {
     if ((await modal(title, body, [["Cancel", null], ["Use this folder", "ok", true]])) !== "ok") return;
@@ -670,29 +773,58 @@ function pickWorld() {
 }
 
 // All text from the file goes into text nodes (el() children), never into HTML.
-async function importWorld(file) {
-  if (file.size > WORLD_MAX) { toast("That file is too large to be a world file", true, 6000); return; }
+async function importWorld(file, open = true) {
+  if (file.size > WORLD_MAX) { toast("That file is too large to be a world file", true, 6000); return null; }
   const buf = await file.arrayBuffer();
   let info;
-  try { info = await api.inspectWorld(buf); } catch (e) { await errorBox("Import world", explainImport(e.message)); return; }
+  try { info = await api.inspectWorld(buf); } catch (e) { await errorBox("Import world", explainImport(e.message)); return null; }
   const w = info.world, c = info.counts;
   const nameIn = el("input", { type: "text", maxlength: 64, value: info.name });
   const body = el("div", { class: "install-box" },
     el("img", { src: info.preview, alt: "Preview of the world", style: "width:100%;max-width:420px;display:block;margin:0 auto 8px;border-radius:4px" }),
     kv(["Name", w.name], ["Author", w.author || "(not given)"], ["Exported", (w.exported || "").replace("T", " ")],
-      ["Scrap pieces", c.pieces.toLocaleString()], ["Added cranes", String(c.added_cranes)], ["Moved objects", String(c.moved_objects)], ["Roads", String(c.roads)]),
+      ["Scrap pieces", c.pieces.toLocaleString()], ["Added cranes", String(c.added_cranes)], ["Moved objects", String(c.moved_objects)], ...(c.unplaced_objects ? [["Unplaced objects", String(c.unplaced_objects)]] : []), ["Roads", String(c.roads)]),
     w.notes ? el("p", { style: "white-space:pre-wrap;max-height:120px;overflow:auto" }, w.notes) : null,
     ...info.warnings.map((m) => el("p", { class: "warn" }, m)),
     el("div", { class: "hint" }, "Import as level (an existing level is never replaced; a free name is used)"), nameIn);
-  if ((await modal("Import world", body, [["Cancel", null], ["Import", "ok", true]])) !== "ok") return;
+  if ((await modal("Import world", body, [["Cancel", null], ["Import", "ok", true]])) !== "ok") return null;
   const want = nameIn.value.trim();
-  if (want && !NAME_RE.test(want)) { toast("Level names use letters, digits, - and _", true); return; }
+  if (want && !NAME_RE.test(want)) { toast("Level names use letters, digits, - and _", true); return null; }
   try {
     const r = await api.importWorld(buf, want || info.name);
+    if (!open) return r.name;
     if (S.dirty) await save();
     await loadLevel(r.name); app.view.fit();
     toast(`Imported as ${r.name}`, false, 4000);
-  } catch (e) { await errorBox("Import world", explainImport(e.message)); }
+    return r.name;
+  } catch (e) { await errorBox("Import world", explainImport(e.message)); return null; }
+}
+
+// No level yet (a fresh install, or every level folder removed): ask whether to make one or import a world file,
+// until there is one. Returns its name.
+function chooseFile() {
+  return new Promise((resolve) => {
+    const inp = el("input", { type: "file", accept: ".scrapworld", style: "display:none" });
+    inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; inp.remove(); resolve(f || null); });
+    inp.addEventListener("cancel", () => { inp.remove(); resolve(null); });
+    document.body.append(inp); inp.click();
+  });
+}
+async function firstLevel() {
+  emit("busy", null);
+  for (;;) {
+    const intro = [el("p", {}, "There are no levels yet. Make one, or import a world file (.scrapworld), for example the example level ",
+      el("code", {}, "levels/examples/demo.scrapworld"), " in the editor's folder.")];
+    const r = await newLevelDialog("Welcome", "level-1", intro, [["Import world file", "import"]]);
+    if (r === "import") {
+      const f = await chooseFile();
+      if (f) { const name = await importWorld(f, false); if (name) return name; }
+      continue;
+    }
+    if (!r || typeof r !== "object") continue;
+    try { await api.newLevel(r.name, r.blank); if (r.blank) setTimeout(() => toast(createdText(r.name, true), false, 7000), 500); return r.name; }
+    catch (e) { toast(`Could not create the level: ${e.message}`, true, 6000); }
+  }
 }
 
 // drop a .scrapworld file anywhere on the window
@@ -701,6 +833,7 @@ window.addEventListener("drop", (e) => {
   const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
   if (!f) return;
   e.preventDefault();
+  if (!S.level) return;                                 // no level yet: the welcome window has its own import button
   if (!/\.scrapworld$/i.test(f.name)) { toast("Drop a .scrapworld file to import it", true); return; }
   importWorld(f);
 });
@@ -713,8 +846,9 @@ function craneTable(rows, summary) {
   const tr = (cells) => el("tr", {}, ...cells.map((c) => (c && c.nodeType ? c : el("td", {}, c))));
   const t = el("table", { class: "crane-table" }, el("tr", {}, ...["Crane", "Drop-off pad", "Distance", "Load drops"].map((h) => el("th", {}, h))));
   for (const c of rows) {
-    const dy = c.pad_rel_height, bad = dy > PAD_HI, far = c.pad_distance > PAD_FAR || c.pad_distance < REACH_MIN;
     const o = names.get(c.name), name = o ? o.name : c.name.replace("Machine_", "");
+    if (c.unplaced) { t.append(tr([name, el("td", { colspan: 3, class: "hint" }, "unplaced, left out of the level")])); continue; }
+    const dy = c.pad_rel_height, bad = dy > PAD_HI, far = c.pad_distance > padFarLimit(o) || c.pad_distance < REACH_MIN;
     t.append(tr([name, el("td", { class: bad ? "err" : "" }, Math.abs(dy) < 0.05 ? "level with the crane" : `${metres(dy)} ${dy > 0 ? "higher" : "lower"}`),
       el("td", { class: far ? "warn" : "" }, `${c.pad_distance.toFixed(0)} m`), c.release_fall != null ? metres(c.release_fall) : ""]));
   }
@@ -737,11 +871,28 @@ function buildReport(r) {
     const pa = s.parity;
     if (pa) row("Editor match", `the built ground is within ${pa.max_m.toFixed(2)} m of what the editor shows`, pa.max_m > pa.fail_m ? "err" : pa.max_m > pa.warn_m ? "warn" : "ok");
     row("Terrain", t.changed ? `changed over ${n(Math.round(t.changed_area_m2))} m2, up to ${t.max_change_m.toFixed(1)} m` : "unchanged");
-    row("Buildings", `${n(b.placed_with_foundation)} placed, ${n(b.followed_ground)} follow the ground, ${n(b.untouched)} untouched`);
+    const sh = b.shared_footings || [], shn = sh.reduce((a, g) => a + g.length, 0);
+    const leftOut = (o) => /^(left out|not added)/.test(o.placed || ""), objRows = (s.objects || {}).rows || [];
+    const bOut = objRows.filter((o) => leftOut(o) && /^building:/.test(o.id)).length;   // unplaced buildings count as untouched in the stats
+    row("Buildings", `${n(b.placed_with_foundation)} placed${sh.length ? ` (${n(shn)} share ${n(sh.length)} foundations)` : ""}, ${n(b.followed_ground)} follow the ground, ` +
+      `${n(Math.max(0, (b.untouched || 0) - bOut))} untouched${bOut ? `, ${n(bOut)} unplaced` : ""}`);
     row("Scrap", `${n(sc.kept_in_place)} kept, ${n(sc.poured)} poured, ${n(sc.riders_travelling)} ride on buildings`);
-    row("Grid match", `${pct(1 - gf.misplaced_share_5m)} of pieces in the painted 5 m blocks`);
-    row("Objects", `${n((s.objects || {}).changed)} placed`);
-    row("Cliffs", `${n(cl.kept)} kept, ${n(cl.moved_with_ground)} moved, ${n(cl.sunk)} sunk out of sight`);
+    if (sc.in_level != null && sc.difference_from_shipped) row("Loose scrap", `${n(sc.in_level)} pieces, ${n(Math.abs(sc.difference_from_shipped))} ${sc.difference_from_shipped > 0 ? "more" : "fewer"} than the game's ${n(sc.shipped_loose)}` +
+      (sc.added ? ` (${n(sc.added)} copies added)` : ""));
+    else if (sc.in_level == null && sc.left_out > 0) row("Loose scrap", `${n(sc.placed)} of the map's ${n(sc.available)} loose pieces placed, ${n(sc.left_out)} left out of the level`);
+    row("Grid match", gf.measured === 0 ? "no poured scrap" : `${pct(1 - gf.misplaced_share_5m)} of pieces in the painted 5 m blocks`);
+    const nOut = objRows.filter(leftOut).length;
+    row("Objects", `${n(Math.max(0, ((s.objects || {}).changed || 0) - nOut))} placed in new positions`);
+    const un = s.unplaced || {}, unParts = ["building", "crane", "puzzle", "relic", "safe"].filter((k) => un[k] > 0)
+      .map((k) => `${n(un[k])} ${{ building: "building", crane: "crane", puzzle: "puzzle terminal", relic: "relic", safe: "safe" }[k]}${un[k] === 1 ? "" : "s"}`);
+    if (unParts.length) row("Unplaced", `${unParts.join(", ")}, left out of the level`);
+    const lc = s.level_contents, rs = lc && lc.resources;
+    if (rs) {
+      row("This level has", `RAM ${n(rs.ram.present)}, floppies ${n(rs.floppies.present)}, power cells ${n(Math.round(rs.power_cells.present))}, ` +
+        `relics ${n(rs.relics.present)}, cranes ${n((lc.objects.crane.placed || 0) + (lc.objects.crane.added || 0))}, scrap pieces ${n(lc.scrap.pieces)}`);
+      row("Buying everything", `power cells ${n(rs.power_cells.buy_everything)}, RAM ${n(rs.ram.buy_everything)}, floppies ${n(rs.floppies.buy_everything)}`);
+    }
+    row("Cliffs", `${n(cl.kept)} kept, ${n(cl.moved_with_ground)} moved, ` + (cl.removed != null || cl.sunk == null ? `${n(cl.removed)} removed` : `${n(cl.sunk)} sunk out of sight`));
     if (s.added_cranes) row("Added cranes", s.added_cranes.cranes.map((nm) => (craneIndex(s).get(nm) || {}).name || nm).join(", "), (s.added_cranes.checks_failed || []).length ? "err" : "ok");
     row("Checks", `${n((s.under_terrain || {})["below_0.10"])} pieces under the ground, ${n(s.floating_replay)} floating, largest overlap ${(s.obstacle_overlap_max_m ?? 0).toFixed(2)} m`);
   }
@@ -752,6 +903,7 @@ function buildReport(r) {
     el("span", { class: "hint", style: "margin-left:8px" }, "fix these and build again; click one to go to it")), issueList(ex.fails, { before: close }));
   if (ex.warnings.length) body.append(el("p", {}, el("b", { class: "warn" }, "Worth a look"),
     el("span", { class: "hint", style: "margin-left:8px" }, "the build works, but check these")), issueList(ex.warnings, { before: close }));
+  if (ex.notes.length) body.append(el("p", {}, el("b", { class: "info" }, ex.notes.length === 1 ? "Note" : "Notes")), issueList(ex.notes, { before: close }));
   body.append(el("div", { class: "kv" }, ...kv));
   if ((s.cranes || []).length) body.append(craneTable(s.cranes, s));
   if (r.preview) body.append(el("img", { src: `/api/levels/${encodeURIComponent(S.name)}/build/preview.png?t=${Date.now()}`, style: "width:100%;margin-top:8px" }));
@@ -771,8 +923,8 @@ async function start() {
   const levels = await api.levels();
   const want = new URLSearchParams(location.search).get("level") || localStorage.getItem("scrapedit.level");
   let name = levels.find((l) => l.name === want)?.name || levels[0]?.name;
-  if (!name) { name = "level-1"; await api.newLevel(name); }
-  await loadLevel(name);
+  if (!name) name = await firstLevel();
+  if (name) await loadLevel(name);
   setTool("select");
   app.view.fit();
   updateUndoButtons();

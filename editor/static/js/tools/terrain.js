@@ -21,7 +21,7 @@ const PARAMS = [
 function commit(label, before) {
   const after = clone(S.level.terrain);
   if (JSON.stringify(before) === JSON.stringify(after)) return;
-  history.push(valueCmd(label, null, (v) => { S.level.terrain = v; updateTerrain(); }, before, after));
+  history.push(valueCmd(label, null, (v) => { S.level.terrain = v; updateTerrain(); document.dispatchEvent(new CustomEvent("panel-refresh")); }, before, after));
 }
 
 export default {
@@ -33,6 +33,7 @@ export default {
     body.append(el("div", { class: "hint" }, "Seeded random terrain from a few parameters, generated on the server with the same noise as the build tools. The base plateau is always kept and feathered into the new ground; the tile edge blends back to the original."));
     body.append(seg([["original", "Original"], ["generated", "Generated"]], t.mode, (v) => {
       const before = clone(t); t.mode = v; updateTerrain(); commit(v === "generated" ? "Use generated terrain" : "Use original terrain", before);
+      document.dispatchEvent(new CustomEvent("panel-refresh"));
     }));
     const seedIn = el("input", { type: "number", value: t.seed, step: 1, style: "flex:1" });
     const applySeed = (v) => { const before = clone(t); t.seed = v | 0; seedIn.value = t.seed; if (t.mode !== "generated") t.mode = "generated"; updateTerrain(); commit(`Terrain seed ${t.seed}`, before); };
@@ -51,6 +52,18 @@ export default {
       row.title = unit;
       body.append(row);
     }
+    // The game's ground is finer than the editor's 1 m map: under generated terrain its leftover ridges (along the
+    // old cliffs and roads) are smoothed away unless the level keeps them (terrain old_relief "keep"; absent: smooth).
+    body.append(sub("Old ground"));
+    const keep = el("input", { type: "checkbox", checked: t.old_relief === "keep", disabled: t.mode !== "generated" });
+    keep.addEventListener("change", () => {
+      const before = clone(t);
+      if (keep.checked) t.old_relief = "keep"; else delete t.old_relief;
+      commit(keep.checked ? "Keep the old ground's ridges" : "Smooth the old ground's ridges", before);
+    });
+    body.append(el("label", { class: "field" }, el("span", {}, "Keep the ridges of the game's old ground"), el("div", { class: "ctl" }, keep)));
+    body.append(el("div", { class: "hint" }, t.mode !== "generated" ? "Only for generated terrain."
+      : "Jagged lines remain where the game's cliffs and roads were. Untick for smooth ground. They are finer than the editor's map, so they show only in the game."));
     body.append(el("div", { class: "row" },
       el("button", { class: "btn primary", onclick: () => { const before = clone(t); t.mode = "generated"; updateTerrain(); commit("Regenerate terrain", before); } }, "Regenerate"),
       el("button", { class: "btn", title: "Back to the default terrain settings", onclick: () => {

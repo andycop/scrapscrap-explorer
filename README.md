@@ -4,8 +4,8 @@ An unofficial level editor for SCRAPSCRAP. It builds a new world from your own c
 ground, move buildings, puzzle terminals, relics, cranes and safes, add cranes and set their unlock price, pour the
 scrap where you want it, and install the result into the game to play it.
 
-The status bar keeps the level's economy in view: power cells, RAM and floppies available against what buying
-everything costs (power cells 6,289 for every player upgrade, RAM 23 for every PC level, floppies 99 for every robot
+The status bar keeps the level's economy in view, as plain numbers: the power cells, RAM, floppies, relics, cranes
+and scrap pieces the level has, and what buying everything costs (power cells 6,289 for every player upgrade, RAM 23 for every PC level, floppies 99 for every robot
 and machine upgrade, plus each crane's price, 7 power cells and 1 RAM for a shipped crane). The map supplies about
 8,600 power cells from its scrap, 28 RAM and 108 floppies.
 
@@ -23,15 +23,20 @@ game files are included or shared.
 
 Early and experimental.
 
+The editor sets itself up for whatever version of the game Steam has installed: its first start checks the game
+files against Steam's own record of that version, backs them up and runs its own checks on them. A small game
+update needs no new version of the editor. These are the game versions it has been tested on:
+
 | Game version | Linux | Windows | macOS |
 |---|---|---|---|
-| Steam build 27212244 | supported | supported | not tested |
-| Steam build 27292262 (current) | supported | supported | supported, tested on Apple silicon; Intel Macs untested |
+| Steam build 27212244 | tested | tested | not tested |
+| Steam build 27292262 | tested | tested | tested on Apple silicon |
+| Steam build 27323992 | tested | tested | tested on Apple silicon |
 
-- Linux, Windows and macOS are supported on the current version, which most players have, since Steam updates the
-  game automatically. Tested from a clean install on Windows 11 and Linux, and on an Apple silicon Mac.
-- On a game version the editor has not seen before, its first start checks the game files against Steam's own record
-  of that version, backs them up and runs its own checks on them.
+- Tested from a clean install on Windows 11, on Linux and on an Apple silicon Mac. Intel Macs are untested.
+- After a game update, open each of your levels, let the editor carry it over to the new version, and build it
+  again. If an update changes how the game stores its levels, the editor's checks fail and it stops without
+  touching the game.
 - There is no installer or single program file yet. You run it from source with Python (see below).
 - Tested in Chromium-based browsers.
 
@@ -39,6 +44,8 @@ Early and experimental.
 
 - Your own copy of SCRAPSCRAP, installed through Steam. The editor works on your copy; it ships nothing from the game.
 - Python 3.12 or later (developed with Python 3.13). On a Mac the Python that comes with macOS is too old.
+  Check with `python3 --version` first: on an older Python the install step fails with
+  "No matching distribution found for numpy".
 - About 2 GB of free disk space: about 0.9 GB for a backup of the original game files, and about 0.9 GB for each
   level you build. After a game update the editor keeps a second backup for the new version.
 
@@ -46,22 +53,28 @@ Early and experimental.
 
 ### Windows
 
-1. Install Python 3 from python.org. In the installer, tick **Add python.exe to PATH**.
-2. Download this project: on its GitHub page click **Code**, then **Download ZIP**, and unzip it, for example to
-   `Documents\scrapscrap-explorer`. (There is no release yet; once there is, download the latest release instead.)
-3. Open a Command Prompt in that folder (in Explorer, type `cmd` in the address bar and press Enter) and run:
+1. Install Python 3.13 from python.org. In the installer, tick **Add python.exe to PATH**.
+2. Download the latest release from this project's **Releases** page on GitHub and unzip it, for example to
+   `Documents\scrapscrap-explorer`.
+3. In that folder, double-click `start.bat`. The editor opens in your browser.
 
-   ```bat
-   py -m venv .venv
-   .venv\Scripts\pip install -r requirements.txt
-   .venv\Scripts\python editor\server.py
-   ```
+The first run sets itself up (a minute or two); later runs start at once. To stop the editor, close its
+Command Prompt window or press Ctrl+C in it.
+
+By hand instead: open a Command Prompt in that folder (in Explorer, type `cmd` in the address bar and press Enter)
+and run:
+
+```bat
+py -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python editor\server.py
+```
 
 ### Linux
 
 1. Install Python 3 and its venv module from your distribution (on Debian and Ubuntu: `python3-venv`).
 2. Clone the repository with git, or download it as a zip (on its GitHub page: **Code**, **Download ZIP**) and unpack
-   it. (There is no release yet; once there is, you can download the latest release instead.)
+   it. Or download the latest release from this project's **Releases** page and unpack it.
 3. In a terminal, in that folder:
 
    ```sh
@@ -75,7 +88,7 @@ Early and experimental.
 1. Install Python 3.13 (or 3.12) with the macOS installer from python.org. This is the documented way; the Python
    that comes with macOS is too old.
 2. Clone the repository with git, or download it as a zip (on its GitHub page: **Code**, **Download ZIP**) and unpack
-   it. (There is no release yet; once there is, you can download the latest release instead.)
+   it. Or download the latest release from this project's **Releases** page and unpack it.
 3. In Terminal, in that folder:
 
    ```sh
@@ -90,34 +103,41 @@ When the terminal shows `level editor on http://127.0.0.1:8765/`, open that addr
 editor with Ctrl+C in its terminal.
 
 **First start.** The editor looks for the game in the usual Steam folders, including extra Steam libraries. If it
-does not find it, the editor page asks for the game's folder: the `SCRAPSCRAP` folder Steam installed it in, or the
-`scrapscrap_Data` folder inside it (in Steam: right-click the game, Manage, Browse local files; on a Mac the game is
-`scrapscrap.app` in that folder). On the first start the editor checks that the game files are the original,
+does not find it, the editor page asks for the game's folder: the `SCRAPSCRAP` folder Steam installed it in (in
+Steam: right-click the game, Manage, Browse local files), or the folder inside it, `scrapscrap_Data` on Windows and
+Linux, `scrapscrap.app` on a Mac. On the first start the editor checks that the game files are the original,
 unmodified ones, keeps a verified backup of them, and prepares itself. Open the address at once: the page shows the
 progress and continues into the editor when it is done. This takes from half a minute to two minutes, depending on
 the computer. For a game version the editor has not seen before, it also checks the files against Steam's own
-record of the installed version and runs its own checks on them, which takes about two minutes. If the game folder
+record of the installed version and runs its own checks on them, which takes up to two minutes. If the game folder
 is wrong, the files are modified, or the checks fail, the page says what is wrong and what to do. Modified files
 usually mean a custom level is still installed: let Steam verify the game files (right-click the game, Properties,
 Installed Files, Verify integrity) and press Retry.
 
 ## Making a level in five steps
 
-1. **New.** Click New and give the level a name. A new level is an exact copy of the shipped map.
+1. **New.** Click New and give the level a name. Start from the game's map (an exact copy of the shipped map) or
+   from a blank map (plain ground, nothing placed).
 2. **Edit.** Use the tools on the left: landscape generator, sculpt brush, roads, the object palettes and the scrap
-   pourer. The Validation panel and the status bar tell you what still needs attention. Every loose scrap piece has
-   to be placed somewhere before the level can be built.
+   pourer. The Validation panel and the status bar tell you what still needs attention. Objects you put away and
+   scrap you do not pour are left out of the built level.
 3. **Build.** Click Build. The editor saves the level, builds it (from under half a minute on a fast computer to about
    two minutes on a slow one) and shows a report with its checks.
 4. **Install.** Close the game, then click Install to game.
-5. **Start a NEW game.** Saves made on another map do not match the new one. Back up your saves first if you want
-   to keep them.
+5. **Start a NEW game** (a level that only adds scrap can carry on from an old save; see the manual).
+   Saves made on another map do not match the new one. Back up your saves first if you want to keep them.
 
-## Example level
+## Example levels
 
 [`levels/examples/demo.scrapworld`](levels/examples/demo.scrapworld) is a finished level to try: six cranes pass the
 scrap from crane to crane all the way to the base, and three roads lead around the yard. Click Import world, choose
 the file, then Build and Install.
+
+[`levels/examples/blank-map.scrapworld`](levels/examples/blank-map.scrapworld) is a blank map: flat ground with no
+buildings, safes, puzzles, relics, cranes, cliffs or scrap. Start your own level from it.
+
+[`levels/examples/four-piles.scrapworld`](levels/examples/four-piles.scrapworld) is the blank map with four piles of
+50 scrap pieces round the base, 200 in all: a quick level to clear by hand.
 
 ## Restoring the original game
 
@@ -186,8 +206,8 @@ adjusting before it builds cleanly.
 
 - **Hanging scrap.** Some stacks of scrap hang in the air until you get close, then come down. Consider it one of
   the yard's atmospheric phenomena.
-- **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved and turned, but not added
-  or removed. The amount of scrap is fixed, and everything the original map has must be placed somewhere.
+- **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away (left
+  out of the level), but never added. A level can hold any amount of loose scrap, less or more than the original map.
 - **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all
   the way to the base when one crane's drop-off pad lies within the next one's reach. A crane price other than the
   default (7 power cells, 1 RAM) has not been tried in game yet.

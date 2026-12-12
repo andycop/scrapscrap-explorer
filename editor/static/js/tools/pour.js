@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Scrap pourer: paint an amount of loose pieces onto the map. The budget is every loose piece the game ships;
+// Scrap pourer: paint an amount of loose pieces onto the map. The budget is every loose piece the game ships (pouring
+// more is allowed: the build adds copies of the map's own pieces);
 // the exact placement of pieces happens at build time, the editor shows an estimated pile.
 import { N } from "../compose.js";
 import { S, economy, fmt, recountPour } from "../state.js";
@@ -17,7 +18,7 @@ function vol() { return +S.level.settings.pile_volume_per_piece || 0.85; }
 function capPieces() { return (+S.level.pour.height_cap || 8) / vol(); }
 
 function dab(x, z, dt) {
-  const { x0, z0 } = S.base, R = pb.radius, P = S.pour, b = S.base.meta.base;
+  const { x0, z0 } = S.base, R = pb.radius, P = S.pour;
   const i0 = Math.max(0, Math.floor(x - R - x0)), i1 = Math.min(N - 1, Math.ceil(x + R - x0));
   const j0 = Math.max(0, Math.floor(z - R - z0)), j1 = Math.min(N - 1, Math.ceil(z + R - z0));
   if (i0 > i1 || j0 > j1) return;
@@ -28,7 +29,6 @@ function dab(x, z, dt) {
       const cx = x0 + i + 0.5, cz = z0 + j + 0.5;
       const w = brushWeight(Math.hypot(cx - x, cz - z), R, pb.falloff);
       if (w <= 0) continue;
-      if (pb.mode === "pour" && Math.hypot(cx - b.x, cz - b.z) < b.radius) continue;
       cells.push(j * N + i); ws.push(w); sw += w;
     }
   if (!sw) return;
@@ -36,13 +36,8 @@ function dab(x, z, dt) {
   let delta = 0;
   if (pb.mode === "pour") {
     const cap = capPieces();
-    const room = Math.max(0, economy().remaining);
-    if (room <= 0.5) {
-      if (!stroke.warned) { stroke.warned = true; toast("No scrap left to pour: every piece is already placed. Erase some first (X), or use Move to carry scrap from elsewhere.", true, 6000); }
-      return;
-    }
-    const add = cells.map((k, n) => Math.max(0, Math.min(amount * ws[n] / sw, cap - P[k])));
-    const tot = add.reduce((a, v) => a + v, 0), f = tot > room ? room / tot : 1;
+    const add = cells.map((k, n) => Math.max(0, Math.min(amount * ws[n] / sw, cap - P[k])));     // no ceiling on the total
+    const tot = add.reduce((a, v) => a + v, 0), f = 1;
     cells.forEach((k, n) => { P[k] += add[n] * f; }); delta = tot * f;
   } else {
     cells.forEach((k, n) => { const v = Math.min(amount * ws[n] / sw, P[k]); P[k] -= v; delta -= v; });
@@ -60,8 +55,8 @@ function dab(x, z, dt) {
 // and as a last resort goes back where it came from).
 let carry = 0, taken = null;        // pieces in hand; cell -> pieces taken this stroke (float64)
 
-function brushCells(x, z, R, skipBase) {
-  const { x0, z0 } = S.base, b = S.base.meta.base, out = [];
+function brushCells(x, z, R) {
+  const { x0, z0 } = S.base, out = [];
   const i0 = Math.max(0, Math.floor(x - R - x0)), i1 = Math.min(N - 1, Math.ceil(x + R - x0));
   const j0 = Math.max(0, Math.floor(z - R - z0)), j1 = Math.min(N - 1, Math.ceil(z + R - z0));
   for (let j = j0; j <= j1; j++)
@@ -69,7 +64,6 @@ function brushCells(x, z, R, skipBase) {
       const cx = x0 + i + 0.5, cz = z0 + j + 0.5;
       const w = brushWeight(Math.hypot(cx - x, cz - z), R, pb.falloff);
       if (w <= 0) continue;
-      if (skipBase && Math.hypot(cx - b.x, cz - b.z) < b.radius) continue;
       out.push([j * N + i, w]);
     }
   return { cells: out, rect: [i0, i1, j0, j1] };
@@ -86,7 +80,7 @@ function touchRect(r) {
 
 // take up to `amount` pieces (Infinity: everything, weighted by the brush falloff) from under the brush
 function pickUp(x, z, amount) {
-  const P = S.pour, { cells, rect } = brushCells(x, z, pb.radius, false);
+  const P = S.pour, { cells, rect } = brushCells(x, z, pb.radius);
   let avail = 0;
   for (const [k, w] of cells) avail += P[k] * w;
   if (avail <= 0) return;
@@ -108,7 +102,7 @@ function layDown(x, z, amount) {
   const P = S.pour, cap = capPieces();
   let rem = amount, R = pb.radius;
   for (let grow = 0; grow < 6 && rem > 1e-9; grow++, R = R * 1.5 + 2) {
-    const { cells, rect } = brushCells(x, z, R, true);
+    const { cells, rect } = brushCells(x, z, R);
     for (let it = 0; it < 30 && rem > 1e-9; it++) {
       let sw = 0;
       for (const [k, w] of cells) if (P[k] < cap) sw += w;
@@ -183,17 +177,20 @@ export function trimExcess() {
 }
 
 // Spread the unplaced remainder: proportionally over the existing piles (respecting the height cap), or, with no
-// piles, evenly over walkable ground outside the base.
+// piles, evenly over walkable ground. It leaves the player's start clear (SPAWN_CLEAR m around the spawn point), so an
+// automatic spread never buries it; the brushes pour anywhere.
+export const SPAWN_CLEAR = 3;
+export const spawnPoint = () => S.base.meta.spawn || S.base.meta.base;
 export function distributeRemainder() {
   runAnalysis();
-  const P = S.pour, cap = capPieces(), b = S.base.meta.base, { x0, z0 } = S.base, D = S.derived;
+  const P = S.pour, cap = capPieces(), b = spawnPoint(), { x0, z0 } = S.base, D = S.derived;
   const maxSlope = +S.level.settings.max_walk_slope || 45;
   let rem = economy().remaining;
   if (rem <= 0.5) { toast("Nothing left to distribute"); return; }
   const allowed = new Uint8Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const k = j * N + i;
-    if (Math.hypot(x0 + i + 0.5 - b.x, z0 + j + 0.5 - b.z) < b.radius) continue;
+    if (Math.hypot(x0 + i + 0.5 - b.x, z0 + j + 0.5 - b.z) < SPAWN_CLEAR) continue;
     allowed[k] = 1;
   }
   wholeGridCmd("Distribute remainder", () => {
@@ -276,14 +273,14 @@ export default {
   panel(body) {
     const e = economy();
     const pct = 100 * (e.budget - e.remaining) / e.budget;
-    body.append(sub("Budget", "all loose pieces"));
+    body.append(sub("Loose scrap poured", `the map has ${fmt.int(e.budget)}`));
     body.append(el("div", { class: "big" }, `${fmt.int(e.budget - e.remaining)}`, el("span", { class: "hint" }, ` / ${fmt.int(e.budget)}`)));
-    body.append(el("div", { class: "meter" }, el("div", { style: `width:${Math.min(100, pct)}%;${e.remaining < -0.5 ? "background:var(--err)" : ""}` })));
+    body.append(el("div", { class: "meter" }, el("div", { style: `width:${Math.min(100, pct)}%` })));
     body.append(el("div", { class: "kv" },
-      el("span", {}, "Remaining"), el("span", { class: Math.abs(e.remaining) > 0.5 ? "warn" : "ok" }, fmt.int(e.remaining)),
-      el("span", {}, "Not pourable"), el("span", {}, `${fmt.int(S.base.meta.economy.building_pieces + S.base.meta.economy.safe_pieces)} (buildings, safes)`)));
+      ...(e.remaining < -0.5 ? [el("span", {}, "Above the map's"), el("span", {}, fmt.int(-e.remaining))] : [el("span", {}, "Remaining"), el("span", {}, fmt.int(e.remaining))]),
+      el("span", {}, "Not pourable"), el("span", {}, `${fmt.int(e.buildingPieces + e.safePieces)} (placed buildings and safes)`)));
     body.append(sub("Brush"));
-    if (e.remaining <= 0.5 && pb.mode === "pour") body.append(el("div", { class: "hint warn" }, "No scrap left to pour: a level starts with every loose piece placed. Erase some first (X), or use Move to carry scrap elsewhere."));
+    if (e.remaining <= 0.5 && pb.mode === "pour") body.append(el("div", { class: "hint" }, `Every one of the map's ${fmt.int(e.budget)} loose pieces is poured. Pouring more adds copies of the map's own pieces when the level is built.`));
     body.append(seg([["pour", "Pour", "Add pieces from the budget"], ["erase", "Erase", "Take pieces away (back into the budget)"], ["move", "Move", "Pick up the scrap under the brush and lay it down where you release"]], pb.mode, (v) => { pb.mode = v; refresh(); }));
     if (pb.mode === "move") body.append(el("div", { class: "hint" }, "Press to pick up the scrap under the brush, drag, and release to lay it down there. Hold Shift while dragging to keep picking up along the way. The total does not change.", carry > 0 ? el("b", {}, ` Carrying ${fmt.int(carry)} pieces.`) : null));
     body.append(slider("Radius m", { min: 1, max: 80, step: 0.5, value: pb.radius, onInput: (v) => { pb.radius = v; } }));
@@ -295,10 +292,10 @@ export default {
       onCommit: (v, before) => history.push(valueCmd("Pour height cap", null, (x) => { S.level.pour.height_cap = x; refresh(); }, before, v)),
     });
     body.append(capRow);
-    body.append(el("div", { class: "hint" }, `Pile height is estimated from ${vol().toFixed(2)} m3 per piece (calibrated on the original piles, see settings), spread over ${S.level.settings.pile_blur} m. Nothing is poured inside the base radius. X cycles Pour, Erase and Move, Alt+click switches between Pour and Erase, [ and ] change the radius.`));
+    body.append(el("div", { class: "hint" }, `Pile height is estimated from ${vol().toFixed(2)} m3 per piece (calibrated on the original piles, see settings), spread over ${S.level.settings.pile_blur} m. Scrap can be poured anywhere, the base included; Validation notes scrap at the player's start. X cycles Pour, Erase and Move, Alt+click switches between Pour and Erase, [ and ] change the radius.`));
     body.append(sub("Actions"));
     body.append(el("div", { class: "row" },
-      el("button", { class: "btn primary", onclick: distributeRemainder, title: "Spread the unplaced pieces over the existing piles, or over walkable ground if there are none" }, "Distribute remainder"),
+      el("button", { class: "btn primary", onclick: distributeRemainder, title: "Spread the pieces not poured yet over the existing piles, or over walkable ground if there are none" }, "Distribute remainder"),
       el("button", { class: "btn", onclick: () => wholeGridCmd("Reset scrap to original", () => S.pour.set(S.base.scrap0)) }, "Original scrap"),
       el("button", { class: "btn danger", onclick: () => wholeGridCmd("Clear all scrap", () => S.pour.fill(0)) }, "Clear all")));
     let peak = 0, covered = 0;

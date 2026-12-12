@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Select / move / rotate. The same tool, filtered to one kind, serves as the palette entry for each object kind.
-import { S, place, isMoved, KIND_INFO, fmt } from "../state.js";
+import { S, place, isMoved, isUnplaced, KIND_INFO, OBJ_KINDS, fmt } from "../state.js";
 import { app, select, recompose } from "../app.js";
 import { history } from "../history.js";
-import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject } from "../objects.js";
+import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject, placeObject } from "../objects.js";
 import { padOf, planPad, yawFor, newSaveId, nextCraneName, DEFAULT_SOURCE, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "../cranes.js";
 import { el, sub, toast } from "../ui.js";
 
-// "Add crane" arms the next click on the map
-export const adding = { crane: false };
+// "Add crane" arms the next click on the map; so does picking an entry of the Unplaced list (adding.place: its id)
+export const adding = { crane: false, place: null };
+export function armPlace(id) {
+  adding.place = id; adding.crane = false;
+  app.setCursor(id ? "crosshair" : "");
+  if (id) toast(`Click the map to place ${S.base.objById.get(id).name} (Esc cancels)`, false, 4000);
+  document.dispatchEvent(new CustomEvent("panel-refresh"));
+}
 export function armAddCrane(on = true) {
   adding.crane = on;
   app.setCursor(on ? "crosshair" : "");
@@ -35,12 +41,18 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
   return {
     id, label, key, icon, kinds,
     color: kinds ? KIND_INFO[kinds[0]].color : null,
-    deactivate() { if (adding.crane) armAddCrane(false); },
+    deactivate() { if (adding.crane) armAddCrane(false); if (adding.place) armPlace(null); },
     activate() {
       if (kinds && S.selection && !kinds.includes(S.base.objById.get(S.selection).kind)) select(null);
     },
     down(e) {
       if (e.button !== 0) return false;
+      if (adding.place) {
+        const pid = adding.place;
+        armPlace(null);
+        placeObject(pid, e.x, e.z);
+        return true;
+      }
       if (adding.crane && (!kinds || kinds.includes("crane"))) {
         armAddCrane(false);
         addCraneAt(e.x, e.z);
@@ -70,7 +82,7 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
     },
     move(e) {
       if (!drag) {
-        if (adding.crane) { app.setCursor("crosshair"); return; }
+        if (adding.crane || adding.place) { app.setCursor("crosshair"); return; }
         if ((!kinds || kinds.includes("crane")) && app.view.hitPad(e.sx, e.sy)) { app.setCursor("move"); return; }
         const hit = app.view.hitObject(e.sx, e.sy, kinds);
         let onHandle = false;
@@ -111,6 +123,7 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
     },
     onKey(e) {
       if (e.key === "Escape" && adding.crane) { armAddCrane(false); return true; }
+      if (e.key === "Escape" && adding.place) { armPlace(null); return true; }
       if (!S.selection) return false;
       const k = e.key.toLowerCase();
       if ((e.key === "Delete" || e.key === "Backspace") && S.base.objById.get(S.selection).added) { deleteObject(S.selection); return true; }
@@ -141,12 +154,13 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
         body.append(sub("Objects"));
         const g = el("div", { class: "kv" });
         for (const kind of ["building", "puzzle", "relic", "crane", "safe"]) {
-          const all = S.base.meta.objects.filter((o) => o.kind === kind);
-          const moved = all.filter((o) => isMoved(o.id)).length;
-          g.append(el("span", {}, KIND_INFO[kind].label), el("span", {}, `${all.length} placed, ${moved} moved`));
+          const all = S.base.meta.objects.filter((o) => o.kind === kind), on = all.filter((o) => !isUnplaced(o.id));
+          const moved = on.filter((o) => isMoved(o.id)).length, away = all.length - on.length;
+          g.append(el("span", {}, KIND_INFO[kind].label), el("span", {}, `${on.length} placed${away ? `, ${away} unplaced` : ""}, ${moved} moved`));
         }
         body.append(g);
-        body.append(el("div", { class: "hint" }, "Objects can only be moved, never added or removed (the level reuses everything the game ships), except cranes: the Cranes palette can add more."));
+        body.append(el("div", { class: "hint" }, "The level uses the objects the game ships. Move them, or put them away with Put away (they wait in the Unplaced list below and are left out of the level). The Cranes palette can also add cranes."));
+        unplacedSection(body);
         return;
       }
       listPanel(body, kinds[0]);
@@ -155,12 +169,12 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
 }
 
 function listPanel(body, kind) {
-  const all = S.base.meta.objects.filter((o) => o.kind === kind);
+  const every = S.base.meta.objects.filter((o) => o.kind === kind), all = every.filter((o) => !isUnplaced(o.id));
   const moved = all.filter((o) => isMoved(o.id)).length;
   const issues = new Map();
   for (const is of S.derived.issues) if (is.id && is.level !== "info") issues.set(is.id, issues.get(is.id) === "error" ? "error" : is.level);
   const added = all.filter((o) => o.added).length;
-  body.append(sub(`${KIND_INFO[kind].label}`, `${all.length} / ${all.length} placed, ${moved} moved` + (added ? `, ${added} added` : "")));
+  body.append(sub(`${KIND_INFO[kind].label}`, `${all.length} / ${every.length} placed, ${moved} moved` + (added ? `, ${added} added` : "")));
   if (kind === "crane") {
     body.append(el("div", { class: "row" },
       el("button", { class: "btn" + (adding.crane ? " on" : ""), title: "Then click the map: a new crane with its pad planned toward the base", onclick: () => armAddCrane(!adding.crane) }, adding.crane ? "Click the map..." : "Add crane")));
@@ -180,10 +194,11 @@ function listPanel(body, kind) {
     list.append(it);
   }
   body.append(list);
+  unplacedSection(body, kind);
   if (kind === "building") body.append(el("div", { class: "row" },
     el("button", { class: "btn", title: "Give every building a flattened pad (one undo step)", onclick: () => padAll(true) }, "Pad all"),
     el("button", { class: "btn", title: "Remove the pads of buildings that have not been moved", onclick: () => padAll(false) }, "Unpad unmoved")));
-  if (kind === "building") body.append(el("div", { class: "hint" }, `${fmt.int(all.reduce((a, o) => a + o.pieces, 0))} building pieces count toward the total but are not pourable. Moving a building gives it a pad that flattens the ground under it. L2 = from the baked Structures layer.`));
+  if (kind === "building") body.append(el("div", { class: "hint" }, `${fmt.int(all.reduce((a, o) => a + o.pieces, 0))} pieces of the placed buildings count toward the total but are not pourable. Moving a building gives it a pad that flattens the ground under it. L2 = from the baked Structures layer.`));
 }
 
 // Switch on the pad of one building (one undo step).
@@ -196,11 +211,53 @@ export function padOne(id) {
 }
 
 export function padAll(on) {
-  const ids = S.base.meta.objects.filter((o) => o.kind === "building" && (on || !isMoved(o.id))).map((o) => o.id);
+  const ids = S.base.meta.objects.filter((o) => o.kind === "building" && !isUnplaced(o.id) && (on || !isMoved(o.id))).map((o) => o.id);
   const before = Object.fromEntries(ids.map((id) => [id, JSON.parse(JSON.stringify(place(id)))]));
   for (const id of ids) { const p = place(id); p.pad = Object.assign({ margin: 2, feather: 6, height: null }, p.pad || {}, { enabled: on }); }
   const after = Object.fromEntries(ids.map((id) => [id, JSON.parse(JSON.stringify(place(id)))]));
   const apply = (snap) => { for (const id of ids) S.level.objects[id] = JSON.parse(JSON.stringify(snap[id])); recompose(); document.dispatchEvent(new CustomEvent("panel-refresh")); };
   history.push({ label: on ? "Pad all buildings" : "Unpad unmoved buildings", undo: () => apply(before), redo: () => apply(after) });
   apply(after);
+}
+
+// ---------------------------------------------------------------- unplaced objects
+// The objects put away (left out of the level), grouped by kind with counts. Click one, then click the map to place
+// it; or drag it onto the map. Which groups are open is kept while the panel redraws.
+const openKinds = new Set();
+export const DRAG_TYPE = "application/x-scrapedit-object";
+function unplacedSection(body, only = null) {
+  const kinds = only ? [only] : OBJ_KINDS;
+  const away = S.base.meta.objects.filter((o) => kinds.includes(o.kind) && isUnplaced(o.id));
+  body.append(sub("Unplaced", away.length ? `${away.length}` : "none"));
+  if (!away.length) {
+    body.append(el("div", { class: "hint" }, `Nothing is unplaced${only ? ` among the ${KIND_INFO[only].label.toLowerCase()}` : ""}. Select an object and click Put away to take it off the map; it then waits here.`));
+    return;
+  }
+  if (adding.place && kinds.includes(S.base.objById.get(adding.place).kind)) {
+    const id = adding.place;
+    body.append(el("div", { class: "placing" }, el("div", {}, `Click the map to place ${S.base.objById.get(id).name}.`),
+      el("div", { class: "row" },
+        el("button", { class: "btn", title: "Place it where it stood before it was put away", onclick: () => { armPlace(null); placeObject(id); } }, "Place where it was"),
+        el("button", { class: "btn", onclick: () => armPlace(null) }, "Cancel"))));
+  }
+  body.append(el("div", { class: "hint" }, "Unplaced objects are not on the map and are left out of the level. Click one, then click the map to place it, or drag it onto the map."));
+  for (const kind of kinds) {
+    const list = away.filter((o) => o.kind === kind);
+    if (!list.length) continue;
+    const det = el("details", { class: "unplaced", "data-kind": kind });
+    det.open = !!only || openKinds.has(kind) || (adding.place && S.base.objById.get(adding.place).kind === kind);
+    det.addEventListener("toggle", () => { if (det.open) openKinds.add(kind); else openKinds.delete(kind); });
+    det.append(el("summary", {}, el("span", { class: "sw", style: `background:${KIND_INFO[kind].color}` }), KIND_INFO[kind].label, el("span", { class: "meta" }, String(list.length))));
+    const box = el("div", { class: "list" });
+    for (const o of list) {
+      const it = el("div", { class: "it" + (o.id === adding.place ? " sel" : ""), draggable: "true", title: "Click, then click the map to place it; or drag it onto the map",
+        "data-id": o.id, onclick: () => armPlace(adding.place === o.id ? null : o.id) },
+        el("div", {}, o.name, o.layer === 2 ? el("span", { class: "meta" }, "  L2") : null),
+        el("span", { class: "meta" }, kind === "building" ? `${o.pieces} pcs` : ""));
+      it.addEventListener("dragstart", (ev) => { ev.dataTransfer.setData(DRAG_TYPE, o.id); ev.dataTransfer.effectAllowed = "move"; });
+      box.append(it);
+    }
+    det.append(box);
+    body.append(det);
+  }
 }

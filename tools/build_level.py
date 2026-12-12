@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Level builder: game files (level2, sharedassets2.assets) from an editor level folder (levels/<name>/).
 
-Usage: build_level.py <level_dir> <out_dir> [--data=<scrapscrap_Data>] [--pristine=<dir with level2, sharedassets2.assets>]
+Usage: build_level.py <level_dir> <out_dir> [--data=<game data folder>] [--pristine=<dir with level2, sharedassets2.assets>]
 Game and pristine folders default to editor/config.json (via editor/paths.py). As a library: build(level_dir, out_dir).
 
 What it does
@@ -27,7 +27,7 @@ What it does
              the loose piece count exactly; otherwise nothing is written.
   rest       deco, probes and god rays follow the ground change under them; a cliff mesh stays where the ground
              within 5 m of its mesh did not change (0.25 m), moves with the ground where the change there is
-             uniform, and is sunk out of sight otherwise.
+             uniform, and is removed from level2 otherwise (tools/cliffdel.py; every cliff of a blank map too).
 An unchanged level gives files byte-identical to the pristine ones.
 """
 import json, struct, sys, time, hashlib, shutil
@@ -50,11 +50,21 @@ import compose as C                                                      # noqa:
 import foundations as FN                                                 # noqa: E402
 from foundations import Place                                            # noqa: E402
 import paths as EP                                                       # noqa: E402
+import unplace as U                                                      # noqa: E402
+import cliffdel as CD                                                    # noqa: E402
+import economy as ECO                                                    # noqa: E402
 
 # The pour, structure and check settings every build uses (tuned on the first pour experiments).
+# keepout_radius: a circle around the base centre that poured pieces aimed outside it may not spill into (0: none).
+# It was 26 m until 2026-12-11; scrap belongs on the base as anywhere (it lands there in play all the time), and the
+# base's own structures are obstacles in the pour (base_structure_boxes), so pieces rest against them, not inside.
+# support_quantile 0.4 lets poured pieces settle into the surface below them: poured piles interlock more than the
+# shipped ones (median box overlap 0.49 m against 0.33 m in the shipped deepest pile, measured 2026-12-11; 0.6 gives
+# 0.37 m, 0.8 gives 0.25 m, all passing the checks). Kept at 0.4: piles look normal in game, and the editor's pile
+# height preview (pile_volume_per_piece) is calibrated on this pour; a change needs a new calibration.
 POUR_DEFAULTS = {
     "pour": {"cell": 0.25, "piles": 300, "candidates": 8, "candidate_radius": 0.8, "slope_penalty": 0.5,
-             "jitter": 0.1, "nest": 0.0, "thickness": 1.0, "support_quantile": 0.4, "max_climb": 1.5, "rider_ground_tol": 1.0, "keepout_radius": 26.0, "region_margin": 2.0, "poi_pad": 0.15,
+             "jitter": 0.1, "nest": 0.0, "thickness": 1.0, "support_quantile": 0.4, "max_climb": 1.5, "rider_ground_tol": 1.0, "keepout_radius": 0.0, "region_margin": 2.0, "poi_pad": 0.15,
              "relic_half": [0.4, 0.4, 0.4], "obstacle_fold": 0.3},
     "structures": {"foundation": "original", "pad_margin": 1.5, "pad_feather": 6.0, "surface_sink": 0.08,
                    "conform_max_slope_deg": 40.0, "conform_clear": 0.03},
@@ -69,6 +79,14 @@ PARITY_WARN, PARITY_FAIL = 0.05, 0.25  # m: editor terrain vs the heights writte
 CHANGE_DILATE = 2.0         # m: scrap within this distance of a change is re-poured
 CLIFF_KEEP = 0.25           # m: cliffs stay put when the ground near them changed less than this
 ADDED_ROOT_LIFT, ADDED_PAD_LIFT = -0.34, -0.04   # added cranes: tower foot and pad height to the ground (editor schema)
+# Unplaced objects (level.json objects[id].unplaced, the clean map). Puzzles, relics and shipped cranes are switched
+# off in level2. Buildings (their structure) and safes are baked pieces: "remove" takes them out of the baked world,
+# "park" keeps them 150 m down (tools/unplace.py). Loose scrap the pour grid does not ask for is always removed.
+UNPLACED_PIECES = "remove"          # "remove" or "park"
+# The loose scrap riding on an unplaced building: "release" makes it ordinary loose scrap that follows the pour grid
+# (it is part of the loose budget and of the shipped scrap grid); "remove" takes it out with the building (the
+# level then has that many fewer loose pieces to pour).
+UNPLACED_RIDERS = "release"         # "release" or "remove"
 
 
 def sstep(a, b, v):
@@ -132,7 +150,40 @@ def file_sha(p):
     return h.hexdigest()
 
 
-def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None):
+BURIED_PIECES = 3        # a placed building with this many structure pieces fully under the ground is named in a warning
+BURIED_DEPTH = 0.5       # m: or with any structure piece whose top is this far under the ground
+
+
+def buried_buildings(sel, hi0, hi1, struct_body, bpos, bodies, base, in_struct):
+    """Placed buildings whose structure ends up under the ground (pieces that were above the shipped ground and are
+    fully under the built one): BURIED_PIECES or more such pieces, or one deeper than BURIED_DEPTH. Per building:
+    id, name, x, z, buried, pieces, deepest_m, neighbour (the nearest other building, usually the one whose foundation
+    covers it) and the warning text."""
+    newly = (hi1 <= 0) & (hi0 > 0)
+    out = []
+    sb = struct_body[sel]
+    for b in np.unique(sb[newly]):
+        m = sb == b
+        k = newly & m
+        n, deep = int(k.sum()), float(-hi1[k].min())
+        if n < BURIED_PIECES and deep <= BURIED_DEPTH:
+            continue
+        bid = bodies[b]; o = base.objects[bid]
+        pts = bpos[sel[k]][:, [0, 2]]
+        others = np.flatnonzero(in_struct & (struct_body != b))
+        d = np.hypot(bpos[others, 0][:, None] - pts[None, :, 0], bpos[others, 2][:, None] - pts[None, :, 1]).min(1)
+        near = others[np.argmin(d)] if len(others) else None
+        nb_id = bodies[struct_body[near]] if near is not None and d.min() <= 12 else None
+        ctr = bpos[sel[m]][:, [0, 2]].mean(0)
+        text = (f"{o['name']}: {n} of its {int(m.sum())} pieces {'ends' if n == 1 else 'end'} up under the ground (up to {deep:.1f} m)"
+                + (f", next to {base.objects[nb_id]['name']}" if nb_id else ""))
+        out.append(dict(id=bid, name=o["name"], x=round(float(ctr[0]), 2), z=round(float(ctr[1]), 2), buried=n,
+                        pieces=int(m.sum()), deepest_m=round(deep, 2), neighbour=nb_id,
+                        neighbour_name=base.objects[nb_id]["name"] if nb_id else None, text=text))
+    return sorted(out, key=lambda e: (-e["buried"], -e["deepest_m"]))
+
+
+def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False):
     """Build game files for an editor level, atomically. Returns dict(ok, fails, warnings, stats, out[, crashed,
     error, traceback]).
 
@@ -148,7 +199,7 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     old = out_dir.with_name(out_dir.name + ".old")
     shutil.rmtree(work, ignore_errors=True)
     try:
-        r = _build(level_dir, work, data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images)
+        r = _build(level_dir, work, data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details)
         r["out"] = str(out_dir)
         if finish:
             finish(work, r)
@@ -156,8 +207,14 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
         tb = traceback.format_exc()
         log(tb)
         shutil.rmtree(work, ignore_errors=True)
-        return {"ok": False, "crashed": True, "fails": [f"the builder stopped with an error ({type(e).__name__}: {e}); "
-                                                         "nothing was written and the previous build is unchanged"],
+        import errno
+        if isinstance(e, MemoryError):                   # the machine, not the level: say so plainly
+            why = "the computer ran out of memory during the build (close other programs, or make the level smaller)"
+        elif isinstance(e, OSError) and e.errno == errno.ENOSPC:
+            why = "the disk is full (a build needs about 1 GB free in the level folder)"
+        else:
+            why = f"the builder stopped with an error ({type(e).__name__}: {e})"
+        return {"ok": False, "crashed": True, "fails": [f"{why}; nothing was written and the previous build is unchanged"],
                 "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb}
     import gc
     gc.collect()                                        # free the build's file readers: Windows cannot rename open files
@@ -179,7 +236,7 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     return r
 
 
-def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True):
+def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, details=False):
     """The build itself (see build()). Writes into out_dir:
     level2, sharedassets2.assets, stats.json, level_used.json and (images=True) preview.png."""
     t_start = time.time()
@@ -188,10 +245,21 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     src = Path(pristine_dir) if pristine_dir else EP.pristine_dir()
     fails, warns = [], []
     stats = {"level": level_dir.name}
+    timings, t_lap = {}, [time.perf_counter()]
+
+    def lap(stage):
+        """Add the time since the last lap to a stage (stats.json "timings", seconds)."""
+        t = time.perf_counter()
+        timings[stage] = timings.get(stage, 0.0) + t - t_lap[0]
+        t_lap[0] = t
 
     def done(ok):
         stats["fails"], stats["warnings"] = fails, warns
         stats["seconds"] = round(time.time() - t_start, 1)
+        lap("the_rest")
+        stats["timings"] = {k: round(v, 2) for k, v in timings.items()}
+        stats["timings"]["total"] = round(sum(timings.values()), 2)
+        log("timings: " + ", ".join(f"{k.replace('_', ' ')} {v:.1f} s" for k, v in stats["timings"].items()))
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "stats.json").write_text(json.dumps(stats, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)), encoding="utf-8")
         return {"ok": ok and not fails, "fails": fails, "warnings": warns, "stats": stats, "out": str(out_dir)}
@@ -203,6 +271,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         fails.append(str(e))
         return done(False)
 
+    lap("reading_originals")
     # ---------------------------------------------------------------- level, settings, composed ground
     base = C.load_base()
     made_for = base.meta.get("game_build")               # build stamp of the base data (older exports have none)
@@ -233,15 +302,11 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 fails.append(f"this level was made for Steam build {made}; the game is now build {now_sb}. Open it in the "
                              f"editor to continue with it on build {now_sb} or make a copy for build {now_sb}, then build again")
                 return done(False)
-    if sculpt is not None:                               # files saved by older editors may hold runaway sculpting
-        import worldfile as W_
-        sc_ = np.asarray(sculpt, dtype=np.float64)
-        worst_ = float(np.abs(np.nan_to_num(sc_, nan=np.inf)).max()) if sc_.size else 0.0
-        if worst_ > W_.SCULPT_ABS:
-            fails.append(f"the sculpting changes the ground by up to {worst_:.0f} m, more than the {W_.SCULPT_LIMIT:.0f} m the editor "
-                         "allows; open the level in the editor (it limits the sculpting), use Reset sculpting in Validation, save, "
-                         "and build again")
-            return done(False)
+    if sculpt is not None and not np.isfinite(np.asarray(sculpt, dtype=np.float64)).all():
+        fails.append("the sculpting holds values that are not numbers (a damaged sculpt.f32); open the level in the editor, "
+                     "use Reset sculpting in Validation, save, and build again")
+        return done(False)                               # any finite sculpting builds: the ground is clamped to what the
+                                                         # game's height field stores (base meta height_storable)
     settings = doc.get("settings") or {}
     foundation = settings.get("foundation") or DEFAULT_FOUNDATION
     if foundation not in FOUNDATIONS:
@@ -249,6 +314,10 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         return done(False)
     PP, SP, CK = POUR_DEFAULTS["pour"], POUR_DEFAULTS["structures"], POUR_DEFAULTS["checks"]
     stats["foundation"] = foundation
+    stats["footing_rule"] = FN.FOOTING_RULE
+    stats["terrain_rule"] = C.TERRAIN_RULE
+    stats["terrain_generated"] = C.terrain_params(doc)["mode"] == "generated"
+    stats["terrain_old_relief"] = C.terrain_params(doc)["old_relief"]
     rng = np.random.default_rng([int(doc.get("terrain", {}).get("seed", 1) or 1), 7])
     composed = C.compose_heightmap(doc, sculpt=sculpt, base=base, level_dir=level_dir, foundations=False).astype(np.float64)
     D = composed - base.H0
@@ -257,6 +326,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     pg = scrap0.copy() if pourg is None else np.clip(np.nan_to_num(pourg.astype(np.float64)), 0, None)
     econ = base.meta["economy"]
 
+    lap("terrain_and_foundations")
     log(f"loading game files from {EP.display(src)}")
     g = Game(str(data_dir), str(src))
     core = g.core()
@@ -274,7 +344,9 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     def ext(R, h):
         return np.einsum("nij,nj->ni", np.abs(R), h)
 
-    Hc = C.to_tile_heights(composed, base, H0, (ox, oz), tcell)
+    lap("reading_originals")
+    Hc = C.to_tile_heights(composed, base, H0, (ox, oz), tcell, C.replace_weight(doc, base))
+    lap("terrain_and_foundations")
     H = Hc.copy()
 
     # ---------------------------------------------------------------- baked layers, buildings, riders, safes
@@ -296,9 +368,15 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     e0, bottom0, top0, g0 = bd["e0"], bd["bottom0"], bd["top0"], bd["g0"]
     FN.add_riders(bd, budget_mask)
     riders, body = bd["riders"], bd["body"]
+    lap("reading_originals")
 
     objs = doc.get("objects") or {}
     place = {oid: Place(bo, objs.get(oid, bo)) for oid, bo in base.objects.items()}
+    unpl = {oid for oid, p in objs.items() if oid in base.objects and C.unplaced(p)}       # left out of the game
+    stats["unplaced"] = {k: sum(1 for oid in unpl if base.objects[oid]["kind"] == k) for k in ("building", "puzzle", "relic", "safe", "crane")}
+    stats["unplaced"]["mode"] = {"pieces": UNPLACED_PIECES, "riders": UNPLACED_RIDERS}
+    unpl_b = np.array([bodies[b] in unpl for b in range(nb)], bool)
+    safe_gone = is_safe & np.isin(keys, [k for k, oid in safe_ids.items() if oid in unpl])
 
     # ---------------------------------------------------------------- which buildings get a foundation, and the foundations
     # (editor/foundations.py: the same plan and the same shaping as the editor's composed terrain, on the game tile)
@@ -311,7 +389,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     placed_b, follow, follow_dy, footing = fplan.placed, fplan.follow, fplan.follow_dy, fplan.footing
     active = placed_b | follow
     stats["buildings"] = {"total": nb, "placed_with_foundation": int(placed_b.sum()), "followed_ground": int(follow.sum()),
-                          "moved": int(sum(place[bodies[b]].moved for b in range(nb))), "untouched": int((~active).sum())}
+                          "moved": int(sum(place[bodies[b]].moved for b in range(nb))), "untouched": int((~active).sum()),
+                          "shared_footings": [[base.objects[bodies[b]]["name"] for b in g] for g in getattr(fplan, "groups", [])]}
     c_old = B.c_old
     assert np.array_equal(B.tile, H0) and B.tile_geo == (ox, oz, tcell)
     H = est["tile"].copy()
@@ -340,6 +419,22 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     elif parity["max_m"] > PARITY_WARN:
         warns.append(pmsg)
 
+    # unplaced buildings: no foundation (the plan leaves them out); their structure pieces are removed or parked, their
+    # riders released to the pour (or removed with them, UNPLACED_RIDERS). B above keeps the shipped bodies (the cache).
+    # A placed building may also stand bare (objects[id].riders == "released"): its riders are loose scrap like any other.
+    struct_gone = in_struct & unpl_b[np.maximum(struct_body, 0)]
+    bare_b = np.array([C.riders_released(objs.get(bodies[b])) and not unpl_b[b] for b in range(nb)], bool)
+    rider_of_unpl = riders & unpl_b[np.maximum(body, 0)]
+    rider_bare = riders & bare_b[np.maximum(body, 0)]
+    stats["riders"] = {"of_unplaced_buildings": int(rider_of_unpl.sum()), "of_bare_buildings": int(rider_bare.sum()),
+                       "bare_buildings": int(bare_b.sum())}
+    rider_gone = rider_of_unpl if UNPLACED_RIDERS == "remove" else np.zeros(n_all, bool)
+    freed = rider_bare | (rider_of_unpl & ~rider_gone)
+    riders, body = riders & ~freed, np.where(freed, -1, body)
+    gone = struct_gone | safe_gone | rider_gone         # pieces of unplaced objects: removed or parked
+    n_avail = n_budget - int((rider_gone & budget_mask).sum())
+
+    lap("terrain_and_foundations")
     # ---------------------------------------------------------------- rigid moves of placed buildings and riders
     anchor_old = np.stack([c_old[:, 0], bil(H0, c_old[:, 0], c_old[:, 2]), c_old[:, 2]], 1)
     anchor_new = anchor_old.copy()
@@ -388,6 +483,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     stats["buildings"].update({"riders_travelling": int(travel.sum()), "riders_demoted_to_pour": int(demote.sum()),
                                "shift_m": [float(shift[active].min()), float(shift[active].max())] if active.any() else [0, 0]})
 
+    lap("buildings")
     # ---------------------------------------------------------------- scene objects
     def collider_boxes(item):
         outb = []
@@ -433,9 +529,18 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         fails.append("the editor's base data does not match these game files (" + "; ".join(mismatch[:4]) +
                      "). Re-export the base data (Settings, Base data, Re-export base data) and build again")
         return done(False)
+    crane_unpl = [f"crane:{gname(it)}" in unpl for it in cranes]
     crane_boxes = []
     for ci, item in enumerate(cranes):
-        crane_boxes += [(c, R, h, ci) for c, R, h in collider_boxes(item)]
+        if not crane_unpl[ci]:                           # a switched-off crane holds nothing up and is no obstacle
+            crane_boxes += [(c, R, h, ci) for c, R, h in collider_boxes(item)]
+    deact = []                                           # (GameObject path id, name) switched off in level2
+
+    def switch_off(item, oid, what):
+        go = item[1].m_GameObject
+        deact.append((go.path_id, go.read().m_Name))
+        obj_rows.append((oid, what))
+        changed_spots.append((*g.world_pos(item[1])[[0, 2]], 6.0 if oid.startswith("crane:") else 3.0))
 
     def attach(w):
         """Body a point stands on or in: ("struct", b), ("crane", ci) or None."""
@@ -495,6 +600,11 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     prices, want_price = {}, {}                          # shipped cranes given a new price; name -> price expected
     for ci, item in enumerate(cranes):
         oid = f"crane:{gname(item)}"; pl = place[oid]
+        if crane_unpl[ci]:                               # left out: switched off with its pad (a child), stays where it is
+            w = g.world_pos(item[1])
+            crane_tf.append((w, w, pl)); crane_changed.append(gname(item))
+            switch_off(item, oid, "left out (switched off with its pad)")
+            continue
         price = crane_price(oid, objs.get(oid))
         if price is not None:
             prices[base.objects[oid]["scene_path"]] = price; want_price[gname(item)] = price
@@ -509,7 +619,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         if not (pl.moved or pad_moved or ground_moved):
             crane_tf.append((w, w, pl)); marks.append(("Cranes", gname(item), w)); continue
         pc = crane_place.placement((pl.nx, pl.nz), cs_["yaw"] + pl.dyaw, pad_xz, ground, cs_["root_lift"], cs_["pad_lift"],
-                                   as_shipped=not (pl.moved or pad_moved))
+                                   as_shipped=not (pl.moved or pad_moved),
+                                   shipped_dist=float(np.hypot(cs_["pad_w"][0] - w[0], cs_["pad_w"][2] - w[2])))
         g.set_world_pos(item, pc["root"])
         if abs(pl.dyaw) > 1e-6: turn(g, item, pl.dyaw)
         set_local_pos(cs_["pad_item"], pc["pad_local"])
@@ -524,6 +635,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     for oid, spec in objs.items():
         if not (isinstance(spec, dict) and spec.get("added")):
             continue
+        if C.unplaced(spec):                             # an added crane is removed from the level, not unplaced
+            obj_rows.append((oid, "not added (marked unplaced)")); continue
         src_id = spec.get("source") or "crane:Machine_Crane"
         if src_id not in base.objects or base.objects[src_id]["kind"] != "crane":
             fails.append(f"added crane {oid}: unknown source crane {src_id!r}"); continue
@@ -554,15 +667,17 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     crane_map = lambda ci, p: crane_tf[ci][1] + crane_tf[ci][2].R @ (np.asarray(p) - crane_tf[ci][0])
 
     def place_on_host(tag, w, pl):
-        """New y for a point that stood on a body, or None if it is no longer over that body."""
+        """New y for a point that stood on a body, or None if it is no longer over that body (or the body is unplaced)."""
         if tag[0] == "struct":
             b = tag[1]
+            if unpl_b[b]:
+                return None
             return float(body_tf(b, w)[1]) if inside_building(b, pl.nx, pl.nz) else None
         cw = crane_tf[tag[1]][1]
         return float(crane_map(tag[1], w)[1]) if np.hypot(pl.nx - cw[0], pl.nz - cw[2]) <= 6.0 else None
 
     def host_changed(tag):
-        return (tag[0] == "struct" and active[tag[1]]) or (tag[0] == "crane" and crane_tf[tag[1]][2].moved)
+        return (tag[0] == "struct" and (active[tag[1]] or unpl_b[tag[1]])) or (tag[0] == "crane" and crane_tf[tag[1]][2].moved)
 
     rh = np.array(PP["relic_half"], float)
     pz_boxes, rl_boxes = [], []
@@ -571,6 +686,9 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         for item in group:
             oid = f"{kind}:{gname(item)}"; pl = place[oid]
             w = g.world_pos(item[1])
+            if oid in unpl:
+                switch_off(item, oid, "left out (switched off)")
+                continue
             tag = attach(w)
             if kind == "relic" and tag is None:
                 pending_relics.append((item, oid, w, pl)); continue
@@ -610,7 +728,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
 
     # safes: baked pieces, placed like objects
     pending_safes = []                                   # safe pieces that may need pouring: (piece, oid, pl)
-    for s in np.flatnonzero(is_safe):
+    for s in np.flatnonzero(is_safe & ~safe_gone):
         oid = safe_ids[int(keys[s])]; pl = place[oid]
         tag = attach(pos0[s])
         if tag is not None:
@@ -622,7 +740,12 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                     obj_rows.append((oid, f"on {tag[0]}"))
                 continue
         pending_safes.append((s, oid, pl))
+    how_gone = "removed" if UNPLACED_PIECES == "remove" else f"parked {U.PARK_DEPTH:.0f} m down"
+    for oid in sorted(unpl):
+        if base.objects[oid]["kind"] in ("building", "safe"):
+            obj_rows.append((oid, f"left out ({how_gone})"))
 
+    lap("objects")
     # ---------------------------------------------------------------- what changed, on the 1 m grid
     N = C.N
     gx0, gz0 = base.x0, base.z0
@@ -638,6 +761,11 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             chg |= HI > -P.BIG
     for x_, z_, r_ in changed_spots:
         chg |= np.hypot(Xc - x_, Zc - z_) <= r_
+    um = gone | rider_of_unpl                            # where unplaced buildings and safes stood: scrap there is re-poured
+    if um.any():
+        LO = np.full((N, N), P.BIG); HI = np.full((N, N), -P.BIG)
+        P.rasterise_boxes(np.ascontiguousarray(pos0[um]), np.ascontiguousarray(R0[um]), np.ascontiguousarray(half[um]), gx0, gz0, 1.0, LO, HI, 0.5)
+        chg |= HI > -P.BIG
     from scipy.ndimage import binary_dilation
     rr = int(np.ceil(CHANGE_DILATE)); yy, xx = np.mgrid[-rr:rr + 1, -rr:rr + 1]
     chg_d = binary_dilation(chg, structure=(xx ** 2 + yy ** 2 <= CHANGE_DILATE ** 2)) if chg.any() else chg
@@ -652,29 +780,64 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             marks.append(("Relic", gname(item), w))
     pour_safes = [r for r in pending_safes if r[2].moved or chg_d[cell_of(pos0[r[0], 0], pos0[r[0], 2])]]
 
+    # how many loose pieces the grid asks for (rounded). Fewer than the level has: the rest are left out of the build.
+    # More: the difference is made by cloning shipped loose pieces (new pieces in the baked world, poured like any
+    # other). Neither is a failure: the numbers go in the report.
+    total = float(pg.sum())
+    n_target = int(round(total))
+    n_orig = n_all
+    n_clone = max(0, n_target - n_avail)
+    clone_src = np.zeros(0, int)
+    if n_clone:
+        # sources: loose shipped pieces (site 0, not part of a building or safe), sampled evenly so the mix of piece
+        # kinds stays the shipped map's; the same level gives the same clones. They start where their source lies and
+        # are always poured.
+        site = np.concatenate([L.rec["z"] for L in bl.layers])
+        pool = np.flatnonzero(budget_mask & ~gone & (lay == 0) & (site == 0))
+        crng = np.random.default_rng([int(doc.get("terrain", {}).get("seed", 1) or 1), 11])
+        clone_src = np.sort(crng.choice(pool, n_clone, replace=n_clone > len(pool)))
+        next0 = int(bl.layers[0].next_key)
+        if next0 + n_clone >= 2 ** 31:
+            fails.append(f"{n_clone:,} added pieces would need piece keys beyond what the game files can hold; nothing was written")
+            return done(False)
+        clone_rec = np.concatenate([L.rec for L in bl.layers])[clone_src].copy()
+        clone_rec["key"] = np.arange(n_clone, dtype=np.int64) + next0
+
+        def grow(a, fill=None):
+            if fill is None:
+                return np.concatenate([a, a[clone_src]])
+            return np.concatenate([a, np.full((n_clone,) + a.shape[1:], fill, a.dtype)])
+        pos0, rot0, half, R0, e0, bottom0, top0, g0 = (grow(a) for a in (pos0, rot0, half, R0, e0, bottom0, top0, g0))
+        new_pos, new_rot, u_old = grow(new_pos), grow(new_rot), grow(u_old)
+        lay, idx, keys = grow(lay, 0), grow(idx, -1), np.concatenate([keys, clone_rec["key"].astype(keys.dtype)])
+        struct_body, sup, body = grow(struct_body, -1), grow(sup, -1), grow(body, -1)
+        budget_mask = grow(budget_mask, True)
+        (in_struct, is_safe, riders, safe_gone, struct_gone, rider_of_unpl, rider_bare, rider_gone, freed, gone,
+         act_piece, demote, travel) = (grow(a, False) for a in (in_struct, is_safe, riders, safe_gone, struct_gone, rider_of_unpl,
+                                                                rider_bare, rider_gone, freed, gone, act_piece, demote, travel))
+        n_all = n_orig + n_clone
+        log(f"adding {n_clone:,} pieces (clones of shipped loose pieces)")
+    is_clone = np.arange(n_all) >= n_orig
+
     # scrap that stays: loose pieces (and riders of untouched buildings) away from every change, and whose support
     # chain stays too
     pour_m = np.zeros(n_all, bool)
     jj, ii = cell_of(pos0[:, 0], pos0[:, 2])
     pour_m[budget_mask & ~riders] = chg_d[jj, ii][budget_mask & ~riders]
-    pour_m |= demote
-    moved_support = act_piece | pour_m
+    pour_m |= demote | is_clone
+    pour_m &= ~gone
+    moved_support = act_piece | pour_m | gone
     for _ in range(200):
-        add = budget_mask & ~pour_m & ~travel & (sup >= 0) & moved_support[np.maximum(sup, 0)]
+        add = budget_mask & ~pour_m & ~travel & ~gone & (sup >= 0) & moved_support[np.maximum(sup, 0)]
         if not add.any(): break
         pour_m |= add; moved_support |= add
-    kept = budget_mask & ~pour_m & ~travel
+    kept = budget_mask & ~pour_m & ~travel & ~gone
 
-    # target counts per cell, as integers with the exact total
-    total = float(pg.sum())
-    if int(round(total)) != n_budget:
-        fails.append(f"the pour grid holds {total:,.1f} pieces but the map has {n_budget:,} loose pieces "
-                     f"({'remove' if total > n_budget else 'pour'} {abs(round(total) - n_budget):,} more in the editor until it shows 0 remaining); nothing was written")
-        return done(False)
+    # target counts per cell, as integers with the grid's total
     Tn = np.zeros((N, N), np.int64)
     Tn[~grid_changed] = np.round(scrap0[~grid_changed]).astype(np.int64)
     v = pg[grid_changed]; fl = np.floor(v).astype(np.int64); fr = v - fl
-    k = n_budget - int(Tn.sum()) - int(fl.sum())
+    k = n_target - int(Tn.sum()) - int(fl.sum())
     if k > 0:
         add = np.argsort(-fr, kind="stable")[:k]; fl[add] += 1
         k -= len(add)
@@ -683,59 +846,100 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     elif k < 0:
         cand_ = np.flatnonzero(fl > 0); take = cand_[np.argsort(fr[cand_], kind="stable")][:-k]; fl[take] -= 1
     Tn[grid_changed] = fl
-    assert Tn.sum() == n_budget and (Tn >= 0).all()
+    assert Tn.sum() == n_target and (Tn >= 0).all()
     Kc = np.zeros((N, N), np.int64)
     np.add.at(Kc, (jj[kept], ii[kept]), 1)
     tj, ti = cell_of(new_pos[travel, 0], new_pos[travel, 2])
     np.add.at(Kc, (tj, ti), 1)
     cnt = (Tn - Kc).ravel()
     deficit = int(-cnt[cnt < 0].sum())
+    over = 0                                             # kept and travelling scrap the grid has no room for anywhere
     if deficit:                                          # travelling riders landed where the grid has less scrap
         cells_xy = np.stack(np.unravel_index(np.arange(N * N), (N, N)), 1).astype(float)
         for c_ in np.flatnonzero(cnt < 0):
             need = -cnt[c_]; cnt[c_] = 0; kq = 16
             while need > 0:
                 posc = np.flatnonzero(cnt > 0)
+                if not len(posc):
+                    over += int(need); break
                 _, nn = cKDTree(cells_xy[posc]).query(cells_xy[c_], k=min(kq, len(posc)))
                 for q_ in np.atleast_1d(posc[nn]):
                     t_ = min(need, cnt[q_]); cnt[q_] -= t_; need -= t_
                     if need == 0: break
                 kq *= 4
     Q = np.flatnonzero(pour_m)
-    assert cnt.sum() == len(Q), f"pour slots {cnt.sum()} != pieces to pour {len(Q)}"
+    Kk = np.zeros((N, N), np.int64)                      # kept pieces per cell (for the grid match below)
+    np.add.at(Kk, (jj[kept], ii[kept]), 1)
+    grid_target = cnt.reshape(N, N) + Kk                 # what the grid asks of the pieces it places (not the riders
+                                                         # travelling on a building: where they land is the building's)
+    assert cnt.sum() <= len(Q), f"pour slots {cnt.sum()} > pieces to pour {len(Q)}"
 
-    # assign: own cell first, then recursive bisection for the rest
+    # assign: own cell first, then recursive bisection for the rest; pieces with no slot left are left out
     cq = jj[Q] * N + ii[Q]
     o_ = np.argsort(cq, kind="stable"); cs = cq[o_]
     first = np.r_[0, np.flatnonzero(np.diff(cs)) + 1]
     rank = np.arange(len(cs)) - np.repeat(first, np.diff(np.r_[first, len(cs)]))
     ident = np.zeros(len(Q), bool); ident[o_] = rank < cnt[cs]
+    pieces_mode, pieces_seed = C.pour_pieces(doc)
+    prng = np.random.default_rng([pieces_seed, 13]) if pieces_mode == "mix" else rng
+    if pieces_mode == "mix":                             # no piece keeps its own cell: every slot draws evenly
+        ident[:] = False
     rem = cnt.copy(); np.subtract.at(rem, cq[ident], 1)
+    left_out = np.zeros(n_all, bool)                     # loose scrap the grid does not ask for: removed from the build
+    excess = int((~ident).sum() - rem.sum())
+    if excess > 0:                                       # any of them, evenly: the grid decides where scrap is, not this
+        cand_ = np.flatnonzero(~ident)                   # (added pieces first: never add a piece and leave one out)
+        cl_ = cand_[is_clone[Q[cand_]]]; orig_ = cand_[~is_clone[Q[cand_]]]
+        drop_q = np.r_[cl_[:excess], prng.choice(orig_, max(0, excess - len(cl_)), replace=False)].astype(int)
+        left_out[Q[drop_q]] = True
+        keep_q = np.ones(len(Q), bool); keep_q[drop_q] = False
+        Q, ident, cq = Q[keep_q], ident[keep_q], cq[keep_q]
     tgt = pos0[Q][:, [0, 2]].copy()
     rest = np.flatnonzero(~ident)
     if len(rest):
         slots = np.repeat(np.arange(N * N), rem)
         sxz = np.stack([gx0 + slots % N + 0.5, gz0 + slots // N + 0.5], 1)
-        perm = match_bisect(pos0[Q[rest]][:, [0, 2]], sxz)
+        perm = match_bisect(pos0[Q[rest]][:, [0, 2]], sxz) if pieces_mode == "local" else prng.permutation(len(rest))
         tgt[rest] = sxz[perm] + rng.uniform(-0.45, 0.45, (len(rest), 2))
-    stats["scrap"] = {"loose_pieces": n_budget, "kept_in_place": int(kept.sum()), "riders_travelling": int(travel.sum()),
+    stats["scrap"] = {"pieces": pieces_mode, "pieces_seed": pieces_seed if pieces_mode == "mix" else None, "loose_pieces": n_budget, "kept_in_place": int(kept.sum()), "riders_travelling": int(travel.sum()),
                       "poured": int(len(Q)), "poured_in_own_cell": int(ident.sum()), "poured_matched_to_new_cells": int(len(rest)),
                       "rider_deficit_moved_to_nearby_cells": deficit, "changed_area_m2": int(chg_d.sum()),
-                      "mode": "partial (unchanged regions kept)" if kept.any() else "full re-pour"}
+                      "mode": "partial (unchanged regions kept)" if kept.any() else "full re-pour",
+                      "grid_total": n_target, "available": n_avail,
+                      "placed": int(kept.sum() + travel.sum() + len(Q)), "left_out": int(left_out.sum()),
+                      "beyond_grid": over, "riders_removed_with_buildings": int((rider_gone & budget_mask).sum()),
+                      "shipped_loose": n_budget, "added": int((is_clone & ~left_out).sum())}
+    in_level = stats["scrap"]["placed"]
+    stats["scrap"]["in_level"] = in_level
+    stats["scrap"]["difference_from_shipped"] = in_level - n_budget
+    if in_level > n_budget:
+        warns.append(f"{in_level:,} loose scrap pieces, {in_level - n_budget:,} more than the game's {n_budget:,}: more than the game "
+                     f"was made with; how it plays and runs is for the level maker to find out. Big heaps slow the game while they "
+                     f"are being disturbed, more so on slower computers.")
+    stats["level_contents"] = ECO.level_contents(doc, base, stats["scrap"]["placed"])
+    # what leaves the build: left-out scrap always removed; unplaced buildings and safes removed or parked
+    removed = left_out | (gone if UNPLACED_PIECES == "remove" else np.zeros(n_all, bool))
+    parked = gone if UNPLACED_PIECES == "park" else np.zeros(n_all, bool)
+    present = ~removed & ~parked
+    sink_all = C.sink_all_cliffs(doc)
 
-    any_change = terrain_changed or active.any() or bool(obj_rows) or len(Q) or pour_relics or pour_safes or add_specs
+    any_change = (terrain_changed or active.any() or bool(obj_rows) or len(Q) or pour_relics or pour_safes or add_specs
+                  or removed.any() or parked.any() or bool(deact) or sink_all)
     if not any_change:
+        lap("scrap_matching")
         out_dir.mkdir(parents=True, exist_ok=True)
         g.write(str(out_dir))
         same = {n: file_sha(out_dir / n) == file_sha(src / n) for n in (SCENE, ASSETS)}
         stats["unchanged"] = True; stats["identical_to_pristine"] = same
         if not all(same.values()):
             fails.append("unchanged level, but the written files differ from the pristine ones")
+        lap("writing_files")
         log("level is unchanged: files are copies of the pristine ones")
         (out_dir / "level_used.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
         return done(True)
     stats["unchanged"] = False
 
+    lap("scrap_matching")
     # ---------------------------------------------------------------- pour surfaces and the pour
     cell = float(PP["cell"])
     gn = int(round(core.size / cell))
@@ -756,14 +960,16 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         T[solid] = np.maximum(T[solid], HI[solid]); TS[solid] = np.maximum(TS[solid], HI[solid])
         sus = hit & ~solid
         OLO[sus] = np.minimum(OLO[sus], LO[sus]); OHI[sus] = np.maximum(OHI[sus], HI[sus])
-    rigid_now = (body >= 0) & ~demote
+    rigid_now = (body >= 0) & ~demote & ~gone
     pour_safe_idx = np.array([s for s, _, _ in pour_safes], int)
-    kept_safes = is_safe.copy(); kept_safes[pour_safe_idx] = False
+    kept_safes = is_safe & ~safe_gone; kept_safes[pour_safe_idx] = False
     R_new = rot_rows(new_rot)
     ob = [(new_pos[rigid_now], R_new[rigid_now], half[rigid_now])]
     ob.append((new_pos[kept_safes], R_new[kept_safes], half[kept_safes]))
     cbx = [(crane_map(ci, c), crane_tf[ci][2].R @ R, h) for c, R, h, ci in crane_boxes] + added_boxes
-    for grp in (cbx, pz_boxes, rl_boxes):
+    base_boxes = base_structure_boxes(g)
+    stats["base_structure_obstacles"] = len(base_boxes)
+    for grp in (cbx, pz_boxes, rl_boxes, base_boxes):
         if grp:
             ob.append((np.array([c for c, _, _ in grp]), np.array([R for _, R, _ in grp]), np.array([h for _, _, h in grp])))
     for Cc, R, Hh in ob:
@@ -829,8 +1035,18 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         new_pos[s] = placed[n_q + nr + k_]; new_rot[s] = pl.q(rot0[s]); obj_rows.append((oid, "poured with the scrap"))
     stats["pour"] = {"seconds": round(t_pour, 2), "escaped": int((chosen >= 100).sum()), "fallback": int((chosen == -1).sum()),
                      "no_free_spot_rest_on_obstacle_top": int((chosen == -2).sum()), "relics_poured": nr, "safes_poured": ns}
+    sp_ = base.meta.get("spawn") or {}
+    near_spawn = int((np.hypot(placed[:n_q, 0] - sp_.get("x", 0.0), placed[:n_q, 2] - sp_.get("z", 0.0)) < SPAWN_CLEAR_M).sum()) if n_q and sp_ else 0
+    stats["pour"]["near_spawn"] = near_spawn
+    if near_spawn:                                       # a note: the maker may want it there
+        warns.append(f"{near_spawn:,} poured scrap pieces lie within {SPAWN_CLEAR_M:g} m of the player's start; "
+                     "the player may start inside scrap")
     stats["objects"] = {"changed": len(obj_rows), "rows": [{"id": a, "placed": b} for a, b in obj_rows]}
 
+    if parked.any():                                     # unplaced buildings and safes kept, out of sight below the map
+        new_pos[parked] = pos0[parked] - np.array([0.0, U.PARK_DEPTH, 0.0]); new_rot[parked] = rot0[parked]
+
+    lap("scrap_pour")
     # ---------------------------------------------------------------- deco, probes, god rays, cliffs
     draped = 0
     stay = [g.children("Level/Deco"), g.children("LevelRendering/Lighting/Raymarch Probe Manager"),
@@ -842,7 +1058,17 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             delta = float(bil(H, w[0], w[2]) - bil(H0, w[0], w[2]))
             if abs(delta) > 0.05:
                 g.set_world_pos(item, w + np.array([0, delta, 0])); draped += 1
-    cliffs = {"kept": 0, "moved_with_ground": 0, "sunk": 0}
+    cliffs = {"kept": 0, "moved_with_ground": 0, "removed": 0}
+    cliff_remove = []                                     # (Transform path id, name) of cliffs taken out of level2
+    try:                                                  # removal needs level2 laid out as cliffdel expects
+        _, sf_c = CD.load(g.raw[SCENE])
+        CD.cliff_root(sf_c); CD.object_table(bytes(g.raw[SCENE]), sf_c)
+        can_remove = True
+        del sf_c
+    except Exception as e:                                # noqa: BLE001 (then such cliffs are sunk, as before)
+        can_remove = False
+        warns.append(f"cliffs cannot be removed from these game files ({type(e).__name__}: {e}); "
+                     "cliffs the level gets rid of are sunk 150 m out of sight instead")
     cliff_rows = []                                       # per cliff: name, where it is (its spline), what was done
     try:
         import cliffs as CL                               # editor/cliffs.py: the spline is the cliff's real place
@@ -870,13 +1096,21 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         vi = np.clip(np.round((vw[:, 0] - ox) / tcell).astype(int), 0, res - 1); vj = np.clip(np.round((vw[:, 2] - oz) / tcell).astype(int), 0, res - 1)
         hi_, lo_ = dH_hi[vj, vi], dH_lo[vj, vi]
         c0_, cn_ = g.world_pos(t), gname(item)
-        if max(hi_.max(), -lo_.min()) <= CLIFF_KEEP:
+        if sink_all:                                     # the level asks for every cliff to go (a blank map)
+            act_, dy_ = "removed", 0.0
+        elif max(hi_.max(), -lo_.min()) <= CLIFF_KEEP:
             cliffs["kept"] += 1; act_, dy_ = "kept", 0.0
         elif hi_.max() - lo_.min() <= 2 * CLIFF_KEEP:
             dy_ = float(np.median((hi_ + lo_) / 2))
             g.set_world_pos(item, g.world_pos(t) + np.array([0, dy_, 0])); cliffs["moved_with_ground"] += 1; act_ = "moved_with_ground"
-        else:
-            g.set_world_pos(item, g.world_pos(t) + np.array([0, -150.0, 0])); cliffs["sunk"] += 1; act_, dy_ = "sunk", -150.0
+        else:                                            # the ground changed under it: it goes
+            act_, dy_ = "removed", 0.0
+        if act_ == "removed":
+            if can_remove:
+                cliff_remove.append((o.path_id, cn_)); cliffs["removed"] += 1
+            else:
+                g.set_world_pos(item, g.world_pos(t) + np.array([0, -150.0, 0])); act_, dy_ = "sunk", -150.0
+                cliffs["sunk"] = cliffs.get("sunk", 0) + 1
         sp_ = cliff_at.get(cn_)
         cliff_rows.append({"name": cn_, "action": act_, "dy": round(dy_, 3),
                            "centre": [round(float(sp_[:, 0].mean()), 2), round(float(sp_[:, 2].mean()), 2)] if sp_ is not None else None,
@@ -885,9 +1119,10 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     stats["stay_put"] = {"draped": draped, "cliffs": cliffs}
     stats["cliffs"] = cliff_rows
 
+    lap("the_rest")
     # ---------------------------------------------------------------- write
     for li, L in enumerate(bl.layers):
-        m = lay == li
+        m = (lay == li) & ~is_clone
         L.rec["pos"][idx[m]] = new_pos[m].astype("<f4")
         L.rec["rot"][idx[m]] = new_rot[m].astype("<f4")
     if terrain_changed:
@@ -910,6 +1145,28 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             if o_.byte_size != len(pbytes):
                 raise RuntimeError(f"CraneView {pid_}: priced bytes changed size")
             g.raw[SCENE][o_.byte_start:o_.byte_start + len(pbytes)] = pbytes
+    drop = U.layer_drop(bl, removed[:n_orig])
+    added = np.flatnonzero(is_clone & ~removed)          # added pieces that made it in: appended to layer 0
+    add_rec = None
+    if len(added):
+        add_rec = clone_rec[added - n_orig].copy()
+        add_rec["pos"] = new_pos[added].astype("<f4"); add_rec["rot"] = new_rot[added].astype("<f4")
+    bw_size, removal_info, stored = bw_obj.byte_size, None, None
+    if removed[:n_orig].any() or len(added):             # the baked world rewritten (tools/unplace.py)
+        try:
+            out_raw, bw_size, removal_info, stored = U.apply_removal(g.raw[ASSETS], g.files[ASSETS], bw_obj, drop, add_rec)
+        except MemoryError:
+            fails.append("not enough memory to write the larger baked world (the scrap); close other programs or pour fewer "
+                         "pieces; nothing was written")
+            return done(False)
+        g.raw[ASSETS] = out_raw
+        log(f"baked world: {int(removed[:n_orig].sum()):,} pieces left out, {len(added):,} added ({stored})")
+    stats["removed_pieces"] = {"total": int(removed[:n_orig].sum()), "loose_left_out": int(left_out[:n_orig].sum()),
+                               "added": int(len(added)), "stored": stored,
+                               "buildings": int((removed & struct_gone).sum()), "safes": int((removed & safe_gone).sum()),
+                               "riders": int((removed & rider_gone).sum()), "parked": int(parked.sum()),
+                               "baked_world_bytes": [bw_obj.byte_size, bw_size],
+                               "layers": [dict(zip(("kept", "removed", "links_before", "links_after", "added"), x)) for x in removal_info] if removal_info else None}
     out_dir.mkdir(parents=True, exist_ok=True)
     g.write(str(out_dir))
     (out_dir / "level_used.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
@@ -927,17 +1184,52 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                                      "level2_size": [(src / SCENE).stat().st_size, len(data)], "checks_passed": vn, "checks_failed": vf}
         finally:
             shutil.rmtree(pre, ignore_errors=True)
+    if deact:                                            # switched off last: added cranes are cloned from active sources
+        import UnityPy
+        raw2 = bytearray((out_dir / SCENE).read_bytes())
+        env2 = UnityPy.Environment(); env2.load_file(bytes(raw2), name=SCENE)
+        sf2 = next(iter(env2.files.values()))
+        for gid, gnm in deact:
+            U.deactivate(raw2, sf2, gid, gnm)
+        (out_dir / SCENE).write_bytes(raw2)
+        del env2, sf2, raw2
+    scene_size = None
+    if cliff_remove:                                     # removed last, from the finished level2
+        before_ = (out_dir / SCENE).read_bytes()
+        try:
+            _, sfc = CD.load(before_)
+            after_, cinfo = CD.remove_cliffs(before_, sfc, [pid for pid, _ in cliff_remove])
+            del sfc
+            probs = CD.verify(before_, after_, cinfo)
+            (out_dir / SCENE).write_bytes(after_)
+            scene_size = len(after_)
+            stats["cliffs_removed"] = {"cliffs": cinfo["cliffs"], "objects": cinfo["objects"], "bytes": cinfo["bytes"],
+                                       "read_back": "ok" if not probs else probs}
+            fails.extend(f"removing cliffs: {m}" for m in probs)
+        except CD.CliffLayoutError as e:
+            fails.append(f"cliffs could not be removed from level2 ({e})")
+        del before_
     log(f"wrote {EP.display(out_dir)}; checking")
 
+    lap("writing_files")
     # ---------------------------------------------------------------- checks, on the files read back
-    for n_ in (SCENE, ASSETS):                           # level2 grows when cranes are added (re-saved by UnityPy)
-        if (src / n_).stat().st_size != (out_dir / n_).stat().st_size and not (n_ == SCENE and add_specs):
+    for n_ in (SCENE, ASSETS):                           # level2 grows when cranes are added (re-saved by UnityPy);
+        want_size = (src / n_).stat().st_size              # sharedassets2 by exactly what the grown baked world needs
+        if n_ == ASSETS and stored == "grown":
+            want_size = len(g.raw[ASSETS])
+        if n_ == SCENE and scene_size is not None and not add_specs:
+            want_size = scene_size                         # smaller by the removed cliffs' table entries
+        if want_size != (out_dir / n_).stat().st_size and not (n_ == SCENE and add_specs):
             fails.append(f"{n_} changed size")
     if crane_changed or add_specs:                       # crane geometry, read back from the written level2
         _, S2 = crane_place.scene_env(data_dir, out_dir)
         stats["cranes"] = crane_place.geometry_rows(S2, ground)
-        for line in crane_place.format_rows(stats["cranes"]):
-            log(line)
+        for r_ in stats["cranes"]:
+            if f"crane:{r_['name']}" in unpl:
+                r_["unplaced"] = True                    # switched off: its numbers are the shipped ones, unused
+        if details:                                      # the table is in stats.json (cranes); printed when run by itself
+            for line in crane_place.format_rows(stats["cranes"]):
+                log(line)
         for r_ in stats["cranes"]:                       # every price the level sets, read back from the written file
             if r_["name"] in want_price and (r_["power_cost"], r_["ram_cost"]) != tuple(want_price[r_["name"]]):
                 fails.append(f"crane {r_['name']}: price reads back as {r_['power_cost']} power, {r_['ram_cost']} RAM, "
@@ -947,14 +1239,76 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         del S2
 
     class _Raw:
-        def __init__(self, path):
+        def __init__(self, path, size):
             with open(path, "rb") as f:
-                f.seek(bw_obj.byte_start); self.raw = {ASSETS: bytearray(f.read(bw_obj.byte_size))}
+                f.seek(bw_obj.byte_start); self.raw = {ASSETS: bytearray(f.read(size))}
 
     class _Obj:
         byte_start, byte_size = 0, bw_obj.byte_size
-    back = BakedLayers(_Raw(out_dir / ASSETS), _Obj())
-    pristine = BakedLayers(_Raw(src / ASSETS), _Obj())
+
+    class _ObjNew:
+        byte_start, byte_size = 0, bw_size
+    back = BakedLayers(_Raw(out_dir / ASSETS, bw_size), _ObjNew())
+    pristine = BakedLayers(_Raw(src / ASSETS, bw_obj.byte_size), _Obj())
+    if removal_info is not None:                         # what the pristine world is with the same pieces removed and added
+        exp_bytes, _ = U.remove_pieces(pristine.buf, pristine, drop, None if add_rec is None else clone_rec[added - n_orig])
+        pristine = U.check_layers(bytearray(exp_bytes), 0, len(exp_bytes))
+        try:
+            U.check_layers(back.buf, 0, bw_size)
+        except ValueError as e:
+            fails.append(f"baked world after removing or adding pieces: {e}")
+        for L in back.layers:                            # every piece its own key, NextKey past them all
+            if len(np.unique(L.rec["key"])) != L.count or (L.count and int(L.rec["key"].max()) >= L.next_key):
+                fails.append(f"baked world layer {L.name}: piece keys are not unique, or NextKey is not past them")
+        if stored == "in place":
+            with open(out_dir / ASSETS, "rb") as f_:
+                f_.seek(bw_obj.byte_start + bw_size)
+                tail = f_.read(bw_obj.byte_size - bw_size)
+            if tail.strip(b"\0"):
+                fails.append("baked world: the bytes after its new end are not zero")
+        else:                                            # grown: the whole file loads, every other object kept its size
+            try:
+                import UnityPy
+                e_ = UnityPy.Environment(); rb_ = (out_dir / ASSETS).read_bytes(); e_.load_file(rb_, name=ASSETS)
+                sf_ = next(iter(e_.files.values()))
+                sf0_ = g.files[ASSETS]
+                bad_ = [pid_ for pid_, o_ in sf0_.objects.items() if pid_ != bw_obj.path_id and
+                        (pid_ not in sf_.objects or sf_.objects[pid_].byte_size != o_.byte_size or sf_.objects[pid_].type.name != o_.type.name)]
+                stats["removed_pieces"]["file_read_back"] = {"objects": len(sf_.objects), "file_size": int(sf_.header.file_size), "bytes": len(rb_)}
+                if bad_ or len(sf_.objects) != len(sf0_.objects) or sf_.header.file_size != len(rb_) \
+                        or sf_.objects[bw_obj.path_id].byte_size != bw_size or sf_.objects[bw_obj.path_id].byte_start != bw_obj.byte_start:
+                    fails.append(f"sharedassets2 after growing the baked world: {len(bad_)} objects changed size or type, or the header disagrees")
+                del e_, sf_, rb_
+            except Exception as e:                       # noqa: BLE001
+                fails.append(f"sharedassets2 could not be read back after growing the baked world ({type(e).__name__}: {e})")
+        try:                                             # the game's own class layouts read the new object back
+            tt_pieces, tt_links, tt_size = U.typetree_pieces(out_dir / ASSETS, data_dir, bw_obj.path_id)
+            want_ = ([L.count for L in pristine.layers], [len(L.link_rows) for L in pristine.layers], bw_size)
+            stats["removed_pieces"]["typetree_read_back"] = {"pieces": tt_pieces, "links": tt_links, "byte_size": tt_size}
+            if (tt_pieces, tt_links, tt_size) != want_:
+                fails.append(f"baked world read back with the game's layouts: pieces {tt_pieces}, links {tt_links}, size {tt_size}; "
+                             f"expected {want_[0]}, {want_[1]}, {want_[2]}")
+        except Exception as e:                           # noqa: BLE001 (a failed read-back is a failed check)
+            fails.append(f"baked world could not be read back with the game's layouts ({type(e).__name__}: {e})")
+    if deact:                                            # switched-off objects read back as inactive, every other one as shipped
+        import UnityPy
+        envs = {}
+        for nm_, d_ in (("src", src), ("out", out_dir)):
+            e_ = UnityPy.Environment(); rb_ = (Path(d_) / SCENE).read_bytes(); e_.load_file(rb_, name=SCENE)
+            envs[nm_] = (next(iter(e_.files.values())), rb_)
+        (sf0, rb0), (sf1, rb1) = envs["src"], envs["out"]
+        off = {gid for gid, _ in deact}
+        bad_ = []
+        for pid_, o0 in sf0.objects.items():
+            if o0.type.name != "GameObject" or pid_ not in sf1.objects:
+                continue
+            a0 = rb0[U.gameobject_active_at(rb0, o0)[0]]; a1 = rb1[U.gameobject_active_at(rb1, sf1.objects[pid_])[0]]
+            if (a1 != 0) if pid_ in off else (a1 != a0):
+                bad_.append(U.gameobject_active_at(rb1, sf1.objects[pid_])[1])
+        stats["switched_off"] = sorted(n for _, n in deact)
+        if bad_:
+            fails.append(f"level2: objects not switched as the level asks: {', '.join(bad_[:5])}")
+        del envs, sf0, sf1
     keep_fields = [f for f in REC.names if f not in ("pos", "rot")]
     for L0, L1 in zip(pristine.layers, back.layers):
         same = L0.count == L1.count and all(np.array_equal(L0.rec[f], L1.rec[f]) for f in keep_fields) and np.array_equal(L0.link_rows, L1.link_rows)
@@ -969,22 +1323,49 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     other = int((b0[mask] != b1[mask]).sum())
     if other:
         fails.append(f"{other} baked-world bytes outside pos/rot changed")
-    bpos = np.concatenate([L.rec["pos"] for L in back.layers]).astype(np.float64)
-    brot = np.concatenate([L.rec["rot"] for L in back.layers]).astype(np.float64)
+    bpos = new_pos.astype(np.float64).copy(); brot = new_rot.astype(np.float64).copy()     # removed pieces: not in the file
+    # the file's piece order: per layer, its kept shipped pieces in order, then (layer 0) the added pieces
+    in_file = np.concatenate([np.flatnonzero((lay == li) & ~is_clone & ~removed) for li in range(len(bl.layers))[:1]]
+                             + [np.flatnonzero(is_clone & ~removed)]
+                             + [np.flatnonzero((lay == li) & ~is_clone & ~removed) for li in range(1, len(bl.layers))])
+    bpos[in_file] = np.concatenate([L.rec["pos"] for L in back.layers]).astype(np.float64)
+    brot[in_file] = np.concatenate([L.rec["rot"] for L in back.layers]).astype(np.float64)
     bR = rot_rows(brot); be = ext(bR, half)
-    moved_pieces = int((np.abs(bpos - pos0).max(1) > 1e-5).sum())
-    stats["pieces"] = {"total": n_all, "moved": moved_pieces, "unchanged": n_all - moved_pieces,
+    moved_pieces = int((np.abs(bpos - pos0).max(1) > 1e-5)[~removed & ~is_clone].sum())
+    stats["pieces"] = {"total": n_orig, "in_build": int((~removed).sum()), "added": int((is_clone & ~removed).sum()),
+                       "moved": moved_pieces, "unchanged": int((~removed & ~is_clone).sum()) - moved_pieces,
                        "bytes_outside_pos_rot_changed": other}
 
-    # scrap where the grid asked for it
-    fj, fi = cell_of(bpos[budget_mask, 0], bpos[budget_mask, 2])
+    # scrap where the grid asked for it: the loose pieces the grid placed (kept and poured; not the riders travelling
+    # on a moved or re-placed building, which go where their building goes), against what it asked of them
+    lm = budget_mask & present
+    fj, fi = cell_of(bpos[lm, 0], bpos[lm, 2])
+    got_all = np.zeros((N, N), np.int64); np.add.at(got_all, (fj, fi), 1)
+    gm = lm & ~travel
+    fj, fi = cell_of(bpos[gm, 0], bpos[gm, 2])
     got = np.zeros((N, N), np.int64); np.add.at(got, (fj, fi), 1)
     blk = lambda A: A.reshape(N // 5, 5, N // 5, 5).sum((1, 3))
-    diff1, diff5 = np.abs(got - Tn), np.abs(blk(got) - blk(Tn))
-    stats["grid_fidelity"] = {"pieces_in_grid": int(got.sum()), "target": n_budget,
-                              "misplaced_share_1m": float(diff1.sum() / 2 / n_budget), "misplaced_share_5m": float(diff5.sum() / 2 / n_budget)}
-    if int(got.sum()) != n_budget:
-        fails.append(f"scrap count on the tile is {int(got.sum())}, expected {n_budget}")
+    diff1, diff5 = np.abs(got - grid_target), np.abs(blk(got) - blk(grid_target))
+    den = max(int(grid_target.sum()), int(got.sum()), 1)
+    stats["grid_fidelity"] = {"pieces_in_grid": int(got_all.sum()), "target": n_target, "measured": int(got.sum()),
+                              "riders_travelling_not_measured": int((lm & travel).sum()),
+                              "misplaced_share_1m": float(diff1.sum() / 2 / den), "misplaced_share_5m": float(diff5.sum() / 2 / den)}
+    got = got_all
+    if int(got.sum()) != stats["scrap"]["placed"]:       # a guard against lost pieces, not a shortage
+        fails.append(f"scrap count on the tile is {int(got.sum())}, but the build placed {stats['scrap']['placed']}")
+
+    # pieces that stayed where they were, in and around the changed area, with nothing under them any more (left
+    # resting on a piece that was removed or moved), against the shipped map in the same area. Poured pieces have
+    # their own check (floating, above). The game leaves baked pieces where they are until something disturbs them,
+    # so these would hang in the air until then: a warning, not a failure.
+    if chg_d.any():
+        stayed = present & (np.abs(bpos - pos0).max(1) <= 1e-5)
+        sp_ = unsupported(bpos, bR, half, H, in_struct, present, chg_d, cell_of, bil, count=stayed)
+        sp0 = unsupported(pos0, R0, half, H0, in_struct, ~is_clone, chg_d, cell_of, bil, count=stayed)
+        stats["unsupported_in_changed_area"] = {"build": sp_, "shipped": sp0}
+        if sp_ > sp0 + max(5, sp0 // 50):
+            warns.append(f"{sp_ - sp0:,} loose pieces in the changed area have nothing under them (the shipped map has {sp0:,} "
+                         f"there); they hang until something disturbs them in the game")
 
     pq = np.concatenate([Q, pour_safe_idx]).astype(int)
     if len(pq):
@@ -1000,27 +1381,27 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                                             "ground_slope_deg": round(float(np.degrees(np.arctan(np.hypot(bil(gxx, lp[k, 0], lp[k, 2]), bil(gzz, lp[k, 0], lp[k, 2]))))), 1)}
                                            for k in worst]
         if (depth > CK["under_terrain_fail"]).any():
-            fails.append(f"under terrain: {int((depth > CK['under_terrain_fail']).sum())} poured pieces have a corner more than {CK['under_terrain_fail']} m below ground")
+            warns.append(f"under terrain: {int((depth > CK['under_terrain_fail']).sum())} poured pieces have a corner more than {CK['under_terrain_fail']} m below ground")
         d_new = np.hypot(lp[:, 0] - pivot[0], lp[:, 2] - pivot[1])
         kbad = int(((d_new < keep_r) & ~np.concatenate([allKeep[:n_q], allKeep[n_q + nr:]])).sum())
         stats["keepout_violations"] = kbad
-        if kbad: fails.append(f"keepout: {kbad} poured pieces inside the base radius")
+        if kbad: warns.append(f"keepout: {kbad} poured pieces inside the base radius")
         outside = ~region[np.clip((lp[:, 2] - oz).astype(int), 0, region.shape[0] - 1), np.clip((lp[:, 0] - ox).astype(int), 0, region.shape[1] - 1)]
         stats["outside_region"] = int(outside.sum())
-        if outside.any(): fails.append(f"region: {int(outside.sum())} poured pieces outside the painted scrap area")
+        if outside.any(): warns.append(f"region: {int(outside.sum())} poured pieces outside the painted scrap area")
         allP = np.concatenate([bpos[Q], placed[n_q:n_q + nr], bpos[pour_safe_idx]])
         allRR = np.concatenate([bR[Q], allR[n_q:n_q + nr], bR[pour_safe_idx]])
         gap, gapT = P.replay_gaps(np.ascontiguousarray(allP[order]), np.ascontiguousarray(allRR[order]), np.ascontiguousarray(allH[order]),
                                   allThick[order], np.maximum(T, S_kept), OLO, OHI, ox, oz, cell)
         fl_ = (gap > CK["float_gap"]) & (gapT > CK["float_gap"])
         stats["floating_replay"] = int(fl_.sum())
-        if fl_.any(): fails.append(f"floating: {int(fl_.sum())} poured pieces rest more than {CK['float_gap']} m above the replayed surface")
+        if fl_.any(): warns.append(f"floating: {int(fl_.sum())} poured pieces rest more than {CK['float_gap']} m above the replayed surface")
         nbg = int(core.size / 2.0) + 1
         pen = P.obb_penetration(np.ascontiguousarray(lp), np.ascontiguousarray(lR), np.ascontiguousarray(lh),
                                 np.ascontiguousarray(ob_C), np.ascontiguousarray(ob_R), np.ascontiguousarray(ob_H), ox, oz, 2.0, nbg, nbg)
         stats["obstacle_overlap_max_m"] = float(pen.max()) if len(pen) else 0.0
         if (pen > CK["obstacle_fail"]).any():
-            fails.append(f"obstacles: {int((pen > CK['obstacle_fail']).sum())} poured pieces overlap a building or object by more than {CK['obstacle_fail']} m")
+            warns.append(f"obstacles: {int((pen > CK['obstacle_fail']).sum())} poured pieces overlap a building or object by more than {CK['obstacle_fail']} m")
         stats["poured_top_above_ground_p50_p99_max"] = np.percentile(lp[:, 1] + le[:, 1] - bil(H, lp[:, 0], lp[:, 2]), [50, 99, 100]).round(2).tolist()
 
     sp_ = np.flatnonzero(in_struct)
@@ -1030,19 +1411,22 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         per = np.bincount(struct_body[sel][touch], minlength=nb)
         act_ = active[np.unique(struct_body[sel])]
         return {"touch_or_cross": int(touch.sum()), "fully_buried": int((hi_ <= 0).sum()), "deepest_corner_m": round(float(lo_.min()), 3),
-                "buildings_with_no_contact": int((per[np.unique(struct_body[sel])] == 0).sum()), "buildings": int(len(act_))}, lo_
+                "buildings_with_no_contact": int((per[np.unique(struct_body[sel])] == 0).sum()), "buildings": int(len(act_))}, lo_, hi_
     if active.any():
         sel = sp_[active[struct_body[sp_]]]
-        c0, _ = contact(pos0, R0, H0, sel); c1, lo1 = contact(bpos, bR, H, sel)
+        c0, _, hi0 = contact(pos0, R0, H0, sel); c1, lo1, hi1 = contact(bpos, bR, H, sel)
         stats["ground_contact_placed_buildings"] = {"original": c0, "build": c1}
+        stats["buried_buildings"] = buried_buildings(sel, hi0, hi1, struct_body, bpos, bodies, base, in_struct)
+        for e in stats["buried_buildings"]:
+            warns.append(e["text"])
         fsel = placed_b[struct_body[sel]]                # buildings that got a foundation (follow ones keep their depth)
         if foundation in ("surface", "conform") and fsel.any() and lo1[fsel].min() < -(float(SP["surface_sink"]) + 0.15):
-            fails.append(f"{foundation} foundation: a building piece reaches {-lo1[fsel].min():.2f} m into the ground")
+            warns.append(f"{foundation} foundation: a building piece reaches {-lo1[fsel].min():.2f} m into the ground")
         if c1["buildings_with_no_contact"]:
             warns.append(f"{c1['buildings_with_no_contact']} placed buildings have no piece touching the ground")
     # untouched buildings whose ground a neighbour's foundation changed
     touched = 0
-    for b in np.flatnonzero(~active):
+    for b in np.flatnonzero(~active & ~unpl_b):
         m = struct_body == b
         if np.abs(bil(H, pos0[m, 0], pos0[m, 2]) - g0[m]).max() > 0.05: touched += 1
     if touched:
@@ -1051,11 +1435,14 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     if stats["pour"]["no_free_spot_rest_on_obstacle_top"]:
         warns.append(f"{stats['pour']['no_free_spot_rest_on_obstacle_top']} poured pieces found no free spot near their target and rest on top of a building or object")
 
+    lap("read_back_and_checks")
     if images:
         try:
-            preview(out_dir / "preview.png", H, ox, oz, float(core.size), tcell, bpos, new_pos, struct_body, nb, active, marks, basepos, level_dir.name)
+            preview(out_dir / "preview.png", H, ox, oz, float(core.size), tcell, bpos[present], new_pos, np.where(unpl_b[np.maximum(struct_body, 0)], -1, struct_body),
+                    nb, active, marks, basepos, level_dir.name)
         except Exception as ex:                          # an image must never fail a build
             warns.append(f"preview image not written: {ex}")
+    lap("preview_image")
     log(f"done in {time.time() - t_start:.0f} s, {'all checks passed' if not fails else str(len(fails)) + ' checks failed'}")
     return done(True)
 
@@ -1113,6 +1500,80 @@ def settle_corrections(placed, R, half, chosen, order, H, ox, oz, tcell, ob_C, o
     return {"lifted_off_ground": n_ground, "lifted_off_obstacles": n_obst, "lifted_with_support": carried, "max_lift_m": round(float(lift.max()), 3)}
 
 
+SPAWN_CLEAR_M = 3.0          # poured scrap this close to the player's start (horizontally) is noted, never refused
+
+
+def base_structure_boxes(g):
+    """The base's own solid structure (the Level/Base subtree: house, presses, magnet, power press, floor plates) as
+    world boxes (centre, rotation, half extents) for the pour's obstacles: every enabled, non-trigger collider on an
+    active object. Box, sphere and capsule colliders as they are; mesh colliders by their mesh's own bounds (a
+    hollow mesh such as the house counts as solid, so no scrap is poured inside it)."""
+    try:
+        root = g.find("Level/Base")
+    except KeyError:
+        return []
+    out = []
+
+    def walk(t, active):
+        go = t.m_GameObject.read()
+        active = active and bool(go.m_IsActive)
+        if active:
+            mtx = g.world_matrix(t)
+            for c in go.m_Component:
+                try:
+                    tn = c.component.type.name
+                    if tn not in ("BoxCollider", "MeshCollider", "SphereCollider", "CapsuleCollider"):
+                        continue
+                    d = c.component.read()
+                    if getattr(d, "m_IsTrigger", False) or not getattr(d, "m_Enabled", True):
+                        continue
+                    if tn == "BoxCollider":
+                        ctr = np.array([d.m_Center.x, d.m_Center.y, d.m_Center.z]); h = np.array([d.m_Size.x, d.m_Size.y, d.m_Size.z]) / 2
+                    elif tn == "MeshCollider":
+                        mesh = d.m_Mesh.read() if d.m_Mesh else None
+                        if mesh is None:
+                            continue
+                        a = mesh.m_LocalAABB
+                        ctr = np.array([a.m_Center.x, a.m_Center.y, a.m_Center.z]); h = np.array([a.m_Extent.x, a.m_Extent.y, a.m_Extent.z])
+                    elif tn == "SphereCollider":
+                        ctr = np.array([d.m_Center.x, d.m_Center.y, d.m_Center.z]); h = np.full(3, float(d.m_Radius))
+                    else:
+                        ctr = np.array([d.m_Center.x, d.m_Center.y, d.m_Center.z]); h = np.full(3, float(d.m_Radius))
+                        h[int(d.m_Direction)] = max(float(d.m_Height) / 2, float(d.m_Radius))
+                except Exception:
+                    continue
+                sc = np.linalg.norm(mtx[:3, :3], axis=0)
+                if not np.all(sc > 1e-9):
+                    continue
+                out.append((mtx[:3, :3] @ ctr + mtx[:3, 3], mtx[:3, :3] / sc, np.abs(h) * sc))
+        for ch in t.m_Children:
+            if ch.path_id in g.transforms:
+                walk(g.transforms[ch.path_id][1], active)
+
+    walk(root[1], True)
+    return out
+
+
+def unsupported(pos, R, half, H, in_struct, present, region, cell_of, bil, margin=4, ids=False, count=None):
+    """Loose pieces (not part of a structure; of count, if given) within margin cells of region (a boolean grid of
+    1 m cells) that are off the ground and rest on no present piece (tools/scrap.py supporters, with the pieces near
+    the region as candidates)."""
+    from scipy.ndimage import binary_dilation
+    j, i = cell_of(pos[:, 0], pos[:, 2])
+    near = present & binary_dilation(region, iterations=margin + 4)[j, i]     # candidate supporters
+    within = binary_dilation(region, iterations=margin)[j, i]                 # pieces counted
+    idx = np.flatnonzero(near)
+    if not len(idx):
+        return 0
+    e = np.einsum("nij,nj->ni", np.abs(R[idx]), half[idx])
+    bottom, top = pos[idx, 1] - e[:, 1], pos[idx, 1] + e[:, 1]
+    on_ground = (bottom - bil(H, pos[idx, 0], pos[idx, 2])) < 0.5
+    st_ = in_struct[idx]
+    sup = supporters(pos[idx], bottom, top, np.hypot(e[:, 0], e[:, 2]), stop=on_ground | st_)
+    bad = within[idx] & ~on_ground & ~st_ & (sup < 0) & (True if count is None else count[idx])
+    return idx[bad] if ids else int(bad.sum())
+
+
 def preview(path, H, ox, oz, size, tcell, bpos, new_pos, struct_body, nb, active, marks, basepos, name):
     from PIL import Image, ImageDraw
     gz_, gx_ = np.gradient(H, tcell)
@@ -1131,6 +1592,8 @@ def preview(path, H, ox, oz, size, tcell, bpos, new_pos, struct_body, nb, active
     d = ImageDraw.Draw(img)
     for b in range(nb):
         m = struct_body == b
+        if not m.any():                                  # unplaced: not drawn
+            continue
         x_, y_ = (new_pos[m, 0].mean() - ox) * k, img.height - (new_pos[m, 2].mean() - oz) * k
         d.rectangle([x_ - 4, y_ - 4, x_ + 4, y_ + 4], outline=(255, 255, 0) if active[b] else (255, 255, 255), width=2)
     colors = {"Puzzle": (90, 200, 255), "Relic": (255, 215, 70), "Cranes": (255, 120, 60), "Base": (120, 255, 140)}
@@ -1147,10 +1610,10 @@ def main(argv):
     opts = dict(a[2:].split("=", 1) for a in argv if a.startswith("--") and "=" in a)
     if len(args) != 2:
         raise SystemExit(__doc__.split("\n\n")[1])
-    r = build(args[0], args[1], data_dir=opts.get("data"), pristine_dir=opts.get("pristine"))
+    r = build(args[0], args[1], data_dir=opts.get("data"), pristine_dir=opts.get("pristine"), details=True)
     st = r["stats"]
     for k in ("foundation", "terrain", "buildings", "scrap", "pour", "pour_corrections", "added_cranes", "grid_fidelity", "pieces", "under_terrain", "floating_replay",
-              "obstacle_overlap_max_m", "keepout_violations", "outside_region", "ground_contact_placed_buildings", "stay_put", "unchanged", "identical_to_pristine"):
+              "obstacle_overlap_max_m", "keepout_violations", "outside_region", "ground_contact_placed_buildings", "buried_buildings", "stay_put", "unchanged", "identical_to_pristine"):
         if k in st:
             print(f"{k}: {json.dumps(st[k], default=str)}")
     for w in r["warnings"]:

@@ -49,6 +49,13 @@ def ground_for(pad_y):
 for pad_y, ok in ((-5.0, True), (-23.0, True), (-24.0, True), (-40.0, True), (-80.0, True), (7.0, True), (7.6, False), (12.0, False)):
     pc = CP.placement((0.0, 0.0), 0.0, (0.0, 34.0), ground_for(pad_y), 0.0, 0.0)
     check(f"pad {pad_y:+.1f} m: {'passes' if ok else 'fails'}, no height warning", (not pc["fails"]) == ok and not any("foot" in w for w in pc["warns"]), pc["fails"] + pc["warns"])
+far = lambda pc: any("past the usual range" in w for w in pc["warns"])  # noqa: E731
+pc = CP.placement((0.0, 0.0), 0.0, (0.0, 44.1), ground_for(0.0), 0.0, 0.0)
+check("pad 44.1 m out: warned as past the usual range", far(pc), pc["warns"])
+pc = CP.placement((0.0, 0.0), 0.0, (0.0, 44.1), ground_for(0.0), 0.0, 0.0, shipped_dist=44.1)
+check("a crane moved with its pad at its shipped 44.1 m: no warning", not far(pc), pc["warns"])
+pc = CP.placement((0.0, 0.0), 0.0, (0.0, 45.0), ground_for(0.0), 0.0, 0.0, shipped_dist=44.1)
+check("pad 45 m out, shipped at 44.1 m: warned", far(pc), pc["warns"])
 p = CR.plan((0.0, 0.0), (0.0, 34.0), ground_for(-40.0))
 check("planner accepts a low pad", not p["problems"], p["problems"])
 p = CR.plan((0.0, 0.0), (0.0, 34.0), ground_for(9.0))

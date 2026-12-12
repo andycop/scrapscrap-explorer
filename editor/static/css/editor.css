@@ -25,7 +25,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #app {
   display: grid; height: 100vh;
   grid-template-columns: 52px 1fr 312px;
-  grid-template-rows: 38px 1fr 26px;
+  grid-template-rows: 38px 1fr 40px;
   grid-template-areas: "menu menu menu" "tools view side" "status status status";
 }
 
@@ -191,3 +191,26 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 #menubar button.off { opacity: 0.45; }
 .game-banner .btn { margin-left: 8px; }
 .setup-log { max-height: 160px; overflow: auto; font: 11px var(--mono); color: var(--dim); white-space: pre-wrap; }
+
+/* status: what the level has and what buying everything costs, two plain lines of numbers */
+#status .st.numbers { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; line-height: 1.3; }
+#status .st.numbers .ln { display: block; }
+#status .st.numbers .lbl { display: inline-block; min-width: 128px; color: var(--faint); }
+/* unplaced objects (objects panel) */
+details.unplaced { margin: 4px 0; }
+details.unplaced > summary { cursor: pointer; padding: 3px 2px; display: flex; align-items: center; gap: 6px; list-style: none; }
+details.unplaced > summary::before { content: "+"; width: 10px; color: var(--dim); font-family: var(--mono); }
+details.unplaced[open] > summary::before { content: "-"; }
+details.unplaced > summary .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+details.unplaced > summary .meta { margin-left: auto; font: 10.5px var(--mono); color: var(--dim); }
+details.unplaced .list { max-height: 240px; }
+details.unplaced .it[draggable] { cursor: grab; }
+.placing { border: 1px solid var(--sel); border-radius: 3px; padding: 6px 8px; margin: 6px 0; background: #1d2a29; }
+/* new level: two ways to start */
+.starts { display: grid; gap: 6px; margin: 8px 0; }
+.starts label { display: grid; grid-template-columns: 18px 1fr; gap: 2px 6px; padding: 8px; border: 1px solid var(--line2); border-radius: 4px; cursor: pointer; }
+.starts label:has(input:checked) { border-color: var(--accent); background: #2a2419; }
+.starts label input { margin: 2px 0 0; }
+.starts label b { font-weight: 600; }
+.starts label .hint { grid-column: 2; margin: 0; }
+#menubar button[data-cmd="undoclear"][hidden] { display: none; }

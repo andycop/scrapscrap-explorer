@@ -115,12 +115,14 @@ place_tree(G / "il2cpp_data", fd / "il2cpp_data")
 for n in ("level2", "sharedassets2.assets"):
     place(NEW / n, fd / n)
 import gamesetup  # noqa: E402
+needs.ignore_real_game()                         # the real game may be running on this machine
 check("the fake library's files are Steam's own (its depot manifest is found)", gamesetup.steam_verified(fd)[0],
       gamesetup.steam_verified(fd)[1])
 NEW_SUMS = (NEW / "SHA256SUMS").read_text(encoding="utf-8")
 GGM = hashlib.sha256((G / "globalgamemanagers.assets").read_bytes()).hexdigest()
 
-PRINT_KEEP = ("Checking", "Backing", "Recording", "Switching", "Reading", "recorded", "stopped", "done", "Setting up")
+PRINT_KEEP = ("Checking", "Backing", "Recording", "Switching", "Reading", "Recorded", "Stopped", "Done", "Setting up")
+SKIPPED = []
 
 
 def scenario(label, base_cache_dir, mode="setup", versions="", fake_level2=None, old=True):
@@ -246,8 +248,9 @@ if UPDATE:
     check("the old originals are untouched", stamp(work / "old") == old_stamp)
     done_with(work)
 else:
-    print(f"(update cases skipped: they need backup/ holding the originals of an older version known to the editor; "
-          f"backup/ is {old_key or 'missing'}, the current originals are {new_key})")
+    SKIPPED.append("the two update cases (they need backup/ holding the originals of an older version known to the "
+                   f"editor; backup/ is {old_key or 'missing'}, the current originals are {new_key})")
+    print(f"SKIP  {SKIPPED[-1]}")
 
 print("first start: no backup, a game version the editor does not know")
 r, j, work = scenario("first-unknown", "data/base-{build}", mode="first", versions="forget", old=False)
@@ -270,5 +273,5 @@ check("no setup job, no local record, the configured backup folder",
       and (work / "backup" / "SHA256SUMS").read_text(encoding="utf-8") == NEW_SUMS, (j, config(work)))
 done_with(work)
 
-print(f"\n{passed} passed, {len(failures)} failed")
+print(f"\n{passed} passed, {len(failures)} failed" + (f", SKIPPED: {'; '.join(SKIPPED)}" if SKIPPED else ""))
 sys.exit(1 if failures else 0)

@@ -113,9 +113,15 @@ def _set(**kw):
 
 
 def _log(line):
+    """A line for the page's list and the terminal."""
     with _lock:
         _job["log"].append(str(line))
     print(f"[game setup] {line}", flush=True)
+
+
+def _detail(line):
+    """Details (the self-checks' figures): the terminal only."""
+    print(f"[game setup]   {line}", flush=True)
 
 
 def _step(n):
@@ -128,7 +134,7 @@ def _step(n):
 
 def _fail(problem, todo=""):
     _set(state="failed", problem=problem, todo=todo)
-    _log(f"stopped: {problem}")
+    _log(f"Stopped: {problem}")
 
 
 def _begin(busy):
@@ -140,7 +146,7 @@ def _begin(busy):
     if reason:
         raise ValueError(reason)
     with _lock:
-        _job = dict(state="running", step=STEPS[0], step_no=0, steps=len(STEPS), message="", log=[], problem="", todo="",
+        _job = dict(state="running", step=STEPS[0], step_no=0, steps=len(STEPS), step_names=list(STEPS), message="", log=[], problem="", todo="",
                     build=None, started=datetime.datetime.now().isoformat(timespec="seconds"))
 
 
@@ -194,7 +200,7 @@ def _run(export):
             return _fail(f"The game's code ({' or '.join(paths.PLATFORM_BINARY.values())}) was not found next to "
                          f"{paths.display(gdir)}.", "Verify the game files in Steam, then try again.")
         _set(build=build)
-        _log(f"the game is Steam build {build}; its files are Steam's own")
+        _log(f"The game is Steam build {build}, and its files are Steam's own")
         _step(2)
         dest = pdir.parent / f"backup-{build}"
         hashes = {f: _sha(gdir / f, "sha256") for f in installer.FILES}
@@ -205,7 +211,7 @@ def _run(export):
                              "Move that folder away, then try again. Nothing was changed.")
             if any(not (dest / f).is_file() or _sha(dest / f, "sha256") != hashes[f] for f in installer.FILES):
                 return _fail(f"The backup in {paths.display(dest)} is damaged.", "Move that folder away, then try again.")
-            _log(f"{paths.display(dest)} already holds these files")
+            _log(f"The folder {paths.display(dest)} already holds these files")
         else:
             if dest.exists() and any(dest.iterdir()):
                 return _fail(f"The folder {paths.display(dest)} exists and is not empty.", "Move that folder away, then try again.")
@@ -226,9 +232,9 @@ def _run(export):
             if dest.exists():
                 dest.rmdir()
             part.rename(dest)
-            _log(f"backed up into {paths.display(dest)}")
+            _log(f"Backed up into {paths.display(dest)}")
         _step(3)
-        passed, res = selfcheck.run(dest, gdir, log=_log)
+        passed, res = selfcheck.run(dest, gdir, log=_detail, say=_log)
         if not passed:
             bad = [r for r in res if not r["ok"]]
             return _fail("The editor cannot use this game version yet: " + "; ".join(f"{r['check']}: {r['detail']}" for r in bad[:3]),
@@ -239,7 +245,7 @@ def _run(export):
         if key is None:
             key = paths.add_local_build(platform, build, dict(hashes, **{"globalgamemanagers.assets": _sha(gdir / "globalgamemanagers.assets", "sha256")}),
                                         adopted=datetime.date.today().isoformat())
-            _log(f"recorded {paths.build_label(key)} as checked on this computer")
+            _log(f"Recorded {paths.build_label(key)} as checked on this computer")
         else:
             _log(f"{paths.build_label(key)} is known to the editor")
         _step(5)
@@ -249,7 +255,7 @@ def _run(export):
         if "{build}" not in str(paths.config()["base_cache_dir"]):
             upd["base_cache_dir"] = "data/base-{build}"
         before = _write_config(upd)
-        _log(f"the editor now uses {paths.display(paths.pristine_dir())} and {paths.display(paths.base_dir())}")
+        _log(f"The editor now uses {paths.display(paths.pristine_dir())} and {paths.display(paths.base_dir())}")
         _step(6)
         try:
             export()
@@ -263,9 +269,9 @@ def _run(export):
             if not keep.exists() and keep != paths.base_dir():
                 keep.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(old_base), str(keep))
-                _log(f"the previous base data is kept as {paths.display(keep)}")
+                _log(f"The previous base data is kept as {paths.display(keep)}")
         _set(state="done", step="Done", step_no=len(STEPS), message=f"The editor is set up for Steam build {build}.")
-        _log("done")
+        _log("Done")
     except Exception as e:                               # noqa: BLE001
         import traceback
         traceback.print_exc()

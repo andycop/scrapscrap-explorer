@@ -195,7 +195,7 @@ export function composeHeightmap(ctx) {
     if (bo.kind !== "building") continue;
     const place = objs[bo.id] || {};
     const pad = Object.assign({}, PAD_DEFAULTS, place.pad || {});
-    if (!pad.enabled) continue;
+    if (!pad.enabled || place.unplaced === true) continue;      // an unplaced building has no pad (compose.py)
     const x = place.x ?? bo.x, z = place.z ?? bo.z, yaw = place.yaw ?? bo.yaw;
     pads[bo.id] = applyPad(H, x0, z0, x, z, yaw, bo.hx, bo.hz, pad.margin, pad.feather, pad.height, inflB);
   }
@@ -218,12 +218,13 @@ export function composeHeightmap(ctx) {
 }
 
 // ---------------------------------------------------------------- sane sculpt values
-// The sculpt layer may move the ground at most SCULPT_LIMIT m, and never so far that the ground leaves the game's
-// height range by more than GROUND_MARGIN m. Every tool that writes the layer goes through sculptClamp.
-export const SCULPT_LIMIT = 120, GROUND_MARGIN = 40, SCULPT_WARN = 50;
+// The sculpt layer may move the ground anywhere the game's height field can store (base meta height_storable, the
+// int16 range of the file, 1 cm inside as compose clamps it), and no further. Every tool that writes the layer goes
+// through sculptClamp.
+export function storable(base) { const [a, b] = base.meta.height_storable || [-140, 559]; return [a + 0.01, b - 0.01]; }
 export function sculptRange(base, t) {
-  const [a, b] = base.meta.height_range || [-48, 118], lo = a - GROUND_MARGIN, hi = b + GROUND_MARGIN;
-  return [Math.max(-SCULPT_LIMIT, Math.min(0, lo - t)), Math.min(SCULPT_LIMIT, Math.max(0, hi - t))];
+  const [lo, hi] = storable(base);
+  return [Math.min(0, lo - t), Math.max(0, hi - t)];
 }
 export function sculptClamp(base, terrain, D, k) {
   const v = D[k];

@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The example levels (levels/examples/*.scrapworld): blank-map and four-piles hold only the level's own source (no
+game data); each of them and demo imports into a fresh levels folder (moved onto the game version the editor builds
+for, as the editor does, needs.on_current_game), builds through the editor's build route and passes its checks with
+the expected contents.
+
+  blank-map    nothing placed: no building, safe, puzzle, relic or crane, every cliff removed, 0 pieces of scrap
+  four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
+               in the built baked world)
+  demo         its edits (3 added cranes, 13 moved objects, 3 roads) and every loose piece of the map
+
+Reads the base data, the pristine backup and the game folder (read only); writes only to a temporary folder (a
+config override, SCRAPEDIT_CONFIG). Never installs. About three minutes.
+
+Run: python -I editor/tests/test_examples_new.py
+"""
+import io
+import json
+import os
+import struct
+import sys
+import zipfile
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from needs import require  # noqa: E402
+import needs  # noqa: E402
+
+EXAMPLES = ("blank-map.scrapworld", "four-piles.scrapworld", "demo.scrapworld")
+require("test_examples_new", base=True, pristine=True, examples=EXAMPLES)
+if not (needs.game_dir() / "il2cpp_data").exists():
+    print(f"SKIP  test_examples_new: needs the game folder ({needs.game_dir()}) to build.")
+    print("\nSKIPPED: test_examples_new did not run (nothing was tested)")
+    sys.exit(0)
+
+EDITOR = Path(__file__).resolve().parents[1]
+REPO = EDITOR.parent
+ROOT = needs.temp_root("scrapedit-examples-test-")
+LEVELS = ROOT / "levels"
+LEVELS.mkdir()
+REAL = needs.config_file()
+real = json.loads(REAL.read_text(encoding="utf-8-sig")) if REAL.exists() else {}
+
+
+def absol(p):
+    p = Path(p).expanduser()
+    return str(p if p.is_absolute() else (REAL.parent / p).resolve())
+
+
+CFG = ROOT / "config.json"
+CFG.write_text(json.dumps({
+    "game_data_dir": str(needs.game_dir()),                           # read: the builder's type information
+    "pristine_dir": absol(real.get("pristine_dir", "../backup")),   # read: the original files the build starts from
+    "levels_dir": str(LEVELS),
+    "base_cache_dir": absol(real.get("base_cache_dir", "data/base-{build}")),
+    "tools_dir": absol(real.get("tools_dir", "../tools")),
+    "builds_file": absol(real.get("builds_file", "data/builds.json")),
+    "build_dirs_extra": [], "install_log": str(ROOT / "install_log.json"),
+}), encoding="utf-8")
+os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
+sys.path.insert(0, str(EDITOR))
+sys.path.insert(0, str(REPO / "tools"))
+import compose  # noqa: E402
+import paths  # noqa: E402
+import worldfile as W  # noqa: E402
+import server  # noqa: E402
+needs.ignore_real_game()
+
+base = compose.load_base()
+client = server.app.test_client()
+N = W.N
+failures, passed = [], 0
+
+
+def check(name, cond, detail=""):
+    global passed
+    if cond:
+        passed += 1
+        print(f"  ok    {name}")
+    else:
+        failures.append(name)
+        print(f"  FAIL  {name} {detail}")
+
+
+def built_pieces(bdir):
+    """Positions of every baked piece in a built sharedassets2 (both layers)."""
+    from ss import Game, ASSETS
+    from baked_layers import BakedLayers
+    g = Game(str(paths.game_data_dir()), str(bdir))
+    try:
+        abuf = g.raw[ASSETS]
+        name = "BakedWorld_ScrapCanyon_250k_Safes"
+        key = struct.pack("<i", len(name)) + name.encode()
+        hits = [o for o in g.files[ASSETS].objects.values() if o.type.name == "MonoBehaviour"
+                and bytes(abuf[o.byte_start + 28:o.byte_start + 32 + len(name)]) == key]
+        assert len(hits) == 1, f"{name}: {len(hits)} matches"
+        bl = BakedLayers(g, hits[0])
+        return (np.concatenate([L.rec["pos"] for L in bl.layers]).astype(np.float64).reshape(-1, 3),
+                np.concatenate([L.rec["half"] for L in bl.layers]).astype(np.float64).reshape(-1, 3))
+    finally:
+        g.close()
+
+
+def import_and_build(fname, clean_map=True, pieces=None):
+    data = (REPO / "levels" / "examples" / fname).read_bytes()
+    z = zipfile.ZipFile(io.BytesIO(data))
+    names = [i.filename for i in z.infolist()]
+    print(f"{fname} ({len(data):,} bytes)")
+    level = json.loads(z.read("level.json"))
+    lab = (level.get("game") or {}).get("steam_build")
+    print(f"  info  made for game version {lab}; the editor builds for {server.current_game()}")
+    if clean_map:
+        clean_map_source(z, names, level, pieces)
+    world = needs.on_current_game(W.read_world(data, base, {}))
+    check("imports (as the editor's Import world does)", world["world"]["name"] == fname.split(".")[0], world["world"]["name"])
+    name = world["world"]["name"]
+    W.write_level(LEVELS / name, world, name)
+    r = client.post(f"/api/levels/{name}/build")
+    j = r.get_json() or {}
+    check("builds and passes its checks", r.status_code == 200 and j.get("built") is True and not j.get("fails"),
+          (r.status_code, j.get("fails"), j.get("error")))
+    info = server.build_info(name)
+    check("the build is installable and up to date", info["installable"] and info["up_to_date"], info)
+    st = json.loads((LEVELS / name / "build" / "stats.json").read_text(encoding="utf-8"))
+    if clean_map:
+        clean_map_build(st)
+    return world, st, built_pieces(LEVELS / name / "build")
+
+
+def clean_map_source(z, names, level, pieces):
+    # source only: exactly the five members, the sculpt grid untouched, every map object only flagged as left out,
+    # the preview the editor's own small drawing
+    check("holds exactly the world file members", any(sorted(names) == sorted(m) for m in W.MEMBER_SETS), names)
+    check("no sculpting (the sculpt grid is all zero)", not np.frombuffer(z.read("sculpt.f32"), "<f4").any())
+    # a cleared level stores its scrap grid itself (pour.f64), not as a difference from the shipped grid: nothing
+    # of the game's own scrap layout is in the file
+    check("the scrap grid is stored as the grid itself (pour.f64), not as a difference from the shipped one",
+          "pour.f64" in names and "pour_delta.f64" not in names, names)
+    if "pour.f64" in names:
+        g = np.frombuffer(z.read("pour.f64"), "<f8").reshape(N, N)
+        if pieces == 0:
+            check("the stored scrap grid is all zero", not g.any(), int((g != 0).sum()))
+        else:
+            from scipy.ndimage import label
+            lab_, n_ = label(g > 0)
+            sums = sorted(float(g[lab_ == k].sum()) for k in range(1, n_ + 1))
+            check(f"the stored scrap grid holds exactly {pieces} pieces in four piles of 50 and nothing else",
+                  float(g.sum()) == pieces and (g >= 0).all() and sums == [pieces / 4] * 4, (float(g.sum()), sums))
+    check("every map object only marked as left out (no positions or game data)",
+          len(level["objects"]) == len(base.objects) and all(p == {"unplaced": True} for p in level["objects"].values()),
+          {json.dumps(p) for p in level["objects"].values()})
+    from PIL import Image
+    with Image.open(io.BytesIO(z.read("preview.png"))) as im:
+        check("the preview is the editor's 480 px drawing", im.size == (480, 480) and im.mode == "P", (im.size, im.mode))
+
+
+def clean_map_build(st):
+    lc = st["level_contents"]
+    check("nothing placed: no building, safe, puzzle, relic or crane",
+          all(v["placed"] == 0 and v.get("added", 0) == 0 for v in lc["objects"].values()), lc["objects"])
+    cr, rows = st.get("cliffs_removed") or {}, st.get("cliffs") or []
+    check("every cliff removed", (cr.get("cliffs", 0) > 0 and cr.get("read_back") == "ok")
+          or (rows and all(c.get("action") in ("sunk", "removed") for c in rows)), (cr, {c.get("action") for c in rows}))
+
+
+print("blank map")
+world, st, (pos, half) = import_and_build("blank-map.scrapworld", pieces=0)
+check("the level holds no scrap", world["counts"]["pieces"] == 0 and float(world["pour"].sum()) == 0.0, world["counts"])
+check("the build has 0 pieces (stats)", st["pieces"]["in_build"] == 0 and st["scrap"]["in_level"] == 0, st["pieces"])
+check("the built baked world holds 0 pieces", len(pos) == 0, len(pos))
+
+print("four piles")
+world, st, (pos, half) = import_and_build("four-piles.scrapworld", pieces=200)
+pour = np.asarray(world["pour"], np.float64)
+check("the level holds 200 pieces", world["counts"]["pieces"] == 200 and float(pour.sum()) == 200.0, world["counts"])
+from scipy.ndimage import label  # noqa: E402
+lab, n = label(pour > 0)
+groups = [pour[lab == k].sum() for k in range(1, n + 1)]
+check("its scrap grid is four separate piles of 50", n == 4 and groups == [50.0] * 4, groups)
+x0, z0, cell = base.x0, base.z0, float(world["level"]["grid"]["cell"])
+J, I = np.nonzero(pour > 0)
+cx, cz = x0 + (I + 0.5) * cell, z0 + (J + 0.5) * cell
+cen = np.array([[np.average(cx[lab[J, I] == k], weights=pour[J, I][lab[J, I] == k]),
+                 np.average(cz[lab[J, I] == k], weights=pour[J, I][lab[J, I] == k])] for k in range(1, n + 1)])
+reach = max(float(np.hypot(cx[lab[J, I] == k] - cen[k - 1, 0], cz[lab[J, I] == k] - cen[k - 1, 1]).max()) for k in range(1, n + 1))
+check("the build has 200 pieces (stats)", st["pieces"]["in_build"] == 200 and st["scrap"]["in_level"] == 200, st["pieces"])
+check("the built baked world holds 200 pieces", len(pos) == 200, len(pos))
+d = np.hypot(pos[:, None, 0] - cen[None, :, 0], pos[:, None, 2] - cen[None, :, 1])
+near = d.argmin(1)
+per = [int((near == k).sum()) for k in range(n)]
+check("built: 50 pieces at each pile", per == [50] * 4, per)
+far = float(d[np.arange(len(pos)), near].max()) if len(pos) else 0.0
+check("built: every piece within 1.5 m of where its pile was poured", far <= reach + 1.5, (round(far, 2), round(reach, 2)))
+gap = min(float(np.hypot(*(pos[near == a][:, None, [0, 2]] - pos[near == b][None, :, [0, 2]]).transpose(2, 0, 1)).min())
+          for a in range(n) for b in range(a + 1, n))
+check("built: no container-sized piece in the piles (half length 3 m or more)", len(half) == 0 or float(half.max()) < 3.0,
+      round(float(half.max()), 2) if len(half) else None)
+check("built: the piles stay apart (more than 6 m between pieces of different piles)", gap > 6.0, round(gap, 1))
+
+print("demo (the example shipped before these two)")
+world, st, (pos, half) = import_and_build("demo.scrapworld", clean_map=False)
+lc = st["level_contents"]
+check("its edits come through: 3 added cranes, 13 moved objects, 3 roads",
+      world["counts"].get("added_cranes") == 3 and world["counts"].get("moved_objects") == 13 and world["counts"].get("roads") == 3,
+      world["counts"])
+check("every loose piece of the map is in the build (241,737)", st["scrap"]["in_level"] == base.meta["economy"]["loose_pieces"],
+      st["scrap"].get("in_level"))
+check("every shipped object placed, and the 3 added cranes", all(v["unplaced"] == 0 for v in lc["objects"].values())
+      and lc["objects"]["crane"].get("added") == 3, lc["objects"])
+
+print(f"\n{passed} passed, {len(failures)} failed")
+sys.exit(1 if failures else 0)

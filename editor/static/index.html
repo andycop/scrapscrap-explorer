@@ -13,10 +13,12 @@
   <header id="menubar">
     <div class="brand"><span class="mark"></span>SCRAP<b>EDIT</b></div>
     <div class="menu">
-      <button data-cmd="new" title="New level from the original map">New</button>
+      <button data-cmd="new" title="New level: the game's map or a blank map">New</button>
       <button data-cmd="open" title="Open a level">Open</button>
       <button data-cmd="save" title="Save (Ctrl+S)">Save</button>
       <button data-cmd="saveas" title="Save under a new name">Save as</button>
+      <button data-cmd="clearmap" title="Clear this level to a blank map: plain ground, nothing placed, no scrap poured">Clear map</button>
+      <button data-cmd="undoclear" title="Put this level back as it was before Clear map" hidden>Undo clear</button>
       <span class="sep"></span>
       <button data-cmd="exportworld" title="Export this level as a .scrapworld file to share (level source only, no game files)">Export world</button>
       <button data-cmd="importworld" title="Import a .scrapworld file as a new level (or drop the file onto the window)">Import world</button>
@@ -55,11 +57,7 @@
   </aside>
 
   <footer id="status">
-    <span class="st" id="st-pieces" title="Pieces placed: poured loose scrap plus building pieces and safes"></span>
-    <span class="st" id="st-scrap" title="Scrap value of everything placed"></span>
-    <span class="st" id="st-power"></span>
-    <span class="st" id="st-ram"></span>
-    <span class="st" id="st-floppy"></span>
+    <span class="st numbers" id="st-numbers"><span class="ln" id="st-has"></span><span class="ln" id="st-cost"></span></span>
     <span class="st clickable" id="st-issues" title="Validation errors and warnings (open the validation panel)"></span>
     <span class="grow"></span>
     <span class="st mono" id="st-cursor"></span>

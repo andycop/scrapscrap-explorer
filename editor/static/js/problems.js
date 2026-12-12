@@ -5,7 +5,7 @@ import { S, place } from "./state.js";
 import { app, select, setTool, recompose, runAnalysis } from "./app.js";
 import { history } from "./history.js";
 import { snapshot, commitPlacement, setPad, resetObject } from "./objects.js";
-import { planPad, clearSweep, padHeightProblem, padDistanceProblem, padOf, padLift, PAD_LO, PAD_HI, PAD_FAR } from "./cranes.js";
+import { planPad, clearSweep, padHeightProblem, padDistanceProblem, padFarLimit, padOf, padLift, PAD_LO, PAD_HI, PAD_FAR } from "./cranes.js";
 import { issue, plural } from "./issues.js";
 import { resetSculptArea } from "./sculptcheck.js";
 import { moveBuildingAway, objName } from "./clash.js";
@@ -47,7 +47,7 @@ export const FIXES = {
       const n = await resetSculptArea(x);
       toast(n ? `Removed the sculpting on ${n.toLocaleString("en-US")} m2 here. Undo (Ctrl+Z) brings it back.` : "Nothing to reset here any more.", false, 5000);
     } },
-  distribute: { label: "Distribute", title: "Spread the unplaced scrap over the existing piles (one undo step)",
+  distribute: { label: "Distribute", title: "Spread the scrap not poured yet over the existing piles (one undo step)",
     run: async () => (await import("./tools/pour.js")).distributeRemainder() },
   trim: { label: "Trim", title: "Take the extra scrap away evenly everywhere (one undo step)", run: async () => (await import("./tools/pour.js")).trimExcess() },
   "pad-one": { label: "Add pad", title: "Flatten the ground under this building (one undo step)", run: async (x) => (await import("./tools/select.js")).padOne(x.id) },
@@ -150,7 +150,7 @@ const BUILD_TEXT = [
   [/^the editor's base data does not match these game files/, () => issue("error", "The editor's copy of the original map does not match the game files.",
     "The game was probably updated or verified since the editor read it, so the build would not fit the game.",
     "Open Level settings, click Re-export base data (about 15 seconds), then build again.")],
-  [/^the sculpting changes the ground by up to (\S+) m/, (m) => issue("error", `The saved level has sculpting that changes the ground by up to ${m[1]} m, more than the 120 m the editor allows.`,
+  [/^the sculpting changes the ground by up to (\S+) m/, (m) => issue("error", `The saved level has sculpting that changes the ground by up to ${m[1]} m, more than an older version of the editor allowed.`,
     "Values like this come from an older editor whose brushes ran away under roads, pads and buildings; built, they would show as spikes and pits. Nothing was written.",
     "Open the level in the editor (it limits the sculpting on load), click Reset sculpting here on each sculpting entry in Validation (K), save, and build again.")],
   [/^the build was interrupted/, () => issue("error", "The last build was interrupted: the editor was closed or restarted while it ran.",
@@ -159,6 +159,11 @@ const BUILD_TEXT = [
     "The editor has no record that it finished and passed its checks, so it will not install it.", "Build the level again.")],
   [/^the last build did not finish/, () => issue("error", "The last build did not finish.",
     "It was interrupted, so there is no usable build.", "Build the level again.")],
+  [/^([\d,]+) loose scrap pieces, ([\d,]+) more than the game's ([\d,]+)/, (m, level, raw) => issue("info",
+    `${m[1]} loose scrap pieces, ${m[2]} more than the game's ${m[3]}.`,
+    "The build added copies of the map's own pieces for the difference. How a level with more scrap than the game was made with plays and runs is for you to find out." +
+    (/Big heaps/.test(raw) ? " Big heaps slow the game while they are being disturbed, more so on slower computers." : ""),
+    "", { tool: "pour", note: true })],
   [/^the pour grid holds ([\d,.]+) pieces but the map has ([\d,]+)/, (m) => {
     const have = Math.round(+m[1].replace(/,/g, "")), want = +m[2].replace(/,/g, ""), d = Math.abs(have - want);
     return issue("error", have > want ? `${plural(d, "scrap piece")} too many are placed.` : `${plural(d, "scrap piece")} are not placed yet.`,
@@ -167,22 +172,19 @@ const BUILD_TEXT = [
         : "Pour them, or use Distribute in Validation, until Remaining shows 0. Then build again.",
       { fix: have > want ? "trim" : "distribute", tool: "pour", blocks: true });
   }],
-  [/^under terrain: (\d+) poured pieces/, (m) => issue("error", `${plural(+m[1], "scrap piece")} would end up partly inside the ground.`,
+  [/^under terrain: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} would end up partly inside the ground.`,
     "Pieces stuck in the ground can fall through the world or jump out when the game starts.",
-    "Smooth the ground where that scrap lies, or move the scrap to gentler ground, then build again.", { tool: "pour" })],
-  [/^keepout: (\d+) poured pieces/, (m) => issue("error", `${plural(+m[1], "scrap piece")} would land inside the base.`,
-    "The base area has to stay clear for the player.", "Erase the scrap inside the green circle, then build again.",
-    { x: S.base.meta.base.x, z: S.base.meta.base.z, tool: "pour" })],
-  [/^region: (\d+) poured pieces/, (m) => issue("error", `${plural(+m[1], "scrap piece")} landed outside the area you painted.`,
-    "There was not enough room for them where you poured.", "Spread that scrap over a slightly larger area or pour it a little lower, then build again.", { tool: "pour" })],
-  [/^floating: (\d+) poured pieces/, (m) => issue("error", `${plural(+m[1], "scrap piece")} would rest well above the ground.`,
-    "They hang in the air until the player comes near, then fall.", "Pour that scrap a little thinner or lower, then build again.", { tool: "pour" })],
-  [/^obstacles: (\d+) poured pieces/, (m) => issue("error", `${plural(+m[1], "scrap piece")} overlap a building or object.`,
-    "When the game starts they are pushed out and can be thrown around.", "Erase or move scrap away from buildings and objects, then build again.", { tool: "pour" })],
-  [/^(surface|conform) foundation: a building piece reaches ([\d.]+) m into the ground/, (m) => issue("error",
+    "Smooth the ground where that scrap lies, or move the scrap to gentler ground, then build again.", { tool: "pour" }))],
+  [/^region: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} landed outside the area you painted.`,
+    "There was not enough room for them where you poured.", "Spread that scrap over a slightly larger area or pour it a little lower, then build again.", { tool: "pour" }))],
+  [/^floating: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} would rest well above the ground.`,
+    "They hang in the air until the player comes near, then fall.", "Pour that scrap a little thinner or lower, then build again.", { tool: "pour" }))],
+  [/^obstacles: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} overlap a building or object.`,
+    "When the game starts they are pushed out and can be thrown around.", "Erase or move scrap away from buildings and objects, then build again.", { tool: "pour" }))],
+  [/^(surface|conform) foundation: a building piece reaches ([\d.]+) m into the ground/, (m, level) => soft(level, issue("error",
     `With the "${m[1]}" foundation a building would be pushed ${(+m[2]).toFixed(1)} m into the ground.`,
     "Buildings set into the ground like this can break apart in the game.", 'Use the "original" foundation (Level settings), then build again.',
-    { fix: "foundation-original", tool: "settings" })],
+    { fix: "foundation-original", tool: "settings" }))],
   [/^unknown foundation mode/, () => issue("error", "The level's foundation setting is not one the editor knows.",
     "The builder does not know how to set buildings on the ground.", 'Choose "original" in Level settings, then build again.', { fix: "foundation-original", tool: "settings" })],
   [/^the editor's terrain and the build's differ by up to ([\d.]+) m \(at x (-?\d+), z (-?\d+)\)/, (m, lvl) => issue(lvl,
@@ -195,17 +197,29 @@ const BUILD_TEXT = [
     "Its entry in the level file is damaged.", "Delete that crane and add it again.", { id: m[1] })],
   [/^added cranes: /, () => issue("error", "Adding the new cranes to the game files went wrong.",
     "The game may misbehave or not load this level.", `Do not install this build. Build again. ${AUTHOR}`)],
-  [/^(\d+) placed buildings have no piece touching the ground/, (m) => issue("warning", `${plural(+m[1], "moved building")} ${+m[1] === 1 ? "does" : "do"} not touch the ground.`,
-    "They may float a little in the game.", "Give them pads, or keep the original foundation (Level settings).", { tool: "kind-building" })],
-  [/^(\d+) untouched buildings had their ground changed/, (m) => issue("warning",
+  [/^(\d+) placed buildings have no piece touching the ground/, (m) => soft("warning", issue("warning", `${plural(+m[1], "moved building")} ${+m[1] === 1 ? "does" : "do"} not touch the ground.`,
+    "They may float a little in the game.", "Give them pads, or keep the original foundation (Level settings).", { tool: "kind-building" }))],
+  [/^(\d+) untouched buildings had their ground changed/, (m) => soft("warning", issue("warning",
     `${plural(+m[1], "building")} you did not move ${+m[1] === 1 ? "stands" : "stand"} on ground changed by a moved building next to ${+m[1] === 1 ? "it" : "them"}.`,
-    "They may sit a little high or low.", "Usually fine. If one looks wrong in the game, give it a pad too.", { tool: "kind-building" })],
-  [/^(\d+) poured pieces found no free spot/, (m) => issue("warning", `${plural(+m[1], "scrap piece")} had no free spot and ${+m[1] === 1 ? "was" : "were"} put on top of a building or object.`,
-    "They lie on a roof instead of on the ground.", "Usually harmless. Pour a little less scrap right next to buildings if you mind.", { tool: "pour" })],
+    "They may sit a little high or low.", "Usually fine. If one looks wrong in the game, give it a pad too.", { tool: "kind-building" }))],
+  [/^(\d+) poured pieces found no free spot/, (m) => soft("warning", issue("warning", `${plural(+m[1], "scrap piece")} had no free spot and ${+m[1] === 1 ? "was" : "were"} put on top of a building or object.`,
+    "They lie on a roof instead of on the ground.", "Usually harmless. Pour a little less scrap right next to buildings if you mind.", { tool: "pour" }))],
+  [/^([\d,]+) poured scrap pieces? lies? within ([\d.]+) m of the player's start/, (m) => soft("warning", issue("warning",
+    `${m[1]} poured scrap ${m[1] === "1" ? "piece lies" : "pieces lie"} within ${m[2]} m of the player's start.`,
+    "The player may start inside scrap. How that plays is for you to find out.", "Nothing to do unless you want a clear start: erase the scrap at the green arrow.",
+    { x: (S.base.meta.spawn || S.base.meta.base).x, z: (S.base.meta.spawn || S.base.meta.base).z, tool: "pour" }))],
   [/^preview image not written/, () => issue("warning", "The preview picture could not be made.", "Only the picture is missing, the build itself is fine.", "Nothing to do.")],
 ];
 
 function nameOf(id) { const o = S.base.objById.get(id); return o ? o.name : "An added crane"; }
+
+// A build check about how pieces lie or look: reported as a warning (or below) it is a note, never counted or blocking.
+function soft(level, x) {
+  if (level === "error") return x;
+  x.level = "info"; x.note = true;
+  if (x.todo) { x.todo = x.todo.replace(/,? then build again\.$/, " if it matters."); x.msg = [x.what, x.why, x.todo].filter(Boolean).join(" "); }
+  return x;
+}
 
 // The crane problems of a build, from the crane table in its stats (heights as written into the game files).
 function craneBuildIssues(summary, level) {
@@ -216,19 +230,37 @@ function craneBuildIssues(summary, level) {
       const h = padHeightProblem(name, c.pad_rel_height);
       if (h) out.push(issue("error", h.what, h.why, h.todo, { ...at, fix: o ? "plan-pad" : undefined, blocks: true }));
     } else {
-      const d = padDistanceProblem(name, c.pad_distance, false);
+      const d = padDistanceProblem(name, c.pad_distance, false, padFarLimit(o));
       if (d && d.level !== "info") out.push(issue("warning", d.what, d.why, d.todo, { ...at, fix: o ? "plan-pad" : undefined }));
     }
   }
   return out;
 }
 
+// Buildings whose pieces end up under the built ground (build stats "buried_buildings", worst first): one warning
+// each, which goes to the building when clicked. Builds made before the editor recorded them have none.
+function buriedIssues(list) {
+  return (Array.isArray(list) ? list : []).filter((e) => e && e.id).map((e) => {
+    const bo = S.base.objById.get(e.id), name = bo ? bo.name : e.name || "A building";
+    const nb = e.neighbour && S.base.objById.get(e.neighbour), nbName = nb ? nb.name : e.neighbour_name;
+    const p = bo ? place(e.id) : { x: e.x, z: e.z };
+    return issue("warning", `${name}: ${e.buried} of its ${e.pieces} pieces end up under the ground (up to ${(+e.deepest_m).toFixed(1)} m)${nbName ? `, next to ${nbName}` : ""}.`,
+      "The build works, but those parts of the building are hidden in the ground.",
+      nbName ? `Usually the ground that ${nbName} brings with it reaches under this one: move the two a little apart, or have a look in the game.`
+        : "Move it to flatter ground or give it a pad, or have a look in the game.",
+      bo ? { id: e.id, x: p.x, z: p.z } : { x: e.x, z: e.z });
+  });
+}
+
 // r: the build result ({ fails, warnings, summary }). Returns { fails: [issue], warnings: [issue] }.
 export function explainBuild(r) {
-  const s = r.summary || {}, res = { fails: [], warnings: [] };
+  const s = r.summary || {}, res = { fails: [], warnings: [], notes: [] };
+  const buried = buriedIssues(s.buried_buildings), buriedText = new Set((s.buried_buildings || []).map((e) => e.text));
+  res.notes.push(...buried.map((x) => soft("warning", x)));        // how a building sits: a note
   for (const [list, level, key] of [[r.fails || [], "error", "fails"], [r.warnings || [], "warning", "warnings"]]) {
     let craneDone = false;
     for (const raw of list) {
+      if (level === "warning" && buriedText.has(raw)) continue;   // listed above, one per building with a jump to it
       if (/^crane .+?: pad is /.test(raw)) {                 // crane pad rules: from the crane table, once
         if (!craneDone && (s.cranes || []).length) { res[key].push(...craneBuildIssues(s, level)); craneDone = true; continue; }
         if (craneDone) continue;
@@ -244,12 +276,12 @@ export function explainBuild(r) {
         }
         const d = /^crane (.+?): pad is (?:inside the minimum reach \()?([\d.]+) m/.exec(raw);
         if (d) {
-          const o = craneIndex(s).get(d[1]), name = o ? o.name : d[1].replace("Machine_", ""), p = padDistanceProblem(name, parseFloat(d[2]));
+          const o = craneIndex(s).get(d[1]), name = o ? o.name : d[1].replace("Machine_", ""), p = padDistanceProblem(name, parseFloat(d[2]), false, padFarLimit(o));
           if (p) { res[key].push(issue(level, p.what, p.why, p.todo, o ? { id: o.id, fix: "plan-pad" } : {})); continue; }
         }
       }
       const known = BUILD_TEXT.find(([re]) => re.test(raw));
-      if (known) { const x = known[1](known[0].exec(raw), level, raw); x.level = level; res[key].push(x); continue; }
+      if (known) { const x = known[1](known[0].exec(raw), level, raw); x.level = x.note ? "info" : level; res[x.note ? "notes" : key].push(x); continue; }
       res[key].push(issue(level, level === "error" ? "The build did not pass one of its own safety checks." : "The build noticed something unusual.",
         level === "error" ? "The built files may not work in the game." : "It may not matter in the game.",
         level === "error" ? `Do not install this build. Build again. ${AUTHOR}` : "Have a look in the game.", { detail: raw }));
@@ -299,7 +331,11 @@ const INSTALL_TEXT = [
   [/game is running/i, () => ["The game is running.", "Installing or restoring would change files the game is using.", "Close the game completely, then try again."]],
   [/cannot be installed:/, () => ["This build has problems, so it cannot be installed.", "Installing it would put a level into the game that does not work properly.",
     "Click Build, fix the problems the build report lists (click one to go to it), then build again."]],
+  [/^This build was made for Steam build/, (m, raw) => ["This build was made for another version of the game.", raw,
+    "Open the level again and choose Continue (or Make a copy) when it asks about the game version, then build it again."]],
   [/older than the saved level/, () => ["The build is older than the level.", "Only a build made from the level as it is saved now can be installed.", "Use Build and install."]],
+  [/made by an older version of the editor/, () => ["The build was made by an older version of the editor.",
+    "The editor now builds some levels differently (for example, buildings share foundations with close neighbours, and generated ground is smoother), so a new build can differ.", "Use Build and install."]],
   [/did not finish|no record that this build finished/, () => ["The last build did not finish.", "There is no usable build to install.", "Build the level again."]],
   [/Build the level first|has no build yet/, () => ["This level has not been built yet.", "Only a built level can be installed.", "Click Build first."]],
   [/already running/, () => ["Another install or restore is still running.", "Only one runs at a time.", "Wait for it to finish, then try again."]],
@@ -308,7 +344,7 @@ const INSTALL_TEXT = [
 // A message from the installer (or the install checks) as a problem. action: "install" or "restore".
 export function explainInstall(msg, action = "install") {
   const known = INSTALL_TEXT.find(([re]) => re.test(msg));
-  if (known) { const [what, why, todo] = known[1](known[0].exec(msg), msg); return issue("error", what, why, todo, { detail: /^(The game is running|This level|SCRAPSCRAP has been updated)/.test(what) ? null : msg }); }
+  if (known) { const [what, why, todo] = known[1](known[0].exec(msg), msg); return issue("error", what, why, todo, { detail: /^(The game is running|This level|This build was made for another|SCRAPSCRAP has been updated)/.test(what) ? null : msg }); }
   return issue("error", `The ${action} could not be finished.`, "The game files were checked before and after, so the game is either unchanged or fully installed.",
     `Try again. If it happens again, report it to the author with the technical detail below.`, { detail: msg });
 }

@@ -8,7 +8,7 @@
 //   original crane: { x, z, yaw, pad?: { x, z } }            pad missing = the original DumpPad world position
 //   added crane:    { x, z, yaw, pad: { x, z }, added: true, source: "<original crane id>", save_id: "<32 hex>", name }
 import { N, bilinear, sculptClamp } from "./compose.js";
-import { S, place, isMoved, CRANE_COST } from "./state.js";
+import { S, place, isMoved, isUnplaced, CRANE_COST } from "./state.js";
 export { CRANE_COST };
 import { issue, metres } from "./issues.js";
 
@@ -32,7 +32,7 @@ export function craneCost(id) {
   const c = place(id).cost || {};
   return { power: c.power ?? CRANE_COST.power, ram: c.ram ?? CRANE_COST.ram };
 }
-export const craneIds = () => S.base.meta.objects.filter((bo) => bo.kind === "crane" && S.level.objects[bo.id]).map((bo) => bo.id);
+export const craneIds = () => S.base.meta.objects.filter((bo) => bo.kind === "crane" && S.level.objects[bo.id] && !isUnplaced(bo.id)).map((bo) => bo.id);
 
 // Which crane feeds which: crane A feeds crane B when A's drop-off pad lies within B's reach, so B (automated)
 // can pick A's pile up and carry it on. close: A's pad is within 10 m of B's own pad, where B never picks up.
@@ -107,7 +107,7 @@ export function sweep(g, H = S.H) {
 
 export function inBuilding(x, z) {
   for (const bo of S.base.meta.objects) {
-    if (bo.kind !== "building") continue;
+    if (bo.kind !== "building" || isUnplaced(bo.id)) continue;
     const p = place(bo.id), a = p.yaw * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
     const dx = x - p.x, dz = z - p.z;
     if (Math.abs(c * dx - s * dz) <= bo.hx && Math.abs(s * dx + c * dz) <= bo.hz) return bo;
@@ -145,7 +145,7 @@ export function originalSweepCount(id) {
 
 // Cranes whose pad is out of reach of the tower (positions only, no terrain needed): [{ id, name, dist }]
 export function farPads() {
-  return S.base.meta.objects.filter((o) => o.kind === "crane").map((bo) => {
+  return S.base.meta.objects.filter((o) => o.kind === "crane" && !isUnplaced(o.id)).map((bo) => {
     const p = place(bo.id), pad = padOf(bo.id);
     return { id: bo.id, name: bo.name, dist: Math.hypot(pad.x - p.x, pad.z - p.z) };
   }).filter((c) => c.dist > PAD_OUT);
@@ -171,15 +171,23 @@ export function padHeightProblem(name, dy) {
 // For a pad below the crane's lowest reach: how far the load falls (the normal release is about 2 m above the pad).
 export const padFall = (dy) => (dy < PAD_LO ? PAD_LO - dy + 2 : 0);
 
-// The pad distance rule in words (null when fine). same: as in the original map.
-export function padDistanceProblem(name, dist, same = false) {
+// How far a crane's pad may be before the "a little farther than usual" warning: PAD_FAR, or for a shipped crane its
+// own shipped tower-to-pad distance (plus 5 cm) where that is farther (Crane (1) ships at 44.1 m). The builder uses
+// the same rule.
+export function padFarLimit(bo) {
+  if (!bo || bo.added || !bo.pad) return PAD_FAR;
+  return Math.max(PAD_FAR, Math.hypot(bo.pad.x - bo.x, bo.pad.z - bo.z) + 0.05);
+}
+
+// The pad distance rule in words (null when fine). same: as in the original map. far: padFarLimit of the crane.
+export function padDistanceProblem(name, dist, same = false, far = PAD_FAR) {
   if (dist > PAD_OUT)
     return { level: "warning", what: `${name}: its drop-off pad is ${dist.toFixed(0)} m away from the crane.`,
       why: `The crane's arm reaches ${REACH_MAX} m, so it cannot carry anything that far. The crane was probably moved away from its pad.`,
       todo: "Click Plan pad, or drag the pad back within reach (Ctrl+drag moves a crane together with its pad)." };
-  if (dist > PAD_FAR)
+  if (dist > far)
     return { level: same ? "info" : "warning", what: `${name}: its drop-off pad is ${dist.toFixed(1)} m from the crane, a little farther than usual.`,
-      why: same ? "The original map has it like this and it works." : `The crane's arm reaches ${REACH_MAX} m. The original pads sit up to ${PAD_FAR} m away and still work, farther is untested.`,
+      why: same ? "The original map has it like this and it works." : `The crane's arm reaches ${REACH_MAX} m. The original pads sit up to ${far.toFixed(far > PAD_FAR ? 1 : 0)} m away and still work, farther is untested.`,
       todo: same ? "Nothing to do." : "Move the pad a little closer to be safe." };
   if (dist < REACH_MIN)
     return { level: "warning", what: `${name}: its drop-off pad is too close to the crane (${dist.toFixed(1)} m).`,
@@ -189,7 +197,7 @@ export function padDistanceProblem(name, dist, same = false) {
 }
 
 export function craneIssues(issues) {
-  const cranes = S.base.meta.objects.filter((o) => o.kind === "crane");
+  const cranes = S.base.meta.objects.filter((o) => o.kind === "crane" && !isUnplaced(o.id));
   const reps = new Map(cranes.map((bo) => [bo.id, craneReport(bo.id)]));
   for (const bo of cranes) {
     const r = reps.get(bo.id), name = bo.name, moved = craneMoved(bo.id) || !!bo.added;
@@ -201,7 +209,7 @@ export function craneIssues(issues) {
     }
     const h = padHeightProblem(name, r.dy);
     if (h) issues.push(issue("error", h.what, h.why, h.todo, { ...at, fix: "plan-pad", blocks: true }));
-    const d = padDistanceProblem(name, r.dist, !moved);
+    const d = padDistanceProblem(name, r.dist, !moved, padFarLimit(bo));
     if (d) issues.push(issue(d.level, d.what, d.why, d.todo, { ...at, fix: d.level === "info" ? undefined : "plan-pad" }));
     if (r.count) {
       const same = !moved && r.count <= originalSweepCount(bo.id);

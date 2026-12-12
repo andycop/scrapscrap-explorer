@@ -57,9 +57,11 @@ def scene_env(data_dir, level2_dir):
 cls_of = crane_rules.cls_of
 
 
-def placement(root_xz, yaw, pad_xz, ground, root_lift, pad_lift, cfg=crane_rules.DEFAULT_CONFIG, as_shipped=False):
+def placement(root_xz, yaw, pad_xz, ground, root_lift, pad_lift, cfg=crane_rules.DEFAULT_CONFIG, as_shipped=False,
+              shipped_dist=None):
     """World root, pad and the pad's local offset for a crane at root_xz turned to yaw (deg, 0 = +z) with its pad at
     pad_xz. as_shipped: tower and pad where the game ships them (only the ground changed): no distance warnings.
+    shipped_dist: the pad's distance as the game ships this crane; no "past the usual range" warning up to it.
     Returns dict(root, pad, pad_local, pad_dist, fails, warns)."""
     rx, rz = root_xz; px, pz = pad_xz
     root = np.array([rx, ground(rx, rz) + root_lift, rz])
@@ -80,7 +82,7 @@ def placement(root_xz, yaw, pad_xz, ground, root_lift, pad_lift, cfg=crane_rules
     elif dist > REACH_OUT:
         warns.append(f"pad is {dist:.0f} m from the tower, beyond the crane's reach (shipped pads sit 31 to 44 m out); "
                      "the tower was probably moved away from it (editor: Validation, Plan pad)")
-    elif dist > REACH_WARN:
+    elif dist > max(REACH_WARN, (shipped_dist or 0.0) + 0.05):
         warns.append(f"pad is {dist:.1f} m from the tower, a little past the usual range (shipped pads sit 31 to 44 m out and work)")
     return dict(root=root, pad=pad, pad_local=pad_local, pad_dist=dist, fails=fails, warns=warns)
 
