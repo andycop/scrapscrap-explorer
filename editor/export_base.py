@@ -9,6 +9,7 @@ x = X0 + i + 0.5, z = Z0 + j + 0.5, with X0, Z0 the gameplay tile origin):
   height.f32     original ground height of the gameplay tile, world metres
   scrap.f32      original loose scrap, pieces per 1 m cell (pieces per m2)
   pileh.f32      original measured pile height above ground per cell (max piece top minus ground), metres
+  shapes.npz     the collision box of each piece template, for the build's geometry (tools/shapes.py)
   meta.json      grid, base, placeable objects, piles, economy and calibration numbers
 
 Usage: python -I editor/export_base.py [--data <game data folder>] [--src <pristine folder>] [--out <folder>]
@@ -27,6 +28,8 @@ import cliffs  # noqa: E402
 paths.tools_on_path()
 from ss import Game, ASSETS  # noqa: E402
 from scrap import BakedWorld, rot_rows  # noqa: E402
+import shapes as SH  # noqa: E402
+import foundation as FD  # noqa: E402
 
 N = 600
 BASE_PROTECT_R = 20.0      # the base house reaches about 18 m from the base origin: nothing may be placed inside
@@ -88,10 +91,11 @@ def building_type(names):
 
 
 def read_typed(data_dir, src):
-    """Script-level data needing the game's own field names: every spawnable definition (name, scrap yield) and the
-    baked layers after the first (the 'Structures' layer, which tools/scrap.py does not read)."""
+    """Script-level data needing the game's own field names: every spawnable definition (name, scrap yield), its body
+    template (the collision shape fields, for tools/shapes.py; None when it cannot be read) and the baked layers after
+    the first (the 'Structures' layer, which tools/scrap.py does not read)."""
     env = gamefiles.environment(data_dir, src)
-    defs, extra, counts = {}, [], None
+    defs, extra, counts, templates = {}, [], None, {}
     for f in env.files.values():
         for o in getattr(f, "objects", {}).values():
             if o.type.name != "MonoBehaviour": continue
@@ -99,6 +103,14 @@ def read_typed(data_dir, src):
             if cls == "SpawnableDefinition":
                 t = o.read_typetree()
                 defs[o.path_id] = (t["m_Name"], int(t["_scrapCount"]))
+                bt = None
+                try:                                    # the template is in the same file (file id 0)
+                    ref = t["Template"]
+                    if int(ref["m_FileID"]) == 0 and int(ref["m_PathID"]) in f.objects:
+                        bt = f.objects[int(ref["m_PathID"])].read_typetree()
+                except Exception:
+                    bt = None                           # the table then keeps the record box for this template
+                templates[o.path_id] = (t["m_Name"], bt)
             elif cls == "BakedWorldAsset":
                 t = o.read_typetree()
                 if t["m_Name"] != WORLD_NAME: continue
@@ -118,7 +130,7 @@ def read_typed(data_dir, src):
                         name=L["Name"], layer_id=L["LayerId"]))
     if counts is None:
         raise RuntimeError("baked world not found")
-    return counts, extra, defs
+    return counts, extra, defs, templates
 
 
 def union_groups(n, pairs):
@@ -206,7 +218,7 @@ def main(argv=None):
 
     # ---- baked scrap
     world = BakedWorld(g, find_asset(WORLD_NAME))
-    layer_counts, extra, defs = read_typed(data, src)
+    layer_counts, extra, defs, templates = read_typed(data, src)
     defs_src = "SpawnableDefinition._scrapCount"
     rec = world.rec
     names1 = np.array([defs[int(t)][0] for t in rec["tmpl"]])
@@ -223,7 +235,21 @@ def main(argv=None):
     # piece footprints in x-z: world-space half extents of each piece as it lies
     def ext(rot, half):
         return np.einsum("nij,nj->ni", np.abs(rot_rows(rot)), half)
-    e1 = ext(rot1, half1)
+    # the shape table (tools/shapes.py) from the templates and every baked record (all layers), saved as shapes.npz
+    all_tmpl = np.concatenate([rec["tmpl"].astype(np.int64)] + [L["tmpl"] for L in extra])
+    all_half = np.concatenate([half1] + [L["half"] for L in extra])
+    def ground(x, z):                                           # the game's terrain samples, bilinear
+        return FD.bilinear(Hc, X0, Z0, cs, x, z)
+    def low(centre, R, half):                                   # lowest box corner minus the terrain under it
+        return FD.corner_gaps(centre, R, half, Hc, X0, Z0, cs)[0]
+    table = SH.build_table(templates, all_tmpl, all_half, resting=dict(
+        tmpl=rec["tmpl"][loose].astype(np.int64), piv=pos1[loose], R=rot_rows(rot1[loose]), half=half1[loose],
+        ground=ground, low=low))
+    # the geometry box of each piece (tools/shapes.py, with only its ACTIVE templates switched on): pile tops and the
+    # mean piece box from it. Counting per cell, safe positions and building outlines stay on the record (pos1, half1).
+    # Switching on a template with loose pieces changes pileh.f32 and the calibration: bump BASE_FORMAT with it.
+    c1, h1, _ = SH.current(table).box(rec["tmpl"], pos1, rot_rows(rot1), half1)
+    e1 = ext(rot1, h1)
 
     buildings = []
     def add_building(pos, rot, half, names, yields, layer, keyhint):
@@ -299,7 +325,7 @@ def main(argv=None):
     inside = (ix >= 0) & (ix < N) & (iz >= 0) & (iz < N)
     dens = np.zeros((N, N), np.float64)
     np.add.at(dens, (iz[inside], ix[inside]), 1.0)
-    top = lp[:, 1] + e1[loose, 1]
+    top = c1[loose, 1] + e1[loose, 1]
     pile_top = np.full((N, N), -np.inf)
     np.maximum.at(pile_top, (iz[inside], ix[inside]), top[inside])
     pileh = np.where(np.isfinite(pile_top), np.maximum(pile_top - H, 0), 0).astype(np.float32)
@@ -310,7 +336,7 @@ def main(argv=None):
     d5 = uniform_filter(dens, 5, mode="constant"); h5 = uniform_filter(pileh.astype(np.float64), 5, mode="constant")
     ok = d5 > 1.0
     vol_per_piece = float(np.median(h5[ok] / d5[ok])) if ok.any() else 0.4
-    box_vol = float(np.mean(8 * half1[loose].prod(1)))
+    box_vol = float(np.mean(8 * h1[loose].prod(1)))
 
     # piles: connected areas of the 2 m smoothed density above a threshold
     sm = gaussian_filter(dens, 2.0)
@@ -368,6 +394,7 @@ def main(argv=None):
     H.astype("<f4").tofile(out / "height.f32")
     dens.astype("<f4").tofile(out / "scrap.f32")
     pileh.astype("<f4").tofile(out / "pileh.f32")
+    table.save(out)
     tmp = out / "meta.json.tmp"
     tmp.write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
     paths.replace_retry(tmp, out / "meta.json")
@@ -387,6 +414,8 @@ def main(argv=None):
     note(f"height {meta['height_range'][0]:.1f}..{meta['height_range'][1]:.1f} m; game 1 m grid median diff {grid_check['median_abs_diff_vs_ours']}")
     note(f"pile volume per piece {vol_per_piece:.3f} m3 (piece box mean {box_vol:.3f}); piles {len(piles)}; "
          f"loose inside base radius {meta['calibration']['loose_inside_base_radius']}")
+    for line in table.report(all_tmpl, all_half):
+        note(line)
     note("original cover (m): " + ", ".join(f"{o['name']} {o['orig_cover']}" for o in objects if "orig_cover" in o))
     return "\n".join(lines)
 

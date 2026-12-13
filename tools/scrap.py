@@ -84,10 +84,12 @@ def supporters(pos, bottom, top, reach, stop):
     dxz = np.hypot(pos[up, 0] - pos[low, 0], pos[up, 2] - pos[low, 2])
     ok = (~stop[up]) & (dxz < 0.75 * (reach[up] + reach[low])) & (bottom[up] - top[low] < 0.45) & (pos[up, 1] - pos[low, 1] > 0.1)
     up, low = up[ok], low[ok]
+    sup = np.full(len(pos), -1)
+    if not len(up):                                       # no piece rests on another (a few pieces far apart)
+        return sup
     order = np.lexsort((top[low], up))                    # per upper piece, the candidate with the highest top comes last
     up, low = up[order], low[order]
     last = np.r_[up[1:] != up[:-1], True]
-    sup = np.full(len(pos), -1)
     sup[up[last]] = low[last]
     return sup
 

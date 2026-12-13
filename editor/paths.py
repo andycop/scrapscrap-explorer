@@ -22,8 +22,9 @@ BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", SRC_DIR.parent)) / "editor" if FROZEN
 CONFIG_FILE = Path(os.environ["SCRAPEDIT_CONFIG"]).resolve() if os.environ.get("SCRAPEDIT_CONFIG") else APP_DIR / "config.json"
 
 # Version of the editor's base data (editor/export_base.py). Base data of an older version is exported again from
-# the backup at the next start (firstrun.needed). 2: the map's cliffs as plan outlines ("cliffs").
-BASE_FORMAT = 2
+# the backup at the next start (firstrun.needed). 2: the map's cliffs as plan outlines ("cliffs"). 3: the collision
+# box of each piece template (shapes.npz, tools/shapes.py).
+BASE_FORMAT = 3
 
 DEFAULTS = {
     "game_data_dir": "",          # empty: look in the standard Steam locations

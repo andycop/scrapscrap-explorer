@@ -57,6 +57,7 @@ import unplace as U                                                      # noqa:
 import cliffdel as CD                                                    # noqa: E402
 import economy as ECO                                                    # noqa: E402
 import basemove as BM                                                    # noqa: E402
+import shapes as SH                                                      # noqa: E402
 
 # The pour, structure and check settings every build uses (tuned on the first pour experiments).
 # keepout_radius: a circle around the base centre that poured pieces aimed outside it may not spill into (0: none).
@@ -80,6 +81,10 @@ DEFAULT_FOUNDATION = "original"
 SG8 = FD.SG8
 TERRAIN_TOL = 0.02          # m: ground change below this counts as unchanged (1 m grid)
 PARITY_WARN, PARITY_FAIL = 0.05, 0.25  # m: editor terrain vs the heights written (terrain_parity)
+# Test only: set to a dict and _build fills it with per-piece arrays of the last build (piv0, pos0, cl, true_box,
+# kept, Q, cq, tgt, chg_d, Kc, Tn, ...). None in normal use.
+TRACE = None
+
 CHANGE_DILATE = 2.0         # m: scrap within this distance of a change is re-poured
 CLIFF_KEEP = 0.25           # m: cliffs stay put when the ground near them changed less than this
 ADDED_ROOT_LIFT, ADDED_PAD_LIFT = -0.34, -0.04   # added cranes: tower foot and pad height to the ground (editor schema)
@@ -362,11 +367,14 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     H = Hc.copy()
 
     # ---------------------------------------------------------------- baked layers, buildings, riders, safes
+    # Two positions per piece (tools/shapes.py): piv0, the record pos, for bookkeeping (which 1 m cell owns a piece,
+    # as scrap.f32 counts them) and for writing back; pos0, the centre of the box the geometry uses, with half.
     bd = FN.building_bodies(g, H0, ox, oz, tcell)
-    bl, lay, idx, keys, pos0, rot0, half, R0 = (bd[k] for k in ("bl", "lay", "idx", "keys", "pos0", "rot0", "half", "R0"))
+    bl, lay, idx, keys, rot0, R0 = (bd[k] for k in ("bl", "lay", "idx", "keys", "rot0", "R0"))
+    piv0, half_rec, tmpl = bd["piv0"], bd["half_rec"], bd["tmpl"]
     struct_body, bodies = bd["struct_body"], bd["bodies"]
     abuf, find_asset, bw_obj, sup = bd["abuf"], bd["find_asset"], bd["bw_obj"], bd["sup"]
-    n_all = len(pos0)
+    n_all = len(piv0)
     nb = len(bodies)
     missing = [b for b in bodies if b not in base.objects]
     assert not missing, f"buildings not in the editor base data: {missing[:5]}"
@@ -377,9 +385,16 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     n_budget = int(budget_mask.sum())
     assert n_budget == econ["loose_pieces"], f"loose pieces {n_budget} != editor base {econ['loose_pieces']}"
 
-    e0, bottom0, top0, g0 = bd["e0"], bd["bottom0"], bd["top0"], bd["g0"]
-    FN.add_riders(bd, budget_mask)
+    FN.add_riders(bd, budget_mask)                       # on the record boxes
     riders, body = bd["riders"], bd["body"]
+    # the geometry box: structures and riders keep their record box (cl 0); every other piece takes the table
+    shapes = SH.current(base.shapes)                     # only tools/shapes.py ACTIVE templates (the safes)
+    if base.shapes is None:
+        log("the editor's base data has no shape table (older format): every piece keeps its record box")
+    true_box = ~in_struct & ~riders
+    FN.apply_shapes(bd, shapes, true_box, H0, ox, oz, tcell)
+    pos0, half, cl = bd["pos0"], bd["half"], bd["cl"]
+    e0, bottom0, top0, g0 = bd["e0"], bd["bottom0"], bd["top0"], bd["g0"]
     lap("reading_originals")
 
     objs = doc.get("objects") or {}
@@ -517,6 +532,68 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                     walk(g.transforms[ch.path_id])
         walk(item)
         return outb
+
+    def visible_boxes(item):
+        """Bounds of the visible model of an object, as world space boxes (centre, rotation, half size) at its place
+        in the original files, and the names of renderers whose bounds could not be read. Visible: a MeshRenderer
+        (with its MeshFilter's mesh bounds, m_LocalAABB) or a SkinnedMeshRenderer (its stored bounds, m_AABB, in its
+        root bone's space, as Unity's renderer bounds), enabled, on a GameObject that is active with all its parents
+        in the subtree. Inactive parts are left out: a puzzle robot's gib pieces are stored inactive (read from the
+        files) and reach about 0.13 m below the robot's body (measured on Puzzle_SimonSays and Puzzle_FlowConnect).
+        Limits: these are bounding boxes of whole meshes, not exact vertices (a mesh's lowest vertex can be above its
+        box's bottom, not below it); the skinned bounds are the ones stored in the file, so an animated pose can
+        reach outside them."""
+        outb, unread = [], []
+        def box(mtx, ctr, ext):
+            sc = np.linalg.norm(mtx[:3, :3], axis=0)
+            return (mtx[:3, :3] @ ctr + mtx[:3, 3], mtx[:3, :3] / sc, ext * sc)
+        def v3(a):
+            return np.array([a.x, a.y, a.z], float)
+        def walk(it):
+            o, t = it
+            go = t.m_GameObject.read()
+            if not go.m_IsActive:
+                return
+            mesh_r, mesh_f = None, None
+            for c in go.m_Component:
+                try:
+                    tn = c.component.type.name
+                    if tn not in ("MeshRenderer", "MeshFilter", "SkinnedMeshRenderer"):
+                        continue
+                    cc = c.component.read()
+                except Exception:
+                    unread.append(go.m_Name); continue
+                if tn == "MeshFilter":
+                    mesh_f = cc
+                elif tn == "MeshRenderer":
+                    mesh_r = cc
+                elif cc.m_Enabled:
+                    try:
+                        bone = cc.m_RootBone.read() if cc.m_RootBone else t
+                        outb.append(box(g.world_matrix(bone), v3(cc.m_AABB.m_Center), v3(cc.m_AABB.m_Extent)))
+                    except Exception:
+                        unread.append(go.m_Name)
+            if mesh_r is not None and mesh_r.m_Enabled and not (mesh_f is not None and mesh_f.m_Mesh.path_id == 0):
+                try:                                     # (no mesh: nothing drawn; a mesh in a file not loaded here,
+                                                         # resources.assets or Unity's defaults: not read)
+                    bb = mesh_f.m_Mesh.read().m_LocalAABB
+                    outb.append(box(g.world_matrix(t), v3(bb.m_Center), v3(bb.m_Extent)))
+                except Exception:
+                    unread.append(go.m_Name)
+            for ch in t.m_Children:
+                if ch.path_id in g.transforms:
+                    walk(g.transforms[ch.path_id])
+        walk(item)
+        return outb, unread
+
+    def ground_mean(A, x0, x1, z0, z1):
+        """Mean ground of the bilinear heightmap A over the rectangle [x0, x1] x [z0, z1]: the mean of samples at the
+        centres of an even grid over it, at most a quarter tile cell apart (at least 8 a side). Exact for ground that
+        is a plane under the rectangle; on other ground a close estimate of the area mean."""
+        nx_ = max(8, int(np.ceil((x1 - x0) / (tcell / 4)))); nz_ = max(8, int(np.ceil((z1 - z0) / (tcell / 4))))
+        sx = x0 + (np.arange(nx_) + 0.5) * (x1 - x0) / nx_; sz = z0 + (np.arange(nz_) + 0.5) * (z1 - z0) / nz_
+        SX, SZ = np.meshgrid(sx, sz)
+        return float(bil(A, SX.ravel(), SZ.ravel()).mean())
 
     puzzles, relics, cranes = g.children("Level/Puzzle"), g.children("Level/Relic"), g.children("Level/Cranes")
     gname = lambda it: it[1].m_GameObject.read().m_Name
@@ -708,13 +785,30 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 y = place_on_host(tag, w, pl)
                 how = f"on {tag[0]} {bodies[tag[1]] if tag[0] == 'struct' else gname(cranes[tag[1]])}"
                 if y is None:                            # off its building: on the ground
+                    how = "ground (left its building)"
                     if kind == "puzzle":
-                        bx = collider_boxes(item)
-                        lowest = min((c + (SG8 * h) @ R.T)[:, 1].min() for c, R, h in bx) if bx else w[1]
-                        y = float(bil(H, pl.nx, pl.nz)) + (w[1] - lowest)
+                        # seated by its visible model: the lowest point of its visible bounds on the mean ground
+                        # under their footprint (their x, z extent at the new place and yaw; the project owner's
+                        # choice, 2026-12-13). On flat ground it stands on the ground; on a slope the downhill side
+                        # stands proud and the uphill side sinks in by the same amount, each about half the
+                        # footprint's width times the slope. The lowest solid collider is not used: on the puzzle
+                        # robots it is about 0.4 m above the bottom of the robot's body (measured on Puzzle_SimonSays).
+                        vb, unread = visible_boxes(item)
+                        if vb:
+                            pts = np.concatenate([c + (SG8 * h) @ R.T for c, R, h in vb])
+                            lowest = float(pts[:, 1].min())
+                            q = (pts - w) @ pl.R.T + [pl.nx, 0.0, pl.nz]     # the bounds' corners at the new place
+                            y = ground_mean(H, q[:, 0].min(), q[:, 0].max(), q[:, 2].min(), q[:, 2].max()) + (w[1] - lowest)
+                            how += ", seated by its visible model"
+                            if unread:
+                                how += f" ({len(unread)} part(s) without readable bounds not counted)"
+                        else:                            # no visible bounds read: its lowest solid collider corner
+                            bx = collider_boxes(item)
+                            lowest = min((c + (SG8 * h) @ R.T)[:, 1].min() for c, R, h in bx) if bx else w[1]
+                            y = float(bil(H, pl.nx, pl.nz)) + (w[1] - lowest)
+                            how += ", seated by its colliders (visible model bounds not read)"
                     else:
                         y = float(bil(H, pl.nx, pl.nz)) + rh[1]
-                    how = "ground (left its building)"
                 changed = pl.moved or host_changed(tag)
             else:
                 y = float(bil(H, pl.nx, pl.nz)) + (w[1] - float(bil(H0, w[0], w[2])))
@@ -747,7 +841,9 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             y = place_on_host(tag, pos0[s], pl)
             if y is not None:
                 if pl.moved or host_changed(tag):
-                    new_pos[s] = [pl.nx, y, pl.nz]; new_rot[s] = pl.q(rot0[s])
+                    new_rot[s] = pl.q(rot0[s])
+                    cx_, _, cz_ = SH.to_centre([[pl.nx, 0.0, pl.nz]], rot_rows(new_rot[s][None]), cl[s][None])[0]
+                    new_pos[s] = [cx_, y, cz_]               # (pl.nx, pl.nz) is the pivot's place; y from the box centre
                     changed_spots += [(pos0[s, 0], pos0[s, 2], 0.8), (pl.nx, pl.nz, 0.8)]
                     obj_rows.append((oid, f"on {tag[0]}"))
                 continue
@@ -823,7 +919,10 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             if fill is None:
                 return np.concatenate([a, a[clone_src]])
             return np.concatenate([a, np.full((n_clone,) + a.shape[1:], fill, a.dtype)])
+        # a clone carries its source's record (tmpl, half_rec, piv0) and its source's box (cl, half, pos0), so its
+        # pivot conversion at write-back is the source's
         pos0, rot0, half, R0, e0, bottom0, top0, g0 = (grow(a) for a in (pos0, rot0, half, R0, e0, bottom0, top0, g0))
+        piv0, half_rec, tmpl, cl, true_box = (grow(a) for a in (piv0, half_rec, tmpl, cl, true_box))
         new_pos, new_rot, u_old = grow(new_pos), grow(new_rot), grow(u_old)
         lay, idx, keys = grow(lay, 0), grow(idx, -1), np.concatenate([keys, clone_rec["key"].astype(keys.dtype)])
         struct_body, sup, body = grow(struct_body, -1), grow(sup, -1), grow(body, -1)
@@ -838,8 +937,11 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     # scrap that stays: loose pieces (and riders of untouched buildings) away from every change, and whose support
     # chain stays too
     pour_m = np.zeros(n_all, bool)
-    jj, ii = cell_of(pos0[:, 0], pos0[:, 2])
-    pour_m[budget_mask & ~riders] = chg_d[jj, ii][budget_mask & ~riders]
+    jc, ic = cell_of(pos0[:, 0], pos0[:, 2])             # centre cell: is the piece in the changed area (geometry)
+    jj, ii = cell_of(piv0[:, 0], piv0[:, 2])             # pivot cell: which cell counts the piece (as scrap.f32)
+    # poured if either cell is in the changed area: a kept piece then lies outside it by its box and is not counted
+    # in a changed cell, whatever its offset (the same cells with the identity table)
+    pour_m[budget_mask & ~riders] = (chg_d[jc, ic] | chg_d[jj, ii])[budget_mask & ~riders]
     pour_m |= demote | is_clone
     pour_m &= ~gone
     moved_support = act_piece | pour_m | gone
@@ -865,7 +967,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     assert Tn.sum() == n_target and (Tn >= 0).all()
     Kc = np.zeros((N, N), np.int64)
     np.add.at(Kc, (jj[kept], ii[kept]), 1)
-    tj, ti = cell_of(new_pos[travel, 0], new_pos[travel, 2])
+    tpiv = SH.to_pivot(new_pos[travel], rot_rows(new_rot[travel]), cl[travel])
+    tj, ti = cell_of(tpiv[:, 0], tpiv[:, 2])
     np.add.at(Kc, (tj, ti), 1)
     cnt = (Tn - Kc).ravel()
     deficit = int(-cnt[cnt < 0].sum())
@@ -910,13 +1013,23 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         left_out[Q[drop_q]] = True
         keep_q = np.ones(len(Q), bool); keep_q[drop_q] = False
         Q, ident, cq = Q[keep_q], ident[keep_q], cq[keep_q]
-    tgt = pos0[Q][:, [0, 2]].copy()
+    # targets are where each piece's pivot should land (its own place, or a slot in a cell); the pour places box
+    # centres, so each target is shifted by the piece's own R c_local (it is poured with rot0)
+    tgt = piv0[Q][:, [0, 2]].copy()
     rest = np.flatnonzero(~ident)
     if len(rest):
         slots = np.repeat(np.arange(N * N), rem)
         sxz = np.stack([gx0 + slots % N + 0.5, gz0 + slots // N + 0.5], 1)
-        perm = match_bisect(pos0[Q[rest]][:, [0, 2]], sxz) if pieces_mode == "local" else prng.permutation(len(rest))
+        perm = match_bisect(piv0[Q[rest]][:, [0, 2]], sxz) if pieces_mode == "local" else prng.permutation(len(rest))
         tgt[rest] = sxz[perm] + rng.uniform(-0.45, 0.45, (len(rest), 2))
+    tgt = SH.to_centre(np.stack([tgt[:, 0], np.zeros(len(Q)), tgt[:, 1]], 1), R0[Q], cl[Q])[:, [0, 2]]
+    if TRACE is not None:
+        TRACE.clear()
+        TRACE.update(piv0=piv0.copy(), pos0=pos0.copy(), cl=cl.copy(), true_box=true_box.copy(), tmpl=tmpl.copy(),
+                     kept=kept.copy(), travel=travel.copy(), Q=Q.copy(), cq=cq.copy(), ident=ident.copy(), tgt=tgt.copy(),
+                     chg_d=chg_d.copy(), Kc=Kc.copy(), Kk=Kk.copy(), Tn=Tn.copy(), cell_piv=(jj.copy(), ii.copy()),
+                     cell_centre=(jc.copy(), ic.copy()), is_clone=is_clone.copy(), budget_mask=budget_mask.copy(),
+                     riders=riders.copy())
     stats["scrap"] = {"pieces": pieces_mode, "pieces_seed": pieces_seed if pieces_mode == "mix" else None, "loose_pieces": n_budget, "kept_in_place": int(kept.sum()), "riders_travelling": int(travel.sum()),
                       "poured": int(len(Q)), "poured_in_own_cell": int(ident.sum()), "poured_matched_to_new_cells": int(len(rest)),
                       "rider_deficit_moved_to_nearby_cells": deficit, "changed_area_m2": int(chg_d.sum()),
@@ -1010,7 +1123,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     nr, ns = len(pour_relics), len(pour_safes)
     f_R = [pl.R for _, _, _, pl in pour_relics] + [rot_rows(pl.q(rot0[s])[None])[0] for s, _, pl in pour_safes]
     f_H = [rh] * nr + [half[s] for s, _, _ in pour_safes]
-    f_T = [(pl.nx, pl.nz) for _, _, _, pl in pour_relics] + [(pl.nx, pl.nz) for _, _, pl in pour_safes]
+    f_T = [(pl.nx, pl.nz) for _, _, _, pl in pour_relics] + [  # a safe's (pl.nx, pl.nz) is its pivot's place
+        tuple(SH.to_centre([[pl.nx, 0.0, pl.nz]], Rs[None], cl[s][None])[0, [0, 2]]) for (s, _, pl), Rs in zip(pour_safes, f_R[nr:])]
     f_key = [w[1] - rh[1] - float(bil(H0, w[0], w[2])) for _, _, w, _ in pour_relics] + [float(bottom0[s] - g0[s]) for s, _, _ in pour_safes]
     nf = nr + ns
     allR = np.concatenate([R0[Q], np.array(f_R).reshape(nf, 3, 3)])
@@ -1140,10 +1254,19 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
 
     lap("the_rest")
     # ---------------------------------------------------------------- write
+    # back to record pos (pivot); only changed pieces are written, the others keep their shipped bytes
+    changed = (new_pos != pos0).any(1) | (new_rot != rot0).any(1)
+    piv_out = np.where(changed[:, None], SH.to_pivot(new_pos, rot_rows(new_rot), cl), piv0)
     for li, L in enumerate(bl.layers):
-        m = (lay == li) & ~is_clone
-        L.rec["pos"][idx[m]] = new_pos[m].astype("<f4")
+        m = (lay == li) & ~is_clone & changed
+        L.rec["pos"][idx[m]] = piv_out[m].astype("<f4")
         L.rec["rot"][idx[m]] = new_rot[m].astype("<f4")
+    if TRACE is not None:
+        TRACE.update(changed=changed.copy(), piv_out=piv_out.copy(), new_pos=new_pos.copy(), new_rot=new_rot.copy(),
+                     rot0=rot0.copy(), half=half.copy(), half_rec=half_rec.copy(), lay=lay.copy(), keys=keys.copy(),
+                     body=body.copy(), struct_body=struct_body.copy(), in_struct=in_struct.copy(), removed=removed.copy(),
+                     present=present.copy(), left_out=left_out.copy(), gone=gone.copy(), demote=demote.copy(),
+                     act_piece=act_piece.copy(), is_safe=is_safe.copy(), placed_b=placed_b.copy(), active=active.copy())
     if terrain_changed:
         ha = find_asset("TerrainHeightmap")
         cs, hox, hoz, hnx, hnz, _, _, nh = struct.unpack_from("<3f2i2fi", abuf, ha.byte_start + 48)
@@ -1169,7 +1292,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     add_rec = None
     if len(added):
         add_rec = clone_rec[added - n_orig].copy()
-        add_rec["pos"] = new_pos[added].astype("<f4"); add_rec["rot"] = new_rot[added].astype("<f4")
+        add_rec["pos"] = piv_out[added].astype("<f4"); add_rec["rot"] = new_rot[added].astype("<f4")
     bw_size, removal_info, stored = bw_obj.byte_size, None, None
     if removed[:n_orig].any() or len(added):             # the baked world rewritten (tools/unplace.py)
         try:
@@ -1355,14 +1478,15 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     other = int((b0[mask] != b1[mask]).sum())
     if other:
         fails.append(f"{other} baked-world bytes outside pos/rot changed")
-    bpos = new_pos.astype(np.float64).copy(); brot = new_rot.astype(np.float64).copy()     # removed pieces: not in the file
+    bpiv = piv_out.astype(np.float64).copy(); brot = new_rot.astype(np.float64).copy()     # removed pieces: not in the file
     # the file's piece order: per layer, its kept shipped pieces in order, then (layer 0) the added pieces
     in_file = np.concatenate([np.flatnonzero((lay == li) & ~is_clone & ~removed) for li in range(len(bl.layers))[:1]]
                              + [np.flatnonzero(is_clone & ~removed)]
                              + [np.flatnonzero((lay == li) & ~is_clone & ~removed) for li in range(1, len(bl.layers))])
-    bpos[in_file] = np.concatenate([L.rec["pos"] for L in back.layers]).astype(np.float64)
+    bpiv[in_file] = np.concatenate([L.rec["pos"] for L in back.layers]).astype(np.float64)
     brot[in_file] = np.concatenate([L.rec["rot"] for L in back.layers]).astype(np.float64)
     bR = rot_rows(brot); be = ext(bR, half)
+    bpos = SH.to_centre(bpiv, bR, cl)                    # read-back geometry (and the comparisons with pos0) on centres
     moved_pieces = int((np.abs(bpos - pos0).max(1) > 1e-5)[~removed & ~is_clone].sum())
     stats["pieces"] = {"total": n_orig, "in_build": int((~removed).sum()), "added": int((is_clone & ~removed).sum()),
                        "moved": moved_pieces, "unchanged": int((~removed & ~is_clone).sum()) - moved_pieces,
@@ -1370,11 +1494,11 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
 
     # scrap where the grid asked for it: the loose pieces the grid placed (kept and poured; not the riders travelling
     # on a moved or re-placed building, which go where their building goes), against what it asked of them
-    lm = budget_mask & present
-    fj, fi = cell_of(bpos[lm, 0], bpos[lm, 2])
+    lm = budget_mask & present                           # counted per pivot cell, as the grid
+    fj, fi = cell_of(bpiv[lm, 0], bpiv[lm, 2])
     got_all = np.zeros((N, N), np.int64); np.add.at(got_all, (fj, fi), 1)
     gm = lm & ~travel
-    fj, fi = cell_of(bpos[gm, 0], bpos[gm, 2])
+    fj, fi = cell_of(bpiv[gm, 0], bpiv[gm, 2])
     got = np.zeros((N, N), np.int64); np.add.at(got, (fj, fi), 1)
     blk = lambda A: A.reshape(N // 5, 5, N // 5, 5).sum((1, 3))
     diff1, diff5 = np.abs(got - grid_target), np.abs(blk(got) - blk(grid_target))

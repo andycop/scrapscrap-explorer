@@ -81,6 +81,14 @@ class Base:
     def grid(self, name):
         return np.fromfile(self.dir / name, dtype="<f4").reshape(N, N)
 
+    @functools.cached_property
+    def shapes(self):
+        """The shape table of this base data (shapes.npz, tools/shapes.py), or None for base data of an older format
+        (builds then keep every piece's record box; the next start exports the base data again)."""
+        paths.tools_on_path()
+        import shapes as SH
+        return SH.ShapeTable.load(self.dir)
+
 
 @functools.lru_cache(maxsize=2)
 def load_base(base_dir=None):

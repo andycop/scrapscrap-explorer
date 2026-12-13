@@ -64,9 +64,9 @@ bd = FN.building_bodies(g, core.world_heights().astype(np.float64), float(core.o
 bw = bd["bw_obj"]
 safe_keys = [int(o["key"]) for o in b.meta["objects"] if o["kind"] == "safe"]
 loose = (bd["lay"] == 0) & ~bd["in_struct"] & ~np.isin(bd["keys"], safe_keys)
-vol0 = np.prod(2 * bd["half"][loose], 1)
+vol0 = np.prod(2 * bd["half_rec"][loose], 1)       # record half, as vol() below reads from the built file
 big = vol0 > np.percentile(vol0, 99)
-P0 = bd["pos0"][loose]
+P0 = bd["piv0"][loose]                               # record pos: the cell that counts the piece
 # the 1 m cell (away from the base) with the most large pieces
 ci = np.clip(np.floor(P0[:, 0] - b.x0).astype(int), 0, N - 1); cj = np.clip(np.floor(P0[:, 2] - b.z0).astype(int), 0, N - 1)
 cnt_big = np.zeros((N, N)); np.add.at(cnt_big, (cj[big], ci[big]), 1)
