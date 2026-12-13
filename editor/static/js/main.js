@@ -829,7 +829,7 @@ async function importWorld(file, open = true) {
 
 // The example levels shipped with the editor (levels/examples), one click each: pick(example) is called by its Open
 // button. An example imported before opens that level instead of importing it again.
-// Each is listed by the name its level gets (blank-map, four-piles, six-cranes).
+// Each is listed by the name its level gets (blank-map, four-piles, seven-cranes).
 function examplesSection(examples, pick) {
   if (!examples.length) return null;
   const list = el("div", { class: "list examples" });
