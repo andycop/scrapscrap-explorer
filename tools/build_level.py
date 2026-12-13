@@ -66,7 +66,8 @@ import shapes as SH                                                      # noqa:
 # support_quantile 0.4 lets poured pieces settle into the surface below them: poured piles interlock more than the
 # shipped ones (median box overlap 0.49 m against 0.33 m in the shipped deepest pile, measured 2026-12-11; 0.6 gives
 # 0.37 m, 0.8 gives 0.25 m, all passing the checks). Kept at 0.4: piles look normal in game, and the editor's pile
-# height preview (pile_volume_per_piece) is calibrated on this pour; a change needs a new calibration.
+# height preview (pile_volume_per_piece) is calibrated on piles poured this way (see tools/shapes.py, LOOSE); a
+# change needs a new check of the preview against built piles.
 POUR_DEFAULTS = {
     "pour": {"cell": 0.25, "piles": 300, "candidates": 8, "candidate_radius": 0.8, "slope_penalty": 0.5,
              "jitter": 0.1, "nest": 0.0, "thickness": 1.0, "support_quantile": 0.4, "max_climb": 1.5, "rider_ground_tol": 1.0, "keepout_radius": 0.0, "region_margin": 2.0, "poi_pad": 0.15,
@@ -388,12 +389,12 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     FN.add_riders(bd, budget_mask)                       # on the record boxes
     riders, body = bd["riders"], bd["body"]
     # the geometry box: structures and riders keep their record box (cl 0); every other piece takes the table
-    shapes = SH.current(base.shapes)                     # only tools/shapes.py ACTIVE templates (the safes)
+    shapes = SH.current(base.shapes)                     # only tools/shapes.py ACTIVE templates (safes, passing loose)
     if base.shapes is None:
         log("the editor's base data has no shape table (older format): every piece keeps its record box")
     true_box = ~in_struct & ~riders
     FN.apply_shapes(bd, shapes, true_box, H0, ox, oz, tcell)
-    pos0, half, cl = bd["pos0"], bd["half"], bd["cl"]
+    pos0, half, cl, sup_geo = bd["pos0"], bd["half"], bd["cl"], bd["sup_geo"]
     e0, bottom0, top0, g0 = bd["e0"], bd["bottom0"], bd["top0"], bd["g0"]
     lap("reading_originals")
 
@@ -574,8 +575,10 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                     except Exception:
                         unread.append(go.m_Name)
             if mesh_r is not None and mesh_r.m_Enabled and not (mesh_f is not None and mesh_f.m_Mesh.path_id == 0):
-                try:                                     # (no mesh: nothing drawn; a mesh in a file not loaded here,
-                                                         # resources.assets or Unity's defaults: not read)
+                try:                                     # (no mesh: nothing drawn; a mesh in resources.assets or
+                                                         # Unity's default resources is read through the files that
+                                                         # Game loads with the scene, tools/ss.py; one it cannot load
+                                                         # is listed in unread)
                     bb = mesh_f.m_Mesh.read().m_LocalAABB
                     outb.append(box(g.world_matrix(t), v3(bb.m_Center), v3(bb.m_Extent)))
                 except Exception:
@@ -925,7 +928,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         piv0, half_rec, tmpl, cl, true_box = (grow(a) for a in (piv0, half_rec, tmpl, cl, true_box))
         new_pos, new_rot, u_old = grow(new_pos), grow(new_rot), grow(u_old)
         lay, idx, keys = grow(lay, 0), grow(idx, -1), np.concatenate([keys, clone_rec["key"].astype(keys.dtype)])
-        struct_body, sup, body = grow(struct_body, -1), grow(sup, -1), grow(body, -1)
+        struct_body, sup, sup_geo, body = grow(struct_body, -1), grow(sup, -1), grow(sup_geo, -1), grow(body, -1)
         budget_mask = grow(budget_mask, True)
         (in_struct, is_safe, riders, safe_gone, struct_gone, rider_of_unpl, rider_bare, rider_gone, freed, gone,
          act_piece, demote, travel) = (grow(a, False) for a in (in_struct, is_safe, riders, safe_gone, struct_gone, rider_of_unpl,
@@ -935,7 +938,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     is_clone = np.arange(n_all) >= n_orig
 
     # scrap that stays: loose pieces (and riders of untouched buildings) away from every change, and whose support
-    # chain stays too
+    # chain stays too (on the geometry boxes, sup_geo: the boxes the support check after the build uses)
     pour_m = np.zeros(n_all, bool)
     jc, ic = cell_of(pos0[:, 0], pos0[:, 2])             # centre cell: is the piece in the changed area (geometry)
     jj, ii = cell_of(piv0[:, 0], piv0[:, 2])             # pivot cell: which cell counts the piece (as scrap.f32)
@@ -946,7 +949,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     pour_m &= ~gone
     moved_support = act_piece | pour_m | gone
     for _ in range(200):
-        add = budget_mask & ~pour_m & ~travel & ~gone & (sup >= 0) & moved_support[np.maximum(sup, 0)]
+        add = budget_mask & ~pour_m & ~travel & ~gone & (sup_geo >= 0) & moved_support[np.maximum(sup_geo, 0)]
         if not add.any(): break
         pour_m |= add; moved_support |= add
     kept = budget_mask & ~pour_m & ~travel & ~gone
@@ -1029,7 +1032,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                      kept=kept.copy(), travel=travel.copy(), Q=Q.copy(), cq=cq.copy(), ident=ident.copy(), tgt=tgt.copy(),
                      chg_d=chg_d.copy(), Kc=Kc.copy(), Kk=Kk.copy(), Tn=Tn.copy(), cell_piv=(jj.copy(), ii.copy()),
                      cell_centre=(jc.copy(), ic.copy()), is_clone=is_clone.copy(), budget_mask=budget_mask.copy(),
-                     riders=riders.copy())
+                     riders=riders.copy(), sup=sup.copy(), sup_geo=sup_geo.copy(), act_piece=act_piece.copy(), gone=gone.copy(),
+                     demote=demote.copy())
     stats["scrap"] = {"pieces": pieces_mode, "pieces_seed": pieces_seed if pieces_mode == "mix" else None, "loose_pieces": n_budget, "kept_in_place": int(kept.sum()), "riders_travelling": int(travel.sum()),
                       "poured": int(len(Q)), "poured_in_own_cell": int(ident.sum()), "poured_matched_to_new_cells": int(len(rest)),
                       "rider_deficit_moved_to_nearby_cells": deficit, "changed_area_m2": int(chg_d.sum()),

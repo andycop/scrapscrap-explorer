@@ -161,11 +161,16 @@ def apply_shapes(bd, shapes, use, H0, ox, oz, tcell):
     """Set the geometry box of each piece (tools/shapes.py): pos0 (box centre), half, cl (c_local, piece frame) and
     e0, bottom0, top0, g0 from that box. use (bool per piece): pieces that take the shape table; the others keep
     their record box (cl 0). Record pos and half (piv0, half_rec) and the record-box values (*_rec, sup, root) are
-    left as they are. With the identity table every value equals its record-box one exactly."""
+    left as they are. sup_geo: the piece each one rests on, found as sup is but on these boxes (what the build's
+    support checks see, build_level.unsupported). With the identity table every value equals its record-box one
+    exactly (sup_geo equals sup)."""
+    from scrap import supporters
     pos0, half, cl = shapes.box(bd["tmpl"], bd["piv0"], bd["R0"], bd["half_rec"], use)
     e0 = np.einsum("nij,nj->ni", np.abs(bd["R0"]), half)
-    bd.update(pos0=pos0, half=half, cl=cl, e0=e0, bottom0=pos0[:, 1] - e0[:, 1], top0=pos0[:, 1] + e0[:, 1],
-              g0=bilinear(H0, ox, oz, tcell, pos0[:, 0], pos0[:, 2]))
+    bottom0, top0 = pos0[:, 1] - e0[:, 1], pos0[:, 1] + e0[:, 1]
+    g0 = bilinear(H0, ox, oz, tcell, pos0[:, 0], pos0[:, 2])
+    sup_geo = supporters(pos0, bottom0, top0, np.hypot(e0[:, 0], e0[:, 2]), stop=((bottom0 - g0) < 0.5) | (bd["struct_body"] >= 0))
+    bd.update(pos0=pos0, half=half, cl=cl, e0=e0, bottom0=bottom0, top0=top0, g0=g0, sup_geo=sup_geo)
     return bd
 
 

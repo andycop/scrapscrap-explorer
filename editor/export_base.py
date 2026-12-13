@@ -245,10 +245,10 @@ def main(argv=None):
     table = SH.build_table(templates, all_tmpl, all_half, resting=dict(
         tmpl=rec["tmpl"][loose].astype(np.int64), piv=pos1[loose], R=rot_rows(rot1[loose]), half=half1[loose],
         ground=ground, low=low))
-    # the geometry box of each piece (tools/shapes.py, with only its ACTIVE templates switched on): pile tops and the
-    # mean piece box from it. Counting per cell, safe positions and building outlines stay on the record (pos1, half1).
-    # Switching on a template with loose pieces changes pileh.f32 and the calibration: bump BASE_FORMAT with it.
-    c1, h1, _ = SH.current(table).box(rec["tmpl"], pos1, rot_rows(rot1), half1)
+    # the geometry box of each piece (tools/shapes.py, with its EXPORT templates switched on: the same as builds use):
+    # pile tops and the mean piece box from it. Counting per cell, safe positions and building outlines stay on the
+    # record (pos1, half1). A change to EXPORT changes pileh.f32 and the calibration: bump BASE_FORMAT with it.
+    c1, h1, _ = SH.current(table, SH.EXPORT).box(rec["tmpl"], pos1, rot_rows(rot1), half1)
     e1 = ext(rot1, h1)
 
     buildings = []

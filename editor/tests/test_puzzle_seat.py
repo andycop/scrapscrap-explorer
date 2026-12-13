@@ -126,7 +126,7 @@ try:
                 return
             comps = {c.component.type.name: c.component for c in go.m_Component}
             if "MeshRenderer" in comps and comps["MeshRenderer"].read().m_Enabled:
-                try:                        # a mesh in a file not loaded here (resources.assets) is not read
+                try:                        # meshes in resources.assets are read too (Game loads it, tools/ss.py)
                     bb = comps["MeshFilter"].read().m_Mesh.read().m_LocalAABB
                     pts.append(corners(g.world_matrix(t), bb.m_Center, bb.m_Extent))
                 except Exception:
