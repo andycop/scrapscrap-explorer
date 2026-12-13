@@ -1,0 +1,489 @@
+{
+ "note": "Made by make_samples.py from nothing (no game data). ok: the light check (Limits(max_file_bytes=4 MB)) passes; expect: text its message must contain; message: the exact message when made; editor: same (the editor's import refuses with exactly this message), refused (with its own message), accepted (the editor imports it: the light check is stricter there). content_hash: per the site contract.",
+ "samples": [
+  {
+   "file": "valid-cleared-format2.scrapworld",
+   "ok": true,
+   "editor": "accepted",
+   "bytes": 27574,
+   "content_hash": "d1f1a46703be08d5d91cf700dd85375a5cb413511a2d4f967da7e85157fbe87d",
+   "format": 2,
+   "scrap_member": "pour.f64"
+  },
+  {
+   "file": "valid-delta-format1.scrapworld",
+   "ok": true,
+   "editor": "accepted",
+   "bytes": 5267,
+   "content_hash": "9889d9eb96ed6ee4c14ef7cf26819cd4c81afc8fbbe8472f3e1711ec8f73b2da",
+   "format": 1,
+   "scrap_member": "pour_delta.f64"
+  },
+  {
+   "file": "valid-minimal-stored.scrapworld",
+   "ok": true,
+   "editor": "accepted",
+   "bytes": 4945,
+   "content_hash": "5d2fe8abad94729b5980a409859ab91cb09cbf800c6f6671d7b83ba8157b2b09",
+   "format": 1,
+   "scrap_member": "pour_delta.f64"
+  },
+  {
+   "file": "valid-text-is-cleaned.scrapworld",
+   "ok": true,
+   "editor": "accepted",
+   "bytes": 27545,
+   "content_hash": "d1f1a46703be08d5d91cf700dd85375a5cb413511a2d4f967da7e85157fbe87d",
+   "format": 2,
+   "scrap_member": "pour.f64"
+  },
+  {
+   "file": "broken-not-a-zip.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 1200,
+   "expect": "not a world file",
+   "message": "not a world file (not a zip)"
+  },
+  {
+   "file": "broken-empty.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 0,
+   "expect": "empty file",
+   "message": "empty file"
+  },
+  {
+   "file": "broken-truncated.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 13787,
+   "expect": "not a world file",
+   "message": "not a world file (not a zip)"
+  },
+  {
+   "file": "broken-path-traversal.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27580,
+   "expect": "must contain exactly",
+   "message": "world file must contain exactly: world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
+  },
+  {
+   "file": "broken-absolute-path.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27584,
+   "expect": "must contain exactly",
+   "message": "world file must contain exactly: world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
+  },
+  {
+   "file": "broken-nested-name.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27578,
+   "expect": "must contain exactly",
+   "message": "world file must contain exactly: world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
+  },
+  {
+   "file": "broken-extra-member.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27674,
+   "expect": "must contain exactly",
+   "message": "world file must contain exactly: world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
+  },
+  {
+   "file": "broken-missing-member.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27312,
+   "expect": "must contain exactly",
+   "message": "world file must contain exactly: world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
+  },
+  {
+   "file": "broken-duplicate-member.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27676,
+   "expect": "must contain exactly",
+   "message": "world file must contain exactly: world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
+  },
+  {
+   "file": "broken-both-scrap-grids.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 30485,
+   "expect": "must contain exactly",
+   "message": "world file must contain exactly: world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
+  },
+  {
+   "file": "broken-symlink-member.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27574,
+   "expect": "plain files",
+   "message": "world file members must be plain files"
+  },
+  {
+   "file": "broken-encrypted.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27574,
+   "expect": "encrypted",
+   "message": "encrypted world files are not supported"
+  },
+  {
+   "file": "broken-bzip2.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27616,
+   "expect": "unsupported compression",
+   "message": "unsupported compression in world file"
+  },
+  {
+   "file": "broken-zip-bomb.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 89972,
+   "expect": "pour.f64 is too large",
+   "message": "pour.f64 is too large"
+  },
+  {
+   "file": "broken-lying-size.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27574,
+   "expect": "damaged",
+   "message": "level.json cannot be read (damaged file)"
+  },
+  {
+   "file": "broken-level-too-large.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 32716,
+   "expect": "level.json is too large",
+   "message": "level.json is too large"
+  },
+  {
+   "file": "broken-world-too-large.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27716,
+   "expect": "world.json is too large",
+   "message": "world.json is too large"
+  },
+  {
+   "file": "broken-sculpt-size.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 5498,
+   "expect": "600 x 600",
+   "message": "sculpt.f32 must be a 600 x 600 grid"
+  },
+  {
+   "file": "broken-world-not-object.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27310,
+   "expect": "world.json must be an object",
+   "message": "world.json must be an object"
+  },
+  {
+   "file": "broken-world-format-3.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27574,
+   "expect": "unsupported world file format",
+   "message": "unsupported world file format (made by a newer editor?)"
+  },
+  {
+   "file": "broken-world-kind.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27570,
+   "expect": "unsupported world file format",
+   "message": "unsupported world file format (made by a newer editor?)"
+  },
+  {
+   "file": "broken-pour-f64-in-format-1.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27574,
+   "expect": "pour.f64 needs world file format 2",
+   "message": "pour.f64 needs world file format 2"
+  },
+  {
+   "file": "broken-world-game-build.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27581,
+   "expect": "sha256",
+   "message": "game build hashes must be sha256 hex"
+  },
+  {
+   "file": "broken-world-author-long.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27598,
+   "expect": "longer than 80",
+   "message": "author is longer than 80 characters"
+  },
+  {
+   "file": "broken-world-counts.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27574,
+   "expect": "counts pieces is out of range",
+   "message": "counts pieces is out of range (0 to 100000000)"
+  },
+  {
+   "file": "broken-world-nan.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27575,
+   "expect": "NaN is not allowed",
+   "message": "NaN is not allowed in a world file"
+  },
+  {
+   "file": "broken-level-not-utf8.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27278,
+   "expect": "level.json is not valid JSON",
+   "message": "level.json is not valid JSON"
+  },
+  {
+   "file": "broken-level-nan-literal.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27576,
+   "expect": "NaN is not allowed",
+   "message": "NaN is not allowed in a world file"
+  },
+  {
+   "file": "broken-level-infinity.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27580,
+   "expect": "-Infinity is not allowed",
+   "message": "-Infinity is not allowed in a world file"
+  },
+  {
+   "file": "broken-level-1e999.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27577,
+   "expect": "must be finite",
+   "message": "pour seed must be finite"
+  },
+  {
+   "file": "broken-level-huge-integer.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27600,
+   "expect": "level.json is not valid JSON",
+   "message": "level.json is not valid JSON"
+  },
+  {
+   "file": "broken-level-deep-nesting.scrapworld",
+   "ok": false,
+   "editor": "refused",
+   "bytes": 27486,
+   "expect": "level.json is nested too deeply",
+   "message": "level.json is nested too deeply"
+  },
+  {
+   "file": "broken-level-nesting-40.scrapworld",
+   "ok": false,
+   "editor": "refused",
+   "bytes": 27654,
+   "expect": "level.json is nested too deeply",
+   "message": "level.json is nested too deeply"
+  },
+  {
+   "file": "broken-level-unknown-field.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27585,
+   "expect": "level has unknown fields: build_dir",
+   "message": "level has unknown fields: build_dir"
+  },
+  {
+   "file": "broken-level-format.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27574,
+   "expect": "unsupported level format",
+   "message": "unsupported level format"
+  },
+  {
+   "file": "broken-level-notes-long.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27533,
+   "expect": "notes is longer than 4000",
+   "message": "notes is longer than 4000 characters"
+  },
+  {
+   "file": "broken-level-number-as-text.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27584,
+   "expect": "must be a number",
+   "message": "settings cover_min must be a number"
+  },
+  {
+   "file": "broken-level-sculpt-path.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27577,
+   "expect": "sculpt file name must be sculpt.f32",
+   "message": "sculpt file name must be sculpt.f32"
+  },
+  {
+   "file": "broken-level-pour-path.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27579,
+   "expect": "pour file name must be pour.f32",
+   "message": "pour file name must be pour.f32"
+  },
+  {
+   "file": "broken-level-too-many-strokes.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 28146,
+   "expect": "more than 50000 entries",
+   "message": "pour strokes has more than 50000 entries"
+  },
+  {
+   "file": "broken-level-too-many-added-cranes.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27838,
+   "expect": "more than 32 added cranes",
+   "message": "more than 32 added cranes"
+  },
+  {
+   "file": "broken-level-unknown-object-kind.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27582,
+   "expect": "unknown object id: tower:1",
+   "message": "unknown object id: tower:1"
+  },
+  {
+   "file": "broken-level-script-object-id.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27593,
+   "expect": "unknown object id",
+   "message": "unknown object id: <script>alert(1)</script>"
+  },
+  {
+   "file": "broken-level-road-id-markup.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27602,
+   "expect": "road 1 id is not valid",
+   "message": "road 1 id is not valid"
+  },
+  {
+   "file": "broken-level-format-2-feature.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 5284,
+   "expect": "sink_all_cliffs needs world file format 2",
+   "message": "settings sink_all_cliffs needs world file format 2"
+  },
+  {
+   "file": "broken-level-lift-in-format-1.scrapworld",
+   "ok": false,
+   "editor": "refused",
+   "bytes": 5285,
+   "expect": "needs world file format 2",
+   "message": "a moved or lifted base needs world file format 2"
+  },
+  {
+   "file": "broken-level-steam-build.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27578,
+   "expect": "Steam build number",
+   "message": "level game steam_build must be a Steam build number"
+  },
+  {
+   "file": "broken-sculpt-nan.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27581,
+   "expect": "sculpt grid has values that are not finite",
+   "message": "sculpt grid has values that are not finite"
+  },
+  {
+   "file": "broken-scrap-infinity.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27584,
+   "expect": "scrap grid has values that are not finite",
+   "message": "scrap grid has values that are not finite"
+  },
+  {
+   "file": "broken-scrap-negative.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27584,
+   "expect": "scrap grid is out of range",
+   "message": "scrap grid is out of range"
+  },
+  {
+   "file": "broken-scrap-not-float32.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27588,
+   "expect": "not exact",
+   "message": "scrap grid difference is not exact (damaged file)"
+  },
+  {
+   "file": "broken-delta-nan.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 5274,
+   "expect": "scrap grid has values that are not finite",
+   "message": "scrap grid has values that are not finite"
+  },
+  {
+   "file": "broken-preview-not-png.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27433,
+   "expect": "preview is not a PNG",
+   "message": "preview is not a PNG"
+  },
+  {
+   "file": "broken-preview-huge.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27592,
+   "expect": "preview picture is too large",
+   "message": "preview picture is too large"
+  },
+  {
+   "file": "broken-preview-truncated.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27468,
+   "expect": "preview picture cannot be read",
+   "message": "preview picture cannot be read"
+  },
+  {
+   "file": "broken-preview-ztxt-bomb.scrapworld",
+   "ok": false,
+   "editor": "accepted",
+   "bytes": 27637,
+   "expect": "not allowed",
+   "message": "preview picture holds parts that are not allowed (only the picture itself is)"
+  }
+ ]
+}

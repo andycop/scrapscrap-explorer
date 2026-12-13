@@ -1,0 +1,4 @@
+# build output of a local install, and the throwaway environment its tests run in
+build/
+src/*.egg-info/
+.venv/

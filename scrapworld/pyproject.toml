@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scrapworld"
+description = "The .scrapworld share file format of the SCRAPSCRAP level editor, checked without game data"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "Pillow>=10.1"]
+dynamic = ["version"]
+
+[tool.setuptools.dynamic]
+version = { attr = "scrapworld.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
