@@ -16,7 +16,7 @@ PRISTINE = ("level2", "sharedassets2.assets")
 
 def environment(data_dir, pristine_dir, files=("sharedassets2.assets", "globalgamemanagers.assets")):
     data_dir, pristine_dir = Path(data_dir), Path(pristine_dir)
-    env = UnityPy.Environment()
+    env = UnityPy.Environment(path=data_dir.as_posix())  # referenced files are looked up here, not in the current folder
     for f in files:
         d = pristine_dir if f in PRISTINE else data_dir
         env.load_file((d / f).as_posix())

@@ -11,16 +11,52 @@ SCENE, ASSETS = "level2", "sharedassets2.assets"
 HEIGHT_MAX = 32766.0
 
 
+def environment(data):
+    """An empty UnityPy environment that looks up referenced files in the game's data folder. Left to itself UnityPy
+    looks in the current working folder and everything below it, so what it found depended on where the editor was
+    started from (and could be another game version's file)."""
+    return UnityPy.Environment(path=str(data))
+
+
+def load_references(env, data, partial=False):
+    """Load every file that the files in env refer to (resources.assets, the engine's built-in resources) from the
+    game's data folder: by its name there, or under Resources/ for the engine's own files ("Library/unity default
+    resources" is Resources/unity default resources on Windows, Linux and macOS alike). A reference that cannot be
+    found raises FileNotFoundError, since readers that catch errors would otherwise drop what it holds without a
+    word; partial=True skips it instead (for an incomplete copy of the game files)."""
+    from pathlib import Path
+    data, missing, seen = Path(data), [], set()
+    todo = list(env.files.values())
+    while todo:
+        f = todo.pop()
+        for ext in getattr(f, "externals", ()):
+            name = ext.path.rsplit("/")[-1]
+            if name.lower() in seen or env.get_cab(name):
+                continue
+            seen.add(name.lower())
+            p = next((p for p in (data / name, data / "Resources" / name) if p.is_file()), None)
+            if p is None:
+                missing.append(ext.path)
+                continue
+            todo.append(env.load_file(p.as_posix(), name=name, is_dependency=True))
+    if missing and not partial:
+        raise FileNotFoundError(f"game files not found in {data}: {', '.join(sorted(missing))}. The game install "
+                                "looks incomplete; let Steam verify the game's files, then try again.")
+    return missing
+
+
 class Game:
-    def __init__(self, data, src=None):
+    def __init__(self, data, src=None, partial=False):
         """data: the game's scrapscrap_Data folder. src: folder holding pristine level2 and sharedassets2.assets
-        (the backup), so builds never start from an already-modified install."""
+        (the backup), so builds never start from an already-modified install. Files these refer to are read from
+        data (load_references); partial=True allows an incomplete copy of the game files."""
         self.data = data
         src = src or data
         where = {SCENE: src, ASSETS: src, "globalgamemanagers.assets": data}
-        self.env = UnityPy.Environment()
+        self.env = environment(data)
         for f in (SCENE, "globalgamemanagers.assets", ASSETS):
             self.env.load_file(f"{where[f]}/{f}")
+        self.missing_references = load_references(self.env, data, partial)
         self.files = {n.split("/")[-1]: f for n, f in self.env.files.items()}
         self.scene = self.files[SCENE]
         self.raw = {n: bytearray(open(f"{src}/{n}", "rb").read()) for n in (SCENE, ASSETS)}
