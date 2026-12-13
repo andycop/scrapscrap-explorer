@@ -1,0 +1,74 @@
+# Evidence scripts
+
+These scripts are the measurements behind the MEASURED facts (and a few READ facts) in
+[../docs/game-facts.md](../docs/game-facts.md). Anyone with the game installed can rerun them and compare the printed
+figures with the register. They contain only code: no game data, no machine paths. Nothing they do writes to the
+game files, the editor's data or a player's save folder.
+
+## How to run
+
+From the repository root, with the repo's interpreter:
+
+    .venv/bin/python -I evidence/<script>.py [arguments]
+
+- Game files come from the editor's own settings: `paths.game_data_dir()` (the installed game's data folder, for the
+  type information of the game's scripts) and `paths.pristine_dir()` (the original, unmodified `level2`,
+  `sharedassets2.assets` and `resources.assets`). If the editor runs for you, these are already set.
+- `map_totals.py` and `save_keys.py` also read the editor's exported base data (`paths.base_dir()`), which the
+  editor makes at its first start for a game version.
+- Things that are not in the editor's settings are command line arguments: save files (`save_keys.py`, `save_fields.py`), built level
+  folders (`puzzle_sink.py`) and folders to weigh (`folder_sizes.py`).
+- Several scripts read the 920 MB `sharedassets2.assets` and take 15 to 25 seconds; none needs the game to run.
+- The figures in the register were taken on Steam build 27323992 (Linux). Other builds may differ.
+
+## Scripts
+
+| Script | Fact ids | What it prints |
+|---|---|---|
+| `shape_resting.py` | F-003 (measured); F-004, F-005 (read values shown) | Median clearance of the lowest resting pieces above the terrain with the template's true shape and offset ("TRUE", overall -0.0021 m, so 2 mm) against a box centred on the record position ("EDITOR"); the safe templates' box half extents and offsets; the range of template box half extents. |
+| `map_totals.py` | F-006, F-007, F-008, F-075, F-080, F-084 | Piece counts (loose, building, safe) and scrap totals, buildings by type, riders and the buildings they rest on, pile height above ground per puzzle and relic, and which building footprint boxes hold each safe centre. Reads the editor's export of the baked records. |
+| `crane_geometry.py` | F-009, F-103 (measured); F-100, F-101, F-102 (read) | Per shipped crane: tower and pad height against the ground, pad distance, power and RAM cost; then the `ActorCrane._config`. |
+| `collider_reach.py` | F-074, F-079 | Largest horizontal collider reach of each `Puzzle_*` root (0.53 to 0.54 m for the 14 terminals) and of each `ActorRelic_*` root (no collider at all). |
+| `puzzle_sink.py` | F-076 | Lowest collider and mesh bounds of two puzzle terminals against the ground, for the pristine scene and for any built level folder given as `label=folder`. |
+| `base_extent.py` | F-141 (read), F-142 | Base origin, the box collider corners farthest from it (horizontal m), and the farthest object origin. |
+| `terrain_wall.py` | F-145 (read), F-146, F-147 | Core terrain tile origin, scale, x and z range, height range (stored and shipped), and the world wall boxes with `_playerBlocker`. |
+| `save_keys.py` | F-060, F-061, F-062, F-024 | Per save file: the number of destroyed keys, the decoded largest key, whether they are sorted and distinct, `towerNext`, `lostScrap`, and the check of cubes made against total scrap divided by 10. Read only; pass the save files as arguments. |
+| `save_fields.py` | F-169 to F-176 | Per save or progression file: container, top-level and one-level-down fields with types and sizes, then play time, the new-game marker, start time, level identity (`bakeHash` across files), ending-like and checksum-like fields, and the cleanup milestone times from the log. Read only; pass the files as arguments. |
+| `folder_sizes.py` | F-163 | Total byte size of each folder given (equals `du -sb`). |
+
+## Reproduction status (build 27323992, Linux, 2026-12-13)
+
+| Fact | Result |
+|---|---|
+| F-003 | Reproduced: overall median -0.0021 m (12,037 pieces). With a box centred on the record position the median is -0.085 m. |
+| F-006, F-007 | Reproduced exactly (246,106 = 241,737 + 4,349 + 20; scrap 256,829 = 252,440 + 4,349 + 40). |
+| F-008 | Reproduced (83 buildings: 40, 31, 12; 24,522 riders on 79 buildings). |
+| F-009, F-103 | Reproduced (tower and pad against ground -0.34/-0.04, -0.30/-0.31, -0.49/-1.05; pads 31.5, 44.1, 42.6 m). |
+| F-024 | Reproduced: 25,632 + 422/10 = 25,674 cubes against 25,682.9, 0.03 percent apart. |
+| F-060, F-061 | Reproduced (gzip JSON, `destroyedKeys` decoded sorted and distinct; 246,106 keys in the full-game save). |
+| F-062 | Reproduced (400 keys, largest 351,970). |
+| F-074, F-079 | Reproduced (0.53 to 0.54 m; relic roots 0 colliders). |
+| F-075, F-080 | Reproduced as stored values (2.73 to 16.69 m; Speed 0.82, CompactBot 1.73). See the limits below. |
+| F-076 | Reproduced on a built level: terminal with its lowest collider on the ground (-0.03 m), mesh bottom -0.53 m below ground. |
+| F-084 | Reproduced (18 of 20 in a box; Safe Small 13 and Safe Large 20 in none). |
+| F-142 | Reproduced (18.47 m corner, 18.93 m object origin). |
+| F-146, F-147 | Reproduced (x -327.0 to 273.0, z -337.0 to 263.0; origin y -140.62, scale 700; ground -47.9 to 118.9). |
+| F-169 to F-176 | Reproduced on three saves and their logs (see the facts for the figures). |
+| F-163 | Partly: 929,947,017 and 924,723,652 bytes reproduce exactly; the built level is now 931,595,364 (the register says 931,595,238). |
+
+## Limits and open points
+
+- F-075 and F-080 print the `orig_cover` values the editor exported (`editor/export_base.py`, a 7 m window maximum over the
+  baked pile surface). The script shows the numbers, the measurement itself is that exporter.
+- F-076 needs a built level folder to compare; the pristine scene alone shows the shipped terminals, not the sink.
+  Without a built level, the figure cannot be rerun.
+- F-163 as worded says "the game folder"; `folder_sizes.py` shows the installed game's data folder is about 2.8 GB. The
+  0.9 GB figures are the pristine backup folders and a built level.
+- `save_keys.py` decodes with the rule that matches F-060 and F-062 on a short save. In the full-game save the first raw
+  value is 4,294,967,297 and the decoded maximum is 4,294,968,822, so the rule for that value (a high 32 bit part) is not
+  understood; the count (F-061) does not depend on it.
+
+## MEASURED facts without a script here
+
+None of the MEASURED rows is left without a script. Rows that depend on a person playing (SEEN) are not measurements
+and are not covered. F-075 and F-080 are covered only through the editor's export, as stated above.

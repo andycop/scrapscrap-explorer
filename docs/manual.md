@@ -79,13 +79,13 @@ The lower part is the layer list, see [Layers](#layers).
 | Item | Meaning |
 |---|---|
 | This level has | What the level holds, in numbers: RAM (2 from each placed puzzle terminal), floppies (2 from each placed puzzle terminal, 4 from each placed safe), power cells (made from the scrap: 10 scrap make a cube, 3 cubes make a cell), relics, cranes and scrap pieces (poured loose pieces plus the pieces of placed buildings and safes). The game's map has RAM 28, floppies 108, power cells about 8,561, relics 18, cranes 3 and 246,106 scrap pieces. |
-| Buying everything | What buying everything in the game costs: power cells (6,289 for every player upgrade plus the unlock price of every placed crane), RAM (23 for every PC level plus the RAM price of every placed crane) and floppies (99 for every robot and machine upgrade). |
+| Buying everything | What buying everything in the game costs: power cells (6,289 for every player upgrade plus the unlock price of every placed crane), RAM (23 for every PC level plus the RAM price of every placed crane) and floppies (99 for every robot and machine upgrade). These are the editor's figures; the current game data (build 27323992) gives 6,405 power cells and 109 floppies for the player and robot upgrades and PC levels, and the editor's figures are being corrected. |
 | 0 errors, 0 warnings | Validation results. Notes are not counted. Click to open the Validation panel. |
 | Cursor readout (right) | Under the mouse: x and z in metres, ground height h, slope in degrees, estimated scrap pile height and pieces in that 1 m cell (the last two only where there is scrap). |
 
 The picture shows the example level, which has six cranes (three of them added) at the default price. The two
 lines are numbers only. A level may hold less than buying everything costs (a survival level with too few
-upgrades, say) or more; the editor does not judge it, and either way the level builds. Hover over the lines for what
+upgrades, say) or more; the editor does not judge it, and either way the level builds. To be ended in a normal game, a level needs enough scrap to put 80 cubes on the trash tower, about 800 pieces through the presses (derived from the game's data, see [the game reference](game.md)). Hover over the lines for what
 each currency buys.
 
 ## Levels: new, open, save, undo
@@ -404,13 +404,13 @@ drawn solid and shaded, the others dashed.
   makes the build fail. A pad may be as far below the crane as you like: the crane lowers its load as far as it
   can (23 m) and lets go, and the scrap falls the rest of the way. The crane panel then shows how far it falls.
 - **Pad distance.** The shipped pads are 31 to 44.1 m from their crane. A pad farther than 44 m gets a warning, or
-  for a shipped crane farther than its own shipped distance where that is more (Crane (1) ships at 44.1 m). Beyond
-  50 m the crane cannot reach it at all, and a pad closer than 3.2 m gets a warning too.
+  for a shipped crane farther than its own shipped distance where that is more (Crane (1) ships at 44.1 m). The editor
+  treats a pad beyond 50 m as out of reach (the editor's own limit, not checked in game), and a pad closer than 3.2 m gets a warning too.
 - **The path the load travels.** The crane carries its load at a fixed height, in a straight line, and passes
   straight through hills. Where the ground within reach, or between the crane and its pad, rises into that path,
   the load would be dragged through the hill. Validation warns, and that ground shows in red while the crane is
   selected.
-- **Pad ground.** A pad inside a building, on ground steeper than 30 degrees, or on ground the player cannot walk
+- **Pad ground.** A pad inside a building, on ground steeper than 30 degrees (the editor's own choice of limit), or on ground the player cannot walk
   to, gets a warning.
 - **Neighbours.** Two cranes less than 45 m apart at a similar height get a note: their arms may visually cross.
 
@@ -441,11 +441,11 @@ game; a changed price has not been tried in game yet.
 
 **Automated cranes and relays.** Once the player buys Auto Crane, every unlocked crane works on its own, added ones
 included. An automated crane is expected to look within its reach (3.2 to 40 m) for dense spots of at least 10 pieces, pick up
-to 100 pieces where its magnet lands, and drop them on its pad. It does not pick up within 10 m of its own pad
-(the dashed circle around the selected crane's pad). So a crane whose pad lies inside another crane's reach feeds
+to 100 pieces where its magnet lands, and drop them on its pad. The editor assumes it does not pick up within 10 m of its own pad
+(its own choice, not verified in game; shown as the dashed circle around the selected crane's pad). So a crane whose pad lies inside another crane's reach feeds
 that crane, which carries the scrap on: a relay. The crane panel lists **Feeds** and **Fed by** for the selected
 crane, and the **Crane relays** layer draws an arrow from each feeding pad to the crane that picks up from it. A pad
-within 10 m of the receiving crane's own pad gets a note (amber arrow), since that crane will not pick up there.
+within 10 m of the receiving crane's own pad gets a note (amber arrow), since that crane may not pick up there (by the editor's assumption).
 Relays work in game: scrap passes from crane to crane, added cranes included, and can be brought all the way to the
 base.
 
