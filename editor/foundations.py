@@ -97,7 +97,13 @@ class Place:
 
 def building_bodies(g, H0, ox, oz, tcell):
     """Buildings as rigid bodies, from the baked world in the game files (Game g) and the original tile heights H0.
-    Returns a dict of per-piece arrays over all baked pieces and the building id per body."""
+    Returns a dict of per-piece arrays over all baked pieces and the building id per body.
+
+    Every piece is on its record box here: piv0 (record pos), half_rec (record half), tmpl (record template), and
+    e0, bottom0, top0, g0, sup, root from that box. Riders, structures and the foundations cache (Bodies) stay on
+    the record box. pos0 and half start as copies of piv0 and half_rec; apply_shapes turns them into the box the
+    build's geometry uses (tools/shapes.py) and sets e0, bottom0, top0 and g0 to match, keeping the record-box ones
+    as e0_rec, bottom0_rec, top0_rec and g0_rec."""
     import struct
     import pour as P
     from ss import ASSETS
@@ -116,9 +122,11 @@ def building_bodies(g, H0, ox, oz, tcell):
     lay = np.concatenate([np.full(L.count, li) for li, L in enumerate(bl.layers)])
     idx = np.concatenate([np.arange(L.count) for L in bl.layers])
     keys = np.concatenate([L.rec["key"] for L in bl.layers]).astype(np.int64)
-    pos0 = np.concatenate([L.rec["pos"] for L in bl.layers]).astype(np.float64)
+    piv0 = np.concatenate([L.rec["pos"] for L in bl.layers]).astype(np.float64)
     rot0 = np.concatenate([L.rec["rot"] for L in bl.layers]).astype(np.float64)
-    half = np.concatenate([L.rec["half"] for L in bl.layers]).astype(np.float64)
+    half_rec = np.concatenate([L.rec["half"] for L in bl.layers]).astype(np.float64)
+    tmpl = np.concatenate([L.rec["tmpl"] for L in bl.layers]).astype(np.int64)
+    pos0, half = piv0, half_rec                          # the record box (names as below)
     R0 = rot_rows(rot0)
     n_all = len(pos0)
     struct_body = np.full(n_all, -1)
@@ -142,15 +150,31 @@ def building_bodies(g, H0, ox, oz, tcell):
         nxt = root[root]
         if np.array_equal(nxt, root): break
         root = nxt
-    return dict(abuf=abuf, find_asset=find_asset, bw_obj=bw_obj, sup=sup, bl=bl, lay=lay, idx=idx, keys=keys, pos0=pos0, rot0=rot0, half=half, R0=R0, struct_body=struct_body,
-                bodies=bodies, in_struct=in_struct, e0=e0, bottom0=bottom0, top0=top0, g0=g0, root=root)
+    return dict(abuf=abuf, find_asset=find_asset, bw_obj=bw_obj, sup=sup, bl=bl, lay=lay, idx=idx, keys=keys, rot0=rot0, R0=R0, struct_body=struct_body,
+                bodies=bodies, in_struct=in_struct, root=root,
+                piv0=piv0, half_rec=half_rec, tmpl=tmpl, e0_rec=e0, bottom0_rec=bottom0, top0_rec=top0, g0_rec=g0,
+                pos0=piv0.copy(), half=half_rec.copy(), cl=np.zeros_like(piv0), e0=e0.copy(), bottom0=bottom0.copy(),
+                top0=top0.copy(), g0=g0.copy())
+
+
+def apply_shapes(bd, shapes, use, H0, ox, oz, tcell):
+    """Set the geometry box of each piece (tools/shapes.py): pos0 (box centre), half, cl (c_local, piece frame) and
+    e0, bottom0, top0, g0 from that box. use (bool per piece): pieces that take the shape table; the others keep
+    their record box (cl 0). Record pos and half (piv0, half_rec) and the record-box values (*_rec, sup, root) are
+    left as they are. With the identity table every value equals its record-box one exactly."""
+    pos0, half, cl = shapes.box(bd["tmpl"], bd["piv0"], bd["R0"], bd["half_rec"], use)
+    e0 = np.einsum("nij,nj->ni", np.abs(bd["R0"]), half)
+    bd.update(pos0=pos0, half=half, cl=cl, e0=e0, bottom0=pos0[:, 1] - e0[:, 1], top0=pos0[:, 1] + e0[:, 1],
+              g0=bilinear(H0, ox, oz, tcell, pos0[:, 0], pos0[:, 2]))
+    return bd
 
 
 def add_riders(bd, budget_mask):
-    """Loose pieces carried by a building (resting on it, or inside its footprint): rider_body per piece."""
+    """Loose pieces carried by a building (resting on it, or inside its footprint): rider_body per piece. On the
+    record boxes (piv0, half_rec), whatever apply_shapes did."""
     import pour as P
-    pos0, R0, half, struct_body = bd["pos0"], bd["R0"], bd["half"], bd["struct_body"]
-    bottom0, top0, root, in_struct = bd["bottom0"], bd["top0"], bd["root"], bd["in_struct"]
+    pos0, R0, half, struct_body = bd["piv0"], bd["R0"], bd["half_rec"], bd["struct_body"]
+    bottom0, top0, root, in_struct = bd["bottom0_rec"], bd["top0_rec"], bd["root"], bd["in_struct"]
     rider_body = np.where(budget_mask & in_struct[root], struct_body[root], -1)
     rc = 0.5
     for b in range(len(bd["bodies"])):                   # riders inside a building's own footprint
@@ -191,18 +215,19 @@ class Bodies:
 
     @classmethod
     def from_build(cls, bd, H0, ox, oz, tcell):
-        """From building_bodies + add_riders (the builder's own arrays, game tile heights H0)."""
+        """From building_bodies + add_riders (the builder's own arrays, game tile heights H0). On the record boxes
+        (piv0, half_rec): the building's centre c_old and its pieces do not depend on the shape table."""
         import foundation as FD
         body, struct_body = bd["body"], bd["struct_body"]
         sel = np.flatnonzero(body >= 0)
         sp = np.flatnonzero(struct_body >= 0)
-        lo0, hi0 = FD.corner_gaps(bd["pos0"][sp], bd["R0"][sp], bd["half"][sp], H0, ox, oz, tcell)
+        lo0, hi0 = FD.corner_gaps(bd["piv0"][sp], bd["R0"][sp], bd["half_rec"][sp], H0, ox, oz, tcell)
         bottom = np.zeros(len(body), bool)
         bottom[sp] = (lo0 <= 0.1) & (hi0 > 0)
         nb = len(bd["bodies"])
-        c_old = np.stack([bd["pos0"][struct_body == b].mean(0) for b in range(nb)])
+        c_old = np.stack([bd["piv0"][struct_body == b].mean(0) for b in range(nb)])
         h0c = bilinear(H0, ox, oz, tcell, c_old[:, 0], c_old[:, 2])
-        return cls(bd["bodies"], body[sel], struct_body[sel] >= 0, bd["pos0"][sel], bd["rot0"][sel], bd["half"][sel],
+        return cls(bd["bodies"], body[sel], struct_body[sel] >= 0, bd["piv0"][sel], bd["rot0"][sel], bd["half_rec"][sel],
                    bottom[sel], c_old, h0c, H0, (ox, oz, tcell))
 
     def save(self, path):
