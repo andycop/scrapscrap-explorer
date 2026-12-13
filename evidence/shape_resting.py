@@ -11,7 +11,9 @@ Run (from the repository root; a few minutes, the asset file is large):
 
 Method. A piece record holds a position that is the template's pivot, a rotation and a half extent. The collision
 shape is the template's own (box, cylinder or compound of boxes and cylinders), placed in the piece's frame at the
-template's local offset, with Unity's Euler order (Ry Rx Rz) for the shape and part angles. Templates that scale per
+template's local offset, with the order Rz Ry Rx (x first, then y, then z) for the shape and part angles. The order matters for only a few
+compound templates (for example SD_MetalFan01); with the other order (Ry Rx Rz) the overall median is the same,
+the compound 5 cm share is 90 instead of 91 percent. Templates that scale per
 instance (`scalableInstances`) are skipped because the scale is not recovered. For every other template with 20 or
 more records in layer 0, the lowest 5 percent of its pieces by pivot height above the terrain are taken (the
 resting ones). Per piece, clearance = the lowest sample point of the shape minus the terrain under that point
@@ -46,12 +48,13 @@ def v3(x):
 
 
 def euler_R(e):
-    """Unity euler (degrees) to a rotation matrix: Z, then X, then Y (R = Ry Rx Rz)."""
+    """Template Euler angles (degrees) to a rotation matrix: x first, then y, then z (R = Rz Ry Rx), the order that fits
+    the shipped records and that the editor's shape table uses."""
     x, y, z = np.radians(e)
     Rx = np.array([[1, 0, 0], [0, np.cos(x), -np.sin(x)], [0, np.sin(x), np.cos(x)]])
     Ry = np.array([[np.cos(y), 0, np.sin(y)], [0, 1, 0], [-np.sin(y), 0, np.cos(y)]])
     Rz = np.array([[np.cos(z), -np.sin(z), 0], [np.sin(z), np.cos(z), 0], [0, 0, 1]])
-    return Ry @ Rx @ Rz
+    return Rz @ Ry @ Rx
 
 
 def quat_R(q):
