@@ -1,6 +1,6 @@
 """Piece, scrap, building, safe, puzzle and relic figures of the shipped map, from the editor's exported base data.
 
-Backs: F-006, F-007, F-008, F-075, F-080, F-084.
+Backs: F-006, F-007, F-008, F-084, F-177, F-178.
 Read only. The base data is the editor's own export of the game's baked records (editor/export_base.py), found with
 `paths.base_dir()`; if it does not exist yet, start the editor once so it is made, or run editor/export_base.py.
 
