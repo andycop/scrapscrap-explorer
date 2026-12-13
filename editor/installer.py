@@ -280,8 +280,35 @@ def install(build_dir, label, progress=lambda n: None, phase=lambda s: None, abo
         phase(f"Checking the build's {f}")
         expected[f] = file_hash(build_dir / f, progress)
     _replace_files(build_dir, expected, label, progress, phase, abort_check)
-    log_install(dict(meta or {}, kind="build", label=label, folder=paths.display(build_dir), sha256=expected))
+    log_install(dict(meta or {}, kind="build", label=label, folder=paths.display(build_dir), sha256=expected,
+                     **build_origin(build_dir)))
     return expected
+
+
+# The identifying fields of a level's source.json (a level imported from a share file) that an install log entry keeps.
+# No path and no file name: only what ties an install to shared content.
+SOURCE_FIELDS = ("site_url", "slug", "number", "content_hash", "file_sha256", "imported_at", "local_fingerprint")
+
+
+def build_origin(build_dir):
+    """What an install log entry records about where a level's build came from: "source" (the fingerprint the build
+    was made from, from levels/<name>/build_input/built_from.json) and, when the level has a source.json, "shared"
+    (its identifying fields). Keys are left out when the record is missing or unreadable."""
+    root, out = Path(build_dir).parent, {}
+    try:
+        fp = json.loads((root / "build_input" / "built_from.json").read_text(encoding="utf-8")).get("source")
+        if isinstance(fp, str) and fp:
+            out["source"] = fp
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        sj = json.loads((root / "source.json").read_text(encoding="utf-8"))
+        shared = {k: sj[k] for k in SOURCE_FIELDS if k in sj and isinstance(sj[k], (str, int, float, bool))}
+        if shared:
+            out["shared"] = shared
+    except (OSError, ValueError, AttributeError):
+        pass
+    return out
 
 
 def restore(progress=lambda n: None, phase=lambda s: None, abort_check=None):
@@ -316,7 +343,8 @@ def log_install(entry):
         log = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
     except Exception:
         log = []
-    entry["time"] = datetime.datetime.now().isoformat(timespec="seconds")
+    entry["time"] = datetime.datetime.now().isoformat(timespec="seconds")            # local, no zone (older readers)
+    entry["time_utc"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     log.append(entry)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")

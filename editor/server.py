@@ -540,7 +540,7 @@ def level_copy(name):
     if (dst / "level.json").exists():
         abort(409, f"level {to} already exists")
     dst.mkdir(parents=True, exist_ok=True)
-    for f in ("level.json", "sculpt.f32", "pour.f32"):
+    for f in ("level.json", "sculpt.f32", "pour.f32", "source.json"):    # source.json: the remix parentage of an imported level
         if (src / f).exists():
             shutil.copyfile(src / f, dst / f)
     return jsonify(ok=True)
