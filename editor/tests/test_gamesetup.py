@@ -108,10 +108,15 @@ for depot, mid in re.findall(r'"(\d+)"\s*\{\s*"manifest"\s+"(\d+)"', blk[blk.fin
 code = paths.game_binary(G)
 (game / code.relative_to(INST)).parent.mkdir(parents=True, exist_ok=True)
 place(code, game / code.relative_to(INST))
-for n in ("globalgamemanagers.assets", "globalgamemanagers"):
+for n in ("globalgamemanagers.assets", "globalgamemanagers",
+          # the files that level2 and the shared assets refer to: the loader reads them from the data folder and
+          # stops when one is missing
+          "resources.assets", "resources.assets.resS", "sharedassets0.assets", "sharedassets0.assets.resS"):
     if (G / n).exists():
         place(G / n, fd / n)
 place_tree(G / "il2cpp_data", fd / "il2cpp_data")
+if (G / "Resources").is_dir():                   # the engine's own resources, also referred to
+    place_tree(G / "Resources", fd / "Resources")
 for n in ("level2", "sharedassets2.assets"):
     place(NEW / n, fd / n)
 import gamesetup  # noqa: E402

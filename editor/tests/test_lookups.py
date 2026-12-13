@@ -54,7 +54,7 @@ if (win / "level2").exists() and paths.game_platform(paths.game_data_dir()) != "
     builds.append(("windows-game", win, win))
 for label, data, src in builds:
     print(f"{label} files")
-    g = Game(str(data), str(src))
+    g = Game(str(data), str(src), partial=label != "configured")   # windows-game/ is an incomplete copy
     name = lambda it: it[1].m_GameObject.read().m_Name  # noqa: E731
     for parent in ("Level/Puzzle", "Level/Relic", "Level/Cranes"):
         names = [name(it) for it in g.children(parent)]
