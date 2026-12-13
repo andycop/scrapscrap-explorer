@@ -83,7 +83,7 @@ The lower part is the layer list, see [Layers](#layers).
 | 0 errors, 0 warnings | Validation results. Notes are not counted. Click to open the Validation panel. |
 | Cursor readout (right) | Under the mouse: x and z in metres, ground height h, slope in degrees, estimated scrap pile height and pieces in that 1 m cell (the last two only where there is scrap). |
 
-The picture shows the example level, which has six cranes (three of them added) at the default price. The two
+The picture shows six-cranes, the crane example of version 1.1.0 (six cranes, three of them added) at the default price. The two
 lines are numbers only. A level may hold less than buying everything costs (a survival level with too few
 upgrades, say) or more; the editor does not judge it, and either way the level builds. To be ended in a normal game, a level needs enough scrap to put 80 cubes on the trash tower, about 800 pieces through the presses (derived from the game's data, see [the game reference](game.md)). Hover over the lines for what
 each currency buys.
@@ -449,7 +449,7 @@ within 10 m of the receiving crane's own pad gets a note (amber arrow), since th
 Relays work in game: scrap passes from crane to crane, added cranes included, and can be brought all the way to the
 base.
 
-![Six cranes passing scrap to the base, with the Crane relays layer on](img/relays.webp)
+![The six-cranes example of version 1.1.0 with the Crane relays layer on](img/relays.webp)
 
 Close to buildings the editor's crane numbers are estimates. The crane table in the build report has the final
 numbers.
@@ -725,14 +725,18 @@ editor window. Before anything is added you see:
 Click **Import** and the level is added and opened. An existing level is never replaced: if the name is taken, the
 editor adds -2, -3 and so on. Then build and install it as usual, and start a new game.
 
-Three example levels come with the editor in `levels/examples`: `six-cranes.scrapworld` (six cranes passing the scrap to
-the base), `blank-map.scrapworld` (a blank map to start your own level from) and `four-piles.scrapworld` (the blank
+Three example levels come with the editor in `levels/examples`: `seven-cranes.scrapworld` (seven cranes, four of
+them added, passing the scrap from crane to crane to the base), `blank-map.scrapworld` (a blank map to start your own level from) and `four-piles.scrapworld` (the blank
 map with four piles of 50 scrap pieces round the base, a quick level to clear by hand). You do not need Import world
 for them: click **Open** and click the **Open** button next to one under **Examples** (the welcome window of a fresh
-install lists them too). They are listed as six-cranes, blank-map and four-piles, the names the levels get. It is
+install lists them too). They are listed as seven-cranes, blank-map and four-piles, the names the levels get. It is
 added as a level and opened, with the same checks and messages as Import world. An
 example you opened before opens that level again instead of adding a second copy. Import world is for files someone
 shared with you.
+
+Version 1.1.0 shipped an earlier crane example, six-cranes. A level you opened from it stays in your levels as
+six-cranes, unchanged. seven-cranes is listed as an example you have not opened yet, and opening it adds a new level
+named seven-cranes beside it.
 
 **Safety.** Only open world files from people you trust. The editor checks each file thoroughly and refuses anything
 that is not a well-formed world file, with a message saying why, but treat world files like any other download. Author names and notes are shown as plain

@@ -133,10 +133,11 @@ Installed Files, Verify integrity) and press Retry.
 
 ## Example levels
 
-[`levels/examples/six-cranes.scrapworld`](levels/examples/six-cranes.scrapworld) is a finished level to try: six cranes pass the
-scrap from crane to crane all the way to the base, and three roads lead around the yard. Click Open and click the
-Open button next to six-cranes under Examples (on a fresh install, the welcome window lists the examples too), then Build and Install.
-An example you opened before opens again as your own level instead of being added a second time.
+[`levels/examples/seven-cranes.scrapworld`](levels/examples/seven-cranes.scrapworld) is a finished level to try: seven
+cranes (four of them added) pass the scrap from crane to crane all the way to the base, and three roads lead around
+the yard. Click Open and click the Open button next to seven-cranes under Examples (on a fresh install, the welcome window lists the examples too), then Build and Install.
+An example you opened before opens again as your own level instead of being added a second time. It replaces
+six-cranes, the crane example of version 1.1.0: a level you opened from that one stays as it is.
 
 [`levels/examples/blank-map.scrapworld`](levels/examples/blank-map.scrapworld) is a blank map: flat ground with no
 buildings, safes, puzzles, relics, cranes, cliffs or scrap. Start your own level from it. It is listed as blank-map under Examples.

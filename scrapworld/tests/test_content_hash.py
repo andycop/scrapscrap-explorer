@@ -22,14 +22,15 @@ import scrapworld as S  # noqa: E402
 
 EXAMPLES = HERE.parents[1] / "levels" / "examples"
 SAMPLES = HERE / "samples"
-# contract.md section 10, MEASURED 2026-12-13 with contract/tools/content_hash.py on the examples of editor 1.1.0
+# contract.md section 10, MEASURED 2026-12-13 with contract/tools/content_hash.py on the examples of editor 1.1.0;
+# seven-cranes (which replaced the six-cranes example of 1.1.0) MEASURED 2026-12-13 with the same tool
 VECTORS = {
     "blank-map.scrapworld": ("de209981c8a57c14c12119f56accaed8864e0d5732de46226ba35c658a24dd55",
                              "64c04cfbf6b87d695015e0077377383764f1286b59b515398699dab125c7a9d9"),
     "four-piles.scrapworld": ("31ec973b513fe02f25667915aa73573b034eb36c697617e8833e9053ce67af3e",
                               "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623"),
-    "six-cranes.scrapworld": ("95d85a5fe2c61918f92e3d27baaebaac38792a8a6c009581096d2f3713a8a975",
-                              "d6ac00459a3ab6a356bb8fab2decf0de2957b841eaaf2b56007ed3fbdefaab00"),
+    "seven-cranes.scrapworld": ("a1e6e612cba1b6252b5bf373ee18af8a865e653cc10799eaf5e5636c5136b72d",
+                                "adb7bcfe0604f27b83abc44fe935faeaa599a16dba8a7b1fd77876c171b15899"),
 }
 
 
@@ -51,7 +52,7 @@ class Vectors(unittest.TestCase):
             data = (EXAMPLES / f).read_bytes()
             with self.subTest(f):
                 if hashlib.sha256(data).hexdigest() != fsha:
-                    self.skipTest(f"{f} is not the 1.1.0 example file")
+                    self.skipTest(f"{f} is not the example file these vectors were measured on")
                 self.assertEqual(S.hashes(data), {"file_sha256": fsha, "content_hash": chash})
                 self.assertEqual(S.light_check(data)["content_hash"], chash)
 

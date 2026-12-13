@@ -24,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
-require("test_format_split", base=True, examples=("blank-map.scrapworld", "four-piles.scrapworld", "six-cranes.scrapworld"))
+require("test_format_split", base=True, examples=("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld"))
 
 EDITOR = Path(__file__).resolve().parents[1]
 REPO = EDITOR.parent
@@ -62,9 +62,11 @@ base = compose.load_base()
 EXAMPLES = REPO / "levels" / "examples"
 SAMPLES = REPO / "scrapworld" / "tests" / "samples"
 SITE = S.Limits(max_file_bytes=4 << 20)
+# content hashes: blank-map and four-piles are the contract's test vectors (editor 1.1.0); seven-cranes MEASURED
+# 2026-12-13 with the contract's tools/content_hash.py on the example that replaced six-cranes
 VECTORS = {"blank-map": "64c04cfbf6b87d695015e0077377383764f1286b59b515398699dab125c7a9d9",
            "four-piles": "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623",
-           "six-cranes": "d6ac00459a3ab6a356bb8fab2decf0de2957b841eaaf2b56007ed3fbdefaab00"}
+           "seven-cranes": "adb7bcfe0604f27b83abc44fe935faeaa599a16dba8a7b1fd77876c171b15899"}
 failures, passed = [], 0
 
 
@@ -116,7 +118,7 @@ for name, chash in VECTORS.items():
     data = (EXAMPLES / f"{name}.scrapworld").read_bytes()
     r = S.light_check(data, SITE)
     check(f"{name}: light check passes", r["ok"], r["messages"])
-    check(f"{name}: content hash is the contract's test vector", r.get("content_hash") == chash == W.content_hash(data))
+    check(f"{name}: content hash is the expected one", r.get("content_hash") == chash == W.content_hash(data))
     check(f"{name}: the format-only level check passes", isinstance(S.check_level(json.loads(
         zipfile.ZipFile(io.BytesIO(data)).read("level.json")), r.get("format", 2)), dict))
     got = W.read_world(data, base, {})

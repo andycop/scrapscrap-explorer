@@ -1083,7 +1083,7 @@ def import_world(r, wanted):
 
 # ---------------------------------------------------------------- example levels (levels/examples/*.scrapworld)
 
-EXAMPLE_ORDER = ("blank-map", "four-piles", "six-cranes")     # listed first, in this order; any other example after, by name
+EXAMPLE_ORDER = ("blank-map", "four-piles", "seven-cranes")     # listed first, in this order; any other example after, by name
 _example_cache = {}
 
 

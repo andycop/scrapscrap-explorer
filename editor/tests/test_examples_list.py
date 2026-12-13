@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
 
-SHIPPED = ("blank-map.scrapworld", "four-piles.scrapworld", "six-cranes.scrapworld")
+SHIPPED = ("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld")
 require("test_examples_list", base=True, examples=SHIPPED)
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -93,11 +93,11 @@ check("examples are read from levels/examples", server.examples_dir().resolve() 
 code, items = listing()
 check("GET /api/examples answers 200", code == 200, code)
 files = [e.get("file") for e in items or []]
-check("the three shipped examples, blank map first, then four piles, then six cranes", files == list(SHIPPED), files)
+check("the three shipped examples, blank map first, then four piles, then seven cranes", files == list(SHIPPED), files)
 by_file = {e["file"]: e for e in items or []}
 check("each has exactly file, name, description, already",
       all(sorted(e) == ["already", "description", "file", "name"] for e in items or []), items)
-check("names come from the world files: blank-map, four-piles, six-cranes", [by_file[f]["name"] for f in SHIPPED] == ["blank-map", "four-piles", "six-cranes"],
+check("names come from the world files: blank-map, four-piles, seven-cranes", [by_file[f]["name"] for f in SHIPPED] == ["blank-map", "four-piles", "seven-cranes"],
       [e.get("name") for e in items or []])
 check("each listed name is its file name without .scrapworld (the name its level gets)",
       all(e["name"] + ".scrapworld" == e["file"] for e in items or []), items)
@@ -105,8 +105,8 @@ check("blank map description is its notes", by_file["blank-map.scrapworld"]["des
       by_file["blank-map.scrapworld"]["description"])
 check("four piles description is its notes", by_file["four-piles.scrapworld"]["description"].startswith("Four piles of 50 scrap pieces"),
       by_file["four-piles.scrapworld"]["description"])
-check("six cranes description is its notes", by_file["six-cranes.scrapworld"]["description"].startswith("Six cranes pass the scrap"),
-      by_file["six-cranes.scrapworld"]["description"])
+check("seven cranes description is its notes", by_file["seven-cranes.scrapworld"]["description"].startswith("Seven cranes pass the scrap from crane to crane"),
+      by_file["seven-cranes.scrapworld"]["description"])
 check("nothing imported yet: already is null for all", all(e["already"] is None for e in items or []), items)
 
 # an unreadable file in the folder is skipped, never an error for the whole list
@@ -167,11 +167,24 @@ fp = next((e for e in items if e["file"] == "four-piles.scrapworld"), {})
 check("without the plain level, already names one of the copies", fp.get("already") in ("four-piles-2", "four-piles-3"), fp)
 
 # a level of the same name made some other way is not taken for the example
-code = client.post("/api/levels", json={"name": "six-cranes", "blank": True}).status_code
-check("a new level named six-cranes can be made", code == 200, code)
+code = client.post("/api/levels", json={"name": "seven-cranes", "blank": True}).status_code
+check("a new level named seven-cranes can be made", code == 200, code)
 code, items = listing()
-dm = next((e for e in items if e["file"] == "six-cranes.scrapworld"), {})
-check("a level named six-cranes not made from the example is not listed as it", dm.get("already") is None, dm)
+dm = next((e for e in items if e["file"] == "seven-cranes.scrapworld"), {})
+check("a level named seven-cranes not made from the example is not listed as it", dm.get("already") is None, dm)
+shutil.rmtree(LEVELS / "seven-cranes")
+
+# a level opened from the six-cranes example of 1.1.0 keeps its name and the same creation time as seven-cranes; it is
+# not taken for the new example, which is listed as not opened yet
+code, j = upload((EXAMPLES / "seven-cranes.scrapworld").read_bytes(), "six-cranes")
+check("a level named six-cranes from the same source is made", code == 200 and j.get("name") == "six-cranes", (code, j))
+code, items = listing()
+dm = next((e for e in items if e["file"] == "seven-cranes.scrapworld"), {})
+check("a level named six-cranes is not listed as the seven-cranes example", dm.get("already") is None, dm)
+check("no example is listed as six-cranes", all(e["name"] != "six-cranes" for e in items), [e["name"] for e in items])
+code, j = import_example({"file": "seven-cranes.scrapworld"})
+check("opening seven-cranes adds it as seven-cranes beside six-cranes", code == 200 and j.get("name") == "seven-cranes"
+      and (LEVELS / "six-cranes" / "level.json").exists(), (code, j))
 
 # ---------------------------------------------------------------- refused names
 print("refused")
