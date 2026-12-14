@@ -6,8 +6,10 @@ A box is (centre c, rotation R with world-space columns = local axes, half exten
 centre meets the box in an interval [c_y + lo, c_y + hi] (empty when lo > hi).
 
 Surfaces:
-  T          hard floor: terrain (conservative max over the cell) raised by solid obstacles (founded structures)
-  S          scrap surface, starts as T and rises as pieces land
+  G, Gc      the terrain (bilinear on its own grid) and its height at the pour cells' centres: the ground a piece
+             rests on is sampled where the piece is (ground_floor, seat_floor), nothing grown around it
+  TS         tops of solid obstacles (founded structures), conservative over the cell
+  S          scrap surface, starts as Gc (with scrap kept in place) and rises as pieces land
   OLO, OHI   one suspended obstacle interval per cell (overhangs, crane arms, relics on towers); +inf where none
 """
 import numpy as np
@@ -106,23 +108,89 @@ def _footprint(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex):
     return m
 
 
+@njit(cache=True, inline="always")
+def ground_at(G, gx0, gz0, gc, x, z):
+    """Bilinear height of the terrain grid G (origin gx0, gz0, cell gc) at x, z; the clamp of tools/foundation.py
+    bilinear."""
+    n = G.shape[0]
+    fx = min(max((x - gx0) / gc, 0.0), n - 1.001); fz = min(max((z - gz0) / gc, 0.0), n - 1.001)
+    i = int(np.floor(fx)); j = int(np.floor(fz)); u = fx - i; v = fz - j
+    return G[j, i] * (1 - u) * (1 - v) + G[j, i + 1] * u * (1 - v) + G[j + 1, i] * (1 - u) * v + G[j + 1, i + 1] * u * v
+
+
 @njit(cache=True)
-def _rest(m, bi, bj, blo, bhi, bli, bex, TG, TS, S, OLO, OHI, nest, quant, work):
+def ground_floor(Rp, h, cx, cz, m, bi, bj, blo, bex, Gc, G, gx0, gz0, gc):
+    """Lowest centre height at which a box (centre x, z, rotation Rp, half h) clears the ground under it, sampled
+    where the box actually is: its 8 corners against the terrain under each corner, and its lower surface at the
+    exact footprint cells of _footprint (the centre cell on the centre line, against the terrain there; the others
+    at their cell centres, against Gc, the terrain at the cell centres). For a box on planar ground the deepest
+    point is a corner, so the box then touches the ground with nothing below it and nothing grown around it."""
+    y = -BIG
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                dx = Rp[0, 0] * sx * h[0] + Rp[0, 1] * sy * h[1] + Rp[0, 2] * sz * h[2]
+                dy = Rp[1, 0] * sx * h[0] + Rp[1, 1] * sy * h[1] + Rp[1, 2] * sz * h[2]
+                dz = Rp[2, 0] * sx * h[0] + Rp[2, 1] * sy * h[1] + Rp[2, 2] * sz * h[2]
+                v = ground_at(G, gx0, gz0, gc, cx + dx, cz + dz) - dy
+                if v > y: y = v
+    for q in range(m):
+        if not bex[q]:
+            continue
+        g = ground_at(G, gx0, gz0, gc, cx, cz) if q == 0 else Gc[bj[q], bi[q]]
+        v = g - blo[q]
+        if v > y: y = v
+    return y
+
+
+@njit(cache=True)
+def seat_floor(Rp, h, cx, cz, G, gx0, gz0, gc, step):
+    """For an object seated into the ground: (y_touch, y_seat, height). Its underside is every face of the box that
+    looks down (outward normal at most 60 degrees from straight down; a box always has one), sampled on a grid of at
+    most `step` over each such face, edges and corners included, each sample against the terrain under it. y_touch:
+    the centre height at which the box rests on the highest ground under it (no sample below the ground). y_seat:
+    the height at which no sample of its underside is above the ground (the lowest ground under it touches). Seated
+    at y_seat the box is embedded y_touch - y_seat at its deepest. height: the box's vertical extent."""
+    hy = abs(Rp[1, 0]) * h[0] + abs(Rp[1, 1]) * h[1] + abs(Rp[1, 2]) * h[2]
+    yt = -BIG; ys = BIG
+    for k in range(3):
+        for sg in (-1.0, 1.0):
+            if sg * Rp[1, k] > -0.5:                 # this face's outward normal is sg * axis k
+                continue
+            u = (k + 1) % 3; w = (k + 2) % 3
+            nu = int(np.ceil(2 * h[u] / step)) + 1; nw = int(np.ceil(2 * h[w] / step)) + 1
+            for a in range(nu):
+                fu = -h[u] + 2 * h[u] * a / (nu - 1)
+                for b in range(nw):
+                    fw = -h[w] + 2 * h[w] * b / (nw - 1)
+                    px = Rp[0, k] * sg * h[k] + Rp[0, u] * fu + Rp[0, w] * fw
+                    py = Rp[1, k] * sg * h[k] + Rp[1, u] * fu + Rp[1, w] * fw
+                    pz = Rp[2, k] * sg * h[k] + Rp[2, u] * fu + Rp[2, w] * fw
+                    v = ground_at(G, gx0, gz0, gc, cx + px, cz + pz) - py
+                    if v > yt: yt = v
+                    if v < ys: ys = v
+    return yt, ys, 2 * hy
+
+
+@njit(cache=True)
+def _rest(m, bi, bj, blo, bhi, bli, bex, y_ground, seat, Gc, TS, S, OLO, OHI, nest, quant, work):
     """Resting centre height of a box over the footprint cells filled by _footprint. Returns (y, y_free).
 
-    y_free: resting on the ground TG (hard: the conservative underside never below it) and on the scrap surface S.
-    On scrap the piece rests on the `quant` quantile of the support heights under its exact footprint cells (1 = the
-    single highest cell, i.e. pure ballistic deposition), sunk by `nest`. Below 1 a piece settles until that share
-    of its footprint is held, so it interlocks with the scrap below the way meshes do inside their bounding boxes.
+    y_free: resting on the ground (y_ground, from ground_floor or, for a seated object, seat_floor) and on the
+    scrap surface S. S starts as the terrain at the cell centres (Gc) and rises as pieces land. On scrap the piece
+    rests on the `quant` quantile of the support heights under its exact footprint cells (1 = the single highest
+    cell, i.e. pure ballistic deposition), sunk by `nest`. Below 1 a piece settles until that share of its footprint
+    is held, so it interlocks with the scrap below the way meshes do inside their bounding boxes. A seated object
+    (seat 1) counts only cells that hold scrap: its ground is y_ground alone.
     y: additionally never below the top of a solid obstacle column TS, and lifted onto the top of any suspended
     obstacle (OLO..OHI) it would overlap. y - y_free is how far an obstacle forces the piece to climb."""
-    y = -BIG
+    y = y_ground
     ne = 0
     for q in range(m):
         i = bi[q]; j = bj[q]
-        v = TG[j, i] - bli[q]
-        if v > y: y = v
         if bex[q]:
+            if seat and S[j, i] <= Gc[j, i] + 1e-6:
+                continue
             work[ne] = S[j, i] - nest - blo[q]; ne += 1
     if ne > 0:
         if quant >= 1.0 or ne == 1:
@@ -153,23 +221,61 @@ def _rest(m, bi, bj, blo, bhi, bli, bex, TG, TS, S, OLO, OHI, nest, quant, work)
 ESCAPE_R = np.array([1.2, 1.8, 2.5, 3.2, 4.0])
 
 
+SEAT_STEP = 0.05               # m: sample spacing under a seated object (seat_floor)
+
+
 @njit(cache=True)
-def pour(R, half, tx, tz, cand, ncand, nest, thick, quant, keep_ok, TG, TS, S, OLO, OHI, x0, z0, cell, bx, bz, keep_r,
-         penalty, climb, region, out_x, out_y, out_z, out_k):
+def _place(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex, Gc, G, gx0, gz0, gc, seat, seat_max, TS, S,
+           OLO, OHI, nest, quant, work, res):
+    """Footprint and resting height of one box at (cx, cz). Returns m (footprint entries, <= 0: off the grid) and
+    fills res with y, y_free, the depth of the box's deepest point below the ground under it, and 1 when a seated
+    object stopped at the embedding limit (else 0).
+    A piece (seat 0) rests on the ground actually under it (ground_floor). An object (seat 1) is seated into the
+    ground: its lower surface goes down until no part of it is above the ground under it (seat_floor), but its
+    deepest point no more than seat_max times its height below the ground; at that limit it stops (res[3] = 1)."""
+    m = _footprint(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex)
+    if m <= 0:
+        return m
+    lim = 0.0
+    if seat:
+        yt, ys, ht = seat_floor(Rp, h, cx, cz, G, gx0, gz0, gc, SEAT_STEP)
+        yl = yt - seat_max * ht
+        yg = ys
+        if yl > ys:
+            yg = yl
+        y, yf = _rest(m, bi, bj, blo, bhi, bli, bex, yg, 1, Gc, TS, S, OLO, OHI, nest, quant, work)
+        if yl > ys and y <= yl + 1e-9:
+            lim = 1.0
+        res[2] = max(yt - y, 0.0)
+    else:
+        yg = ground_floor(Rp, h, cx, cz, m, bi, bj, blo, bex, Gc, G, gx0, gz0, gc)
+        y, yf = _rest(m, bi, bj, blo, bhi, bli, bex, yg, 0, Gc, TS, S, OLO, OHI, nest, quant, work)
+        res[2] = max(yg - y, 0.0)
+    res[0] = y; res[1] = yf; res[3] = lim
+    return m
+
+
+@njit(cache=True)
+def pour(R, half, tx, tz, cand, ncand, nest, thick, quant, keep_ok, seat, seat_max, G, gx0, gz0, gc, Gc, TS, S, OLO, OHI,
+         x0, z0, cell, bx, bz, keep_r, penalty, climb, region, out_x, out_y, out_z, out_k, out_depth, out_lim):
     """Drop pieces in the given order. For each, try its candidate offsets (cand[p, :ncand[p]], relative to its target
     tx, tz) and keep the lowest resting one (rest height + penalty * distance moved from candidate 0). A candidate
     that an obstacle would force to climb more than `climb` metres is blocked; if all are, rings of escape positions
     up to 4 m out are tried, so scrap piles up beside a tower instead of on its top. Candidates outside the keepout
     or outside `region` (1 m mask) are skipped. Then S is raised over the exact
     footprint to lower surface + thick * (upper - lower) (thick = 1: the full box).
-    out_k: chosen candidate, 100 + n for an escape position, -1 for the exact-target fallback, -2 if still blocked."""
+    The ground: G is the terrain (bilinear, origin gx0, gz0, cell gc), Gc the terrain at the pour cells' centres (S
+    starts from it). seat[p] = 1 seats piece p into the ground as an object (_place), at most seat_max of its height.
+    out_k: chosen candidate, 100 + n for an escape position, -1 for the exact-target fallback, -2 if still blocked.
+    out_depth: how deep the box's deepest point lies below the ground under it; out_lim: 1 when a seated object
+    stopped at the embedding limit."""
     nz, nx = S.shape
     cap = 32768
     bi = np.empty(cap, np.int64); bj = np.empty(cap, np.int64); blo = np.empty(cap); bhi = np.empty(cap)
-    bli = np.empty(cap); bex = np.empty(cap, np.uint8); work = np.empty(cap)
+    bli = np.empty(cap); bex = np.empty(cap, np.uint8); work = np.empty(cap); res = np.zeros(4)
     for p in range(R.shape[0]):
         Rp = R[p]; h = half[p]
-        best = BIG; bk = -1; by = 0.0; bxp = 0.0; bzp = 0.0
+        best = BIG; bk = -1; by = 0.0; bxp = 0.0; bzp = 0.0; bd = 0.0; bl = 0.0
         nesc = ESCAPE_R.shape[0] * 12
         for k in range(ncand[p] + nesc):
             if k < ncand[p]:
@@ -186,20 +292,22 @@ def pour(R, half, tx, tz, cand, ncand, nest, thick, quant, keep_ok, TG, TS, S, O
             ri = int(np.floor(cx - x0)); rj = int(np.floor(cz - z0))     # region mask has 1 m cells
             if ri < 0 or rj < 0 or ri >= region.shape[1] or rj >= region.shape[0] or region[rj, ri] == 0:
                 continue
-            m = _footprint(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex)
+            m = _place(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex, Gc, G, gx0, gz0, gc, seat[p], seat_max,
+                       TS, S, OLO, OHI, nest[p], quant[p], work, res)
             if m <= 0:
                 continue
-            y, yf = _rest(m, bi, bj, blo, bhi, bli, bex, TG, TS, S, OLO, OHI, nest[p], quant[p], work)
+            y = res[0]; yf = res[1]
             d = np.sqrt((ox - cand[p, 0, 0]) ** 2 + (oz - cand[p, 0, 1]) ** 2)
             score = y + penalty * d
             if y - yf > climb:
                 score += 1e6
             if score < best:
-                best = score; bk = k if k < ncand[p] else 100 + k - ncand[p]; by = y; bxp = cx; bzp = cz
+                best = score; bk = k if k < ncand[p] else 100 + k - ncand[p]; by = y; bxp = cx; bzp = cz; bd = res[2]; bl = res[3]
         if bk == -1:                                 # every candidate rejected: fall back to the exact target
             bxp = tx[p]; bzp = tz[p]
-            m = _footprint(Rp, h, bxp, bzp, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex)
-            by, yf = _rest(m, bi, bj, blo, bhi, bli, bex, TG, TS, S, OLO, OHI, nest[p], quant[p], work)
+            _place(Rp, h, bxp, bzp, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex, Gc, G, gx0, gz0, gc, seat[p], seat_max,
+                   TS, S, OLO, OHI, nest[p], quant[p], work, res)
+            by = res[0]; bd = res[2]; bl = res[3]
         elif best >= 1e5:
             bk = -2
         m = _footprint(Rp, h, bxp, bzp, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex)
@@ -207,7 +315,7 @@ def pour(R, half, tx, tz, cand, ncand, nest, thick, quant, keep_ok, TG, TS, S, O
             if bex[q]:
                 v = by + blo[q] + thick[p] * (bhi[q] - blo[q])
                 if v > S[bj[q], bi[q]]: S[bj[q], bi[q]] = v
-        out_x[p] = bxp; out_y[p] = by; out_z[p] = bzp; out_k[p] = bk
+        out_x[p] = bxp; out_y[p] = by; out_z[p] = bzp; out_k[p] = bk; out_depth[p] = bd; out_lim[p] = int(bl)
 
 
 # ---------------------------------------------------------------- checks (written separately from the pour loop)
