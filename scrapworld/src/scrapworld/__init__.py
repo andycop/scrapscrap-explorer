@@ -13,7 +13,7 @@ from .core import (ADDED_RE, CAPS, EXACT_SIZE, EXT, FORMAT, FORMATS, GAME_FILES,
 from .light import Limits, light_check
 from .preview import check_preview
 
-__version__ = "1.0.0"
+__version__ = "1.2.0"
 
 __all__ = [
     "ADDED_RE", "CAPS", "EXACT_SIZE", "EXT", "FORMAT", "FORMATS", "GAME_FILES", "KIND", "LEVEL_FORMAT",

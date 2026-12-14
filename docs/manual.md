@@ -283,7 +283,7 @@ start point, the robots, the machines, the tower and the ending all work at the 
 - The game's outer wall stands 27 m inside the map's left edge and 37 m inside its bottom edge. Validation adds a
   note when the base's flat ground reaches past it.
 - The build report shows where the build put the base and the player's start.
-- A level with a moved base needs this version of the editor or newer: older editors refuse its world file.
+- A level with a moved base needs version 1.1.0 of the editor or newer: older editors refuse its world file.
 
 ## Buildings and foundations
 
