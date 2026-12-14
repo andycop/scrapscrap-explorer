@@ -764,8 +764,11 @@ the cliff stays.
 
 ## Limits and quirks of custom levels
 
-- **Hanging scrap.** Some stacks of scrap hang in the air until you get close, then come down. Consider it one of
-  the yard's atmospheric phenomena.
+- **Known issue: a build can leave some loose scrap with air under it** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
+  This happens in two cases: pieces poured beside very steep ground, which the build rests on the highest ground near
+  the piece, and pieces that rested on something that moved with a building when their own support did not. On a
+  build of the seven-cranes example, about 180 of about 242,000 loose pieces had more than 0.3 m of air under them.
+  The build report does not list them yet.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away
   (left out of the level), but there are never more of them than the shipped map has. Added cranes work in game
   like the shipped ones: they unlock, automate and pass scrap on to each other.
