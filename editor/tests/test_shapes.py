@@ -486,7 +486,10 @@ def flatness(x, z):
 
 
 # a safe whose record takes the table, moved 8 m in x to the flattest such spot, with the pour emptied around it
-cands = [o for o in safes if TAB.record_status([pr0["tmpl"][safe_rec(o)]], [pr0["half"][safe_rec(o)]])[0] == SH.OK]
+# (records with the rule half: the identity check below needs the tall record box; since issue #46 the three safe
+# records with the template's own half take the table too, and one of them stands on a building, where it stays)
+cands = [o for o in safes if TAB.record_status([pr0["tmpl"][safe_rec(o)]], [pr0["half"][safe_rec(o)]])[0] == SH.OK
+         and SH.rule_match([pr0["half"][safe_rec(o)]], TAB.rule_half[TAB.row[int(pr0["tmpl"][safe_rec(o)])]])[0]]
 so = min(cands, key=lambda o: (flatness(o["x"] + 8.0, o["z"]), o["id"]))
 doc_sf = server.new_document("safe-seat")
 doc_sf["objects"][so["id"]].update(x=so["x"] + 8.0, z=so["z"], yaw=so["yaw"])
@@ -546,13 +549,13 @@ if F2s is not None:
     def want_of(TT):
         row = np.array([TAB.row.get(int(t), -1) for t in TT["tmpl"]])
         listed = (row >= 0) & np.isin(np.array([tnames[r] if r >= 0 else "" for r in row]), sorted(SH.ACTIVE))
-        fits = listed & np.array([r >= 0 and bool(np.all(np.abs(TT["half_rec"][k] - TAB.rule_half[r]) <= SH.HALF_TOL))
-                                  for k, r in enumerate(row)])
+        fits = listed & np.array([r >= 0 and bool(SH.rule_match([TT["half_rec"][k]], SH.rule_halves(tnames[r], TAB.rule_half[r], TAB.half_true[r]))[0])
+                                  for k, r in enumerate(row)])          # (the safes: also their own half, issue #46)
         return fits & TT["true_box"], row
     want, row = want_of(T2s)
     has = np.abs(T2s["cl"]).sum(1) > 0
     exp_c = np.where(want[:, None], TAB.c_local[np.maximum(row, 0)], 0.0)
-    check("12: pieces of listed templates with the rule half carry the table's offset, every other piece none",
+    check("12: pieces of listed templates with the rule half (safes: or their own half) carry the table's offset, every other piece none",
           np.allclose(T2s["cl"], exp_c, atol=1e-6) and int(has.sum()) > 0, (int(want.sum()), int(has.sum())))
     check("12: structures and riders keep their record box", not has[~T2s["true_box"]].any())
     Q2 = T2s["Q"]
