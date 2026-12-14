@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v python3.13 >/dev/null || { echo "python3.13 is not installed on this runner"; exit 1; }
-          python3.13 -m venv "$RUNNER_TEMP/venv"
+          python3.13 -m venv --clear "$RUNNER_TEMP/venv"     # --clear: a job that was killed can leave a broken one behind
           "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet --upgrade pip
           "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet -r requirements.txt
 
@@ -42,6 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           T="$RUNNER_TEMP/scrapedit"
+          rm -rf "$T" "$RUNNER_TEMP/test-runs"
           mkdir -p "$T/levels" "$T/out"
           "$RUNNER_TEMP/venv/bin/python" - "$T" <<'EOF'
           import json, os, sys
@@ -77,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v python3.13 >/dev/null || { echo "python3.13 is not installed on this runner"; exit 1; }
-          python3.13 -m venv "$RUNNER_TEMP/venv"
+          python3.13 -m venv --clear "$RUNNER_TEMP/venv"     # --clear: a job that was killed can leave a broken one behind
           "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet --upgrade pip
           "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet -r requirements.txt
 
@@ -88,6 +89,7 @@ jobs:
             [ -d "$d" ] || { echo "missing on this runner: $d (the build tests would only skip)"; exit 1; }
           done
           T="$RUNNER_TEMP/scrapedit"
+          rm -rf "$T" "$RUNNER_TEMP/test-runs"
           mkdir -p "$T/levels" "$T/out"
           "$RUNNER_TEMP/venv/bin/python" - "$T" <<'EOF'
           import json, os, sys

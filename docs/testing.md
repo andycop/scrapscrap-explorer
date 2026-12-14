@@ -53,6 +53,6 @@ Node. Without `node` on the PATH those comparisons print a skip line and the res
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` runs the fast tier and the build tier (`-j 6`) on a self-hosted runner that holds a
+`.github/workflows/tests.yml` runs the fast tier and the build tier (`-j 2`, set by the runner host's memory) on a self-hosted runner that holds a
 copy of the game files. It runs only where the repository owner is the organisation that hosts that runner, never
 on forks or the public copy, and it never uploads or prints game files.
