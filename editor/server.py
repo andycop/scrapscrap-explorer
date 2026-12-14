@@ -896,7 +896,7 @@ def older_note(same_ground, same_scrap):
     """The Install window's note on a build made under an older footing or terrain rule (same_ground False) or an
     older scrap rule (same_scrap False): what the editor has changed since, and that building again uses it."""
     uses = ([] if same_ground else ["the current foundation and ground rules"]) + ([] if same_scrap else ["the current scrap placement"])
-    return ("This build was made by an older version of the editor" + ("" if same_scrap else ", which placed loose scrap in the build differently")
+    return ("This build was made by an older version of the editor" + ("" if same_scrap else ", which placed loose scrap and objects in the build differently")
             + ". Building it again would use " + " and ".join(uses) + ".")
 
 
