@@ -151,6 +151,13 @@ buildings, safes, puzzles, relics, cranes, cliffs or scrap. Start your own level
 [`levels/examples/four-piles.scrapworld`](levels/examples/four-piles.scrapworld) is the blank map with four piles of
 50 scrap pieces round the base, 200 in all: a quick level to clear by hand. It is listed as four-piles.
 
+[`levels/examples/compass-test.scrapworld`](levels/examples/compass-test.scrapworld) is a test yard: the blank map
+with one test at each of the eight compass points, 30 m from the base centre. North is up on the editor's map. There
+is a large safe, small safes (one turned 45 degrees), a puzzle terminal, a row of six single loose pieces, one heap of
+60 pieces and two safes on small sculpted ramps. Nothing else is on the map, so each object stands on its own. Use it
+to check in the game how things sit on the ground: walk to each compass point and look at the one thing there. This
+way of checking is the editor project's own, not part of the game. It is listed as compass-test.
+
 ## Restoring the original game
 
 Click Install (top right), then Restore original. The editor checks its backup and puts the original files back.
