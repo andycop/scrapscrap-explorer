@@ -785,8 +785,8 @@ the cliff stays.
   (click the warning to go to it). The build report's object rows say how deep each one is set in.
 - **A single tipped piece is sunk into the ground.** A loose piece lying on its own on bare ground, tipped, would
   touch the ground at one corner or edge and stand clear of it elsewhere. The build sinks such a piece until no part
-  of its underside is above the ground, but no deeper than nine tenths of its height as it lies: that limit is the
-  editor's choice, so that some of the piece stays visible. A piece tipped far stops at the limit with air under its
+  of its underside is above the ground, but no deeper than half its height as it lies: that limit is the
+  editor's choice, so that at least half of the piece stays visible. A piece tipped far stops at the limit with air under its
   high side (the build's stats count them under "single_pieces"). Pieces in a heap, against a building or object,
   or with a piece resting on them are not sunk. Round pieces (a wheel rim, a barrel) are rested by their box, so
   their rim can show a little more air than the box.

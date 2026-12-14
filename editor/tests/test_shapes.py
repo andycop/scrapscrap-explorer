@@ -567,8 +567,8 @@ if F2s is not None:
     ht2 = 2 * np.einsum("nj,nj->n", np.abs(R2[:, 1, :]), T2s["half"][Q2])
     check("12: no poured piece's true box more than 2 cm under the written ground, but the single pieces sunk on purpose",
           gq[~sq].min() >= -0.02, f"{gq[~sq].min():+.3f} m")
-    check("12: those single pieces no deeper than the editor's limit, nine tenths of their height (2 cm)",
-          not sq.any() or (gq[sq] >= -(BL.SINK_MAX * ht2[sq] + 0.02)).all(), f"({int(sq.sum())} sunk)")
+    check("12: those single pieces no deeper than the editor's limit, half their height (2 cm)",
+          not sq.any() or (gq[sq] >= -(BL.PIECE_SINK_MAX * ht2[sq] + 0.02)).all(), f"({int(sq.sum())} sunk)")
     # thin pour: listed pieces whose true box bottom differs from their record box bottom by more than 10 cm
     x0, x1, z0, z1 = blk
 

@@ -17,7 +17,7 @@
   5. the safe templates' second record form (tools/shapes.py rule_halves): both forms take the table, other
      templates only their rule half
   6. single loose pieces on bare ground (tools/build_level.py single_pieces, sink_single): a piece tipped a little
-     sinks until no air is under its underside (2 cm); a plate tipped far stops at nine tenths of its height (the editor's
+     sinks until no air is under its underside (2 cm); a piece tipped far stops at half its height (the editor's
      limit) with the air that leaves reported; two pieces side by side, or a piece held above the ground, are not
      single and do not move
   7. robustness: a piece whose fallback target is off the pour grid gets its own height, not the piece before it;
@@ -216,7 +216,7 @@ G, Gc, ground = plane(0.0)
 G = np.ascontiguousarray(G)
 caps = []
 for label, R, hp in (("tipped 10 degrees", rot(20, 10, 0), np.array([0.5, 0.2, 0.4])),
-                     ("a thin plate tipped 60 degrees", rot(20, 60, 0), np.array([0.5, 0.01, 0.5]))):
+                     ("tipped 40 degrees", rot(20, 40, 15), np.array([0.5, 0.2, 0.4]))):
     c, _, _ = pour_one(R, hp, G, Gc, False)
     C = c[None].copy(); RR = R[None]; HH = hp[None]
     single = BL.single_pieces(C, RR, HH, np.ones(1, bool), [(C, RR, HH)], ground)
@@ -225,9 +225,9 @@ for label, R, hp in (("tipped 10 degrees", rot(20, 10, 0), np.array([0.5, 0.2, 0
     clear = U[:, 1] - ground(U[:, 0], U[:, 2])
     ht = 2 * float(np.abs(R[1]) @ hp); caps.append(bool(cap[0]))
     check(f"{label}: it is a single piece on bare ground", bool(single[0]))
-    check(f"{label}: embedded no deeper than nine tenths of its height", -clear.min() <= 0.9 * ht + 1e-6, f"({-clear.min():.3f} of {ht:.3f} m)")
+    check(f"{label}: embedded no deeper than half its height", -clear.min() <= 0.5 * ht + 1e-6, f"({-clear.min():.3f} of {ht:.3f} m)")
     if cap[0]:
-        check(f"{label}: stopped at the limit, the air left reported (2 cm)", abs(-clear.min() - 0.9 * ht) <= 0.005 and abs(air[0] - clear.max()) <= 0.02,
+        check(f"{label}: stopped at the limit, the air left reported (2 cm)", abs(-clear.min() - 0.5 * ht) <= 0.005 and abs(air[0] - clear.max()) <= 0.02,
               f"(depth {-clear.min():.3f} m, air left {clear.max():.3f} m, reported {air[0]:.3f})")
     else:
         check(f"{label}: no air under its underside (2 cm)", clear.max() <= 0.02, f"({clear.max():+.3f} m)")
@@ -246,7 +246,8 @@ single = BL.single_pieces(np.vstack([C, top]), np.stack([R, R]), np.stack([hp, h
 check("a piece with another resting on it is not single (it keeps its rider's support)", not single[0])
 C = before[:1].copy(); C[0, 1] += 0.1
 check("a piece held 0.1 m above the ground is not single", not BL.single_pieces(C, RR[:1], HH[:1], np.ones(1, bool), [(C, RR[:1], HH[:1])], ground)[0])
-check("the limit for pieces, safes and relics is the editor's constant, nine tenths", abs(BL.SINK_MAX - 0.9) < 1e-12)
+check("the limits are the editor's constants: half for single pieces, nine tenths for safes and relics",
+      abs(BL.PIECE_SINK_MAX - 0.5) < 1e-12 and abs(BL.SINK_MAX - 0.9) < 1e-12)
 
 print("7. robustness")
 G, Gc, ground = plane(0.0)

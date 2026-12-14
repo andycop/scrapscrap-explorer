@@ -63,7 +63,7 @@ FOOTING_RULE = 2
 #      SEAT_EMBED_MAX); all 20 safe
 #      records take the safe templates' true box (tools/shapes.py rule_halves); riders set loose (of an unplaced or
 #      bare building) take their true box like other loose scrap; a single poured piece on bare ground sinks until no
-#      part of its underside is above the ground, at most build_level.SINK_MAX of its height. Issue #46.
+#      part of its underside is above the ground, at most build_level.PIECE_SINK_MAX of its height. Issue #46.
 # A change to what builds pour or keep (tools/shapes.py ACTIVE, the pour in tools/build_level.py) raises it.
 SCRAP_RULE = 3
 

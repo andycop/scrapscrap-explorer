@@ -1706,10 +1706,13 @@ def seat_warning(oid, depth, height, x, z):
 
 # A single loose piece on bare ground (no other piece, building or object next to it or on it, resting on the ground)
 # that lies tipped touches the ground with one corner or edge, and the rest of its underside stands clear. The build
-# sinks such a piece further, until no part of its underside is above the ground, but no deeper than SINK_MAX of its
-# height as it lies (its extent along world up): the editor's own limit, so that some of the piece stays above the
-# ground (the project owner's choice, 2026-12-14). Pieces in heaps, against buildings or objects are left as poured.
-SINK_MAX = 0.9
+# sinks such a piece further, until no part of its underside is above the ground, but no deeper than PIECE_SINK_MAX
+# of its height as it lies (its extent along world up): the editor's own limit, so that at least half of the piece
+# stays above the ground (the project owner asked for more of the piece visible after nine tenths, 2026-12-14; a
+# little air under the high end of a tipped piece is the price). Pieces in heaps, against buildings or objects are
+# left as poured.
+PIECE_SINK_MAX = 0.5
+SINK_MAX = 0.9              # safes and relics: some of them above the ground (the owner, 2026-12-14)
 SINGLE_MARGIN = 0.05        # m: a piece counts as single when no other box comes this close to its own, sideways
 SINGLE_ON_GROUND = 0.02     # m: ... and its lowest point is this close to the ground
 
@@ -1747,14 +1750,14 @@ def single_pieces(C, R, half, cand, others, ground):
 
 def sink_single(C, R, half, single, H, ox, oz, tcell):
     """Lower the single pieces in place (C[:, 1]) until no part of their underside is above the ground, at most
-    SINK_MAX of their height into it (pour.seat_floor, the same underside as a seated object's). Returns per
+    PIECE_SINK_MAX of their height into it (pour.seat_floor, the same underside as a seated object's). Returns per
     piece the depth of its deepest point below the ground, the air left under its underside, and whether the limit
     stopped it."""
     depth, air, cap = np.zeros(len(C)), np.zeros(len(C)), np.zeros(len(C), bool)
     for p in np.flatnonzero(single):
         yt, ys, ht = P.seat_floor(np.ascontiguousarray(R[p]), np.ascontiguousarray(half[p]), float(C[p, 0]), float(C[p, 2]),
                                   H, ox, oz, tcell, P.SEAT_STEP)
-        yl = yt - SINK_MAX * ht
+        yl = yt - PIECE_SINK_MAX * ht
         y = min(float(C[p, 1]), max(ys, yl))
         C[p, 1] = y
         depth[p], air[p], cap[p] = max(yt - y, 0.0), max(y - ys, 0.0), yl > ys
