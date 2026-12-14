@@ -461,6 +461,11 @@ There are 20 safes. You can move and turn them like any other object. They are s
 zoom out a long way and their labels appear only when you zoom in. Some safes stand inside huts in the shipped map
 on purpose, so overlap notes only appear for objects you moved.
 
+A safe you move onto open ground is set into it so that no part of its underside is above the ground; on a slope
+the uphill side is sunk in, at most a third of the safe's height (see
+[Limits and quirks](#limits-and-quirks-of-custom-levels)). A safe that lands on scrap rests on the scrap. Puzzle
+terminals and relics on the ground are set in the same way.
+
 ## Scrap pourer
 
 ![Scrap pourer](img/pour.webp)
@@ -771,6 +776,15 @@ the cliff stays.
   build of an earlier version of the seven-cranes example, about 180 of about 242,000 loose pieces had more than 0.3 m
   of air under them.
   The build report does not list them yet.
+- **Objects on a slope are set into the ground** ([issue #46](https://github.com/andycop/scrapscrap-explorer/issues/46)).
+  A safe, relic or puzzle terminal standing on the ground goes down until no part of its underside is above the
+  ground: on a slope its downhill edge touches and its uphill side is set into the ground. The editor sets an object
+  in no deeper than a third of its height, its own limit, so that it stays mostly visible. On ground steeper than
+  that it stops at the limit, its downhill side stands clear of the ground, and the build warns, naming the object
+  (click the warning to go to it). The build report's object rows say how deep each one is set in.
+- **Round pieces can show a little air under them.** The build rests every loose piece on its box. A round piece
+  (a wheel rim, a barrel) lying tipped touches the ground with a corner of its box, so its rim can stand clear of the
+  ground: about 0.1 m for a tipped wheel rim on the compass-test level.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away
   (left out of the level), but there are never more of them than the shipped map has. Added cranes work in game
   like the shipped ones: they unlock, automate and pass scrap on to each other.

@@ -17,7 +17,7 @@ From the repository root, with the repo's interpreter:
 - `map_totals.py` and `save_keys.py` also read the editor's exported base data (`paths.base_dir()`), which the
   editor makes at its first start for a game version.
 - Things that are not in the editor's settings are command line arguments: save files (`save_keys.py`, `save_fields.py`), built level
-  folders (`puzzle_sink.py`) and folders to weigh (`folder_sizes.py`).
+  folders (`puzzle_sink.py`, `seat_clearance.py`) and folders to weigh (`folder_sizes.py`).
 - Several scripts read the 920 MB `sharedassets2.assets` and take 15 to 25 seconds; none needs the game to run.
 - The figures in the register were taken on Steam build 27323992 (Linux). Other builds may differ.
 
@@ -35,6 +35,7 @@ From the repository root, with the repo's interpreter:
 | `save_keys.py` | F-060, F-061, F-062, F-024 | Per save file: the number of destroyed keys, the decoded largest key, whether they are sorted and distinct, `towerNext`, `lostScrap`, and the check of cubes made against total scrap divided by 10. Read only; pass the save files as arguments. |
 | `save_fields.py` | F-169 to F-176 | Per save or progression file: container, top-level and one-level-down fields with types and sizes, then play time, the new-game marker, start time, level identity (`bakeHash` across files), ending-like and checksum-like fields, and the cleanup milestone times from the log. Read only; pass the files as arguments. |
 | `folder_sizes.py` | F-163 | Total byte size of each folder given (equals `du -sb`). |
+| `seat_clearance.py` | issue #46 (README: round pieces) | Per piece of built levels given as `label=folder` (optionally only within `--at=x,z,r`): clearance of its template shape's lowest point, its smallest clearance (below 0: how deep it reaches into the ground) and, for boxes, the air under the highest part of the underside. With `--safes`: each of the 20 original safe records' stored half extents against its template's box half extents and shape offset (READ: three store the box half extents, 17 the half extents grown by the offset). |
 
 ## Reproduction status (build 27323992, Linux, 2026-12-13)
 
