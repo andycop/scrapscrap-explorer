@@ -23,14 +23,14 @@ import scrapworld as S  # noqa: E402
 EXAMPLES = HERE.parents[1] / "levels" / "examples"
 SAMPLES = HERE / "samples"
 # contract.md section 10, MEASURED 2026-12-13 with contract/tools/content_hash.py on the examples of editor 1.1.0;
-# seven-cranes (which replaced the six-cranes example of 1.1.0) MEASURED 2026-12-13 with the same tool
+# seven-cranes (which replaced the six-cranes example of 1.1.0) MEASURED 2026-12-14 with the same tool on its corrected version
 VECTORS = {
     "blank-map.scrapworld": ("de209981c8a57c14c12119f56accaed8864e0d5732de46226ba35c658a24dd55",
                              "64c04cfbf6b87d695015e0077377383764f1286b59b515398699dab125c7a9d9"),
     "four-piles.scrapworld": ("31ec973b513fe02f25667915aa73573b034eb36c697617e8833e9053ce67af3e",
                               "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623"),
-    "seven-cranes.scrapworld": ("a1e6e612cba1b6252b5bf373ee18af8a865e653cc10799eaf5e5636c5136b72d",
-                                "adb7bcfe0604f27b83abc44fe935faeaa599a16dba8a7b1fd77876c171b15899"),
+    "seven-cranes.scrapworld": ("6973fb01700c09bfa343880f0ab24627be7dce97b55cd2fcd1aef9fd45963ac0",
+                                "84ebb4438dee017b97acba21417a76ca9f0cde72bb775a6ef53bc1aaa084b918"),
 }
 
 

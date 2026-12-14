@@ -63,10 +63,10 @@ EXAMPLES = REPO / "levels" / "examples"
 SAMPLES = REPO / "scrapworld" / "tests" / "samples"
 SITE = S.Limits(max_file_bytes=4 << 20)
 # content hashes: blank-map and four-piles are the contract's test vectors (editor 1.1.0); seven-cranes MEASURED
-# 2026-12-13 with the contract's tools/content_hash.py on the example that replaced six-cranes
+# 2026-12-14 with the contract's tools/content_hash.py on the corrected example that replaced six-cranes
 VECTORS = {"blank-map": "64c04cfbf6b87d695015e0077377383764f1286b59b515398699dab125c7a9d9",
            "four-piles": "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623",
-           "seven-cranes": "adb7bcfe0604f27b83abc44fe935faeaa599a16dba8a7b1fd77876c171b15899"}
+           "seven-cranes": "84ebb4438dee017b97acba21417a76ca9f0cde72bb775a6ef53bc1aaa084b918"}
 failures, passed = [], 0
 
 

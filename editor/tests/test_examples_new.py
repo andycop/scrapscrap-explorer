@@ -7,7 +7,7 @@ the expected contents.
   blank-map    nothing placed: no building, safe, puzzle, relic or crane, every cliff removed, 0 pieces of scrap
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
                in the built baked world)
-  seven-cranes its edits (4 added cranes, 13 moved objects, 3 roads) and every loose piece of the map
+  seven-cranes its edits (4 added cranes, 16 moved objects, 3 roads) and every loose piece it pours
 
 Reads the base data, the pristine backup and the game folder (read only); writes only to a temporary folder (a
 config override, SCRAPEDIT_CONFIG). Never installs. About three minutes.
@@ -202,11 +202,12 @@ check("built: the piles stay apart (more than 6 m between pieces of different pi
 print("seven-cranes (six-cranes, the crane example of 1.1.0 once called demo, with a fourth added crane)")
 world, st, (pos, half) = import_and_build("seven-cranes.scrapworld", clean_map=False)
 lc = st["level_contents"]
-check("its edits come through: 4 added cranes, 13 moved objects, 3 roads",
-      world["counts"].get("added_cranes") == 4 and world["counts"].get("moved_objects") == 13 and world["counts"].get("roads") == 3,
+check("its edits come through: 4 added cranes, 16 moved objects, 3 roads",
+      world["counts"].get("added_cranes") == 4 and world["counts"].get("moved_objects") == 16 and world["counts"].get("roads") == 3,
       world["counts"])
-check("every loose piece of the map is in the build (241,737)", st["scrap"]["in_level"] == base.meta["economy"]["loose_pieces"],
-      st["scrap"].get("in_level"))
+check("every loose piece it pours is in the build (241,748: the map's 241,737 and 11 copies)",
+      st["scrap"]["in_level"] == world["counts"]["pieces"] == base.meta["economy"]["loose_pieces"] + 11,
+      (st["scrap"].get("in_level"), world["counts"].get("pieces")))
 check("every shipped object placed, and the 4 added cranes", all(v["unplaced"] == 0 for v in lc["objects"].values())
       and lc["objects"]["crane"].get("added") == 4, lc["objects"])
 
