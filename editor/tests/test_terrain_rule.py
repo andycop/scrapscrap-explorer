@@ -149,7 +149,8 @@ def fake_build(name, mode, rule, stats_flag, old_relief=None):
         st["terrain_generated"] = mode == "generated"
         st["terrain_old_relief"] = old_relief or "smooth"
     (d / "build" / "stats.json").write_text(json.dumps(st))
-    rec = dict(source=server.source_fingerprint(d), built=True, fails=[], warnings=[], time="t", footing_rule=FN.FOOTING_RULE)
+    rec = dict(source=server.source_fingerprint(d), built=True, fails=[], warnings=[], time="t", footing_rule=FN.FOOTING_RULE,
+               scrap_rule=FN.SCRAP_RULE)
     if rule is not None:
         rec["terrain_rule"] = rule
     (d / "build_input" / "built_from.json").write_text(json.dumps(rec))

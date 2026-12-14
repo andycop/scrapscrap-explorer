@@ -123,6 +123,32 @@ sf.write_text(json.dumps(stats), encoding="utf-8")
 info = server.build_info(name)
 check("with the current rule: up to date again", info["up_to_date"] and not info["older_rule"], info)
 
+print("a build made under an older scrap rule (editor/foundations.py SCRAP_RULE)")
+check("a fresh build records the scrap rule and gets no note", rec.get("scrap_rule") == FN.SCRAP_RULE and info["older_note"] is None
+      and info["installable"], (rec.get("scrap_rule"), info["older_note"]))
+bf.write_text(json.dumps({k: v for k, v in rec.items() if k != "scrap_rule"}), encoding="utf-8")   # as editor 1.1.0 wrote it
+info = server.build_info(name)
+check("a record without one (rule 1): made by an older version, still up to date and installable, with a note on scrap",
+      info["up_to_date"] and info["installable"] and info["older_rule"] and "older version of the editor" in (info["older_note"] or "")
+      and "scrap placement" in info["older_note"] and "foundation" not in info["older_note"], info)
+_start, started = installer.start, []
+installer.start = lambda *a, **k: started.append(a) or {"state": "running"}    # stand-in: never touches a game folder
+try:
+    r = try_install(name)
+finally:
+    installer.start = _start
+check("install not refused for an older scrap rule (the installer is asked)", r.status_code == 200 and len(started) == 1,
+      (r.status_code, r.get_data(as_text=True)[:200]))
+bf.write_text(json.dumps({k: v for k, v in rec.items() if k not in ("scrap_rule", "footing_rule")}), encoding="utf-8")
+sf.write_text(json.dumps({**stats, "buildings": {**stats["buildings"], "placed_with_foundation": 3}}), encoding="utf-8")
+info = server.build_info(name)
+check("older footing and scrap rules: one note names both", "foundation and ground rules and the current scrap placement"
+      in (info["older_note"] or ""), info["older_note"])
+bf.write_text(json.dumps(rec), encoding="utf-8")
+sf.write_text(json.dumps(stats), encoding="utf-8")
+info = server.build_info(name)
+check("with the current rules: no note again", info["up_to_date"] and not info["older_rule"] and info["older_note"] is None, info)
+
 print("a build that reads its own game files back (a repriced crane): nothing under the work folder is open at the swap")
 import build_level  # noqa: E402
 import psutil  # noqa: E402

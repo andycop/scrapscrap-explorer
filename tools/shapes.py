@@ -71,7 +71,7 @@ LOOSE = frozenset({
     "SD_TankPart_03", "SD_TankPart_04", "SD_TankPart_17", "SD_TankPart_20", "SD_TankPart_21", "SD_TankPart_22",
     "SD_TankPart_24", "SD_TankPart_26", "SD_TankPart_32", "SD_TankPart_33", "SD_TankPart_34", "SD_TankPart_36",
     "SD_TankPart_37", "SD_TankPart_38", "SD_Tire01", "SD_ToolCart", "SD_ToolCart_Var1", "SD_WheelRim"})
-ACTIVE = SAFES | LOOSE
+ACTIVE = SAFES | LOOSE         # a change here changes what builds pour: raise editor/foundations.py SCRAP_RULE with it
 EXPORT = ACTIVE                # what the base data export uses for pile tops and the calibration (editor/export_base.py)
 
 # why a template or a record keeps its record box (status codes in shapes.npz; 0: takes the table)
