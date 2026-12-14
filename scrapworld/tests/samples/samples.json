@@ -484,6 +484,46 @@
    "bytes": 27637,
    "expect": "not allowed",
    "message": "preview picture holds parts that are not allowed (only the picture itself is)"
+  },
+  {
+   "file": "broken-zip-member-name-nul.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 26573,
+   "expect": "member names must be plain",
+   "message": "world file member names must be plain names"
+  },
+  {
+   "file": "broken-zip64-records.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 26645,
+   "expect": "zip64",
+   "message": "world file uses zip64 records, which the world file format never needs"
+  },
+  {
+   "file": "broken-zip-directory-large.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 46569,
+   "expect": "larger than 8 KB",
+   "message": "world file's zip directory is larger than 8 KB, the editor's limit"
+  },
+  {
+   "file": "broken-zip-directory-gap.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 26579,
+   "expect": "zip directory is not one the editor writes",
+   "message": "world file's zip directory is not one the editor writes"
+  },
+  {
+   "file": "broken-world-counts-pieces-mismatch.scrapworld",
+   "ok": false,
+   "editor": "accepted",
+   "bytes": 26570,
+   "expect": "counts pieces does not match",
+   "message": "counts pieces does not match the scrap grid's total"
   }
  ]
 }

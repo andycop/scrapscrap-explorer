@@ -129,6 +129,66 @@ class Limits(unittest.TestCase):
         self.assertTrue(S.light_check(data, {"strict_preview": False})["ok"])
 
 
+class StrangersZip(unittest.TestCase):
+    """The rules for a file from a stranger: zip64, the directory's bounds, NUL in a name, a cleared level's count."""
+
+    def say(self, data):
+        r = S.light_check(data, SITE)
+        self.assertFalse(r["ok"])
+        return r["messages"][0]
+
+    def test_nul_name_reads_as_a_valid_name_to_zipfile(self):
+        data = sample("broken-zip-member-name-nul.scrapworld")
+        z = zipfile.ZipFile(io.BytesIO(data))
+        self.assertIn("world.json", [i.filename for i in z.infolist()])      # why the check must look at the raw name
+        self.assertEqual(self.say(data), "world file member names must be plain names")
+
+    def test_zip64(self):
+        self.assertIn("zip64", self.say(sample("broken-zip64-records.scrapworld")))
+        i = VALID.rindex(b"PK\x05\x06")                       # a bare locator in front of a five entry end record
+        self.assertIn("zip64", self.say(VALID[:i] + b"PK\x06\x07" + bytes(16) + VALID[i:]))
+
+    def test_directory_bounds(self):
+        self.assertEqual(self.say(sample("broken-zip-directory-large.scrapworld")),
+                         "world file's zip directory is larger than 8 KB, the editor's limit")
+        self.assertEqual(core.DIRECTORY_MAX, 8192)
+        i = VALID.rindex(b"PK\x05\x06")
+        size = int.from_bytes(VALID[i + 12:i + 16], "little")
+        self.assertLess(size, core.DIRECTORY_MAX // 10)            # a real directory is far below the limit
+        gap = "world file's zip directory is not one the editor writes"
+        self.assertEqual(self.say(sample("broken-zip-directory-gap.scrapworld")), gap)
+        for at, value in ((4, 1), (6, 1), (8, 4)):                 # disk numbers, entries on this disk
+            b = bytearray(VALID)
+            b[i + at:i + at + 2] = value.to_bytes(2, "little")
+            self.assertEqual(self.say(bytes(b)), gap)
+        b = bytearray(VALID)                                       # the end record's offset moved
+        b[i + 16:i + 20] = (int.from_bytes(VALID[i + 16:i + 20], "little") + 1).to_bytes(4, "little")
+        self.assertEqual(self.say(bytes(b)), gap)
+
+    def test_entry_count_is_exactly_five(self):
+        self.assertIn("must contain exactly", self.say(sample("broken-extra-member.scrapworld")))
+        self.assertIn("must contain exactly", self.say(sample("broken-missing-member.scrapworld")))
+
+    def test_cleared_count_against_the_grid(self):
+        self.assertEqual(self.say(sample("broken-world-counts-pieces-mismatch.scrapworld")),
+                         "counts pieces does not match the scrap grid's total")
+        mem = members(VALID)
+        for fn, ok in ((lambda w: w["counts"].pop("pieces"), False), (lambda w: w.pop("counts"), True),
+                       (lambda w: w["counts"].update(pieces=200), True), (lambda w: w["counts"].update(pieces=0), False)):
+            w = json.loads(dict(mem)["world.json"])
+            fn(w)
+            data = zbytes([(n, json.dumps(w).encode() if n == "world.json" else b) for n, b in mem])
+            self.assertEqual(S.light_check(data, SITE)["ok"], ok, w.get("counts"))
+
+    def test_delta_grid_count_is_not_checked(self):
+        data = sample("valid-delta-format1.scrapworld")
+        mem = members(data)
+        w = json.loads(dict(mem)["world.json"])
+        w["counts"]["pieces"] = 12345                      # the grid is a difference: the map is needed to know the total
+        data = zbytes([(n, json.dumps(w).encode() if n == "world.json" else b) for n, b in mem])
+        self.assertTrue(S.light_check(data, SITE)["ok"])
+
+
 class Hostile(unittest.TestCase):
     def test_not_bytes_or_path(self):
         for v in (None, 12, 1.5, object(), ["a"]):
