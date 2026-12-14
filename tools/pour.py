@@ -72,8 +72,9 @@ def rasterise_boxes(C, R, H, x0, z0, cell, LO, HI, infl):
 @njit(cache=True)
 def _footprint(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex):
     """Cells under the box centred at (cx, cz). Every cell the box touches (box grown by half a cell sideways) gets
-    its conservative lowest point bli, used against the hard floor and obstacles. Cells whose centre line meets the
-    box exactly (bex = 1) also get the exact interval blo, bhi, used against and for the scrap surface. The cell
+    its conservative lowest point bli, used against solid obstacles (TS), suspended obstacles and the checks after
+    the pour (replay_gaps); the ground itself is sampled where the box is (ground_floor). Cells whose centre line
+    meets the box exactly (bex = 1) also get the exact interval blo, bhi, used against and for the scrap surface. The cell
     holding the centre is always exact, sampled on the centre line, so thin pieces always have support.
     Returns the number of entries filled, or -1 when the centre is off the grid."""
     ex, ez = reach_xz(Rp, h)
@@ -121,9 +122,9 @@ def ground_at(G, gx0, gz0, gc, x, z):
 @njit(cache=True)
 def ground_floor(Rp, h, cx, cz, m, bi, bj, blo, bex, Gc, G, gx0, gz0, gc):
     """Lowest centre height at which a box (centre x, z, rotation Rp, half h) clears the ground under it, sampled
-    where the box actually is: its corners, edge midpoints and face centres against the terrain under each, and its lower surface at the
-    exact footprint cells of _footprint (the centre cell on the centre line, against the terrain there; the others
-    at their cell centres, against Gc, the terrain at the cell centres). For a box on planar ground the deepest
+    where the box actually is: its corners, edge midpoints and face centres against the terrain under each, and its
+    lower surface at the exact footprint cells of _footprint (the centre cell on the centre line, against the terrain
+    there; the others at their cell centres, against Gc, the terrain at the cell centres). For a box on planar ground the deepest
     point is a corner, so the box then touches the ground with nothing below it and nothing grown around it."""
     y = -BIG
     for sx in (-1.0, 0.0, 1.0):                      # corners, edge midpoints and face centres (the points the build's
@@ -158,8 +159,8 @@ def seat_floor(Rp, h, cx, cz, G, gx0, gz0, gc, step):
             if sg * Rp[1, k] > -0.5:                 # this face's outward normal is sg * axis k
                 continue
             u = (k + 1) % 3; w = (k + 2) % 3
-            nu = int(np.ceil(2 * h[u] / step)) + 1; nw = int(np.ceil(2 * h[w] / step)) + 1
-            for a in range(nu):
+            nu = max(int(np.ceil(2 * h[u] / step)) + 1, 2); nw = max(int(np.ceil(2 * h[w] / step)) + 1, 2)
+            for a in range(nu):                  # (at least both edges, also for a zero half extent)
                 fu = -h[u] + 2 * h[u] * a / (nu - 1)
                 for b in range(nw):
                     fw = -h[w] + 2 * h[w] * b / (nw - 1)
@@ -234,7 +235,9 @@ def _place(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex, Gc, 
     ground: its lower surface goes down until no part of it is above the ground under it (seat_floor), but its
     deepest point no more than seat_max times its height below the ground; at that limit it stops (res[3] = 1)."""
     m = _footprint(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex)
-    if m <= 0:
+    if m <= 0:                                       # off the pour grid: on the ground at its own points, nothing else
+        yg = ground_floor(Rp, h, cx, cz, 0, bi, bj, blo, bex, Gc, G, gx0, gz0, gc)
+        res[0] = yg; res[1] = yg; res[2] = 0.0; res[3] = 0.0
         return m
     lim = 0.0
     if seat:
