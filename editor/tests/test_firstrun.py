@@ -40,8 +40,10 @@ def write_set(folder, seed):
 ORIG = write_set(GAME, "original")
 CFG = ROOT / "editor" / "config.json"
 CFG.parent.mkdir()
+# game_process_names: a name no process has (not test_installer.py's stand-in, which may run at the same time under
+# run.py -j; Linux cuts names to 15 characters, so the first 15 must differ)
 BASECFG = dict(game_data_dir=str(GAME), pristine_dir=str(BACKUP), levels_dir=str(ROOT / "levels"), original_sha256=ORIG,
-               base_cache_dir=str(BASE), install_log=str(ROOT / "install_log.json"), game_process_names=["fake-scrapgame-x"])
+               base_cache_dir=str(BASE), install_log=str(ROOT / "install_log.json"), game_process_names=["nogame-firstrun"])
 os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import paths      # noqa: E402
