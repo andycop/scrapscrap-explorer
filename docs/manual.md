@@ -283,7 +283,7 @@ start point, the robots, the machines, the tower and the ending all work at the 
 - The game's outer wall stands 27 m inside the map's left edge and 37 m inside its bottom edge. Validation adds a
   note when the base's flat ground reaches past it.
 - The build report shows where the build put the base and the player's start.
-- A level with a moved base needs this version of the editor or newer: older editors refuse its world file.
+- A level with a moved base needs version 1.1.0 of the editor or newer: older editors refuse its world file.
 
 ## Buildings and foundations
 
@@ -736,7 +736,9 @@ shared with you.
 
 Version 1.1.0 shipped an earlier crane example, six-cranes. A level you opened from it stays in your levels as
 six-cranes, unchanged. seven-cranes is listed as an example you have not opened yet, and opening it adds a new level
-named seven-cranes beside it.
+named seven-cranes beside it. If you unpacked a new version over an older folder, the old six-cranes (or the 1.0.0
+demo) example file stays in levels/examples; the editor leaves it out of the Examples list as long as it is unchanged,
+and does not delete it. You can delete it yourself.
 
 **Safety.** Only open world files from people you trust. The editor checks each file thoroughly and refuses anything
 that is not a well-formed world file, with a message saying why, but treat world files like any other download. Author names and notes are shown as plain
@@ -762,8 +764,11 @@ the cliff stays.
 
 ## Limits and quirks of custom levels
 
-- **Hanging scrap.** Some stacks of scrap hang in the air until you get close, then come down. Consider it one of
-  the yard's atmospheric phenomena.
+- **Known issue: a build can leave some loose scrap with air under it** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
+  This happens in two cases: pieces poured beside very steep ground, which the build rests on the highest ground near
+  the piece, and pieces that rested on something that moved with a building when their own support did not. On a
+  build of the seven-cranes example, about 180 of about 242,000 loose pieces had more than 0.3 m of air under them.
+  The build report does not list them yet.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away
   (left out of the level), but there are never more of them than the shipped map has. Added cranes work in game
   like the shipped ones: they unlock, automate and pass scrap on to each other.

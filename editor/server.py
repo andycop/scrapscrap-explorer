@@ -1084,7 +1084,15 @@ def import_world(r, wanted):
 # ---------------------------------------------------------------- example levels (levels/examples/*.scrapworld)
 
 EXAMPLE_ORDER = ("blank-map", "four-piles", "seven-cranes")     # listed first, in this order; any other example after, by name
+# Examples an earlier release shipped and this one does not, by file name and the SHA-256 of the file as shipped. A user
+# who unpacks a new release over an old folder keeps them; a file that is still byte for byte the old example is left
+# out of the list (never deleted). A file of that name with any other content is listed as usual.
+RETIRED_EXAMPLES = {
+    "demo.scrapworld": "b882bf0ecef484247734bbf37be5d53cbcd288272d86a53c4fe2a8fb9ce6cbb8",        # 1.0.0
+    "six-cranes.scrapworld": "95d85a5fe2c61918f92e3d27baaebaac38792a8a6c009581096d2f3713a8a975",  # 1.0.1 and 1.1.0
+}
 _example_cache = {}
+_retired_cache = {}
 
 
 def examples_dir():
@@ -1112,6 +1120,19 @@ def example_info(f, b):
     return _example_cache[key]
 
 
+def example_retired(f):
+    """True if f is a retired example exactly as an earlier release shipped it (RETIRED_EXAMPLES). Cached on the file's
+    size and time."""
+    want = RETIRED_EXAMPLES.get(f.name)
+    if want is None:
+        return False
+    st = f.stat()
+    key = (f.name, st.st_size, st.st_mtime_ns)
+    if key not in _retired_cache:
+        _retired_cache[key] = st.st_size <= worldfile.MAX_FILE and hashlib.sha256(f.read_bytes()).hexdigest() == want
+    return _retired_cache[key]
+
+
 def example_level(info):
     """The existing level made from an example, or None: a level named like the example (or with the -2, -3 ... an
     import adds) whose document keeps the example's creation time. The plain name first, else the latest changed."""
@@ -1137,11 +1158,13 @@ def example_level(info):
 
 def example_entries():
     """The readable example world files as [{file, name, description, already}], in EXAMPLE_ORDER. A file that cannot
-    be read is left out."""
+    be read is left out, and so is a retired example left over from an earlier release (example_retired)."""
     folder, b, out = examples_dir(), base(), []
     files = sorted(folder.glob("*" + worldfile.EXT)) if folder.is_dir() else []
     for f in files:
         try:
+            if example_retired(f):
+                continue
             info = example_info(f, b)
         except Exception:
             continue

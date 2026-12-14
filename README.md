@@ -6,8 +6,10 @@ add cranes and set their unlock price, pour the scrap where you want it, and ins
 play it.
 
 The status bar keeps the level's economy in view, as plain numbers: the power cells, RAM, floppies, relics, cranes
-and scrap pieces the level has, and what buying everything costs (power cells 6,289 for every player upgrade, RAM 23 for every PC level, floppies 99 for every robot
-and machine upgrade, plus each crane's price, 7 power cells and 1 RAM for a shipped crane). The map supplies about
+and scrap pieces the level has, and the editor's figures for what buying everything costs (power cells 6,289 for every
+player upgrade, RAM 23 for every PC level, floppies 99 for every robot and machine upgrade, plus each crane's price, 7
+power cells and 1 RAM for a shipped crane). The current game data gives 6,405 power cells, 23 RAM and 109 floppies
+before crane prices, and the editor's figures are being corrected. The map supplies about
 8,600 power cells from its scrap, 28 RAM and 108 floppies.
 
 ![The editor with a level open](docs/img/overview.webp)
@@ -210,8 +212,11 @@ adjusting before it builds cleanly.
 
 ## Limits and quirks of custom levels
 
-- **Hanging scrap.** Some stacks of scrap hang in the air until you get close, then come down. Consider it one of
-  the yard's atmospheric phenomena.
+- **Known issue: a build can leave some loose scrap with air under it** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
+  This happens in two cases: pieces poured beside very steep ground, which the build rests on the highest ground near
+  the piece, and pieces that rested on something that moved with a building when their own support did not. On a
+  build of the seven-cranes example, about 180 of about 242,000 loose pieces had more than 0.3 m of air under them.
+  The build report does not list them yet.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away (left
   out of the level), but never added. A level can hold any amount of loose scrap, less or more than the original map.
 - **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all

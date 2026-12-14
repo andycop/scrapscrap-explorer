@@ -203,5 +203,38 @@ for label, body in [("a path separator", {"file": "x/four-piles.scrapworld"}),
 r = client.post("/api/examples/import", data="not json", content_type="application/json")
 check("refused with 400: a body that is not JSON", r.status_code == 400, r.status_code)
 
+# ---------------------------------------------------------------- retired examples left over from an earlier release
+print("retired")
+import hashlib  # noqa: E402
+check("no shipped example is on the retired list", not set(SHIPPED) & set(server.RETIRED_EXAMPLES), server.RETIRED_EXAMPLES)
+shipped_sums = {hashlib.sha256((EXAMPLES / f).read_bytes()).hexdigest() for f in SHIPPED}
+check("no retired hash is that of a shipped example", not shipped_sums & set(server.RETIRED_EXAMPLES.values()))
+
+# A folder unpacked over an older release: the shipped examples plus an old example file. The real old bytes are not in
+# this tree, so a stand-in file takes the retired name and its hash for this check.
+OLD = ROOT / "examples-over-old"
+OLD.mkdir()
+for f in SHIPPED:
+    shutil.copyfile(EXAMPLES / f, OLD / f)
+stand_in = (EXAMPLES / "four-piles.scrapworld").read_bytes()
+(OLD / "six-cranes.scrapworld").write_bytes(stand_in)
+real_dir, real_retired = server.examples_dir, dict(server.RETIRED_EXAMPLES)
+server.examples_dir = lambda: OLD
+server.RETIRED_EXAMPLES["six-cranes.scrapworld"] = hashlib.sha256(stand_in).hexdigest()
+try:
+    code, items = listing()
+    check("a retired example exactly as shipped is not listed", [e["file"] for e in items] == list(SHIPPED), items)
+    code, j = import_example({"file": "six-cranes.scrapworld"})
+    check("a retired example cannot be opened from the list", code == 400, (code, j))
+    check("the retired example's file is left in place", (OLD / "six-cranes.scrapworld").read_bytes() == stand_in)
+    (OLD / "six-cranes.scrapworld").write_bytes(stand_in + b"\0")       # changed by the user: no longer the old example
+    code, items = listing()
+    check("a file of a retired name with other content is listed", "six-cranes.scrapworld" in [e["file"] for e in items],
+          [e["file"] for e in items])
+finally:
+    server.examples_dir = real_dir
+    server.RETIRED_EXAMPLES.clear()
+    server.RETIRED_EXAMPLES.update(real_retired)
+
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)
