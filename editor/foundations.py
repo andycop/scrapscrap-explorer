@@ -52,6 +52,13 @@ GROUP_CORE = 0.99           # blend weight of a foundation's core: neighbours wh
 #   1  each placed building's footing from the ground at its own centre; overlapping foundations in placement order
 #   2  close neighbours share one footing (footing_groups); unmoved buildings' foundations by weight, not by order
 FOOTING_RULE = 2
+# The scrap rule, recorded with each build in the same way (built_from.json scrap_rule; records without one are rule 1).
+# A build made under an older rule stays installable; the Install window shows a note (server.build_info).
+#   1  loose scrap poured and kept on its record boxes (editor 1.1.0 and earlier)
+#   2  the loose templates in tools/shapes.py LOOSE take their true box, and the scrap kept in place follows the
+#      supporters found on those boxes (apply_shapes sup_geo)
+# A change to what builds pour or keep (tools/shapes.py ACTIVE, the pour in tools/build_level.py) raises it.
+SCRAP_RULE = 2
 
 
 def sstep(a, b, v):

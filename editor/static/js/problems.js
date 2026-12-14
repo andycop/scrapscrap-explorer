@@ -338,7 +338,7 @@ const INSTALL_TEXT = [
     "Open the level again and choose Continue (or Make a copy) when it asks about the game version, then build it again."]],
   [/older than the saved level/, () => ["The build is older than the level.", "Only a build made from the level as it is saved now can be installed.", "Use Build and install."]],
   [/made by an older version of the editor/, () => ["The build was made by an older version of the editor.",
-    "The editor now builds some levels differently (for example, buildings share foundations with close neighbours, and generated ground is smoother), so a new build can differ.", "Use Build and install."]],
+    "The editor now builds some levels differently (for example, buildings share foundations with close neighbours, generated ground is smoother, and loose scrap is placed differently), so a new build can differ.", "Use Build and install."]],
   [/did not finish|no record that this build finished/, () => ["The last build did not finish.", "There is no usable build to install.", "Build the level again."]],
   [/Build the level first|has no build yet/, () => ["This level has not been built yet.", "Only a built level can be installed.", "Click Build first."]],
   [/already running/, () => ["Another install or restore is still running.", "Only one runs at a time.", "Wait for it to finish, then try again."]],

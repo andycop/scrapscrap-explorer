@@ -746,7 +746,8 @@ def run_build(name, d):
     import foundations as FN
     record = lambda **kw: write_atomic(out / "built_from.json", json.dumps(dict(dict(source=fingerprint, built=False, fails=[], warnings=[],
                                                                                     time=now(), footing_rule=FN.FOOTING_RULE,
-                                                                                    terrain_rule=compose.TERRAIN_RULE), **kw), indent=1))
+                                                                                    terrain_rule=compose.TERRAIN_RULE,
+                                                                                    scrap_rule=FN.SCRAP_RULE), **kw), indent=1))
     record(state="building")
     try:
         paths.tools_on_path()
@@ -812,6 +813,14 @@ def terrain_rule_matters(b, st):
         return True
 
 
+def older_note(same_ground, same_scrap):
+    """The Install window's note on a build made under an older footing or terrain rule (same_ground False) or an
+    older scrap rule (same_scrap False): what the editor has changed since, and that building again uses it."""
+    uses = ([] if same_ground else ["the current foundation and ground rules"]) + ([] if same_scrap else ["the current scrap placement"])
+    return ("This build was made by an older version of the editor" + ("" if same_scrap else ", which placed loose scrap in the build differently")
+            + ". Building it again would use " + " and ".join(uses) + ".")
+
+
 def build_info(name):
     """Whether a level has a build, and whether it is up to date with the saved level. A build made under an older
     footing rule (foundations.FOOTING_RULE; records without one are rule 1) stays up to date and installable;
@@ -819,8 +828,10 @@ def build_info(name):
     placed_with_foundation 0), so every building and its ground stayed as shipped under either rule. The same for
     the terrain rule (compose.TERRAIN_RULE; records without one are rule 1): only builds of generated terrain that
     smooths the old relief can differ, so builds of the original terrain, or with old_relief "keep", are never
-    marked for it. A build made for another game version (its stats game_build differs from the original files the
-    editor uses now) is not installable: other_game_version and other_game_reason say why."""
+    marked for it. The same for the scrap rule (foundations.SCRAP_RULE; records without one are rule 1), for every
+    build: the note then says that building again uses the current scrap placement. A build made for another game
+    version (its stats game_build differs from the original files the editor uses now) is not installable:
+    other_game_version and other_game_reason say why."""
     import foundations as FN
     d = level_dir(name)
     b, bf = d / "build", d / "build_input" / "built_from.json"
@@ -834,8 +845,10 @@ def build_info(name):
                 st = read_json(b / "stats.json") if (b / "stats.json").exists() else {}
             except Exception:
                 st = {}
-            same_rule = ((meta.get("footing_rule", 1) == FN.FOOTING_RULE or no_foundations(st))
-                         and (meta.get("terrain_rule", 1) == compose.TERRAIN_RULE or not terrain_rule_matters(b, st)))
+            same_ground = ((meta.get("footing_rule", 1) == FN.FOOTING_RULE or no_foundations(st))
+                           and (meta.get("terrain_rule", 1) == compose.TERRAIN_RULE or not terrain_rule_matters(b, st)))
+            same_scrap = meta.get("scrap_rule", 1) == FN.SCRAP_RULE
+            same_rule = same_ground and same_scrap
             info.update(built_at=meta.get("time"), built=meta.get("built"), fails=meta.get("fails", []), warnings=meta.get("warnings", []),
                         crashed=bool(meta.get("crashed")), interrupted=bool(meta.get("interrupted")), state=meta.get("state"),
                         older_rule=not same_rule,
@@ -849,8 +862,7 @@ def build_info(name):
                     f"This build was made for {paths.build_label(made_for)}, but the game is now {paths.build_label(now)}. "
                     "Carry the level over to this version of the game and build it again."))
             if not same_rule:
-                info["older_note"] = ("This build was made by an older version of the editor. Building it again would "
-                                      "use the current foundation and ground rules.")
+                info["older_note"] = older_note(same_ground, same_scrap)
             if st:                                         # crane rows and object rows, to explain the checks in plain words
                 info["summary"] = {k: st[k] for k in ("cranes", "objects", "buried_buildings", "base") if k in st}
         except Exception:
