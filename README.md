@@ -224,17 +224,18 @@ adjusting before it builds cleanly.
   The build report does not list them yet.
 - **Objects on a slope are set into the ground** ([issue #46](https://github.com/andycop/scrapscrap-explorer/issues/46)).
   A safe, relic or puzzle terminal standing on the ground goes down until no part of its underside is above the
-  ground: on a slope its downhill edge touches and its uphill side is set into the ground. The editor sets an object
-  in no deeper than a third of its height, its own limit, so that it stays mostly visible. On ground steeper than
+  ground: on a slope its downhill edge touches and its uphill side is set into the ground. How deep is the editor's
+  own limit: a puzzle terminal no deeper than a third of its height, so that two thirds of it stay above the ground;
+  a safe or relic no deeper than nine tenths, so that some of it stays above the ground. On ground steeper than
   that it stops at the limit, its downhill side stands clear of the ground, and the build warns, naming the object
   (click the warning to go to it). The build report's object rows say how deep each one is set in.
-- **A single tipped piece can still show air under it.** A loose piece lying on its own on bare ground, tipped, would
+- **A single tipped piece is sunk into the ground.** A loose piece lying on its own on bare ground, tipped, would
   touch the ground at one corner or edge and stand clear of it elsewhere. The build sinks such a piece until no part
-  of its underside is above the ground, but no deeper than a third of its height as it lies: that limit is the
-  editor's choice, so that most of the piece stays visible. A piece tipped far stops at the limit with air under its
-  high side (the build's stats count them under "single_pieces"; four of the six pieces at S on the compass-test
-  level). Pieces in a heap, against a building or against an object are not sunk. Round pieces (a wheel
-  rim, a barrel) are rested by their box, so their rim can show a little more air than the box.
+  of its underside is above the ground, but no deeper than nine tenths of its height as it lies: that limit is the
+  editor's choice, so that some of the piece stays visible. A piece tipped far stops at the limit with air under its
+  high side (the build's stats count them under "single_pieces"). Pieces in a heap, against a building or object,
+  or with a piece resting on them are not sunk. Round pieces (a wheel rim, a barrel) are rested by their box, so
+  their rim can show a little more air than the box.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away (left
   out of the level), but never added. A level can hold any amount of loose scrap, less or more than the original map.
 - **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all

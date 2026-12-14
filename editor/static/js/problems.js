@@ -214,14 +214,14 @@ const BUILD_TEXT = [
   [/^(\S+) is seated at the editor's embedding limit: ([\d.]+) m of its ([\d.]+) m height into the ground at x (-?[\d.]+), z (-?[\d.]+)/, (m) => {
     const o = S.base.objById.get(m[1]), name = o ? o.name : m[1];
     return issue("warning", `${name} stands on ground too steep to set it in fully: it is ${(+m[2]).toFixed(2)} m into the ground on the uphill side, and its downhill side stands clear of the ground.`,
-      `The editor sets an object no deeper than a third of its height (${(+m[3]).toFixed(1)} m here), so it stays mostly visible. By the editor's model of its shape, its downhill side then has air under it.`,
+      `The editor sets an object only so deep that part of it stays visible (a puzzle terminal two thirds of its ${(+m[3]).toFixed(1)} m height, a safe or relic a tenth). By the editor's model of its shape, its downhill side then has air under it.`,
       "Move it to flatter ground, or flatten the ground under it, then build again.",
       o ? { id: m[1], x: +m[4], z: +m[5] } : { x: +m[4], z: +m[5] });
   }],
   [/^(\S+) reaches deeper into the ground than the editor's embedding limit: ([\d.]+) m of its ([\d.]+) m height at x (-?[\d.]+), z (-?[\d.]+)/, (m) => {
     const o = S.base.objById.get(m[1]), name = o ? o.name : m[1];
     return issue("warning", `${name} stands against ground so steep that part of it is ${(+m[2]).toFixed(2)} m into the ground.`,
-      `That is deeper than the editor's limit of a third of its height (${(+m[3]).toFixed(1)} m here): by the editor's model of its shape, the ground beside it rises over its side.`,
+      `That is deeper than the editor's limit for it (its height is ${(+m[3]).toFixed(1)} m): by the editor's model of its shape, the ground beside it rises over its side.`,
       "Move it away from the steep ground, or flatten the ground there, then build again.",
       o ? { id: m[1], x: +m[4], z: +m[5] } : { x: +m[4], z: +m[5] });
   }],

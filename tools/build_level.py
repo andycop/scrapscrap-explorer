@@ -1192,7 +1192,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         log(f"pouring {n_q:,} pieces, {nr} relics, {ns} safes")
         P.pour(np.ascontiguousarray(allR[order]), np.ascontiguousarray(allH[order]), allT[order, 0].copy(), allT[order, 1].copy(),
                np.ascontiguousarray(allC[order]), allN[order], allNest[order], allThick[order], allQuant[order], allKeep[order],
-               allSeat[order], SEAT_EMBED_MAX, np.ascontiguousarray(H), ox, oz, tcell, Gc, TS, S, OLO, OHI,
+               allSeat[order], SINK_MAX, np.ascontiguousarray(H), ox, oz, tcell, Gc, TS, S, OLO, OHI,
                ox, oz, cell, float(pivot[0]), float(pivot[1]), keep_r, float(PP["slope_penalty"]), float(PP["max_climb"]), region.astype(np.uint8),
                ox_, oy_, oz_, ok_, od_, ol_)
         t_pour = time.time() - t0
@@ -1204,6 +1204,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         others = list(ob) + [(placed, allR, allH)] + ([(pos0[km], R0[km], half[km])] if len(km) else [])
         single = single_pieces(placed, allR, allH, cand_s, others, lambda x, z: bil(H, x, z))
         s_depth, s_air, s_cap = sink_single(placed, allR, allH, single, np.ascontiguousarray(H), ox, oz, tcell)
+        if TRACE is not None:
+            TRACE["single_q"] = single[:n_q].copy()
         stats["single_pieces"] = {"sunk": int(single.sum()), "at_limit": int((single & s_cap).sum()),
                                   "depth_m_p50_max": [round(float(np.median(s_depth[single])), 3), round(float(s_depth[single].max()), 3)] if single.any() else [0, 0],
                                   "air_left_m_max": round(float(s_air[single].max()), 3) if single.any() else 0.0}
@@ -1219,7 +1221,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             warns.append(seat_warning(oid, d_, ht, p_[0], p_[2]))
         pts_ = p_ + (CHECK_PTS * h_) @ R_.T               # any part, its sides too, deeper than the limit (steep ground
         d_all = float((bil(H, pts_[:, 0], pts_[:, 2]) - pts_[:, 1]).max())     # beside it): named as well
-        if d_all > SEAT_EMBED_MAX * ht + 0.02:
+        if d_all > SINK_MAX * ht + 0.02:
             warns.append(seat_deep_warning(oid, d_all, ht, p_[0], p_[2]))
         if d_ <= 0.005:
             return "poured with the scrap, on the ground or on scrap"
@@ -1680,9 +1682,11 @@ CHECK_PTS = np.concatenate([FD.GUARD_PTS, np.vstack([np.eye(3), -np.eye(3)])])  
 # Objects placed on the ground (safes and relics through the pour, puzzle terminals that left their building) are
 # seated into it: where they cannot sit flush, no part of their underside is left above the ground under them, so on a
 # slope the downhill edge touches and the uphill side is set into the ground (issue #46; the project owner's rule,
-# 2026-12-14: "embedded in the landscape but still mostly visible"). SEAT_EMBED_MAX is the editor's own limit on how
-# deep: the deepest point of an object at most this share of its height below the ground. At the limit the object
-# stops there, its downhill side then stands clear of the ground, and the build warns (seat_warning).
+# 2026-12-14: "embedded in the landscape but still mostly visible"). How deep is the editor's own limit, the deepest
+# point at most this share of the object's height below the ground: SEAT_EMBED_MAX for a puzzle terminal (the owner,
+# 2026-12-14: two thirds of a puzzle box above the ground), SINK_MAX for a safe or relic, which the owner asked to be
+# treated like scrap (some of it above the ground). At the limit the object stops there, its downhill side then stands
+# clear of the ground, and the build warns (seat_warning).
 SEAT_EMBED_MAX = 1.0 / 3.0
 
 
@@ -1700,12 +1704,12 @@ def seat_warning(oid, depth, height, x, z):
             f"ground at x {float(x):.1f}, z {float(z):.1f}; its downhill side stands clear of the ground there")
 
 
-# A single loose piece on bare ground (no other piece, building or object next to it, resting on the ground) that lies
-# tipped touches the ground with one corner or edge, and the rest of its underside stands clear. The build sinks such
-# a piece further, until no part of its underside is above the ground, but no deeper than SINGLE_SINK_MAX of its
-# height as it lies (its extent along world up): the editor's own limit, so that most of the piece stays above the
+# A single loose piece on bare ground (no other piece, building or object next to it or on it, resting on the ground)
+# that lies tipped touches the ground with one corner or edge, and the rest of its underside stands clear. The build
+# sinks such a piece further, until no part of its underside is above the ground, but no deeper than SINK_MAX of its
+# height as it lies (its extent along world up): the editor's own limit, so that some of the piece stays above the
 # ground (the project owner's choice, 2026-12-14). Pieces in heaps, against buildings or objects are left as poured.
-SINGLE_SINK_MAX = 1.0 / 3.0
+SINK_MAX = 0.9
 SINGLE_MARGIN = 0.05        # m: a piece counts as single when no other box comes this close to its own, sideways
 SINGLE_ON_GROUND = 0.02     # m: ... and its lowest point is this close to the ground
 
@@ -1713,7 +1717,7 @@ SINGLE_ON_GROUND = 0.02     # m: ... and its lowest point is this close to the g
 def single_pieces(C, R, half, cand, others, ground):
     """Which of the boxes (C, R, half) marked in cand are single pieces on bare ground: no box of `others` (a list of
     (centres, R, half), the box itself included is fine) overlaps its world-axis box grown by SINGLE_MARGIN sideways
-    while reaching lower than its top, and its lowest corner, edge or face point is within SINGLE_ON_GROUND of
+    and upwards (so a piece resting on it counts), and its lowest corner, edge or face point is within SINGLE_ON_GROUND of
     ground(x, z)."""
     from scipy.spatial import cKDTree
     e = np.einsum("nij,nj->ni", np.abs(R), half)
@@ -1734,7 +1738,7 @@ def single_pieces(C, R, half, cand, others, ground):
             if np.allclose(oc[q], C[p]) and np.allclose(oe[q], e[p]):
                 continue                                 # itself
             if (abs(oc[q, 0] - C[p, 0]) < oe[q, 0] + e[p, 0] + SINGLE_MARGIN and abs(oc[q, 2] - C[p, 2]) < oe[q, 2] + e[p, 2] + SINGLE_MARGIN
-                    and oc[q, 1] - oe[q, 1] < C[p, 1] + e[p, 1]):
+                    and oc[q, 1] - oe[q, 1] < C[p, 1] + e[p, 1] + SINGLE_MARGIN):     # (one resting on it too)
                 alone = False
                 break
         out[p] = alone
@@ -1743,14 +1747,14 @@ def single_pieces(C, R, half, cand, others, ground):
 
 def sink_single(C, R, half, single, H, ox, oz, tcell):
     """Lower the single pieces in place (C[:, 1]) until no part of their underside is above the ground, at most
-    SINGLE_SINK_MAX of their height into it (pour.seat_floor, the same underside as a seated object's). Returns per
+    SINK_MAX of their height into it (pour.seat_floor, the same underside as a seated object's). Returns per
     piece the depth of its deepest point below the ground, the air left under its underside, and whether the limit
     stopped it."""
     depth, air, cap = np.zeros(len(C)), np.zeros(len(C)), np.zeros(len(C), bool)
     for p in np.flatnonzero(single):
         yt, ys, ht = P.seat_floor(np.ascontiguousarray(R[p]), np.ascontiguousarray(half[p]), float(C[p, 0]), float(C[p, 2]),
                                   H, ox, oz, tcell, P.SEAT_STEP)
-        yl = yt - SINGLE_SINK_MAX * ht
+        yl = yt - SINK_MAX * ht
         y = min(float(C[p, 1]), max(ys, yl))
         C[p, 1] = y
         depth[p], air[p], cap[p] = max(yt - y, 0.0), max(y - ys, 0.0), yl > ys

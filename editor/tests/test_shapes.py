@@ -563,7 +563,12 @@ if F2s is not None:
     check("12: the written pivot is the pour's box centre minus R c (1e-4 m)", np.abs(cen - T2s["new_pos"][Q2]).max() < 1e-4,
           f"{np.abs(cen - T2s['new_pos'][Q2]).max():.2e}")
     gq = bottom_gap(cen, R2, T2s["half"][Q2], F2s)
-    check("12: no poured piece's true box more than 2 cm under the written ground", gq.min() >= -0.02, f"{gq.min():+.3f} m")
+    sq = np.asarray(T2s.get("single_q", np.zeros(len(Q2), bool)))   # single pieces sunk on purpose (issue #46)
+    ht2 = 2 * np.einsum("nj,nj->n", np.abs(R2[:, 1, :]), T2s["half"][Q2])
+    check("12: no poured piece's true box more than 2 cm under the written ground, but the single pieces sunk on purpose",
+          gq[~sq].min() >= -0.02, f"{gq[~sq].min():+.3f} m")
+    check("12: those single pieces no deeper than the editor's limit, nine tenths of their height (2 cm)",
+          not sq.any() or (gq[sq] >= -(BL.SINK_MAX * ht2[sq] + 0.02)).all(), f"({int(sq.sum())} sunk)")
     # thin pour: listed pieces whose true box bottom differs from their record box bottom by more than 10 cm
     x0, x1, z0, z1 = blk
 

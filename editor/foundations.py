@@ -59,10 +59,11 @@ FOOTING_RULE = 2
 #      supporters found on those boxes (apply_shapes sup_geo)
 #   3  poured pieces rest on the ground actually under them (tools/pour.py ground_floor: corners and exact cells, no
 #      half-cell growth, no highest-of-nine ground); safes, relics and puzzle terminals on the ground are seated into
-#      it (no part of the underside above the ground, at most build_level.SEAT_EMBED_MAX of the height); all 20 safe
+#      it (no part of the underside above the ground, at most build_level.SINK_MAX of the height, puzzle terminals
+#      SEAT_EMBED_MAX); all 20 safe
 #      records take the safe templates' true box (tools/shapes.py rule_halves); riders set loose (of an unplaced or
 #      bare building) take their true box like other loose scrap; a single poured piece on bare ground sinks until no
-#      part of its underside is above the ground, at most build_level.SINGLE_SINK_MAX of its height. Issue #46.
+#      part of its underside is above the ground, at most build_level.SINK_MAX of its height. Issue #46.
 # A change to what builds pour or keep (tools/shapes.py ACTIVE, the pour in tools/build_level.py) raises it.
 SCRAP_RULE = 3
 
