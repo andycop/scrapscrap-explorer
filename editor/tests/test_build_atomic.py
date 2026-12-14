@@ -132,6 +132,14 @@ info = server.build_info(name)
 check("a record without one (rule 1): made by an older version, still up to date and installable, with a note on scrap",
       info["up_to_date"] and info["installable"] and info["older_rule"] and "older version of the editor" in (info["older_note"] or "")
       and "scrap placement" in info["older_note"] and "foundation" not in info["older_note"], info)
+nothing = {**stats, "scrap": {**(stats.get("scrap") or {}), "poured": 0},
+           "pour": {**(stats.get("pour") or {}), "relics_poured": 0, "safes_poured": 0},
+           "objects": {"changed": 0, "rows": []}}
+sf.write_text(json.dumps(nothing), encoding="utf-8")
+info = server.build_info(name)
+check("rule 1, but its stats say it poured and seated nothing: no note (the rule cannot have changed it)",
+      info["up_to_date"] and info["installable"] and not info["older_rule"] and info["older_note"] is None, info["older_note"])
+sf.write_text(json.dumps(stats), encoding="utf-8")
 _start, started = installer.start, []
 installer.start = lambda *a, **k: started.append(a) or {"state": "running"}    # stand-in: never touches a game folder
 try:
