@@ -126,3 +126,76 @@ jobs:
             grep -q "FAIL\|Traceback" "$f" || continue
             echo "::group::$(basename "$f")"; tail -n 60 "$f"; echo "::endgroup::"
           done
+
+  mac:
+    name: macOS fast and build tier (-j 2)
+    if: github.repository_owner == 'cga-management'
+    runs-on: [self-hosted, mac]
+    timeout-minutes: 120
+    # The Mac runner has 16 GB: one run at a time there, two builds at once at most.
+    concurrency:
+      group: build-tier-mac
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Everything the job needs on the runner machine is under $HOME/ci-scrapscrap (see docs/testing.md).
+      - name: Python 3.13 environment
+        run: |
+          set -euo pipefail
+          C="$HOME/ci-scrapscrap"
+          PY=$(ls -d "$C"/python/cpython-3.13*/bin/python3.13 2>/dev/null | head -n 1)
+          [ -x "$C/bin/uv" ] && [ -n "$PY" ] || { echo "uv or Python 3.13 is missing under $C on this runner"; exit 1; }
+          export UV_CACHE_DIR="$C/uv-cache" UV_PYTHON_DOWNLOADS=never UV_NO_CONFIG=1
+          "$C/bin/uv" venv --quiet --clear --python "$PY" "$RUNNER_TEMP/venv"     # --clear: a killed job can leave a broken one
+          "$C/bin/uv" pip install --quiet --python "$RUNNER_TEMP/venv/bin/python" -r requirements.txt
+
+      - name: Settings for the tests
+        id: settings
+        run: |
+          set -euo pipefail
+          C="$HOME/ci-scrapscrap"
+          GAME_DATA_DIR="$C/game/scrapscrap.app/Contents/Resources/Data"
+          PRISTINE_DIR="$C/backup-27323992"
+          for d in "$GAME_DATA_DIR" "$PRISTINE_DIR"; do
+            [ -d "$d" ] || { echo "missing on this runner: $d (the build tests would only skip)"; exit 1; }
+          done
+          T="$RUNNER_TEMP/scrapedit"
+          rm -rf "$T" "$RUNNER_TEMP/test-runs"
+          mkdir -p "$T/levels" "$T/out"
+          # The runner's game version, as checked on that machine (hashes and a build number only).
+          [ -f "$C/builds.json" ] && cp "$C/builds.json" "$T/builds.json" && chmod u+w "$T/builds.json"
+          GAME_DATA_DIR="$GAME_DATA_DIR" PRISTINE_DIR="$PRISTINE_DIR" "$RUNNER_TEMP/venv/bin/python" - "$T" <<'PYEOF'
+          import json, os, sys
+          t = sys.argv[1]
+          cfg = dict(game_data_dir=os.environ["GAME_DATA_DIR"], pristine_dir=os.environ["PRISTINE_DIR"],
+                     levels_dir=f"{t}/levels", base_cache_dir=f"{t}/base-{{build}}", builds_file=f"{t}/builds.json",
+                     install_log=f"{t}/install_log.json", build_dirs_extra=[f"{t}/out"],
+                     tools_dir=os.path.join(os.environ["GITHUB_WORKSPACE"], "tools"), port=8899)
+          open(f"{t}/config.json", "w").write(json.dumps(cfg, indent=1))
+          PYEOF
+          echo "SCRAPEDIT_CONFIG=$T/config.json" >> "$GITHUB_ENV"
+
+      - name: Node (for test_parity)
+        run: |
+          if command -v node >/dev/null; then echo "node $(node --version)"; else echo "skipped: node missing (test_parity skips its page comparisons)"; fi
+
+      - name: Fast tier
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -I editor/tests/run.py --tier fast -j 4 --scratch "$RUNNER_TEMP/test-runs/fast"
+
+      - name: Build tier
+        if: ${{ !cancelled() && steps.settings.outcome == 'success' }}     # also after a failed fast tier
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -I editor/tests/run.py --tier build -j 2 --scratch "$RUNNER_TEMP/test-runs/build"
+
+      - name: Logs of failed test files
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/test-runs/*/logs/*.log; do
+            [ -f "$f" ] || continue
+            grep -q "FAIL\|Traceback" "$f" || continue
+            echo "::group::$(basename "$f")"; tail -n 60 "$f"; echo "::endgroup::"
+          done

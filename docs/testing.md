@@ -56,3 +56,15 @@ Node. Without `node` on the PATH those comparisons print a skip line and the res
 `.github/workflows/tests.yml` runs the fast tier and the build tier (`-j 2`, set by the runner host's memory) on a self-hosted runner that holds a
 copy of the game files. It runs only where the repository owner is the organisation that hosts that runner, never
 on forks or the public copy, and it never uploads or prints game files.
+
+## Mac runner
+
+The `mac` job runs the fast tier and then the build tier (`-j 2`, the machine has 16 GB) on a self-hosted Apple
+silicon Mac with the runner label `mac`, one run at a time. The runner itself is installed in the home folder of a
+normal user account and runs as that user's launch agent, so it is online while that user is logged in; nothing is
+installed system wide. Everything the job needs is in `$HOME/ci-scrapscrap`: a read-only copy of the game's data
+folder and code in the app bundle layout the editor expects (`game/scrapscrap.app/Contents/Resources/Data` and
+`game/scrapscrap.app/Contents/Frameworks/GameAssembly.dylib`, without the game's program, so it cannot be started),
+the pristine backup (`backup-<build>` with `level2`, `sharedassets2.assets` and `SHA256SUMS`), a `builds.json` that
+makes that Mac game version known to the tests, a `uv` binary in `bin/` and a Python 3.13 in `python/`. The job makes
+its venv with that `uv` in the runner's temporary folder on every run. The installed game is never used or changed.
