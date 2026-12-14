@@ -64,7 +64,7 @@ jobs:
           for f in "$RUNNER_TEMP"/test-runs/logs/*.log; do echo "::group::$(basename "$f")"; tail -n 60 "$f"; echo "::endgroup::"; done
 
   build:
-    name: build tier (-j 6)
+    name: build tier (-j 2)
     if: github.repository_owner == 'cga-management'
     runs-on: [self-hosted, dev]
     timeout-minutes: 90
@@ -106,7 +106,10 @@ jobs:
 
       - name: Build tier
         run: |
-          "$RUNNER_TEMP/venv/bin/python" -I editor/tests/run.py --tier build -j 6 --scratch "$RUNNER_TEMP/test-runs"
+          # Two builds at a time: the runner host has 16 GB shared with other runners, and six at once ran it out of
+          # memory (2026-12-14). If memory does run out, the kernel should stop a test and not the runner itself.
+          echo 1000 > /proc/self/oom_score_adj
+          "$RUNNER_TEMP/venv/bin/python" -I editor/tests/run.py --tier build -j 2 --scratch "$RUNNER_TEMP/test-runs"
 
       - name: Logs of failed test files
         if: failure()
