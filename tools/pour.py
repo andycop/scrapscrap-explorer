@@ -121,14 +121,14 @@ def ground_at(G, gx0, gz0, gc, x, z):
 @njit(cache=True)
 def ground_floor(Rp, h, cx, cz, m, bi, bj, blo, bex, Gc, G, gx0, gz0, gc):
     """Lowest centre height at which a box (centre x, z, rotation Rp, half h) clears the ground under it, sampled
-    where the box actually is: its 8 corners against the terrain under each corner, and its lower surface at the
+    where the box actually is: its corners, edge midpoints and face centres against the terrain under each, and its lower surface at the
     exact footprint cells of _footprint (the centre cell on the centre line, against the terrain there; the others
     at their cell centres, against Gc, the terrain at the cell centres). For a box on planar ground the deepest
     point is a corner, so the box then touches the ground with nothing below it and nothing grown around it."""
     y = -BIG
-    for sx in (-1.0, 1.0):
-        for sy in (-1.0, 1.0):
-            for sz in (-1.0, 1.0):
+    for sx in (-1.0, 0.0, 1.0):                      # corners, edge midpoints and face centres (the points the build's
+        for sy in (-1.0, 0.0, 1.0):                  # check after the pour tests, build_level.settle_corrections)
+            for sz in (-1.0, 0.0, 1.0):
                 dx = Rp[0, 0] * sx * h[0] + Rp[0, 1] * sy * h[1] + Rp[0, 2] * sz * h[2]
                 dy = Rp[1, 0] * sx * h[0] + Rp[1, 1] * sy * h[1] + Rp[1, 2] * sz * h[2]
                 dz = Rp[2, 0] * sx * h[0] + Rp[2, 1] * sy * h[1] + Rp[2, 2] * sz * h[2]
