@@ -66,10 +66,11 @@ import compose  # noqa: E402
 import paths  # noqa: E402
 import worldfile as W  # noqa: E402
 import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 needs.ignore_real_game()
 
 base = compose.load_base()
-client = server.app.test_client()
+client = localclient.client(server.app)
 N = W.N
 failures, passed = [], 0
 

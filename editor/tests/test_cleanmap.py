@@ -61,6 +61,7 @@ require("test_cleanmap", base=True, pristine=True)
 import compose as C  # noqa: E402
 import worldfile as W  # noqa: E402
 import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 needs.ignore_real_game()                         # the real game may be running on this machine
 print("summary passes the clean map keys through")
 check("build_summary keeps unplaced, level_contents, removed_pieces", all(k in server.build_summary({"unplaced": 1, "level_contents": 2, "removed_pieces": 3})
@@ -376,7 +377,7 @@ lc = economy.level_contents(docb, b, float(g_.sum()), counts_)
 check("bare: contents give its riders as released", lc["buildings"][bid] == {"riders": len(sel_), "state": "released"}, lc["buildings"][bid])
 
 print("  a blank map with one building placed back with its scrap (the page's put away / place back)")
-riders_c = server.app.test_client().get("/api/base/riders?counts=1").get_json()
+riders_c = localclient.client(server.app).get("/api/base/riders?counts=1").get_json()
 docp = server.clear_document(server.new_document("placeback"), b)
 docp["objects"][bid].pop("unplaced")
 gp = np.zeros(N * N, np.float32)

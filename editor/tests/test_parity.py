@@ -29,6 +29,7 @@ sys.path.insert(0, str(REPO / "tools"))
 import compose as C  # noqa: E402
 import build_level as BL  # noqa: E402
 import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 import paths  # noqa: E402
 needs.ignore_real_game()                         # the real game may be running on this machine
 from foundations import bilinear  # noqa: E402
@@ -82,7 +83,7 @@ def written_heights(out, X, Z):
         g.close()
 
 
-client = server.app.test_client()
+client = localclient.client(server.app)
 
 
 def page_compose(level, sculpt_, terrain_f32):

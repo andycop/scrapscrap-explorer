@@ -46,6 +46,7 @@ os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
 paths.CONFIG_FILE, paths._cfg = CFG, None
 import installer  # noqa: E402
 import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 needs.ignore_real_game()                         # the real game may be running on this machine
 
 installs = []
@@ -78,7 +79,7 @@ def try_install(name):
         paths.config()["game_data_dir"] = saved
 
 
-c = server.app.test_client()
+c = localclient.client(server.app)
 name = "atomic"
 lv = paths.levels_dir() / name
 check("new level", c.post("/api/levels", json={"name": name}).status_code == 200)
