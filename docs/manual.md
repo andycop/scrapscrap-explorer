@@ -332,7 +332,8 @@ pad) stand on one shared foundation, at the height of the highest of them, and k
 have in the shipped map, so one neighbour's foundation does not bury another. A moved or padded building gets its
 own foundation, shaped last; if that covers a neighbour, the build names the buried building in its notes.
 A build made by an older version of the editor can still be installed; the Install window adds a note that building
-it again would use the current foundation and ground rules.
+it again would use the current foundation and ground rules, or the current scrap placement (editor 1.2.0 places
+loose scrap in the build differently from 1.1.0), or both.
 
 The **Held ground** layer shows this ground as blue stripes (stronger where the hold is complete, fading at the
 soft edge). It is always shown while the Sculpt or Road tool is on. To change held ground, move the building, set
