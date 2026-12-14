@@ -23,8 +23,9 @@ CONFIG_FILE = Path(os.environ["SCRAPEDIT_CONFIG"]).resolve() if os.environ.get("
 
 # Version of the editor's base data (editor/export_base.py). Base data of an older version is exported again from
 # the backup at the next start (firstrun.needed). 2: the map's cliffs as plan outlines ("cliffs"). 3: the collision
-# box of each piece template (shapes.npz, tools/shapes.py).
-BASE_FORMAT = 3
+# box of each piece template (shapes.npz, tools/shapes.py). 4: pile heights (pileh.f32, puzzle and relic cover) and the
+# pile volume calibration measured on the boxes builds use (tools/shapes.py EXPORT = ACTIVE).
+BASE_FORMAT = 4
 
 DEFAULTS = {
     "game_data_dir": "",          # empty: look in the standard Steam locations

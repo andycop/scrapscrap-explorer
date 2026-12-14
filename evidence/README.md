@@ -26,7 +26,7 @@ From the repository root, with the repo's interpreter:
 | Script | Fact ids | What it prints |
 |---|---|---|
 | `shape_resting.py` | F-003 (measured); F-004, F-005 (read values shown) | Median clearance of the lowest resting pieces above the terrain with the template's true shape and offset ("TRUE", overall -0.0021 m, so 2 mm) against a box centred on the record position ("EDITOR"); the safe templates' box half extents and offsets; the range of template box half extents. |
-| `map_totals.py` | F-006, F-007, F-008, F-075, F-080, F-084 | Piece counts (loose, building, safe) and scrap totals, buildings by type, riders and the buildings they rest on, pile height above ground per puzzle and relic, and which building footprint boxes hold each safe centre. Reads the editor's export of the baked records. |
+| `map_totals.py` | F-006, F-007, F-008, F-084, F-177, F-178 | Piece counts (loose, building, safe) and scrap totals, buildings by type, riders and the buildings they rest on, pile height above ground per puzzle and relic, and which building footprint boxes hold each safe centre. Reads the editor's export of the baked records. |
 | `crane_geometry.py` | F-009, F-103 (measured); F-100, F-101, F-102 (read) | Per shipped crane: tower and pad height against the ground, pad distance, power and RAM cost; then the `ActorCrane._config`. |
 | `collider_reach.py` | F-074, F-079 | Largest horizontal collider reach of each `Puzzle_*` root (0.53 to 0.54 m for the 14 terminals) and of each `ActorRelic_*` root (no collider at all). |
 | `puzzle_sink.py` | F-076 | Lowest collider and mesh bounds of two puzzle terminals against the ground, for the pristine scene and for any built level folder given as `label=folder`. |
@@ -48,7 +48,7 @@ From the repository root, with the repo's interpreter:
 | F-060, F-061 | Reproduced (gzip JSON, `destroyedKeys` decoded sorted and distinct; 246,106 keys in the full-game save). |
 | F-062 | Reproduced (400 keys, largest 351,970). |
 | F-074, F-079 | Reproduced (0.53 to 0.54 m; relic roots 0 colliders). |
-| F-075, F-080 | Reproduced as stored values (2.73 to 16.69 m; Speed 0.82, CompactBot 1.73). See the limits below. |
+| F-177, F-178 | Reproduced as stored values from base data format 4 (2.73 to 16.95 m; Speed 0.85, CompactBot 1.39). See the limits below. F-075 and F-080 (format 3, record-centred boxes) no longer reproduce and are under Disproved. |
 | F-076 | Reproduced on a built level: terminal with its lowest collider on the ground (-0.03 m), mesh bottom -0.53 m below ground. |
 | F-084 | Reproduced (18 of 20 in a box; Safe Small 13 and Safe Large 20 in none). |
 | F-142 | Reproduced (18.47 m corner, 18.93 m object origin). |
@@ -58,7 +58,7 @@ From the repository root, with the repo's interpreter:
 
 ## Limits and open points
 
-- F-075 and F-080 print the `orig_cover` values the editor exported (`editor/export_base.py`, a 7 m window maximum over the
+- F-177 and F-178 print the `orig_cover` values the editor exported (`editor/export_base.py`, a 7 m window maximum over the
   baked pile surface). The script shows the numbers, the measurement itself is that exporter.
 - F-076 needs a built level folder to compare; the pristine scene alone shows the shipped terminals, not the sink.
   Without a built level, the figure cannot be rerun.
@@ -71,4 +71,4 @@ From the repository root, with the repo's interpreter:
 ## MEASURED facts without a script here
 
 None of the MEASURED rows is left without a script. Rows that depend on a person playing (SEEN) are not measurements
-and are not covered. F-075 and F-080 are covered only through the editor's export, as stated above.
+and are not covered. F-177 and F-178 are covered only through the editor's export, as stated above.

@@ -15,9 +15,10 @@ The bookkeeping that counts pieces per 1 m cell (scrap.f32, the kept and pour ma
 record pos (the pivot); only geometry uses the box centre.
 
 The real table (ShapeTable) is built from the game's templates when the base data is exported (build_table, called by
-editor/export_base.py) and saved there as shapes.npz. Only templates named in ACTIVE take it (the two safe templates);
-every other piece keeps the identity table (c_local = 0, half_true = record half), today's behaviour. Structures and
-riders keep their record box whatever ACTIVE says (tools/build_level.py). use_override() is for tests only.
+editor/export_base.py) and saved there as shapes.npz. Only templates named in ACTIVE take it (the safes and the loose
+templates that passed the resting test); every other piece keeps the identity table (c_local = 0, half_true = record
+half). Structures and riders keep their record box whatever ACTIVE says (tools/build_level.py). use_override() is
+for tests only.
 
 What is read and what is measured (evidence for the table):
   READ from the game's files: each SpawnableDefinition's Template (SpawnableBodyTemplate) with primitive, boxHalfExtents,
@@ -27,10 +28,9 @@ What is read and what is measured (evidence for the table):
   one half derived from its template (the template's "rule"); with the box built here (record pos = the template's
   pivot, cylinder axis = local y), the lowest pieces of each template with enough loose pieces rest on the ground
   (the resting test). A template that fails either keeps the record box.
-  MEASURED (out/shapefix-notes/s2/euler_orders.py): part angles apply x, then y, then z (R = Rz Ry Rx). With it the
-  1,138 records of SD_MetalFan01 carry the parts' bound and its lowest pieces rest at -0.015 m; with Unity's order
-  (z, x, y) none of them do and they rest at -0.075 m. No other template tells the orders apart by more than 1.3 cm
-  of box, and R = Ry Rz Rx fits as well (boxes within 5 mm).
+  MEASURED (evidence/shape_resting.py, which uses the same order and says how another order compares): part angles
+  apply x, then y, then z (R = Rz Ry Rx). The order matters for only a few compound templates, SD_MetalFan01 among
+  them.
   NOT SEEN in game yet: that the game's collider is this shape.
 """
 import contextlib
@@ -45,9 +45,34 @@ RULE_MIN = 0.5                 # a template's rule must match more than this sha
 REST_N, REST_Q, REST_TOL = 20, 0.05, 0.05   # resting test: templates with 20+ loose pieces, their lowest 5 percent,
                                # median lowest box corner within 5 cm of the ground (see build_table)
 # Templates whose records take the true box in builds, by name (path ids differ between the Linux and Windows files
-# of one game build; names do not). Only the safes: none of their records is a loose piece, so the base data export
-# (pile heights, calibration) does not change with them.
-ACTIVE = frozenset({"SD_DiskSafe_Large", "SD_DiskSafe_Small"})
+# of one game build; names do not). A template also needs status OK in the base data's table (ShapeTable.shapes), so
+# a template that fails the rule or the resting test on another game build keeps its record box whatever this says.
+# SAFES: no loose pieces, so no resting test (their shape and offset: F-004). LOOSE: the templates that passed the
+# resting test on the shipped map of Steam build 27323992 (build_table runs it at every export and stores each
+# template's status in shapes.npz). Two templates with status OK but fewer than REST_N loose pieces were not tested
+# and are left out (SD_Bale_03_Electronics, SD_BrokenTank06). The base data export measures the original piles on the
+# same boxes (EXPORT below): the pile volume calibration it gives is 0.8405 m3 per piece on build 27323992 (0.8459 on
+# record boxes). A one-off fit of the preview to the piles of five built levels, made while choosing these lists and
+# not kept in the repository, gave 0.835; treat it as a pointer, not a measurement.
+SAFES = frozenset({"SD_DiskSafe_Large", "SD_DiskSafe_Small"})
+LOOSE = frozenset({
+    "SD_Aircon01", "SD_Bale_01_Appliance", "SD_Bale_02_Metal", "SD_Bale_04_Car", "SD_Bale_05_Drum",
+    "SD_Bale_06_Mixed", "SD_Bale_07_WhiteGoods", "SD_Bale_08_ToolCarts", "SD_Bale_09_Charred",
+    "SD_Bale_10_StripedDrums", "SD_Bale_11_PaintedYellow", "SD_Bale_12_PaintedRed", "SD_Barrel01", "SD_Barrel02",
+    "SD_Barrel03", "SD_BarrelPlastic01", "SD_BoomBox", "SD_BrokenTank02", "SD_BurnedCar04", "SD_CeilingPlate04",
+    "SD_Flat_Aircon01", "SD_Flat_Barrel01", "SD_Flat_Barrel01_Red", "SD_Flat_Barrel02", "SD_Flat_Barrel03",
+    "SD_Flat_GasTank01", "SD_Flat_GasTank01_Red", "SD_Flat_JunkBox03", "SD_Flat_JunkBox03_Yellow",
+    "SD_Flat_MetalBox01", "SD_Flat_MetalBox01_Red", "SD_Flat_MetalBox01_Yellow", "SD_Flat_MetalFan01",
+    "SD_Flat_PC_Case", "SD_Flat_PC_Monitor", "SD_Flat_Printer", "SD_Flat_Stove", "SD_Flat_Stove_Var1",
+    "SD_Flat_Stove_Var2", "SD_Flat_TV", "SD_Flat_TV_Var1", "SD_Flat_ToolCart", "SD_Flat_ToolCart_Var1",
+    "SD_Flat_ToolCart_Yellow", "SD_GasTank01", "SD_MetalBeam01", "SD_MetalBox01", "SD_MetalFan01", "SD_MetalThing01",
+    "SD_Motherboard", "SD_PC_Case", "SD_PC_Compact", "SD_PC_Keyboard", "SD_PC_Monitor", "SD_Pillar01_Support",
+    "SD_Printer", "SD_SpacecraftInstrument", "SD_Stove", "SD_Stove_Var1", "SD_Stove_Var2", "SD_TV", "SD_TV_Var1",
+    "SD_TankPart_03", "SD_TankPart_04", "SD_TankPart_17", "SD_TankPart_20", "SD_TankPart_21", "SD_TankPart_22",
+    "SD_TankPart_24", "SD_TankPart_26", "SD_TankPart_32", "SD_TankPart_33", "SD_TankPart_34", "SD_TankPart_36",
+    "SD_TankPart_37", "SD_TankPart_38", "SD_Tire01", "SD_ToolCart", "SD_ToolCart_Var1", "SD_WheelRim"})
+ACTIVE = SAFES | LOOSE
+EXPORT = ACTIVE                # what the base data export uses for pile tops and the calibration (editor/export_base.py)
 
 # why a template or a record keeps its record box (status codes in shapes.npz; 0: takes the table)
 OK = 0
@@ -300,8 +325,8 @@ def build_table(templates, rec_tmpl, rec_half, resting=None):
     more loose pieces is then measured: its lowest REST_Q of them by pivot height, each on the box it would take (the
     table's box when its record half is the rule half, else the record box); a median lowest corner further than
     REST_TOL from the ground means the one box does not describe how these pieces lie (status 10). On the shipped map
-    this catches compounds and long or wide cylinders whose single box sticks out of the real shape
-    (out/shapefix-notes/s2/investigate.py: the same pieces' true part corners and cylinder rims rest within a few cm)."""
+    this catches compounds and long or wide cylinders whose single box sticks out of the real shape (the lowest
+    pieces' true part corners and cylinder rims rest on the ground: F-003, evidence/shape_resting.py)."""
     rec_tmpl = np.asarray(rec_tmpl, np.int64)
     rec_half = np.asarray(rec_half, np.float64)
     rows = {k: [] for k in ShapeTable.KEYS}
@@ -353,12 +378,12 @@ def build_table(templates, rec_tmpl, rec_half, resting=None):
 _override = None
 
 
-def current(table=None):
+def current(table=None, active=None):
     """The shapes builds use: a test's override (use_override), else the given ShapeTable (the base data's) with only
-    the ACTIVE templates switched on, else the identity table."""
+    the templates in active (default ACTIVE) switched on, else the identity table."""
     if _override is not None:
         return _override
-    return table.shapes() if table is not None else Shapes.identity()
+    return table.shapes(active) if table is not None else Shapes.identity()
 
 
 @contextlib.contextmanager

@@ -23,11 +23,17 @@ and "small" (the full map with a thin pour of added pieces on empty ground). Che
   9. to_pivot(to_centre(x)) gives back the record bytes (the shipped records, rotated pieces, signed zeros)
  10. an offset larger than the change margin (CHANGE_DILATE) is handled: no kept piece's pivot cell is in the
      changed area
- 11. the real table (base data shapes.npz, shapes.ACTIVE = the two safe templates): a safe moved onto cleared ground
-     rests with its true box on the written ground (5 cm), while the identity build leaves that box about 1.9 m up;
-     terrain and every piece away from the safe are as in the identity build
+ 11. the real table with only the safes switched on (base data shapes.npz, shapes.SAFES): a safe moved onto cleared
+     ground rests with its true box on the written ground (5 cm), while the identity build leaves that box about
+     1.9 m up; terrain and every piece away from the safe are as in the identity build
+ 12. the real table as builds use it (shapes.ACTIVE: the safes and the loose templates that passed the resting test)
+     on "small": exactly the allow-list takes the table; terrain, Tn and the grid totals as in the identity build;
+     unchanged pieces keep their shipped bytes; written pivot = pour box centre - R c; no poured true box more than
+     2 cm under the ground; in the thin pour, listed pieces whose true box bottom differs from their record box
+     bottom by more than 10 cm rest by the true box as the identity build's pieces rest by their record box (lower
+     half medians within 3 cm), where the identity build leaves their true box more than 5 cm further off
 
-Builds the full map seven times into a temporary folder (about 1 GB each, one at a time). About five minutes.
+Builds the full map eight times into a temporary folder (about 1 GB each, one at a time). About six minutes.
 
 Run: python -I editor/tests/test_shapes.py
 """
@@ -149,7 +155,7 @@ def build(name, doc, pour, shapes=None, real=False):
 
 # ---------------------------------------------------------------- levels
 def pour_move_level():
-    """S0's "pour-move" level (out/shapefix-notes/s0/harness.py): building L1:60 moved 12 m in x, a 7 x 7 m area
+    """The "pour-move" level (floating pieces investigation): building L1:60 moved 12 m in x, a 7 x 7 m area
     emptied, 16 pieces per cell added over a 5 x 5 m area."""
     doc = server.new_document("pour-move")
     oid = "building:L1:60"
@@ -435,7 +441,7 @@ r0s, T0s, F0s = build("small-id", doc_s, g_s)
 print("building small with the made-up table")
 r1s, T1s, F1s = build("small-ov", doc_s, g_s, S1)
 level_checks("small", r0s, T0s, F0s, r1s, T1s, F1s, tab, A, B_, Cc, thin=blk)
-del F0s, F1s
+del F1s                                                  # F0s: kept for 12
 
 # ---------------------------------------------------------------- 10. an offset beyond the change margin
 print(f"10. an offset larger than the change margin ({BL.CHANGE_DILATE} m): template A 3 m sideways")
@@ -460,10 +466,10 @@ else:
     check("10: Tn as the identity build", np.array_equal(T2["Tn"], T0["Tn"]))
 
 # ---------------------------------------------------------------- 11. the safes on the real table
-print("11. the safes take the real table (shapes.ACTIVE)")
+print("11. the safes take the real table (shapes.SAFES)")
 TAB = b.shapes
-REAL = SH.current(TAB)
-check("11: the builds' table switches on the two safe templates only",
+REAL = SH.current(TAB, SH.SAFES)
+check("11: the safes-only table switches on the two safe templates only",
       sorted(str(TAB.name[TAB.row[t]]) for t in REAL.table) == ["SD_DiskSafe_Large", "SD_DiskSafe_Small"])
 pr0 = PRIS["recs"][0]
 safes = [o for o in b.meta["objects"] if o["kind"] == "safe"]
@@ -489,7 +495,7 @@ js, is_ = cell_of(so["x"] + 8.0, so["z"])
 g_sf[js - 5:js + 6, is_ - 5:is_ + 6] = 0
 print(f"        {so['id']} moved 8 m in x (ground within 7 m varies {flatness(so['x'] + 8.0, so['z']):.2f} m), pour emptied 11 x 11 m around it")
 rI, TI, FI = build("safe-seat-id", doc_sf, g_sf)
-rR, TR, FR = build("safe-seat-real", doc_sf, g_sf, real=True)
+rR, TR, FR = build("safe-seat-real", doc_sf, g_sf, REAL)
 check("11: both builds pass", rI.get("ok") and rR.get("ok") and not rI["fails"] and not rR["fails"], (rI.get("fails"), rR.get("fails")))
 if FI is not None and FR is not None:
     wI, rotI = written(TI, FI); wR, rotR = written(TR, FR)
@@ -514,6 +520,80 @@ if FI is not None and FR is not None:
     diff_far = far & ((wR.view(np.uint32) != wI.view(np.uint32)).any(1) | (rotR.view(np.uint32) != rotI.view(np.uint32)).any(1))
     check("11: every piece more than 4 m from the safe is written as in the identity build", not diff_far.any(), int(diff_far.sum()))
 del FI, FR
+
+# ---------------------------------------------------------------- 12. the real table as builds use it
+print("12. loose pieces take the real table (shapes.ACTIVE)")
+ACT = SH.current(TAB)
+tnames = [str(n) for n in TAB.name]
+on12 = sorted(str(TAB.name[TAB.row[t]]) for t in ACT.table)
+check("12: the builds' table switches on exactly the allow-list", on12 == sorted(SH.ACTIVE & set(tnames)), len(on12))
+print("building small with the real table")
+r2s, T2s, F2s = build("small-real", doc_s, g_s, real=True)
+check("12: the build passes", r2s.get("ok") and not r2s["fails"], r2s.get("fails"))
+if F2s is not None:
+    w0s, wr0s = written(T0s, F0s); w2s, wr2s = written(T2s, F2s)
+    check("12: written terrain heights byte-identical to the identity build", F0s["raw_heights"] == F2s["raw_heights"])
+    check("12: Tn and the changed area as the identity build", np.array_equal(T0s["Tn"], T2s["Tn"]) and np.array_equal(T0s["chg_d"], T2s["chg_d"]))
+    check("12: the same number of pieces poured and kept", len(T2s["Q"]) == len(T0s["Q"]) and int(T2s["kept"].sum()) == int(T0s["kept"].sum()),
+          (len(T2s["Q"]), len(T0s["Q"]), int(T2s["kept"].sum()), int(T0s["kept"].sum())))
+    sh = np.arange(len(T2s["keys"])) < n_ship
+    un = sh & ~T2s["changed"] & ~T2s["removed"]
+    check("12: every piece the build did not change keeps its shipped pos and rot bytes",
+          np.array_equal(w2s[un].view(np.uint32), pris_pos[un[:n_ship]].view(np.uint32))
+          and np.array_equal(wr2s[un].view(np.uint32), pris_rot[un[:n_ship]].view(np.uint32)), int(un.sum()))
+    # who takes the table: listed templates with the rule half, outside structures and riders
+
+    def want_of(TT):
+        row = np.array([TAB.row.get(int(t), -1) for t in TT["tmpl"]])
+        listed = (row >= 0) & np.isin(np.array([tnames[r] if r >= 0 else "" for r in row]), sorted(SH.ACTIVE))
+        fits = listed & np.array([r >= 0 and bool(np.all(np.abs(TT["half_rec"][k] - TAB.rule_half[r]) <= SH.HALF_TOL))
+                                  for k, r in enumerate(row)])
+        return fits & TT["true_box"], row
+    want, row = want_of(T2s)
+    has = np.abs(T2s["cl"]).sum(1) > 0
+    exp_c = np.where(want[:, None], TAB.c_local[np.maximum(row, 0)], 0.0)
+    check("12: pieces of listed templates with the rule half carry the table's offset, every other piece none",
+          np.allclose(T2s["cl"], exp_c, atol=1e-6) and int(has.sum()) > 0, (int(want.sum()), int(has.sum())))
+    check("12: structures and riders keep their record box", not has[~T2s["true_box"]].any())
+    Q2 = T2s["Q"]
+    R2 = rot_rows(wr2s[Q2]); cen = w2s[Q2].astype(np.float64) + offset(R2, T2s["cl"][Q2])
+    check("12: the written pivot is the pour's box centre minus R c (1e-4 m)", np.abs(cen - T2s["new_pos"][Q2]).max() < 1e-4,
+          f"{np.abs(cen - T2s['new_pos'][Q2]).max():.2e}")
+    gq = bottom_gap(cen, R2, T2s["half"][Q2], F2s)
+    check("12: no poured piece's true box more than 2 cm under the written ground", gq.min() >= -0.02, f"{gq.min():+.3f} m")
+    # thin pour: listed pieces whose true box bottom differs from their record box bottom by more than 10 cm
+    x0, x1, z0, z1 = blk
+
+    def thin_sel(TT, w):
+        q = TT["Q"]
+        p = w[q].astype(np.float64)
+        return q[(p[:, 0] > x0 + 3) & (p[:, 0] < x1 - 3) & (p[:, 2] > z0 + 3) & (p[:, 2] < z1 - 3)]
+
+    def true_and_record(TT, w, wr, q):
+        R_ = rot_rows(wr[q]); p = w[q].astype(np.float64)
+        wt, rw = want_of(TT)
+        wt, rw = wt[q], rw[q]
+        c_ = np.where(wt[:, None], TAB.c_local[np.maximum(rw, 0)], 0.0)
+        h_ = np.where(wt[:, None], TAB.half_true[np.maximum(rw, 0)], TT["half_rec"][q])
+        ct = p + offset(R_, c_)
+        e_t = np.einsum("nij,nj->ni", np.abs(R_), h_)[:, 1]; e_r = np.einsum("nij,nj->ni", np.abs(R_), TT["half_rec"][q])[:, 1]
+        return ct, R_, h_, (ct[:, 1] - e_t) - (p[:, 1] - e_r)
+    q2 = thin_sel(T2s, w2s); q0 = thin_sel(T0s, w0s)
+    ct2, Rq2, hq2, d2 = true_and_record(T2s, w2s, wr2s, q2)
+    ct0, Rq0, hq0, d0 = true_and_record(T0s, w0s, wr0s, q0)
+    s2, s0 = np.abs(d2) > 0.1, np.abs(d0) > 0.1
+    if s2.sum() < 20 or s0.sum() < 20:
+        check("12: enough listed pieces with a true box bottom 10 cm off the record box in the thin pour", False, (int(s2.sum()), int(s0.sum())))
+    else:
+        g2 = bottom_gap(ct2[s2], Rq2[s2], hq2[s2], F2s); g0 = bottom_gap(ct0[s0], Rq0[s0], hq0[s0], F0s)
+        g0r = bottom_gap(w0s[q0][s0].astype(np.float64), Rq0[s0], T0s["half_rec"][q0][s0], F0s)
+        l2, l0, l0r = low_median(g2), low_median(g0), low_median(g0r)
+        check("12: thin pour: those pieces rest by their true box as the identity build's rest by their record box "
+              "(lower half medians within 3 cm)", abs(l2 - l0r) <= 0.03,
+              f"true {l2:+.3f} m over {int(s2.sum())} pieces, identity record box {l0r:+.3f} m over {int(s0.sum())}")
+        check("12: the identity build leaves their true boxes more than 5 cm further off", abs(l0 - l0r) > 0.05,
+              f"{l0:+.3f} m")
+del F0s, F2s
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

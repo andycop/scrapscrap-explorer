@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The shape table (tools/shapes.py ShapeTable): built from the game's templates at base data export (shapes.npz),
-switched on per template only through the allow-list (shapes.ACTIVE: the two safe templates), and kept off a record
-whose record half
-is not its template's rule half.
+switched on per template only through the allow-list (shapes.ACTIVE: the two safe templates and the loose templates
+that passed the resting test), and kept off a record whose record half is not its template's rule half.
 
   1. build_table on made-up templates: every fallback reason, the per-record rule, the resting test
-  2. the configured base data holds a table of this format; builds get the two safe templates switched on and
-     nothing else; no loose piece is of an active template (so the base data export does not change with them)
+  2. the configured base data holds a table of this format; builds get exactly the allow-list switched on (safes and
+     the loose templates that passed the resting test, none untested or failed); the base data export measures the
+     original piles on the same boxes (shapes.EXPORT = ACTIVE, base data format 4)
   3. switching on the two safe templates: only records with the rule half take it; the safes' box sits about 0.93 m
      above the pivot; every other template keeps its record box
   4. on the shipped map, every template the table can use passes the resting test or has too few loose pieces for it
@@ -29,6 +29,7 @@ require("test_shape_table", base=True)
 EDITOR = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(EDITOR), str(EDITOR.parent / "tools")]
 import compose  # noqa: E402
+import paths  # noqa: E402
 import shapes as SH  # noqa: E402
 
 passed, failures = 0, []
@@ -132,15 +133,30 @@ check("the base data holds a shape table of this format", T is not None and (bas
 if T is None:
     print(f"\n{passed} passed, {len(failures)} failed")
     sys.exit(1)
-check("the allow-list is the two safe templates", SH.ACTIVE == frozenset({"SD_DiskSafe_Large", "SD_DiskSafe_Small"}), sorted(SH.ACTIVE))
+check("the allow-list is the two safe templates and the loose list", SH.ACTIVE == SH.SAFES | SH.LOOSE
+      and SH.SAFES == frozenset({"SD_DiskSafe_Large", "SD_DiskSafe_Small"}) and not SH.SAFES & SH.LOOSE, sorted(SH.SAFES))
+tnames = [str(n) for n in T.name]
+missing = sorted(SH.ACTIVE - set(tnames))
+check("every allow-listed template is in this base data's table", not missing, missing)
+lrow = [tnames.index(n) for n in sorted(SH.LOOSE) if n in tnames]
+check("every loose template on the list is usable and passed the resting test with enough loose pieces",
+      all(T.status[i] == SH.OK and T.rest_n[i] >= SH.REST_N and abs(T.rest_med[i]) <= SH.REST_TOL for i in lrow),
+      [(tnames[i], int(T.status[i]), int(T.rest_n[i])) for i in lrow if not (T.status[i] == SH.OK and T.rest_n[i] >= SH.REST_N)])
+passed_all = sorted(n for i, n in enumerate(tnames) if T.status[i] == SH.OK and T.rest_n[i] >= SH.REST_N)
+check("the loose list is every template that passed the resting test (no more, no fewer)", sorted(SH.LOOSE) == passed_all,
+      (sorted(set(passed_all) - SH.LOOSE), sorted(SH.LOOSE - set(passed_all))))
+untested = sorted(n for i, n in enumerate(tnames) if T.status[i] == SH.OK and T.rest_n[i] < SH.REST_N and n not in SH.SAFES)
+check("usable templates with too few loose pieces for the test stay off", not set(untested) & SH.ACTIVE, untested)
+check("templates that failed the resting test or fit no rule stay off",
+      not {n for i, n in enumerate(tnames) if T.status[i] in (6, 10)} & SH.ACTIVE)
 cur = SH.current(T)
 on = sorted(str(T.name[T.row[t]]) for t in cur.table)
-check("builds get exactly the safe templates switched on, each with its rule half", on == sorted(SH.ACTIVE)
-      and all(np.allclose(cur.rule[t], T.rule_half[T.row[t]]) for t in cur.table), on)
+check("builds get exactly the allow-list switched on, each with its rule half", on == sorted(SH.ACTIVE & set(tnames))
+      and all(np.allclose(cur.rule[t], T.rule_half[T.row[t]]) for t in cur.table), len(on))
 check("without a table builds get the identity table", SH.current(None).is_identity)
-act = np.isin(T.name, sorted(SH.ACTIVE))
-check("no loose piece is of an active template (pile heights and calibration of the export do not change)",
-      int(T.rest_n[act].sum()) == 0, T.rest_n[act])
+check("the export measures the original piles on the boxes builds use", SH.EXPORT == SH.ACTIVE)
+check("base data of this format was exported with them", paths.BASE_FORMAT >= 4 and base.meta.get("format") == paths.BASE_FORMAT,
+      base.meta.get("format"))
 with SH.use_override(SH.Shapes.identity()):
     check("a test's override replaces the allow-list", SH.current(T).is_identity)
 check("every template the table can use has a rule and finite shape",
