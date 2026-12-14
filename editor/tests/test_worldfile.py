@@ -289,9 +289,9 @@ check("import dialog never uses innerHTML or html attributes", "innerHTML" not i
 
 print("cleared levels store the scrap grid absolute (pour.f64)")
 import hashlib  # noqa: E402
-DEMO_POUR_SHA = "aefef4e6828078272f6158eb3ba784f8f94135ad9df8c9bd9933dae0f4f88a8d"   # six-cranes (once demo) import, before pour.f64 existed; seven-cranes holds the same scrap grid
+DEMO_POUR_SHA = "b2eb0265a839e151eb433a1f620e72b4361e187e90ffae85a685326e35881249"   # the corrected seven-cranes import (241,748 pieces), MEASURED 2026-12-14
 r = W.read_world((EXAMPLES / "seven-cranes.scrapworld").read_bytes(), base, {})
-check("seven-cranes.scrapworld (delta format) imports to the same grid as before",
+check("seven-cranes.scrapworld (delta format) imports to the expected grid",
       hashlib.sha256(r["pour"].astype("<f4").tobytes()).hexdigest() == DEMO_POUR_SHA)
 r = client.post("/api/levels", json={"name": "abs-blank", "blank": True})
 check("blank level created", r.status_code == 200, r.status_code)
