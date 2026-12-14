@@ -128,18 +128,23 @@ print("a build made under an older scrap rule (editor/foundations.py SCRAP_RULE)
 check("a fresh build records the scrap rule and gets no note", rec.get("scrap_rule") == FN.SCRAP_RULE and info["older_note"] is None
       and info["installable"], (rec.get("scrap_rule"), info["older_note"]))
 bf.write_text(json.dumps({k: v for k, v in rec.items() if k != "scrap_rule"}), encoding="utf-8")   # as editor 1.1.0 wrote it
+# this level is the shipped map unchanged, and a build that changed nothing, or poured and seated nothing, gets no
+# scrap note (server.scrap_rule_matters): the stats here say it was changed and poured some scrap
+poured = {**stats, "unchanged": False, "scrap": {**(stats.get("scrap") or {}), "poured": 25},
+          "pour": {**(stats.get("pour") or {}), "relics_poured": 0, "safes_poured": 0}}
+sf.write_text(json.dumps(poured), encoding="utf-8")
 info = server.build_info(name)
 check("a record without one (rule 1): made by an older version, still up to date and installable, with a note on scrap",
       info["up_to_date"] and info["installable"] and info["older_rule"] and "older version of the editor" in (info["older_note"] or "")
       and "scrap placement" in info["older_note"] and "foundation" not in info["older_note"], info)
-nothing = {**stats, "scrap": {**(stats.get("scrap") or {}), "poured": 0},
+nothing = {**poured, "scrap": {**(stats.get("scrap") or {}), "poured": 0},
            "pour": {**(stats.get("pour") or {}), "relics_poured": 0, "safes_poured": 0},
            "objects": {"changed": 0, "rows": []}}
 sf.write_text(json.dumps(nothing), encoding="utf-8")
 info = server.build_info(name)
 check("rule 1, but its stats say it poured and seated nothing: no note (the rule cannot have changed it)",
       info["up_to_date"] and info["installable"] and not info["older_rule"] and info["older_note"] is None, info["older_note"])
-sf.write_text(json.dumps(stats), encoding="utf-8")
+sf.write_text(json.dumps(poured), encoding="utf-8")
 _start, started = installer.start, []
 installer.start = lambda *a, **k: started.append(a) or {"state": "running"}    # stand-in: never touches a game folder
 try:
@@ -149,7 +154,7 @@ finally:
 check("install not refused for an older scrap rule (the installer is asked)", r.status_code == 200 and len(started) == 1,
       (r.status_code, r.get_data(as_text=True)[:200]))
 bf.write_text(json.dumps({k: v for k, v in rec.items() if k not in ("scrap_rule", "footing_rule")}), encoding="utf-8")
-sf.write_text(json.dumps({**stats, "buildings": {**stats["buildings"], "placed_with_foundation": 3}}), encoding="utf-8")
+sf.write_text(json.dumps({**poured, "buildings": {**stats["buildings"], "placed_with_foundation": 3}}), encoding="utf-8")
 info = server.build_info(name)
 check("older footing and scrap rules: one note names both", "foundation and ground rules and the current scrap placement"
       in (info["older_note"] or ""), info["older_note"])
