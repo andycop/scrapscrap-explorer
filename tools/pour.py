@@ -471,3 +471,114 @@ def obb_penetration(Ca, Ra, Ha, Cb, Rb, Hb, x0, z0, bs, nbx, nbz):
                     if pen > worst: worst = pen
         out[p] = worst
     return out
+
+
+@njit(cache=True)
+def alone_boxes(pc, pe, oc, oe, margin):
+    """For each box (centre pc, world half extents pe): True when no box of (oc, oe) other than itself (equal centre
+    and extents, as numpy allclose) lies within its xz box grown by margin and reaches no higher than its top plus
+    margin. Boxes are filed in a 2 m grid over their xz extent grown by the largest pe plus margin, so each box only
+    meets those filed in its own centre's cell."""
+    n, m = len(pc), len(oc)
+    cs = 2.0
+    emx = 0.0; emz = 0.0
+    for p in range(n):
+        emx = max(emx, pe[p, 0]); emz = max(emz, pe[p, 2])
+    x0 = pc[0, 0]; x1 = pc[0, 0]; z0 = pc[0, 2]; z1 = pc[0, 2]
+    for p in range(n):
+        x0 = min(x0, pc[p, 0]); x1 = max(x1, pc[p, 0]); z0 = min(z0, pc[p, 2]); z1 = max(z1, pc[p, 2])
+    nx = int((x1 - x0) / cs) + 1; nz = int((z1 - z0) / cs) + 1
+    cnt = np.zeros(nx * nz + 1, np.int64)
+    for pas in range(2):
+        if pas == 1:
+            for k in range(nx * nz):
+                cnt[k + 1] += cnt[k]
+            lst = np.empty(cnt[nx * nz], np.int64)
+            fill = cnt[:nx * nz].copy()
+        for q in range(m):
+            rx = oe[q, 0] + emx + margin; rz = oe[q, 2] + emz + margin
+            i0 = max(int(np.floor((oc[q, 0] - rx - x0) / cs)), 0); i1 = min(int(np.floor((oc[q, 0] + rx - x0) / cs)), nx - 1)
+            j0 = max(int(np.floor((oc[q, 2] - rz - z0) / cs)), 0); j1 = min(int(np.floor((oc[q, 2] + rz - z0) / cs)), nz - 1)
+            for j in range(j0, j1 + 1):
+                for i in range(i0, i1 + 1):
+                    if pas == 0:
+                        cnt[j * nx + i + 1] += 1
+                    else:
+                        lst[fill[j * nx + i]] = q; fill[j * nx + i] += 1
+    res = np.ones(n, np.bool_)
+    for p in range(n):
+        i = min(int(np.floor((pc[p, 0] - x0) / cs)), nx - 1); j = min(int(np.floor((pc[p, 2] - z0) / cs)), nz - 1)
+        c = j * nx + i
+        for t in range(cnt[c], cnt[c + 1]):
+            q = lst[t]
+            same = True
+            for k in range(3):
+                if abs(oc[q, k] - pc[p, k]) > 1e-8 + 1e-5 * abs(pc[p, k]) or abs(oe[q, k] - pe[p, k]) > 1e-8 + 1e-5 * abs(pe[p, k]):
+                    same = False
+            if same:
+                continue                                 # itself
+            if (abs(oc[q, 0] - pc[p, 0]) < oe[q, 0] + pe[p, 0] + margin and abs(oc[q, 2] - pc[p, 2]) < oe[q, 2] + pe[p, 2] + margin
+                    and oc[q, 1] - oe[q, 1] < pc[p, 1] + pe[p, 1] + margin):     # (one resting on it too)
+                res[p] = False
+                break
+    return res
+
+
+@njit(cache=True)
+def carry_lifts(px, pz, e, rank, bot, top, lift, front, rmax, rounds):
+    """Carry lifts up through the pieces resting on lifted ones, in place (lift), for at most `rounds` rounds; returns
+    how many pieces were lifted that had no lift before. Piece p rests on q when it was poured later (rank), their
+    world-axis boxes (half extents e) meet sideways, its bottom is within 0.3 m below q's top and below q's lifted top,
+    and its lift is less than q's: it then takes q's lift. The pieces of one round are taken in index order, as the
+    loop over a KD tree's ball query this replaces did (the ball: centre distance at most q's reach plus rmax)."""
+    n = len(px)
+    if n == 0 or len(front) == 0:
+        return 0
+    cs = 2.0
+    x0 = px.min(); z0 = pz.min()
+    nx = int((px.max() - x0) / cs) + 1; nz = int((pz.max() - z0) / cs) + 1
+    cnt = np.zeros(nx * nz + 1, np.int64)
+    cell = np.empty(n, np.int64)
+    for p in range(n):
+        cell[p] = min(int((pz[p] - z0) / cs), nz - 1) * nx + min(int((px[p] - x0) / cs), nx - 1)
+        cnt[cell[p] + 1] += 1
+    for k in range(nx * nz):
+        cnt[k + 1] += cnt[k]
+    lst = np.empty(n, np.int64); fill = cnt[:nx * nz].copy()
+    for p in range(n):
+        lst[fill[cell[p]]] = p; fill[cell[p]] += 1
+    emx = e[:, 0].max(); emz = e[:, 2].max()
+    mark = np.zeros(n, np.bool_)
+    carried = 0
+    for _ in range(rounds):
+        nxt = np.empty(0, np.int64); k = 0; buf = np.empty(1024, np.int64)
+        for q in front:
+            r = np.sqrt(e[q, 0] ** 2 + e[q, 2] ** 2) + rmax
+            i0 = max(int(np.floor((px[q] - e[q, 0] - emx - x0) / cs)) - 1, 0); i1 = min(int(np.floor((px[q] + e[q, 0] + emx - x0) / cs)) + 1, nx - 1)
+            j0 = max(int(np.floor((pz[q] - e[q, 2] - emz - z0) / cs)) - 1, 0); j1 = min(int(np.floor((pz[q] + e[q, 2] + emz - z0) / cs)) + 1, nz - 1)
+            for j in range(j0, j1 + 1):
+                for i in range(i0, i1 + 1):
+                    c = j * nx + i
+                    for t in range(cnt[c], cnt[c + 1]):
+                        p = lst[t]
+                        dx = px[p] - px[q]; dz = pz[p] - pz[q]
+                        if dx * dx + dz * dz > r * r:
+                            continue
+                        if rank[p] <= rank[q] or abs(dx) > e[p, 0] + e[q, 0] or abs(dz) > e[p, 2] + e[q, 2]:
+                            continue
+                        if top[q] - 0.3 <= bot[p] + lift[p] < top[q] + lift[q] and lift[p] < lift[q]:
+                            if lift[p] == 0:
+                                carried += 1
+                            lift[p] = lift[q]
+                            if not mark[p]:
+                                mark[p] = True
+                                if k == len(buf):
+                                    nb = np.empty(2 * k, np.int64); nb[:k] = buf; buf = nb
+                                buf[k] = p; k += 1
+        if k == 0:
+            break
+        nxt = np.sort(buf[:k])
+        for t in range(k):
+            mark[nxt[t]] = False
+        front = nxt
+    return carried

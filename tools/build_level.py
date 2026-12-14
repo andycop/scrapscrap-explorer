@@ -1720,31 +1720,24 @@ SINGLE_ON_GROUND = 0.02     # m: ... and its lowest point is this close to the g
 def single_pieces(C, R, half, cand, others, ground):
     """Which of the boxes (C, R, half) marked in cand are single pieces on bare ground: no box of `others` (a list of
     (centres, R, half), the box itself included is fine) overlaps its world-axis box grown by SINGLE_MARGIN sideways
-    and upwards (so a piece resting on it counts), and its lowest corner, edge or face point is within SINGLE_ON_GROUND of
-    ground(x, z)."""
-    from scipy.spatial import cKDTree
+    and upwards (so a piece resting on it counts), and its lowest corner, edge or face point is within
+    SINGLE_ON_GROUND of ground(x, z). Whole arrays and a compiled grid search (pour.alone_boxes): a build has
+    about 240,000 pieces."""
     e = np.einsum("nij,nj->ni", np.abs(R), half)
     oc = np.concatenate([np.asarray(o[0], float).reshape(-1, 3) for o in others])
     oe = np.concatenate([np.einsum("nij,nj->ni", np.abs(np.asarray(o[1], float).reshape(-1, 3, 3)), np.asarray(o[2], float).reshape(-1, 3))
                          for o in others])
     out = np.zeros(len(C), bool)
-    if not len(oc):
+    idx = np.flatnonzero(cand)
+    if not len(oc) or not len(idx):
         return out
-    tree = cKDTree(oc[:, [0, 2]]); rmax = float(np.hypot(oe[:, 0], oe[:, 2]).max())
-    for p in np.flatnonzero(cand):
-        pts = C[p] + (CHECK_PTS * half[p]) @ R[p].T
-        if (pts[:, 1] - ground(pts[:, 0], pts[:, 2])).min() > SINGLE_ON_GROUND:
-            continue
-        near = tree.query_ball_point(C[p, [0, 2]], float(np.hypot(e[p, 0], e[p, 2])) + rmax + SINGLE_MARGIN)
-        alone = True
-        for q in near:
-            if np.allclose(oc[q], C[p]) and np.allclose(oe[q], e[p]):
-                continue                                 # itself
-            if (abs(oc[q, 0] - C[p, 0]) < oe[q, 0] + e[p, 0] + SINGLE_MARGIN and abs(oc[q, 2] - C[p, 2]) < oe[q, 2] + e[p, 2] + SINGLE_MARGIN
-                    and oc[q, 1] - oe[q, 1] < C[p, 1] + e[p, 1] + SINGLE_MARGIN):     # (one resting on it too)
-                alone = False
-                break
-        out[p] = alone
+    pts = C[idx, None, :] + np.matmul(CHECK_PTS[None] * half[idx, None, :], np.transpose(R[idx], (0, 2, 1)))
+    low = (pts[..., 1] - ground(pts[..., 0], pts[..., 2])).min(1) <= SINGLE_ON_GROUND
+    idx = idx[low]
+    if not len(idx):
+        return out
+    out[idx] = P.alone_boxes(np.ascontiguousarray(C[idx]), np.ascontiguousarray(e[idx]), np.ascontiguousarray(oc),
+                      np.ascontiguousarray(oe), SINGLE_MARGIN)
     return out
 
 
@@ -1798,22 +1791,9 @@ def settle_corrections(placed, R, half, chosen, order, H, ox, oz, tcell, ob_C, o
     e = np.einsum("nij,nj->ni", np.abs(R), half)
     bot, top = placed[:, 1] - e[:, 1], placed[:, 1] + e[:, 1]
     rank = np.empty(n, np.int64); rank[order] = np.arange(n)
-    from scipy.spatial import cKDTree
-    tree = cKDTree(placed[:, [0, 2]]); rmax = float(np.hypot(e[:, 0], e[:, 2]).max())
-    carried = 0
-    front = np.flatnonzero(lift > 0)
-    for _ in range(100):                                  # carry lifts up through the pieces resting on them
-        nxt = []
-        for q in front:
-            for p in tree.query_ball_point(placed[q, [0, 2]], float(np.hypot(e[q, 0], e[q, 2])) + rmax):
-                if rank[p] <= rank[q] or abs(placed[p, 0] - placed[q, 0]) > e[p, 0] + e[q, 0] or abs(placed[p, 2] - placed[q, 2]) > e[p, 2] + e[q, 2]:
-                    continue
-                if top[q] - 0.3 <= bot[p] + lift[p] < top[q] + lift[q] and lift[p] < lift[q]:
-                    if lift[p] == 0: carried += 1
-                    lift[p] = lift[q]; nxt.append(p)
-        if not nxt:
-            break
-        front = np.unique(nxt)
+    rmax = float(np.hypot(e[:, 0], e[:, 2]).max())
+    carried = P.carry_lifts(np.ascontiguousarray(placed[:, 0]), np.ascontiguousarray(placed[:, 2]), np.ascontiguousarray(e),
+                            rank, bot, top, lift, np.flatnonzero(lift > 0).astype(np.int64), rmax, 100)
     placed[:, 1] += lift
     return {"lifted_off_ground": n_ground, "lifted_off_obstacles": n_obst, "lifted_with_support": carried, "max_lift_m": round(float(lift.max()), 3)}
 
