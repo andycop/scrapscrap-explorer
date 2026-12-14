@@ -61,7 +61,8 @@ FOOTING_RULE = 2
 #      half-cell growth, no highest-of-nine ground); safes, relics and puzzle terminals on the ground are seated into
 #      it (no part of the underside above the ground, at most build_level.SEAT_EMBED_MAX of the height); all 20 safe
 #      records take the safe templates' true box (tools/shapes.py rule_halves); riders set loose (of an unplaced or
-#      bare building) take their true box like other loose scrap. Issue #46.
+#      bare building) take their true box like other loose scrap; a single poured piece on bare ground sinks until no
+#      part of its underside is above the ground, at most build_level.SINGLE_SINK_MAX of its height. Issue #46.
 # A change to what builds pour or keep (tools/shapes.py ACTIVE, the pour in tools/build_level.py) raises it.
 SCRAP_RULE = 3
 
