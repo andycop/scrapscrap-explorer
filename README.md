@@ -6,8 +6,10 @@ add cranes and set their unlock price, pour the scrap where you want it, and ins
 play it.
 
 The status bar keeps the level's economy in view, as plain numbers: the power cells, RAM, floppies, relics, cranes
-and scrap pieces the level has, and what buying everything costs (power cells 6,289 for every player upgrade, RAM 23 for every PC level, floppies 99 for every robot
-and machine upgrade, plus each crane's price, 7 power cells and 1 RAM for a shipped crane). The map supplies about
+and scrap pieces the level has, and the editor's figures for what buying everything costs (power cells 6,289 for every
+player upgrade, RAM 23 for every PC level, floppies 99 for every robot and machine upgrade, plus each crane's price, 7
+power cells and 1 RAM for a shipped crane). The current game data gives 6,405 power cells, 23 RAM and 109 floppies
+before crane prices, and the editor's figures are being corrected. The map supplies about
 8,600 power cells from its scrap, 28 RAM and 108 floppies.
 
 ![The editor with a level open](docs/img/overview.webp)
