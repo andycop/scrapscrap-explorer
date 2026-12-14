@@ -96,7 +96,7 @@ class Shapes:
             self.table[int(t)] = (c, h)
         for t, r in (rule or {}).items():
             assert int(t) in self.table, f"template {t}: rule without a shape"
-            self.rule[int(t)] = np.asarray(r, np.float64).reshape(3)
+            self.rule[int(t)] = np.asarray(r, np.float64).reshape(-1, 3)
 
     @classmethod
     def identity(cls):
@@ -167,8 +167,23 @@ def to_pivot(centre, R, c_local):
 
 
 def rule_match(rec_half, rule_half):
-    """Per record: its record half equals the rule half on every axis to HALF_TOL."""
-    return (np.abs(np.asarray(rec_half, np.float64) - np.asarray(rule_half, np.float64)) <= HALF_TOL).all(-1)
+    """Per record: its record half equals the rule half on every axis to HALF_TOL. rule_half may hold several
+    halves (k x 3): a record matching any of them matches."""
+    rec_half = np.asarray(rec_half, np.float64)
+    rules = np.asarray(rule_half, np.float64).reshape(-1, 3)
+    return np.any([(np.abs(rec_half - r) <= HALF_TOL).all(-1) for r in rules], axis=0)
+
+
+def rule_halves(name, rule_half, half_true):
+    """The record halves that take a template's table box: its rule half, and for the safes (SAFES) also the
+    template's own half. Three of the shipped map's 20 safe records (keys 352350, 352351, 352353) store the template's
+    box half extents (READ: sharedassets2.assets, the safe templates' SpawnableBodyTemplate boxHalfExtents, y 1.0705);
+    the other 17 store that half grown by the shape's offset (boxHalfExtents + |shapeLocalOffset|, y 2.0046, the rule
+    "origin bound"). Both are records of the same template, and the template's shape is what the table holds, so all
+    20 take it (issue #46). Why the files store two forms is not known."""
+    if str(name) in SAFES:
+        return np.vstack([np.asarray(rule_half, np.float64).reshape(3), np.asarray(half_true, np.float64).reshape(3)])
+    return np.asarray(rule_half, np.float64).reshape(1, 3)
 
 
 # ---------------------------------------------------------------- the table from the game's templates
@@ -282,7 +297,7 @@ class ShapeTable:
         for i, (t, nm) in enumerate(zip(self.tmpl, self.name)):
             if str(nm) in active and int(self.status[i]) == OK:
                 tab[int(t)] = (self.c_local[i], self.half_true[i])
-                rule[int(t)] = self.rule_half[i]
+                rule[int(t)] = rule_halves(nm, self.rule_half[i], self.half_true[i])
         return Shapes(tab, rule)
 
     def record_status(self, tmpl, rec_half):
@@ -296,7 +311,7 @@ class ShapeTable:
                 continue
             s = int(self.status[i])
             if s == OK:
-                out[m] = np.where(rule_match(np.asarray(rec_half)[m], self.rule_half[i]), OK, 9)
+                out[m] = np.where(rule_match(np.asarray(rec_half)[m], rule_halves(self.name[i], self.rule_half[i], self.half_true[i])), OK, 9)
             else:
                 out[m] = s
         return out
