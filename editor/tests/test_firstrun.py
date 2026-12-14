@@ -47,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import paths      # noqa: E402
 import firstrun   # noqa: E402
 import server     # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 needs.ignore_real_game()                         # the real game may be running on this machine
 
 exports = []
@@ -60,7 +61,7 @@ def fake_export():
 
 
 server.export = fake_export
-client = server.app.test_client()
+client = localclient.client(server.app)
 fails = 0
 
 

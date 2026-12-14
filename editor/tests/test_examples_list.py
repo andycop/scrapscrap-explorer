@@ -48,9 +48,10 @@ CFG.write_text(json.dumps({
 os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
 sys.path.insert(0, str(EDITOR))
 import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 needs.ignore_real_game()
 
-client = server.app.test_client()
+client = localclient.client(server.app)
 EXAMPLES = REPO / "levels" / "examples"
 failures, passed = [], 0
 

@@ -52,10 +52,11 @@ sys.path.insert(0, str(EDITOR))
 import compose  # noqa: E402
 import worldfile as W  # noqa: E402
 import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 needs.ignore_real_game()                         # the real game may be running on this machine
 
 base = compose.load_base()
-client = server.app.test_client()
+client = localclient.client(server.app)
 EXAMPLES = REPO / "levels" / "examples"                 # example levels, as world files (source only)
 SOURCES = ["seven-cranes"]
 failures, passed = [], 0

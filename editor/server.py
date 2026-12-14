@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """SCRAPSCRAP level editor server. Serves the browser editor and stores level documents in the levels folder.
 
-Start: python -I editor/server.py [--port 8765]
-Folders come from editor/config.json (see paths.py). Binds to 127.0.0.1 only. The game install and the pristine
+Start: python -I editor/server.py [--port 8765] [--allow-host 127.0.0.1:9000]
+Folders come from editor/config.json (see paths.py). Binds to 127.0.0.1 only, and answers only requests addressed to
+127.0.0.1 or localhost with its port that the editor's own page sends (local_guard). The game install and the pristine
 backup are only written by installer.py, on an explicit install or restore from the UI.
 """
 import argparse, datetime, hashlib, json, os, re, shutil, sys, threading, traceback
@@ -221,6 +222,84 @@ def clear_document(doc, b):
 
 UNDO_CLEAR = "undo-clear"                               # levels/<name>/undo-clear/: the level before Clear the map
 LEVEL_FILES = ("level.json", "sculpt.f32", "pour.f32")
+
+
+# ---------------------------------------------------------------- local guard
+
+PORT = 8765                                             # the port the server listens on; main() sets it
+EXTRA_HOSTS = set()                                     # --allow-host values ("127.0.0.1:9000"), none by default
+LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+CHANGING = ("POST", "PUT", "PATCH", "DELETE")
+BYTES_BODY = {"level_grid_put", "compose_live", "world_inspect", "world_import"}   # routes whose body is bytes; all
+#                                                         other routes that change something take JSON
+
+
+def allowed_hosts():
+    """The Host values the editor answers: its own address on this computer, plus any --allow-host."""
+    hosts = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+    if PORT == 80:                                       # a browser leaves the default port out of Host
+        hosts |= {"127.0.0.1", "localhost"}
+    return hosts | EXTRA_HOSTS
+
+
+def allow_host_arg(s):
+    """An --allow-host value: a loopback name with a port, e.g. 127.0.0.1:9000 (an ssh port forward)."""
+    s = s.strip().lower()
+    name, _, port = s.rpartition(":")
+    if name not in LOOPBACK_NAMES or not port.isdigit() or not 0 < int(port) < 65536:
+        raise argparse.ArgumentTypeError(f"not a loopback address with a port: {s!r} (for example 127.0.0.1:9000)")
+    return f"{name}:{int(port)}"
+
+
+def _origin_of(url):
+    """scheme://host[:port] of a URL, lower case, or None."""
+    m = re.match(r"^([a-z][a-z0-9+.-]*://[^/?#]+)", url.strip().lower())
+    return m.group(1) if m else None
+
+
+def _refuse(code, why):
+    method = re.sub(r"[^A-Z]", "?", request.method[:10])
+    print(f"refused a request ({code}, {method} {request.endpoint or 'unknown route'}): {why}", file=sys.stderr,
+          flush=True)                                   # no header value or path is echoed
+    return jsonify(ok=False, error=f"Refused by the editor: {why}."), code
+
+
+@app.before_request
+def local_guard():
+    """Every request, on every route: the Host must be the editor's own address (127.0.0.1 or localhost with its
+    port). A request that changes something (POST, PUT, PATCH, DELETE) must also come from the editor's own page
+    (Origin, else Referer, equal to that address; Sec-Fetch-Site same-origin when the browser sends it) and carry the
+    route's body type (application/json, or application/octet-stream on the routes in BYTES_BODY). API reads that a
+    browser marks as sent from another site are refused too."""
+    host = request.headers.get("Host", "").strip().lower()
+    if host not in allowed_hosts():
+        return _refuse(421, "the address is not this editor's own (open it at 127.0.0.1 or localhost with its port, "
+                             "or start the editor with --allow-host for a forwarded port)")
+    fetch_site = request.headers.get("Sec-Fetch-Site", "").lower()
+    if request.method not in CHANGING:
+        if fetch_site in ("cross-site", "same-site") and request.path.startswith("/api/"):
+            return _refuse(403, "the request came from another web site")
+        return None
+    origin = request.headers.get("Origin")
+    if origin is None and request.headers.get("Referer"):
+        origin = _origin_of(request.headers["Referer"])
+    if origin is None:
+        return _refuse(403, "the request does not say which page sent it")
+    if origin.strip().lower() != f"http://{host}" or (fetch_site and fetch_site != "same-origin"):
+        return _refuse(403, "the request did not come from the editor's own page")
+    want = "application/octet-stream" if request.endpoint in BYTES_BODY else "application/json"
+    empty = not request.content_length and "Transfer-Encoding" not in request.headers
+    if request.mimetype != want and not (empty and not request.mimetype):
+        return _refuse(415, f"the body must be sent as {want}")
+    return None
+
+
+@app.after_request
+def no_framing(r):
+    """No other page may show the editor inside a frame of its own (where a click there would land on the editor)."""
+    r.headers["X-Frame-Options"] = "DENY"
+    r.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+    return r
 
 
 # ---------------------------------------------------------------- static
@@ -1224,9 +1303,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=int(paths.config().get("port", 8765)))
     ap.add_argument("--no-browser", action="store_true", help="do not open the editor's page in the browser at start")
+    ap.add_argument("--allow-host", action="append", default=[], type=allow_host_arg, metavar="HOST:PORT",
+                    help="also answer the page at this loopback address, for example 127.0.0.1:9000 when an ssh "
+                         "port forward brings the editor to another port (may be given more than once)")
     a = ap.parse_args()
     print(f"config: {paths.CONFIG_FILE}")
-    global URL
+    global URL, PORT
+    PORT = a.port
+    EXTRA_HOSTS.update(a.allow_host)
     url = URL = f"http://127.0.0.1:{a.port}/"
     recover_interrupted_builds()
     quiet_server_banner()

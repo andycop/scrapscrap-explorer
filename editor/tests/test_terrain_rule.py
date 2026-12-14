@@ -45,6 +45,7 @@ require("test_terrain_rule", base=True)
 import compose as C  # noqa: E402
 import foundations as FN  # noqa: E402
 import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 needs.ignore_real_game()                         # the real game may be running on this machine
 b = C.load_base()
 B = FN.bodies(b.dir)
@@ -186,7 +187,7 @@ try:
     check("not installable, marked as made for another game version, with both versions and what to do",
           not i["installable"] and i["other_game_version"] and OTHER_BUILD in i["other_game_reason"]
           and NOW_BUILD in i["other_game_reason"] and "build it again" in i["other_game_reason"] and not i["fails"], i)
-    r = server.app.test_client().post("/api/install", json={"level": "other-game"})
+    r = localclient.client(server.app).post("/api/install", json={"level": "other-game"})
     check("install refused up front with the same reason", r.status_code == 409 and i["other_game_reason"] in r.get_data(as_text=True),
           (r.status_code, r.get_data(as_text=True)[:300]))
     sp.write_text(json.dumps(dict(json.loads(sp.read_text()), game_build=NOW_KEY)))

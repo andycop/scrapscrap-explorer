@@ -108,6 +108,10 @@ The editor opens its page in your browser. If it does not (for example over a re
 the terminal shows after `The editor is ready.`: http://127.0.0.1:8765/. To keep it from opening the browser, add
 `--no-browser` to the last command. Stop the editor with Ctrl+C in its terminal.
 
+The editor answers only its own page at 127.0.0.1 or localhost with its port. If an ssh port forward brings it to
+another port on your computer, start it with `--allow-host 127.0.0.1:<that port>` (for example
+`--allow-host 127.0.0.1:9000`).
+
 **First start.** The editor looks for the game in the usual Steam folders, including extra Steam libraries. If it
 does not find it, the editor page asks for the game's folder: the `SCRAPSCRAP` folder Steam installed it in (in
 Steam: right-click the game, Manage, Browse local files), or the folder inside it, `scrapscrap_Data` on Windows and

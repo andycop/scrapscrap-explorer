@@ -840,6 +840,12 @@ again to answer it.
 **"The game is running."** Install and restore never touch the files of a running game. Quit the game completely
 and try again.
 
+**"Refused by the editor: the address is not this editor's own".** The editor answers only requests from its own
+page at 127.0.0.1 or localhost with its port (http://127.0.0.1:8765/ unless you chose another port). Open the page
+at that address. If you reach the editor through an ssh port forward to another port, start it with
+`--allow-host 127.0.0.1:<that port>`, for example `--allow-host 127.0.0.1:9000` (it accepts only 127.0.0.1,
+localhost or [::1] with a port, and may be given more than once).
+
 **"The last build stopped because of a fault in the builder."** (or, right after building, "The builder stopped
 with an internal fault"). Your level is not the cause, and nothing was installed. Try again; if it keeps happening,
 report it with the details shown in the build window.

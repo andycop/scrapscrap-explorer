@@ -71,6 +71,7 @@ import compose as C  # noqa: E402
 import paths  # noqa: E402
 import worldfile as W  # noqa: E402
 import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
 import build_level as BL  # noqa: E402
 import basemove as BM  # noqa: E402
 from foundations import bilinear  # noqa: E402
@@ -98,7 +99,7 @@ LIM = C.base_limits(b)
 DX, DZ = 140.0, -140.0
 NEW = (SB["x"] + DX, SB["z"] + DZ)
 X, Z = np.meshgrid(b.xc, b.zc)
-client = server.app.test_client()
+client = localclient.client(server.app)
 
 
 def pile(x, z, r, n):
@@ -226,7 +227,7 @@ def moved_build(name, lift, pour):
     rq = client.post("/api/levels", json={"name": name, "blank": True, "base": {"x": NEW[0], "z": NEW[1], "lift": lift}})
     check(f"{name}: the blank map with a base is made", rq.status_code == 200 and rq.get_json().get("base") == {"x": NEW[0], "z": NEW[1], "lift": lift},
           rq.get_json().get("base") if rq.status_code == 200 else rq.get_data(as_text=True)[:200])
-    client.put(f"/api/levels/{name}/grid/pour", data=pour.astype("<f4").tobytes())
+    client.put(f"/api/levels/{name}/grid/pour", data=pour.astype("<f4").tobytes(), content_type="application/octet-stream")
     rb = client.post(f"/api/levels/{name}/build")
     j = rb.get_json()
     check(f"{name}: builds and passes every check", rb.status_code == 200 and j["built"] and not j["fails"], (j or {}).get("fails"))
