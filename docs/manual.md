@@ -736,7 +736,9 @@ shared with you.
 
 Version 1.1.0 shipped an earlier crane example, six-cranes. A level you opened from it stays in your levels as
 six-cranes, unchanged. seven-cranes is listed as an example you have not opened yet, and opening it adds a new level
-named seven-cranes beside it.
+named seven-cranes beside it. If you unpacked a new version over an older folder, the old six-cranes (or the 1.0.0
+demo) example file stays in levels/examples; the editor leaves it out of the Examples list as long as it is unchanged,
+and does not delete it. You can delete it yourself.
 
 **Safety.** Only open world files from people you trust. The editor checks each file thoroughly and refuses anything
 that is not a well-formed world file, with a message saying why, but treat world files like any other download. Author names and notes are shown as plain
