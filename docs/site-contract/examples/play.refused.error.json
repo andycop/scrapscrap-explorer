@@ -1,0 +1,11 @@
+{
+  "error": {
+    "code": "play_refused",
+    "message": "The site cannot count this play: the play time is longer than the time since the game was started.",
+    "retry_after": null,
+    "details": {
+      "reason": "play_longer_than_possible"
+    },
+    "request_id": "r_3c9f1a7b"
+  }
+}

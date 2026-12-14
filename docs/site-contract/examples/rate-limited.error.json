@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "rate_limited",
+    "message": "You have reported 50 plays today. Try again after 00:00 UTC.",
+    "retry_after": 25200,
+    "details": null,
+    "request_id": "r_3c9f1a7b"
+  }
+}

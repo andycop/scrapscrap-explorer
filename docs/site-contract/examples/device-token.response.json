@@ -1,0 +1,13 @@
+{
+  "access_token": "swt1_q2W9eR4tY7uI0oP3aS6dF8gH1jK5lZ2xC4vB7nM9qWe",
+  "token_type": "Bearer",
+  "token_id": "tk_8d2k4m1z",
+  "scopes": [
+    "share",
+    "play"
+  ],
+  "member": {
+    "member_id": "m_7v3r8n2c",
+    "display_name": "AnotherMember"
+  }
+}

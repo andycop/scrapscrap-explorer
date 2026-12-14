@@ -1,0 +1,28 @@
+{
+  "slug": "seven-cranes",
+  "number": 2,
+  "current_number": 2,
+  "status": "listed",
+  "title": "Seven cranes",
+  "notes": "Seven cranes pass the scrap from crane to crane all the way to the base, and three roads lead around the yard.",
+  "maker": {
+    "member_id": "m_4k2p9x7q",
+    "display_name": "ExampleMaker"
+  },
+  "licence": "CC-BY-4.0",
+  "content_hash": "adb7bcfe0604f27b83abc44fe935faeaa599a16dba8a7b1fd77876c171b15899",
+  "file_sha256": "a1e6e612cba1b6252b5bf373ee18af8a865e653cc10799eaf5e5636c5136b72d",
+  "size_bytes": 297608,
+  "world_format": 1,
+  "steam_build": "27323992",
+  "created_at": "2026-12-13T10:15:00Z",
+  "stated_counts": {
+    "pieces": 241737,
+    "added_cranes": 4,
+    "moved_objects": 13,
+    "roads": 3
+  },
+  "remix_of": null,
+  "page_url": "https://scrapscrap-explorer.com/levels/seven-cranes/versions/2",
+  "file_url": "/scrapworld-api/v1/levels/seven-cranes/versions/2/file"
+}

@@ -1,0 +1,16 @@
+{
+  "version": {
+    "slug": "seven-cranes",
+    "number": 2
+  },
+  "basis": "source_file",
+  "installed_at": "2026-12-13T16:20:11Z",
+  "new_game_started_at": "2026-12-13T16:24:02Z",
+  "play_seconds": 1740,
+  "new_game_plus": false,
+  "reached_100": false,
+  "carried_over": false,
+  "editor_version": "1.2.0",
+  "steam_build": "27323992",
+  "platform": "windows"
+}
