@@ -217,10 +217,10 @@ adjusting before it builds cleanly.
 ## Limits and quirks of custom levels
 
 - **Known issue: a build can leave some loose scrap with air under it** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
-  This happens in two cases: pieces poured beside very steep ground, which the build rests on the highest ground near
-  the piece, and pieces that rested on something that moved with a building when their own support did not. On a
-  build of an earlier version of the seven-cranes example, about 180 of about 242,000 loose pieces had more than 0.3 m
-  of air under them.
+  This happens mostly to pieces that rested on something that moved with a building when their own support did not.
+  Pieces poured beside very steep ground used to rest on the highest ground near them; since the build rests them on
+  the ground actually under them (issue #46) that case is rare. On a build of the seven-cranes example, 30 of about
+  242,000 loose pieces had more than 0.3 m of air under them (179 before that change).
   The build report does not list them yet.
 - **Objects on a slope are set into the ground** ([issue #46](https://github.com/andycop/scrapscrap-explorer/issues/46)).
   A safe, relic or puzzle terminal standing on the ground goes down until no part of its underside is above the
