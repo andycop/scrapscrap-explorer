@@ -1,5 +1,6 @@
-# Runs the editor's tests on the organisation's self-hosted CI runner, which holds a copy of the game files.
-# Never on forks or the public copy of this repository (every job checks the owner), never on pull_request_target.
+# Runs the editor's tests on self-hosted runners that hold a copy of the game files.
+# Only where the repository variable SELF_HOSTED_TESTS is "true" (every job checks it), so never on forks or on a copy
+# of this repository without such runners; never on pull_request_target.
 # Game files are never uploaded as artifacts or printed: only the test runner's own output is shown.
 # How to run the same tiers locally: docs/testing.md.
 name: tests
@@ -22,7 +23,7 @@ env:
 jobs:
   fast:
     name: fast tier (no game files)
-    if: github.repository_owner == 'cga-management'
+    if: vars.SELF_HOSTED_TESTS == 'true'
     runs-on: [self-hosted, dev]
     timeout-minutes: 20
     steps:
@@ -66,7 +67,7 @@ jobs:
 
   build:
     name: build tier (-j 2)
-    if: github.repository_owner == 'cga-management'
+    if: vars.SELF_HOSTED_TESTS == 'true'
     runs-on: [self-hosted, dev]
     timeout-minutes: 90
     # One build tier at a time across all branches: two builds peak near 12 GB on the 16 GB runner host.
@@ -129,7 +130,7 @@ jobs:
 
   mac:
     name: macOS fast and build tier (-j 2)
-    if: github.repository_owner == 'cga-management'
+    if: vars.SELF_HOSTED_TESTS == 'true'
     runs-on: [self-hosted, mac]
     timeout-minutes: 120
     # The Mac runner has 16 GB: one run at a time there, two builds at once at most.
