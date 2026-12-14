@@ -214,7 +214,7 @@ const BUILD_TEXT = [
   [/^(\S+) is seated at the editor's embedding limit: ([\d.]+) m of its ([\d.]+) m height into the ground at x (-?[\d.]+), z (-?[\d.]+)/, (m) => {
     const o = S.base.objById.get(m[1]), name = o ? o.name : m[1];
     return issue("warning", `${name} stands on ground too steep to set it in fully: it is ${(+m[2]).toFixed(2)} m into the ground on the uphill side, and its downhill side stands clear of the ground.`,
-      `The editor sets an object only so deep that part of it stays visible (a puzzle terminal two thirds of its ${(+m[3]).toFixed(1)} m height, a safe or relic a tenth). By the editor's model of its shape, its downhill side then has air under it.`,
+      `The editor sets an object only so deep that part of it stays above the ground: at least two thirds of a puzzle terminal's height (${(+m[3]).toFixed(1)} m here), at least a tenth of a safe's or relic's. By the editor's model of its shape, its downhill side then has air under it.`,
       "Move it to flatter ground, or flatten the ground under it, then build again.",
       o ? { id: m[1], x: +m[4], z: +m[5] } : { x: +m[4], z: +m[5] });
   }],

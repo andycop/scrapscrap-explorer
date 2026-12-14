@@ -144,6 +144,11 @@ sf.write_text(json.dumps(nothing), encoding="utf-8")
 info = server.build_info(name)
 check("rule 1, but its stats say it poured and seated nothing: no note (the rule cannot have changed it)",
       info["up_to_date"] and info["installable"] and not info["older_rule"] and info["older_note"] is None, info["older_note"])
+old_ground = {**nothing, "objects": {"changed": 1, "rows": [{"id": "puzzle:Puzzle_SimonSays", "placed": "ground (left its building)"}]}}
+sf.write_text(json.dumps(old_ground), encoding="utf-8")    # as editor 1.1.0 wrote a terminal moved off its building
+info = server.build_info(name)
+check("rule 1, poured nothing, but a puzzle terminal on the ground as editor 1.1.0 wrote it: the note shows",
+      info["older_rule"] and "scrap placement" in (info["older_note"] or ""), info["older_note"])
 sf.write_text(json.dumps(poured), encoding="utf-8")
 _start, started = installer.start, []
 installer.start = lambda *a, **k: started.append(a) or {"state": "running"}    # stand-in: never touches a game folder

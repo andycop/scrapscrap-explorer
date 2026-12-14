@@ -881,7 +881,7 @@ def no_foundations(stats):
 
 def scrap_rule_matters(st):
     """Whether the scrap rule can have changed a build: its stats say it poured scrap, a relic or a safe, or seated a
-    puzzle terminal on the ground (stats "seated"). A build whose stats say none of that, or that the level was
+    puzzle terminal on the ground (an object row that says so: "seated", or "ground" as older editors wrote it). A build whose stats say none of that, or that the level was
     unchanged, placed nothing the rule decides. Unknown counts as mattering (the safe side: the note shows)."""
     if not isinstance(st, dict) or not st:
         return True
@@ -892,8 +892,9 @@ def scrap_rule_matters(st):
     except (KeyError, TypeError, ValueError):
         return True
     rows = (st.get("objects") or {}).get("rows") or []
-    seated = any("seated" in str(r.get("placed", "")) for r in rows if isinstance(r, dict))
-    return poured > 0 or seated
+    placed = [str(r.get("placed", "")) for r in rows if isinstance(r, dict)]
+    seated = any(t.startswith(("ground", "poured with the scrap")) or "seated" in t for t in placed)   # (editors
+    return poured > 0 or seated     # 1.1.0 and 1.0.1 wrote a terminal on the ground as "ground (left its building)")
 
 
 def terrain_rule_matters(b, st):

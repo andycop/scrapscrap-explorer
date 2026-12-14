@@ -1201,7 +1201,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                                                        seated=allSeat.astype(bool))
         # single loose pieces on bare ground sink until no air is under them, within the editor's limit (above)
         cand_s = np.zeros(n_tot, bool); cand_s[:n_q] = True
-        others = list(ob) + [(placed, allR, allH)] + ([(pos0[km], R0[km], half[km])] if len(km) else [])
+        others = list(ob) + [(placed, allR, allH)] + ([(pos0[km], R0[km], half[km])] if len(km) else []) \
+            + ([(new_pos[travel], rot_rows(new_rot[travel]), half[travel])] if travel.any() else [])
         single = single_pieces(placed, allR, allH, cand_s, others, lambda x, z: bil(H, x, z))
         s_depth, s_air, s_cap = sink_single(placed, allR, allH, single, np.ascontiguousarray(H), ox, oz, tcell)
         if TRACE is not None:
