@@ -69,6 +69,10 @@ jobs:
     if: github.repository_owner == 'cga-management'
     runs-on: [self-hosted, dev]
     timeout-minutes: 90
+    # One build tier at a time across all branches: two builds peak near 12 GB on the 16 GB runner host.
+    concurrency:
+      group: build-tier-shared-host
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,6 +95,8 @@ jobs:
           T="$RUNNER_TEMP/scrapedit"
           rm -rf "$T" "$RUNNER_TEMP/test-runs"
           mkdir -p "$T/levels" "$T/out"
+          # The runner's game version, as checked on the machine it was copied from (hashes and a build number only).
+          [ -f /srv/scrapscrap-explorer/builds.json ] && cp /srv/scrapscrap-explorer/builds.json "$T/builds.json" && chmod u+w "$T/builds.json"
           "$RUNNER_TEMP/venv/bin/python" - "$T" <<'EOF'
           import json, os, sys
           t = sys.argv[1]
