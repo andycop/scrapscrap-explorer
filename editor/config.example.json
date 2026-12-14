@@ -4,5 +4,6 @@
   "levels_dir": "../levels",
   "base_cache_dir": "data/base-{build}",
   "tools_dir": "../tools",
-  "port": 8765
+  "port": 8765,
+  "site_url": "https://scrapscrap-explorer.com"
 }
