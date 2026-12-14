@@ -7,8 +7,8 @@ that passed the resting test), and kept off a record whose record half is not it
   2. the configured base data holds a table of this format; builds get exactly the allow-list switched on (safes and
      the loose templates that passed the resting test, none untested or failed); the base data export measures the
      original piles on the same boxes (shapes.EXPORT = ACTIVE, base data format 4)
-  3. switching on the two safe templates: only records with the rule half take it; the safes' box sits about 0.93 m
-     above the pivot; every other template keeps its record box
+  3. switching on the two safe templates: records with the rule half or the template's own half take it (issue #46);
+     the safes' box sits about 0.93 m above the pivot; every other template keeps its record box
   4. on the shipped map, every template the table can use passes the resting test or has too few loose pieces for it
   5. base data without shapes.npz (an older format): no table, builds keep the record box
 
@@ -151,8 +151,10 @@ check("templates that failed the resting test or fit no rule stay off",
       not {n for i, n in enumerate(tnames) if T.status[i] in (6, 10)} & SH.ACTIVE)
 cur = SH.current(T)
 on = sorted(str(T.name[T.row[t]]) for t in cur.table)
-check("builds get exactly the allow-list switched on, each with its rule half", on == sorted(SH.ACTIVE & set(tnames))
-      and all(np.allclose(cur.rule[t], T.rule_half[T.row[t]]) for t in cur.table), len(on))
+check("builds get exactly the allow-list switched on, each with its rule half (the safes also with their own half)",
+      on == sorted(SH.ACTIVE & set(tnames))
+      and all(np.allclose(cur.rule[t], SH.rule_halves(T.name[T.row[t]], T.rule_half[T.row[t]], T.half_true[T.row[t]])) for t in cur.table)
+      and all(len(cur.rule[t]) == (2 if str(T.name[T.row[t]]) in SH.SAFES else 1) for t in cur.table), len(on))
 check("without a table builds get the identity table", SH.current(None).is_identity)
 check("the export measures the original piles on the boxes builds use", SH.EXPORT == SH.ACTIVE)
 check("base data of this format was exported with them", paths.BASE_FORMAT >= 4 and base.meta.get("format") == paths.BASE_FORMAT,
@@ -175,9 +177,20 @@ S = T.shapes(active=set(safes))
 check("only the safe templates are switched on", sorted(S.table) == sorted(int(T.tmpl[names.index(n)]) for n in safes))
 i = names.index(safes[0])
 rule = T.rule_half[i]
-c, h, _ = S.box([T.tmpl[i]] * 2, np.zeros((2, 3)), np.repeat(np.eye(3)[None], 2, 0), [rule, T.half_true[i]])
-check("a safe record with the rule half takes the box, one with the other size keeps its record box",
-      np.allclose(c[0], T.c_local[i]) and np.allclose(h[0], T.half_true[i]) and np.allclose(c[1], 0) and np.allclose(h[1], T.half_true[i]))
+other = rule * 0.5                                       # a size neither form has
+c, h, _ = S.box([T.tmpl[i]] * 3, np.zeros((3, 3)), np.repeat(np.eye(3)[None], 3, 0), [rule, T.half_true[i], other])
+# Until issue #46 a record with the template's own half (the form three shipped safe records store) kept its record
+# box, centred on its position, and was built about 0.9 m high; both forms are records of the same template, so both
+# now take its shape (tools/shapes.py rule_halves). Any other size still keeps its record box.
+check("a safe record with the rule half or with the template's own half takes the box, one of another size keeps its record box",
+      np.allclose(c[0], T.c_local[i]) and np.allclose(h[0], T.half_true[i]) and np.allclose(c[1], T.c_local[i])
+      and np.allclose(h[1], T.half_true[i]) and np.allclose(c[2], 0) and np.allclose(h[2], other))
+check("record_status agrees: both forms take the table, the other size is status 9",
+      list(T.record_status([T.tmpl[i]] * 3, [rule, T.half_true[i], other])) == [SH.OK, SH.OK, 9])
+loose_ok = [k for k in range(len(T.tmpl)) if T.status[k] == SH.OK and names[k] in SH.LOOSE
+            and not np.allclose(T.rule_half[k], T.half_true[k], atol=SH.HALF_TOL)]
+check("a loose template takes only its rule half (the second form is for the safes alone)",
+      bool(loose_ok) and T.record_status([T.tmpl[loose_ok[0]]], [T.half_true[loose_ok[0]]])[0] == 9, names[loose_ok[0]] if loose_ok else None)
 
 print("4. the resting test on the shipped map")
 tested = (T.status == SH.OK) & (T.rest_n >= SH.REST_N)
