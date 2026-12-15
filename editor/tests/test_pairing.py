@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -374,6 +375,103 @@ try:
     code, v = post("/api/site/pair", {})
     check("a too old editor does not start pairing", v["state"] == "error" and "too old" in v["message"]
           and FS.requests == [], v)
+
+    print("the window closed while the start call is in flight")
+    restart()
+    FS.push("POST", "device/start", Reply(200, start_reply().body, delay=0.5))
+    FS.push("POST", "device/token", *pending(1000))
+    got = {}
+    t = threading.Thread(target=lambda: got.update(start=post("/api/site/pair", {})))
+    t.start()
+    tt = time.monotonic() + 3
+    while not FS.requests and time.monotonic() < tt:
+        time.sleep(0.005)
+    code, busy_start = post("/api/site/pair", {})
+    check("a second start while the first is asking the site: refused at once", busy_start["state"] == "error"
+          and "already asking" in busy_start["message"], busy_start)
+    code, v = post("/api/site/pair", {"cancel": True})
+    t.join(5)
+    time.sleep(0.1)
+    check("a cancel during start: the start answers cancelled", got["start"][1]["state"] == "cancelled", got)
+    check("  no pairing in progress, no thread, no poll", sitepair._cur["s"] is None and polls() == []
+          and get("/api/site/pair")[1]["state"] == "idle", (sitepair._cur["s"], polls()))
+
+    print("the window stops looking (tab closed or reloaded)")
+    restart()
+    sitepair.UNWATCHED = 0.3
+    try:
+        FS.push("POST", "device/start", start_reply())
+        FS.push("POST", "device/token", *pending(1000))
+        post("/api/site/pair", {})
+        th = thread()
+        th.join(3)
+        n = len(polls())
+        time.sleep(0.1)
+        check("a waiting pairing nobody asks about ends by itself", not th.is_alive()
+              and sitepair._cur["s"].state == "cancelled" and len(polls()) == n, sitepair._cur["s"].state)
+        restart()
+        FS.push("POST", "device/start", start_reply())
+        FS.push("POST", "device/token", *pending(1000))
+        post("/api/site/pair", {})
+        for _ in range(60):                                # 0.6 s, twice the limit, while the window keeps asking
+            get("/api/site/pair")
+            time.sleep(0.01)
+        check("  while the window keeps asking it goes on", thread().is_alive()
+              and get("/api/site/pair")[1]["state"] == "waiting")
+        post("/api/site/pair", {"cancel": True})
+    finally:
+        sitepair.UNWATCHED = 30.0
+
+    print("a cancelled pairing whose revoke cannot reach the site")
+    restart()
+    FS.push("POST", "device/start", start_reply())
+    FS.push("POST", "device/token", Reply(200, fakesite.example("device-token.response"), delay=0.4))
+    FS.push("DELETE", "token", edge(503), edge(503), edge(503))
+    post("/api/site/pair", {})
+    th = thread()
+    tt = time.monotonic() + 3
+    while not polls() and time.monotonic() < tt:
+        time.sleep(0.005)
+    t0 = time.monotonic()
+    post("/api/site/pair", {"cancel": True})
+    check("cancel does not wait for the site", time.monotonic() - t0 < 0.3, time.monotonic() - t0)
+    th.join(5)
+    dels = [r for r in FS.requests if r.method == "DELETE"]
+    code, v = get("/api/site/pair")
+    check("  nothing stays stored; one DELETE token was tried", stored() is None and len(dels) == 1, dels)
+    check("  and the window is told the pairing may still be listed on the site", "may still be listed" in
+          v.get("notice", "") and "revoke it there" in v["notice"], v)
+    js = (EDITOR / "static" / "js" / "sitepair.js").read_text(encoding="utf-8")
+    check("the window always cancels when it closes, and shows the notice",
+          "close() { stopTimer(); api.sitePairCancel()" in js and "view.notice" in js)
+
+    print("a pairing stored for another site address")
+    other = FakeSite()
+    try:
+        restart()
+        save_old(other.origin)
+        other.push("DELETE", "token", Reply(204, b""))
+        FS.push("POST", "device/start", start_reply())
+        FS.push("POST", "device/token", *pending(1000))
+        code, v = post("/api/site/pair", {})
+        od = [r for r in other.requests if r.method == "DELETE"]
+        check("pairing with this site revokes the old pairing on its own site first", len(od) == 1
+              and od[0].headers.get("authorization") == "Bearer " + OLD_SECRET and v["state"] == "waiting"
+              and "notice" not in v, (od, v))
+        check("  the old token never went to this site", all(OLD_SECRET not in str(r.headers) for r in FS.requests))
+        post("/api/site/pair", {"cancel": True})
+        restart()
+        save_old(other.origin)
+        other.push("DELETE", "token", edge(503))
+        FS.push("POST", "device/start", start_reply())
+        FS.push("POST", "device/token", *pending(1000))
+        code, v = post("/api/site/pair", {})
+        check("  when that site cannot be told: the old pairing is removed here and the window says so",
+              v["state"] == "waiting" and "could not be told" in v.get("notice", "") and other.origin in v["notice"]
+              and (stored() is None or stored().site_url == FS.origin), v)
+        post("/api/site/pair", {"cancel": True})
+    finally:
+        other.stop()
 
     print("local guard")
     restart()

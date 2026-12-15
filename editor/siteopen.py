@@ -41,14 +41,19 @@ SOURCE_FILE = "source.json"
 SOURCE_FIELDS = ("site_url", "slug", "number", "content_hash", "file_sha256", "imported_at", "local_fingerprint")
 KEEP = 3                     # fetched levels kept in memory, waiting for Import (the editor's choice)
 KEEP_SECONDS = 3600          # and for how long
+ASK_BUDGET = 90.0            # seconds for GET info plus the version's description, tries included (the editor's choice)
+FILE_SLACK = 15.0            # seconds the download may take beyond the client's connect timeout and reply deadline
 
 BAD_LINK = "This link does not name a level on the site."
 NOT_DESCRIBED = "The site's description of this level is not usable, so it was not downloaded."
 TOO_OLD = "This editor is too old for the site. Get the new version from the site first."
 NOT_OFFERED = "The site does not offer opening levels from a link right now."
 GONE = "This level is no longer waiting to be imported. Open the link again."
+SLOW = "The site is not answering. Nothing was downloaded. Try again later."
+FETCHING = "The editor is already fetching a level from the site. Wait a moment and try again."
 
 _lock = threading.Lock()
+_fetching = threading.Lock()  # one fetch at a time; another one is refused at once, never queued
 PENDING = {}                 # id -> {"data", "meta", "origin", "at"}
 
 
@@ -207,17 +212,52 @@ def _site_message(r):
     return r.message or "The site did not give this level."
 
 
+def _within(seconds, fn, *args):
+    """fn(*args) in a helper thread, waited for at most `seconds`. When the time runs out this raises Refusal(SLOW);
+    the call goes on in the background and what it gives is dropped (it writes nothing)."""
+    box = {}
+
+    def run():
+        try:
+            box["r"] = fn(*args)
+        except BaseException as e:                       # noqa: BLE001 (handed to the caller below)
+            box["e"] = e
+    t = threading.Thread(target=run, daemon=True, name="site-open")
+    t.start()
+    t.join(seconds)
+    if t.is_alive():
+        raise Refusal(SLOW, 504)
+    if "e" in box:
+        raise box["e"]
+    return box["r"]
+
+
+def _describe(slug, version):
+    c, info = _client_ready()
+    return c, info, c.level_version(slug, version)
+
+
 def fetch(host, slug, version):
     """Fetch a version from the site, check it in full, and keep its bytes for Import. Returns the reply for the
     page: the import window's fields (world, counts, warnings, name, preview: as /api/world/inspect) plus "site" (the
-    checked description) and "id" (for /api/site/import). Raises Refusal; writes nothing."""
+    checked description) and "id" (for /api/site/import). Raises Refusal; writes nothing.
+    The whole fetch is bounded: ASK_BUDGET for GET info and the description, then one download try within the
+    client's own deadline. One fetch runs at a time; another is refused at once (FETCHING)."""
     if not (isinstance(slug, str) and SLUG_RE.match(slug)):
         raise Refusal(BAD_LINK)
     version = parse_version(version)
     if version is None:
         raise Refusal(BAD_LINK)
-    c, info = _client_ready()
-    r = c.level_version(slug, version)
+    if not _fetching.acquire(blocking=False):
+        raise Refusal(FETCHING, 409)
+    try:
+        return _fetch(host, slug, version)
+    finally:
+        _fetching.release()
+
+
+def _fetch(host, slug, version):
+    c, info, r = _within(ASK_BUDGET, _describe, slug, version)
     if not r.ok:
         raise Refusal(_site_message(r), 404 if getattr(r, "status", 0) in (404, 410) else 502)
     site = check_version(r.data, slug, version)
@@ -230,7 +270,7 @@ def fetch(host, slug, version):
         cap = min(cap, lim)
     if site["size_bytes"] > cap:
         raise Refusal("This level is too large for this editor, so it was not downloaded.")
-    d = c.download(r.data, max_bytes=cap)
+    d = _within(c.connect_timeout + c.long_deadline + FILE_SLACK, c.download, r.data, cap, 1)
     if not d.ok:
         raise Refusal(_site_message(d), 502)
     data = d.data
@@ -271,27 +311,30 @@ def import_fetched(host, pid, wanted):
     name, then source.json. Returns (name, warnings, source). Raises Refusal."""
     with _lock:
         _expire()
-        p = PENDING.get(pid) if isinstance(pid, str) else None
+        p = PENDING.pop(pid, None) if isinstance(pid, str) else None     # taken: one import per fetched id
     if p is None:
         raise Refusal(GONE, 410)
     if sitelink.client().origin != p["origin"]:
         raise Refusal(GONE, 410)
     try:
         res = host.read(p["data"])
+        name = host.import_level(res, wanted or res["world"]["name"])
     except worldfile.WorldError as e:
         raise Refusal(f"Not imported: {e}") from None
-    name = host.import_level(res, wanted or res["world"]["name"])
-    with _lock:
-        PENDING.pop(pid, None)
+    except BaseException:
+        with _lock:                                      # not imported: the player may press Import again
+            PENDING.setdefault(pid, p)
+        raise
     d = host.level_dir(name)
     s = p["site"]
-    rec = source_record(p["origin"], s["slug"], s["number"], s["content_hash"], s["file_sha256"], utc_now(),
-                        host.fingerprint(d))
     warnings = list(res["warnings"])
     try:
+        rec = source_record(p["origin"], s["slug"], s["number"], s["content_hash"], s["file_sha256"], utc_now(),
+                            host.fingerprint(d))
         write_source(d, rec)
-    except OSError as e:
-        warnings.append(f"The editor could not record where this level came from ({e.strerror or type(e).__name__}).")
+    except (OSError, Refusal) as e:
+        why = e.message if isinstance(e, Refusal) else (e.strerror or type(e).__name__)
+        warnings.append(f"The level was imported, but the editor could not record where it came from ({why}).")
         rec = None
     return name, warnings, rec
 

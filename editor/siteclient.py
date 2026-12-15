@@ -74,6 +74,7 @@ NOT_ANSWERING = "The site is not answering right now. Try again in a minute."
 WRONG_ADDRESS = f"The site address in the editor's settings (site_url in config.json) should be {CANONICAL}."
 NO_LONGER_PAIRED = "This editor is no longer paired with the site. Pair again to share or report plays."
 NOT_PAIRED = "This editor is not paired with the site."
+UNTOLD = "The site could not be told, so the pairing may still be listed on the site until you revoke it there."
 BAD_LINK = "This link does not name a level on the site."
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
@@ -203,6 +204,8 @@ def check_site_url(url):
         return None, msg
     if u.scheme == "http" and host not in LOOPBACK:
         return None, msg
+    if ":" in host:                                      # the editor's choice: no IPv6 address, a host name instead
+        return None, msg[:-1] + ", with a host name rather than an IPv6 address."
     default = 443 if u.scheme == "https" else 80
     return f"{u.scheme}://{host}" + (f":{port}" if port and port != default else ""), None
 
@@ -259,6 +262,19 @@ def _connect(scheme, host, port, timeout):
     if scheme == "https":
         return http.client.HTTPSConnection(host, port, timeout=timeout, context=tls_context())
     return http.client.HTTPConnection(host, port, timeout=timeout)
+
+
+class _Held:
+    """A pairing store holding one pairing in memory and never changing anything (Client.revoke)."""
+
+    def __init__(self, pairing):
+        self._pairing = pairing
+
+    def load_for(self, site_url):
+        return self._pairing if self._pairing.site_url == site_url else None
+
+    def delete_if(self, token):
+        return False
 
 
 class Pacer:
@@ -426,12 +442,12 @@ class Client:
             return Refused(message="That is not a content hash (64 lowercase hex digits).", code="bad_request")
         return self._call("GET", f"versions/by-hash/{content_hash}")
 
-    def download(self, version, max_bytes=None):
+    def download(self, version, max_bytes=None, tries=PRESSED_TRIES):
         """GET the world file a LevelVersion (the Ok.data of level_version or version_by_hash) describes (contract
         2.3). Refuses a file_url that is not a path under the prefix on this origin, and a size_bytes above max_bytes
         (default worldfile.MAX_FILE) without downloading. Reads at most size_bytes; a longer body, a shorter one or a
         SHA-256 other than file_sha256 is NotAnswering (hash_mismatch or too_large). Ok.data is the bytes, not yet
-        checked as a world file (the caller runs worldfile's full check next)."""
+        checked as a world file (the caller runs worldfile's full check next). tries: as _call (1: no retry)."""
         v = version if isinstance(version, dict) else {}
         url, sha, size = v.get("file_url"), v.get("file_sha256"), v.get("size_bytes")
         if not (isinstance(url, str) and API_PATH_RE.match(url) and ".." not in url.split("/")
@@ -450,7 +466,7 @@ class Client:
         if size > max_bytes:
             return Refused(message="This level is too large for this editor, so it was not downloaded.",
                            code="too_large")
-        r = self._call("GET", url, expect="zip", cap=size, long=True)
+        r = self._call("GET", url, expect="zip", cap=size, long=True, tries=tries)
         if r.ok and (len(r.data) != size or hashlib.sha256(r.data).hexdigest() != sha):
             return NotAnswering(message=NOT_ANSWERING, reason="hash_mismatch", status=r.status)
         return r
@@ -486,13 +502,31 @@ class Client:
                                     scopes=tuple(scopes), paired_at=_utc_now())
         try:
             self.store.save(pairing)
-        except sitetoken.StoreError as e:
-            return Refused(message=str(e), code="store_failed")
+        except sitetoken.StoreError as e:                # the site issued a token the editor cannot keep: revoke it
+            told = self.revoke(pairing).ok
+            return Refused(message=f"{e} " + ("The site was told to forget this pairing." if told else UNTOLD),
+                           code="store_failed")
         return Ok(status=r.status, data=pairing.public(), contract=r.contract)
 
     def pairing(self):
         """The stored pairing for this site (sitetoken.Pairing) or None. Never raises."""
         return self.store.load_for(self.origin) if self.origin else None
+
+    def revoke(self, pairing):
+        """One DELETE token (contract 4.3) with the token of `pairing`, a pairing that is not (or no longer) the stored
+        one, sent only to the site address it was made for. No retry, no change to the stored pairing. Ok when the
+        site confirmed it, or answered that the token is no longer valid."""
+        held = _Held(pairing)
+        c = Client(site_url=pairing.site_url, store=held, pacer=self.pacer, sleep=self.sleep, clock=self.clock,
+                   connect=self.connect, connect_timeout=self.connect_timeout, read_timeout=self.read_timeout,
+                   deadline=self.deadline)
+        if c.origin != pairing.site_url:
+            return Refused(message="The pairing's site address is not usable.", code="wrong_address")
+        c.contract = self.contract
+        r = c._call("DELETE", "token", token=True, expect="empty", tries=1)
+        if isinstance(r, SiteError) and r.status == 401 and r.code in DROP_TOKEN_CODES:
+            return Ok(status=r.status, data=None, contract=r.contract)
+        return r
 
     def unpair(self):
         """DELETE token, then delete the stored pairing whatever the answer (contract 4.3). Works offline. A pairing

@@ -205,6 +205,28 @@ try:
     restart()
     check("switched off again: no call at start even days later", sitelink.at_start() is None and len(calls()) == m)
 
+    print("a check while another is asking the site")
+    sitelink._check_lock.acquire()
+    try:
+        t0 = time.monotonic()
+        code, st = post("/api/site/check", {"force": True})
+    finally:
+        sitelink._check_lock.release()
+    check("Check now while a check is running: answered at once that the editor is already asking, no call",
+          code == 200 and st["check"]["result"] == "busy" and "already asking" in st["check"]["message"]
+          and time.monotonic() - t0 < 1 and len(calls()) == m, (code, st.get("check")))
+    js = (EDITOR / "static" / "js" / "site.js").read_text(encoding="utf-8")
+    check("  the window shows that message", 'st.check.result === "busy") showErr(st.check.message)' in js)
+
+    print("a body that is not a JSON object")
+    for path in ("/api/site/open", "/api/site/import", "/api/site/lookup", "/api/site/check", "/api/site/settings",
+                 "/api/site/pair"):
+        for body in ([1, 2], "text", 3):
+            code, r = post(path, body)
+            check(f"POST {path} with {json.dumps(body)}: 400 with a message", code == 400 and r["ok"] is False
+                  and "JSON object" in r["error"], (code, r))
+    check("  none of them called the site", len(calls()) == m, calls()[m:])
+
     print("local guard")
     said = io.StringIO()
     with contextlib.redirect_stderr(said):              # the server logs each refusal on stderr
