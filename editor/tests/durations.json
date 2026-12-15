@@ -16,5 +16,8 @@
   "test_references": 25,
   "test_worldfile": 25,
   "test_format_split": 25,
-  "test_crane_cost": 25
+  "test_crane_cost": 25,
+  "test_siteclient": 8,
+  "test_site_offline": 6,
+  "test_sitetoken": 1
 }

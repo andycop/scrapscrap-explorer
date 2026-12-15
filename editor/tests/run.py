@@ -44,7 +44,7 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_siteclient", "test_site_offline")
 # --tier fast: the files that need no game files (the rest form the build tier)
 TIER_FAST = ("test_cranes", "test_footing_groups", "test_installer", "test_install_log", "test_firstrun",
-             "test_copy_source", "test_localguard")
+             "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_site_offline")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
 DEFAULT_SECONDS = 10
 
