@@ -1441,6 +1441,70 @@ def site_unpair():
     return jsonify(sitepair.unpair())
 
 
+# ---------------------------------------------------------------- share a level on the site (siteshare.py)
+import siteshare  # noqa: E402  (loads the site client only when a share route needs it)
+
+
+def share_host():
+    """What siteshare needs from this server: the saved level exported as Export world does it, author left empty."""
+    def export(name):
+        d = level_dir(name)
+        if not (d / "level.json").exists():
+            raise siteshare.Refusal(f"There is no saved level called {name}.", 404)
+        doc, sculpt, pour = compose.load_level(d)
+        if pour is None:
+            raise siteshare.Refusal("This level has no scrap grid yet. Save it first.")
+        try:
+            return worldfile.export_world(doc, sculpt, pour, base(), author="", game_build=local_build())
+        except worldfile.WorldError as e:
+            raise siteshare.Refusal(f"This level cannot be shared: {e}") from None
+    return siteshare.Host(export=export, level_dir=level_dir)
+
+
+def share_refusal(e):
+    return jsonify(ok=False, error=e.message, **e.extra), e.status
+
+
+@app.post("/api/site/share/prepare")
+def site_share_prepare():
+    """{"level": name}: what the Share window shows for the saved level (nothing is uploaded), or the unfinished share
+    of it to resume. Replies {"draft": ...} or {"pending": ...}."""
+    name = (request.get_json(silent=True) or {}).get("level")
+    try:
+        return jsonify(ok=True, **siteshare.prepare(share_host(), name if isinstance(name, str) else ""))
+    except siteshare.Refusal as e:
+        return share_refusal(e)
+
+
+@app.post("/api/site/share/confirm")
+def site_share_confirm():
+    """{"id", "categories": [slug, ...], "update": bool}: Confirm in the Share window. Writes the pending share record,
+    then uploads. Replies the share's state (checking, ready, refused, failed, not_answering)."""
+    body = request.get_json(silent=True) or {}
+    try:
+        return jsonify(siteshare.confirm(body.get("id"), body.get("categories"), body.get("update") is True))
+    except siteshare.Refusal as e:
+        return share_refusal(e)
+
+
+@app.post("/api/site/share/check")
+def site_share_check():
+    """{"level": name}: resume the unfinished share of a level (the same file and key again if it never arrived, else
+    one look at its state on the site). Replies as confirm, or {"state": "none"}."""
+    name = (request.get_json(silent=True) or {}).get("level")
+    try:
+        return jsonify(siteshare.check(name if isinstance(name, str) else ""))
+    except siteshare.Refusal as e:
+        return share_refusal(e)
+
+
+@app.post("/api/site/share/discard")
+def site_share_discard():
+    """{"level": name}: forget the unfinished share of a level. No site call."""
+    name = (request.get_json(silent=True) or {}).get("level")
+    return jsonify(siteshare.discard(name if isinstance(name, str) else ""))
+
+
 @app.errorhandler(400)
 @app.errorhandler(404)
 @app.errorhandler(409)

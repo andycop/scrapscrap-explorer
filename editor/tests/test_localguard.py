@@ -180,7 +180,11 @@ try:
                ("POST", "/api/site/pair", "{}"), ("POST", "/api/site/unpair", "{}"),
                ("POST", "/api/site/open", json.dumps({"slug": "seven-cranes", "version": 2})),
                ("POST", "/api/site/import", json.dumps({"id": "x", "name": "x"})),
-               ("POST", "/api/site/lookup", json.dumps({"level": "g1"}))]
+               ("POST", "/api/site/lookup", json.dumps({"level": "g1"})),
+               ("POST", "/api/site/share/prepare", json.dumps({"level": "g1"})),
+               ("POST", "/api/site/share/confirm", json.dumps({"id": "x", "categories": [], "update": False})),
+               ("POST", "/api/site/share/check", json.dumps({"level": "g1"})),
+               ("POST", "/api/site/share/discard", json.dumps({"level": "g1"}))]
     for m, p, b in targets:
         for name, h in (("foreign Origin", own({"Origin": f"https://{MARK}.example"})),
                         ("Origin null", own({"Origin": "null"})),

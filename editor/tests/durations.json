@@ -22,5 +22,6 @@
   "test_sitetoken": 1,
   "test_site_routes": 5,
   "test_pairing": 10,
-  "test_open_link": 8
+  "test_open_link": 8,
+  "test_share": 8
 }

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The editor still contacts nothing on its own (contract 2.1.6 and principle 3): only siteclient.py may import network
-modules, only sitelink.py and sitepair.py (the site window's local side) import siteclient or sitetoken, and a real
-start of the editor's server (temporary settings, no game, port chosen here, never 8765) under the network guard makes
-no lookup or connection off this computer and does not load the site client (the stored check_for_updates setting is
-read; it is off by default).
+modules, only sitelink.py, sitepair.py and siteshare.py (the site window's and the Share window's local side) import
+siteclient or sitetoken, and a real start of the editor's server (temporary settings, no game, port chosen here, never
+8765) under the network guard makes no lookup or connection off this computer and does not load the site client (the
+stored check_for_updates setting is read; it is off by default).
 
 Run: python -I editor/tests/test_site_offline.py
 """
@@ -55,8 +55,8 @@ srcs = [f for d in ("editor", "tools", "scrapworld/src") for f in (REPO / d).rgl
 net_users = sorted(str(f.relative_to(REPO)) for f in srcs if imports(f) & NET)
 check("only editor/siteclient.py imports network modules", net_users == ["editor/siteclient.py"], net_users)
 site_users = sorted(str(f.relative_to(REPO)) for f in srcs if imports(f) & SITE and f.stem not in SITE)
-check("only editor/sitelink.py and editor/sitepair.py use the site client",
-      site_users == ["editor/sitelink.py", "editor/sitepair.py"], site_users)
+check("only editor/sitelink.py, editor/sitepair.py and editor/siteshare.py use the site client",
+      site_users == ["editor/sitelink.py", "editor/sitepair.py", "editor/siteshare.py"], site_users)
 
 # ---- a real start, under the guard
 with socket.socket() as s:
