@@ -22,7 +22,7 @@ env:
 
 jobs:
   fast:
-    name: fast tier (no game files)
+    name: Linux fast tier (no game files)
     if: vars.SELF_HOSTED_TESTS == 'true'
     runs-on: [self-hosted, dev]
     timeout-minutes: 20
@@ -66,8 +66,13 @@ jobs:
           for f in "$RUNNER_TEMP"/test-runs/logs/*.log; do echo "::group::$(basename "$f")"; tail -n 60 "$f"; echo "::endgroup::"; done
 
   build:
-    name: build tier (-j 2)
-    if: vars.SELF_HOSTED_TESTS == 'true'
+    name: Linux build tier (-j 2)
+    # The Mac job below builds on every push, which is the quicker machine. The Linux build tier is the slower one and
+    # runs where its result is needed: on main, on a release branch, and when started by hand.
+    if: >-
+      vars.SELF_HOSTED_TESTS == 'true' &&
+      (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/'))
     runs-on: [self-hosted, dev]
     timeout-minutes: 90
     # One build tier at a time across all branches: two builds peak near 12 GB on the 16 GB runner host.
