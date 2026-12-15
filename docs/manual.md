@@ -28,6 +28,7 @@ For installation and the first start, see the [README](../README.md).
 - [Build](#build)
 - [Install and restore](#install-and-restore)
 - [Sharing levels](#sharing-levels)
+- [The site window](#the-site-window)
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
 - [Troubleshooting](#troubleshooting)
@@ -754,6 +755,34 @@ text only.
 
 **Game versions.** If the file was made for a different version of the game than yours, the import still goes
 ahead, with a warning. The level may then need adjusting before it builds cleanly.
+
+## The site window
+
+The editor runs on your computer. It contacts the level site only when you press a site button, or for the start
+check below if you switch it on.
+
+Click **Site** in the menu bar. The window shows the site's address, whether this editor is paired with the site,
+and this editor's version. Opening the window does not contact the site.
+
+**Check now** asks the site whether this editor is current. The answer is one of:
+
+- **Editor up to date.**
+- an update line, such as "Editor 1.3.0 is available (you have 1.2.0).", with **Get it from the site**
+- a too-old message from the site, with **Get it from the site**. The site's features are then off in this editor
+  until you update it. Your levels, builds and installs keep working, and a pairing is kept.
+
+If the site does not answer, the window says so and keeps the last answer it had. The answer and the time of the last
+check are kept on your computer, so they are still shown after a restart.
+
+**Visit the site** opens the site in a new browser tab. The link gives the site this editor's address on your
+computer (such as `http://127.0.0.1:8765`) and nothing else from the editor.
+
+**Check for a new editor version when the editor starts** is off by default. When it is on, the editor asks the site
+once when it starts, and at most once a day however often you restart it, whether the site answered or not.
+
+The site's address is the setting `site_url` in `config.json`. The pairing, the last check and this setting are kept
+in your user folder (`~/.config/scrapedit` on Linux, `~/Library/Application Support/scrapedit` on macOS,
+`%APPDATA%\scrapedit` on Windows), not in the editor's folder.
 
 ## Cliffs
 
