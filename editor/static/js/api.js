@@ -65,6 +65,10 @@ export const api = {
   sitePairStart() { return this.json("/api/site/pair", post({})); },
   sitePairCancel() { return this.json("/api/site/pair", post({ cancel: true })); },
   siteUnpair() { return this.json("/api/site/unpair", post({})); },
+  siteOpen(what) { return this.json("/api/site/open", post(what)); },
+  siteImport(id, name) { return this.json("/api/site/import", post({ id, name })); },
+  levelSource(name) { return this.json(`/api/levels/${enc(name)}/source?t=${Date.now()}`); },
+  siteLookup(level) { return this.json("/api/site/lookup", post({ level })); },
 };
 
 function post(body) { return { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }; }

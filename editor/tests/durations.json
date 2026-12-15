@@ -21,5 +21,6 @@
   "test_site_offline": 6,
   "test_sitetoken": 1,
   "test_site_routes": 5,
-  "test_pairing": 10
+  "test_pairing": 10,
+  "test_open_link": 8
 }

@@ -1307,6 +1307,79 @@ def examples_import():
     return import_world(r, r["world"]["name"])
 
 
+# ---------------------------------------------------------------- open a level from the site (siteopen.py)
+import siteopen  # noqa: E402
+
+
+def site_host():
+    """What siteopen needs from this server: the usual world file check and import, and the level folders."""
+    def read(data):
+        return worldfile.read_world(data, base(), local_build())
+    return siteopen.Host(read=read, import_level=lambda r, wanted: import_world(r, wanted).get_json()["name"],
+                         level_dir=level_dir, fingerprint=source_fingerprint, base=base, local_build=local_build)
+
+
+def site_refusal(e):
+    return jsonify(ok=False, error=e.message), e.status
+
+
+@app.get("/site/open")
+def site_open_page():
+    """The target of a level page's Open in editor link (contract 5.1): the editor's page, which checks slug and
+    version itself and asks before fetching. No site call, nothing written, no parameter echoed."""
+    return index()
+
+
+@app.post("/api/site/open")
+def site_open():
+    """{"link": "<pasted level link>"} or {"slug", "version"}: fetch the version from the site and check it in full
+    (siteopen.fetch). Replies the import window's fields, "site" (title, maker, ... as plain text) and "id" for
+    /api/site/import. Writes nothing."""
+    body = request.get_json(silent=True) or {}
+    try:
+        if "link" in body:
+            slug, version = siteopen.parse_link(body.get("link"), sitelink.client().origin)
+        else:
+            slug, version = body.get("slug"), body.get("version")
+        got = siteopen.fetch(site_host(), slug, version)
+    except siteopen.Refusal as e:
+        return site_refusal(e)
+    return jsonify(ok=True, id=got["id"], site=got["site"],
+                   **siteopen.describe(got["result"], lambda n: (paths.levels_dir() / n).exists()))
+
+
+@app.post("/api/site/import")
+def site_import():
+    """{"id", "name"}: Import in the import window of a fetched level. Writes the level and its source.json."""
+    body = request.get_json(silent=True) or {}
+    name = body.get("name")
+    try:
+        name, warnings, source = siteopen.import_fetched(site_host(), body.get("id"), name if isinstance(name, str) else "")
+    except siteopen.Refusal as e:
+        return site_refusal(e)
+    return jsonify(ok=True, name=name, warnings=warnings, source=source)
+
+
+@app.get("/api/levels/<name>/source")
+def site_source(name):
+    """The level's source.json (where on the site it came from), or null. No site call."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    return jsonify(ok=True, source=siteopen.read_source(d))
+
+
+@app.post("/api/site/lookup")
+def site_lookup():
+    """{"level": name}: Look this level up on the site (GET versions/by-hash); writes source.json on a match."""
+    name = (request.get_json(silent=True) or {}).get("level")
+    try:
+        r = siteopen.lookup(site_host(), name if isinstance(name, str) else "")
+    except siteopen.Refusal as e:
+        return site_refusal(e)
+    return jsonify(ok=True, **r)
+
+
 # ---------------------------------------------------------------- the level site (sitelink.py)
 
 def editor_address():

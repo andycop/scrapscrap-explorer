@@ -11,6 +11,7 @@ import { metres } from "./issues.js";
 import { issue } from "./issues.js";
 import { el, toast, modal, prompt } from "./ui.js";
 import { siteWindow } from "./site.js";
+import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
 import { layersPanel, updateStatus, updateCursor, validateTool, settingsTool } from "./panels.js";
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
@@ -426,12 +427,14 @@ const commands = {
   async open() {
     const [levels, examples] = await Promise.all([api.levels(), api.examples().catch(() => [])]);
     const list = el("div", { class: "list" });
-    let chosen = null, example = null;
+    let chosen = null, example = null, fetched = null;
     for (const l of levels) list.append(el("div", { class: "it" + (l.name === S.name ? " sel" : ""), onclick: () => { chosen = l.name; document.getElementById("modal").done("ok"); } },
       el("div", {}, l.name, l.notes ? el("div", { class: "meta" }, l.notes) : null), el("span", { class: "meta" }, (l.modified || "").replace("T", " "))));
-    const body = el("div", {}, list, examplesSection(examples, (e) => { example = e; document.getElementById("modal").done("ok"); }));
+    const body = el("div", {}, list, examplesSection(examples, (e) => { example = e; document.getElementById("modal").done("ok"); }),
+      siteSection(S.level ? S.name : null, (got) => { fetched = got; document.getElementById("modal").done("ok"); }, async () => { if (S.dirty) await save(); }));
     const r = await modal("Open level", body, [["Cancel", null]]);
-    if (r && example) await openExample(example);
+    if (r && fetched) await importWindow(fetched, (n) => api.siteImport(fetched.id, n), true, fetched.site);
+    else if (r && example) await openExample(example);
     else if (r && chosen) { if (S.dirty) await save(); await loadLevel(chosen); }
   },
   save() { return save(true); },
@@ -801,10 +804,17 @@ async function importWorld(file, open = true) {
   const buf = await file.arrayBuffer();
   let info;
   try { info = await api.inspectWorld(buf); } catch (e) { await errorBox("Import world", explainImport(e.message)); return null; }
+  return importWindow(info, (name) => api.importWorld(buf, name), open);
+}
+
+// The import window for a checked world file (info as /api/world/inspect replies). send(name) imports it. site: the
+// level site's description when the file came from the site (shown above the file's own lines).
+async function importWindow(info, send, open = true, site = null) {
   const w = info.world, c = info.counts;
   const nameIn = el("input", { type: "text", maxlength: 64, value: info.name });
   const body = el("div", { class: "install-box" },
     el("img", { src: info.preview, alt: "Preview of the world", style: "width:100%;max-width:420px;display:block;margin:0 auto 8px;border-radius:4px" }),
+    site ? siteRows(site) : null,
     kv(["Name", w.name], ["Author", w.author || "(not given)"], ["Exported", (w.exported || "").replace("T", " ")],
       ["Scrap pieces", c.pieces.toLocaleString()], ["Added cranes", String(c.added_cranes)], ["Moved objects", String(c.moved_objects)], ...(c.unplaced_objects ? [["Unplaced objects", String(c.unplaced_objects)]] : []), ["Roads", String(c.roads)],
       ...(c.base ? [["Base", [c.base.moved ? `moved ${Math.round(c.base.distance_m)} m` : null,
@@ -816,7 +826,7 @@ async function importWorld(file, open = true) {
   const v = await modal("Import world", body, [["Cancel", null], ["Import", "ok", true]], { input: nameIn, check: async () => {
     const want = levelName(nameIn.value), bad = want && nameError(want);
     if (bad) return bad;
-    try { r = await api.importWorld(buf, want || info.name); } catch (e) { return `Not imported: ${e.message.replace(/^Not imported: /, "")}`; }
+    try { r = await send(want || info.name); } catch (e) { return `Not imported: ${e.message.replace(/^Not imported: /, "")}`; }
     return null;
   } });
   if (v !== "ok" || !r) return null;
@@ -1001,9 +1011,15 @@ async function start() {
   S.base = { meta, H0: Float64Array.from(h0), scrap0, objById: new Map(meta.objects.map((o) => [o.id, o])), x0: meta.grid.x0, z0: meta.grid.z0, riders };
   buildToolbar();
   app.renderLayers();
-  const levels = await api.levels();
-  const want = new URLSearchParams(location.search).get("level") || localStorage.getItem("scrapedit.level");
-  let name = levels.find((l) => l.name === want)?.name || levels[0]?.name;
+  const siteReq = siteOpenRequest();                  // /site/open: ask before fetching; load no level before Import
+  let name = siteReq ? await siteOpenPage(siteReq, importWindow) : null;
+  if (siteReq && !name) return;                        // nothing imported: the page reopens as the editor
+  if (name) setTimeout(() => toast(`Imported as ${name}`, false, 4000), 500);
+  if (!name) {
+    const levels = await api.levels();
+    const want = new URLSearchParams(location.search).get("level") || localStorage.getItem("scrapedit.level");
+    name = levels.find((l) => l.name === want)?.name || levels[0]?.name;
+  }
   if (!name) name = await firstLevel();
   if (name) await loadLevel(name);
   setTool("select");

@@ -36,7 +36,7 @@ import server  # noqa: E402  (only to list its routes; the requests go to the ru
 READS = {"base_grid", "base_meta", "base_rider_counts", "base_riders", "examples_list", "game_setup_job", "index",
          "install_job", "install_status", "level_build_cliffs", "level_build_preview", "level_clear_undo_info",
          "level_composed", "level_contents", "level_get", "level_grid_get", "level_migration", "levels_list",
-         "setup_get", "site_status", "static_files", "site_pair_status"}
+         "setup_get", "site_status", "static_files", "site_pair_status", "site_open_page", "site_source"}
 MARK = "evil-marker-7f3a"                                # must never appear in the server's log
 failures, passed = [], 0
 
@@ -177,7 +177,10 @@ try:
                ("POST", "/api/levels/g1/clear", "{}"), ("POST", "/api/base/reexport", "{}"),
                ("POST", "/api/site/check", json.dumps({"force": True})),
                ("POST", "/api/site/settings", json.dumps({"check_for_updates": True})),
-               ("POST", "/api/site/pair", "{}"), ("POST", "/api/site/unpair", "{}")]
+               ("POST", "/api/site/pair", "{}"), ("POST", "/api/site/unpair", "{}"),
+               ("POST", "/api/site/open", json.dumps({"slug": "seven-cranes", "version": 2})),
+               ("POST", "/api/site/import", json.dumps({"id": "x", "name": "x"})),
+               ("POST", "/api/site/lookup", json.dumps({"level": "g1"}))]
     for m, p, b in targets:
         for name, h in (("foreign Origin", own({"Origin": f"https://{MARK}.example"})),
                         ("Origin null", own({"Origin": "null"})),
@@ -214,6 +217,8 @@ try:
     check("GET /api/levels typed in the address bar (Sec-Fetch-Site none) answers",
           send("GET", "/api/levels", {"Sec-Fetch-Site": "none"})[0] == 200)
     check("GET / followed from another site (a link) answers", send("GET", "/", {"Sec-Fetch-Site": "cross-site"})[0] == 200)
+    check("GET /site/open followed from another site (Open in editor) answers",
+          send("GET", "/site/open?slug=seven-cranes&version=2", {"Sec-Fetch-Site": "cross-site"})[0] == 200)
     seen = []
     for m, p, h in (("GET", "/api/levels", {"Origin": f"https://{MARK}.example"}), ("GET", "/", {}),
                     ("OPTIONS", "/api/install", {"Origin": f"https://{MARK}.example", "Access-Control-Request-Method": "POST",
