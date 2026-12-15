@@ -114,8 +114,11 @@ export function siteOpenRequest() {
   return { slug, version: v === "current" ? "current" : Number(v) };
 }
 
-// Ask, then fetch, then the import window (importWindow(info, send, open, site) from main.js). Returns the imported
+// Ask, then fetch, then the import window (importWindow(info, send, open, site, keys) from main.js). Returns the imported
 // level's name, or null (nothing imported). Nothing is fetched before Fetch it, nothing written before Import.
+// Any web page can open /site/open, so key presses alone never fetch or import: the question has no primary button
+// and ignores Enter (the player clicks Fetch it), and the import window ignores Enter for a moment after it opens and
+// a key held down from before. Cancel and Escape leave the question while the site is being asked.
 export async function siteOpenPage(req, importWindow) {
   history.replaceState(null, "", "/");                 // a reload opens the editor, not this question again
   if (req.bad) { await finish(BAD_LINK); return null; }
@@ -126,13 +129,17 @@ export async function siteOpenPage(req, importWindow) {
     el("p", {}, `Import this level from ${host}?`),
     el("div", { class: "kv" }, el("span", {}, "Level"), el("span", {}, req.slug), el("span", {}, "Version"), el("span", {}, String(req.version))),
     el("p", {}, "The editor will fetch it from the site and show its title, maker and preview before anything is imported."));
+  const asking = el("p", { class: "hint", hidden: true }, "Asking the site. This can take a little while; Cancel stops waiting.");
+  body.append(asking);
   let got = null;
-  const v = await modal("Open a level from the site", body, [["Cancel", null], ["Fetch it", "fetch", true]], { check: async () => {
+  const v = await modal("Open a level from the site", body, [["Cancel", null], ["Fetch it", "fetch"]], { noEnter: true, leaveWhileBusy: true, check: async () => {
+    asking.hidden = false;
     try { got = await api.siteOpen({ slug: req.slug, version: req.version }); } catch (e) { return e.message; }
+    finally { asking.hidden = true; }
     return null;
   } });
   if (v !== "fetch" || !got) { await finish("Nothing was imported."); return null; }
-  const name = await importWindow(got, (n) => api.siteImport(got.id, n), false, got.site);
+  const name = await importWindow(got, (n) => api.siteImport(got.id, n), false, got.site, { enterAfter: 1500 });
   if (!name) { await finish("Nothing was imported."); return null; }
   return name;
 }

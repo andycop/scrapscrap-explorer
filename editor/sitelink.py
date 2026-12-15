@@ -189,7 +189,11 @@ def check(force=False, auto=False):
     """The version check: GET info through the site client. Without force, an answer of the site less than
     CHECK_EVERY old (stored, so also across restarts) is given again without a call, marked cached. Returns
     (result, version) where result is the stored last_check (or the cached one) and version the site's answer about
-    this editor (None if it has never answered)."""
+    this editor (None if it has never answered). A check while another one is asking the site is not queued behind it:
+    it answers at once that the editor is already asking (result "busy", nothing stored)."""
+    if _check_lock.locked():
+        return {"site_url": client().origin or "", "at": _iso(now()), "auto": bool(auto), "result": "busy",
+                "message": "The editor is already asking the site. Wait a moment and try again.", "cached": False}, None
     with _check_lock:
         c = client()
         origin = c.origin or ""

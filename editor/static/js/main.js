@@ -808,8 +808,9 @@ async function importWorld(file, open = true) {
 }
 
 // The import window for a checked world file (info as /api/world/inspect replies). send(name) imports it. site: the
-// level site's description when the file came from the site (shown above the file's own lines).
-async function importWindow(info, send, open = true, site = null) {
+// level site's description when the file came from the site (shown above the file's own lines). keys: modal's
+// Enter options (the /site/open page passes enterAfter).
+async function importWindow(info, send, open = true, site = null, keys = {}) {
   const w = info.world, c = info.counts;
   const nameIn = el("input", { type: "text", maxlength: 64, value: info.name });
   const body = el("div", { class: "install-box" },
@@ -823,7 +824,7 @@ async function importWindow(info, send, open = true, site = null) {
     ...info.warnings.map((m) => el("p", { class: "warn" }, m)),
     el("div", { class: "hint" }, "Import as level (an existing level is never replaced; a free name is used)"), nameIn);
   let r = null;
-  const v = await modal("Import world", body, [["Cancel", null], ["Import", "ok", true]], { input: nameIn, check: async () => {
+  const v = await modal("Import world", body, [["Cancel", null], ["Import", "ok", true]], { ...keys, input: nameIn, check: async () => {
     const want = levelName(nameIn.value), bad = want && nameError(want);
     if (bad) return bad;
     try { r = await send(want || info.name); } catch (e) { return `Not imported: ${e.message.replace(/^Not imported: /, "")}`; }

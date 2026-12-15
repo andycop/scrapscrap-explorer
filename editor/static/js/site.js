@@ -68,7 +68,7 @@ export async function siteWindow() {
   async function runCheck() {
     if (busy) return;
     busy = true; showErr(""); render();
-    try { st = await api.siteCheck(true); }
+    try { st = await api.siteCheck(true); if (st.check && st.check.result === "busy") showErr(st.check.message); }
     catch (e) { showErr(`The check did not run: ${e.message}`); }
     busy = false; render();
   }

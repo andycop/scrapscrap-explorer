@@ -442,12 +442,12 @@ class Client:
             return Refused(message="That is not a content hash (64 lowercase hex digits).", code="bad_request")
         return self._call("GET", f"versions/by-hash/{content_hash}")
 
-    def download(self, version, max_bytes=None):
+    def download(self, version, max_bytes=None, tries=PRESSED_TRIES):
         """GET the world file a LevelVersion (the Ok.data of level_version or version_by_hash) describes (contract
         2.3). Refuses a file_url that is not a path under the prefix on this origin, and a size_bytes above max_bytes
         (default worldfile.MAX_FILE) without downloading. Reads at most size_bytes; a longer body, a shorter one or a
         SHA-256 other than file_sha256 is NotAnswering (hash_mismatch or too_large). Ok.data is the bytes, not yet
-        checked as a world file (the caller runs worldfile's full check next)."""
+        checked as a world file (the caller runs worldfile's full check next). tries: as _call (1: no retry)."""
         v = version if isinstance(version, dict) else {}
         url, sha, size = v.get("file_url"), v.get("file_sha256"), v.get("size_bytes")
         if not (isinstance(url, str) and API_PATH_RE.match(url) and ".." not in url.split("/")
@@ -466,7 +466,7 @@ class Client:
         if size > max_bytes:
             return Refused(message="This level is too large for this editor, so it was not downloaded.",
                            code="too_large")
-        r = self._call("GET", url, expect="zip", cap=size, long=True)
+        r = self._call("GET", url, expect="zip", cap=size, long=True, tries=tries)
         if r.ok and (len(r.data) != size or hashlib.sha256(r.data).hexdigest() != sha):
             return NotAnswering(message=NOT_ANSWERING, reason="hash_mismatch", status=r.status)
         return r

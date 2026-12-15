@@ -21,6 +21,7 @@ import os
 import re
 import sys
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -310,6 +311,52 @@ try:
           (code, r))
     check("none of them wrote a level or kept a file", level_folders() == folders and siteopen.PENDING == {},
           (level_folders(), list(siteopen.PENDING)))
+
+    print("a slow site: one time budget, one download try, one fetch at a time")
+    FS.clear()
+    meta = serve("edge-file", 1, WORLD)
+    FS.push("GET", meta["file_url"], edge(503), edge(503), edge(503))
+    code, r = post("/api/site/open", {"slug": "edge-file", "version": 1})
+    check("an edge reply in place of the file: an error after one download try", code == 502
+          and sum(c.path.endswith("/file") for c in FS.requests) == 1, (code, r, FS.requests))
+    FS.clear()
+    FS.push("GET", "levels/slow/versions/1", Reply(200, describe("slow", 1, WORLD), delay=1.5))
+    budget = siteopen.ASK_BUDGET
+    siteopen.ASK_BUDGET = 0.4
+    got = {}
+    try:
+        t0 = time.monotonic()
+        t = threading.Thread(target=lambda: got.update(first=post("/api/site/open", {"slug": "slow", "version": 1})))
+        t.start()
+        tt = time.monotonic() + 3
+        while not any("slow" in c.path for c in FS.requests) and time.monotonic() < tt:
+            time.sleep(0.005)
+        code2, r2 = post("/api/site/open", {"slug": "slow", "version": 1})
+        check("a second fetch while one waits for the site: refused at once", code2 == 409
+              and r2["error"] == siteopen.FETCHING and time.monotonic() - t0 < 0.4, (code2, r2))
+        t.join(5)
+        code, r = got["first"]
+        check("a site slower than the time budget: the window says the site is not answering", code == 504
+              and r["error"] == siteopen.SLOW and time.monotonic() - t0 < 1.2, (code, r, time.monotonic() - t0))
+    finally:
+        siteopen.ASK_BUDGET = budget
+    time.sleep(1.3)                                      # the late answer arrives in the background and is dropped
+    check("  nothing kept or written from the late answer", siteopen.PENDING == {} and level_folders() == folders,
+          (list(siteopen.PENDING), level_folders()))
+
+    print("/site/open needs a click (page code)")
+    ui = (EDITOR / "static" / "js" / "ui.js").read_text(encoding="utf-8")
+    mainjs = (EDITOR / "static" / "js" / "main.js").read_text(encoding="utf-8")
+    ask = re.search(r'modal\("Open a level from the site", body, (\[\[.*?\]\]), \{([^}]*?)check:', js)
+    check("the question on arrival has no primary button", ask is not None
+          and ask.group(1) == '[["Cancel", null], ["Fetch it", "fetch"]]', ask and ask.group(1))
+    check("  ignores Enter and can be left while the site is asked", ask is not None
+          and "noEnter: true" in ask.group(2) and "leaveWhileBusy: true" in ask.group(2), ask and ask.group(2))
+    check("  the import window it leads to ignores Enter for a moment and held keys",
+          re.search(r"importWindow\(got, .*\{ enterAfter: \d{3,} \}\)", js) is not None
+          and "{ ...keys, input: nameIn" in mainjs)
+    check("ui.js: noEnter and enterAfter stop the primary, e.repeat counted",
+          "if (opts.noEnter || (opts.enterAfter && (e.repeat || performance.now() - opened < opts.enterAfter))) return;" in ui)
 
     print("too old")
     FS.clear()
