@@ -466,7 +466,8 @@ const commands = {
   exportworld() { return exportWorld(); },
   importworld() { return pickWorld(); },
   site() { return siteWindow(); },
-  share() { if (S.level) return shareWindow(S.name, async () => { if (S.dirty) await save(); }); },
+  // "site": Open the Site window was pressed in the Share window (not paired); the Share window closed first
+  async share() { if (S.level && await shareWindow(S.name, async () => { if (S.dirty) await save(); }) === "site") return siteWindow(); },
 };
 
 // ---------------------------------------------------------------- build, install into the game, restore
