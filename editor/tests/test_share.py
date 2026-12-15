@@ -383,6 +383,53 @@ try:
     code, r = confirm(did, ["big-builds"])
     check("an HTML 503: not answering, the record kept for Try again", code == 200 and r["state"] == "not_answering"
           and record() is not None and record()["request"]["categories"] == ["big-builds"], (code, r))
+    key = record()["key"]
+    for name, rep in (("429", error(429, "rate_limited", "Too many uploads this hour.", retry_after=60)),
+                      ("503 site_busy", Reply(503, fakesite.example("site-busy.error"))),
+                      ("401", error(401, "token_invalid", "Pair again.")),
+                      ("409", error(409, "already_shared_by_other", "Another member's level has this content."))):
+        pair()                                           # a 401 token_invalid deletes the pairing
+        FS.clear()
+        FS.push("POST", "shares", rep)
+        code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check(f"Send it again answered {name}: the message, the record and its key kept", r["ok"] is False
+              and len(shares_posts()) == 1 and record() is not None and record()["key"] == key, (code, r))
+        code, r = prepare()
+        check("  Share again offers Send it again for the same share", code == 200 and r.get("pending", {}).get("sent")
+              is False, r)
+    pair()
+    FS.clear()
+    FS.push("POST", "shares", error(400, "bad_request", "The meta part is not JSON."))
+    code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+    check("Send it again answered 400 (the same request is refused for what is in it): the record gone",
+          r["ok"] is False and record() is None, (code, r))
+    code, r = prepare()
+    did = r["draft"]["id"]
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(did, ["big-builds"])
+    FS.clear()
+    import threading
+    FS.push("POST", "shares", Reply(202, fakesite.example("share.checking.response"), delay=1.5))
+    got = {}
+
+    def slow():
+        with contextlib.redirect_stderr(io.StringIO()):
+            got["r"] = server.app.test_client().post("/api/site/share/check", base_url=OWN, headers={
+                "Origin": OWN, "Content-Type": "application/json"}, data=json.dumps({"level": "mine", "resend": True}))
+    t = threading.Thread(target=slow)
+    t.start()
+    for _ in range(100):
+        if siteshare.SENDING:
+            break
+        __import__("time").sleep(0.02)
+    code, r = prepare()
+    check("a send under way: Share shows it as still being sent", r.get("pending", {}).get("sending") is True, r)
+    code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+    t.join()
+    check("  a second Send it again meanwhile: still sending, not posted again", code == 409
+          and r["error"] == siteshare.SENDING_NOW and len(shares_posts()) == 1, (code, r, len(shares_posts())))
+    check("  the first send's answer is kept", got["r"].get_json()["state"] == "checking"
+          and record()["share_id"] == "sh_5n8q2w7e", got["r"].get_json())
     code, r = post("/api/site/share/discard", {"level": "mine"})
     check("Discard forgets it", code == 200 and record() is None, (code, r))
 

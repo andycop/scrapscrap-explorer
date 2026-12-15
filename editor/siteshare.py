@@ -20,6 +20,8 @@ The flow:
    again resumes it.
 4. The record is deleted when the share is ready, refused or failed, when the site refuses the upload with an error
    (nothing was made: the next Confirm uses a new key), when the site no longer knows the share, or on discard().
+   On a resend (the first answer was lost) only a refusal that proves nothing exists under the key deletes it
+   (NOTHING_MADE_*); any other refusal keeps the record and key for "Send it again". One upload per level at a time.
 
 The pending record is a JSON file per level in the per-user folder of the pairing (sitetoken.default_dir(), folder
 "shares"). It never holds the token. Site text (messages, titles, maker names) goes to the page as plain text; the page
@@ -61,9 +63,15 @@ OTHER_SITE = ("This unfinished share was started for another site address. Disca
 OTHER_MEMBER = "This unfinished share was started by another account. Discard it to share as you."
 NOT_KNOWN = "The site no longer has this share (it keeps them 7 days). Press Share again."
 STRANGE = "The site's answer could not be used. Try again in a minute."
+SENDING_NOW = "This share is still being sent. Wait for the site's answer, then look again."
+# Site answers to a resend (the same key and bytes) that prove nothing exists under the key: the site refuses the
+# identical request for what is in it, so it refused the first one too. Anything else on a resend keeps the record.
+NOTHING_MADE_STATUS = (400, 415)
+NOTHING_MADE_422 = ("hash_mismatch", "licence_required")
 
-_lock = threading.RLock()    # DRAFTS and the record files
+_lock = threading.RLock()    # DRAFTS, SENDING and the record files
 DRAFTS = {}                  # id -> {"level", "data", "origin", "member_id", ...}
+SENDING = set()              # levels whose upload is under way in this editor
 
 
 class Refusal(Exception):
@@ -177,7 +185,7 @@ def record_view(rec):
             "size_bytes": len(rec["data"]), "content_hash": rec.get("content_hash", ""),
             "update_of": req.get("update_of"), "update_title": rec.get("update_title", ""),
             "remix_line": rec.get("remix_line", "") if rmx else "", "categories": list(req.get("categories") or []),
-            "site_url": rec["site_url"]}
+            "site_url": rec["site_url"], "sending": rec["level"] in SENDING}
 
 
 # ---------------------------------------------------------------- the site client, ready to share
@@ -355,7 +363,8 @@ def confirm(did, categories, update):
             raise Refusal(f"Nothing was sent: the editor could not keep a record of the share in "
                           f"{record_dir()} ({e.strerror or type(e).__name__}).", 503) from None
         DRAFTS.pop(did, None)
-    return _send(c, rec, keep_draft=dr, draft_id=did)
+        SENDING.add(dr["level"])
+    return _send(c, rec, keep_draft=dr, draft_id=did, marked=True)
 
 
 def _release():
@@ -382,7 +391,7 @@ def check(level):
         raise Refusal(OTHER_MEMBER, 409)
     if rec.get("share_id") is None:
         _ready()
-        return _send(c, rec)
+        return _send(c, rec, resend=True)
     r = c.share_status(rec["share_id"])
     return _after_poll(c, rec, r)
 
@@ -397,14 +406,36 @@ def discard(level):
 
 # ---------------------------------------------------------------- answers
 
-def _send(c, rec, keep_draft=None, draft_id=None):
-    """POST shares with the record's key and bytes, then what the answer means."""
-    r = c.share_upload(rec["data"], rec["request"], rec["key"])
+def _nothing_made(r):
+    """True when the site's refusal of a resend proves that nothing exists under the key (NOTHING_MADE_*)."""
+    sc = _sc()
+    return isinstance(r, sc.SiteError) and (r.status in NOTHING_MADE_STATUS
+                                            or (r.status == 422 and r.code in NOTHING_MADE_422))
+
+
+def _send(c, rec, keep_draft=None, draft_id=None, resend=False, marked=False):
+    """POST shares with the record's key and bytes, then what the answer means. One upload per level at a time:
+    another send of the same level meanwhile is refused ("still being sent"). marked: the caller already put the
+    level in SENDING. resend: the record was made by an earlier send whose answer was lost, so a refusal deletes it
+    only when it proves nothing was made (_nothing_made)."""
+    level = rec["level"]
+    with _lock:
+        if not marked:
+            if level in SENDING:
+                raise Refusal(SENDING_NOW, 409, code="sending")
+            SENDING.add(level)
+    try:
+        r = c.share_upload(rec["data"], rec["request"], rec["key"])
+    finally:
+        with _lock:
+            SENDING.discard(level)
     sc = _sc()
     if r.ok:
         return _take_share(c, rec, r.data, sent=True)
     if isinstance(r, sc.NotAnswering):                   # the answer never came: keep the record, resend on Try again
         return {"ok": True, "state": "not_answering", "message": r.message, "pending": record_view(rec)}
+    if resend and not _nothing_made(r):                  # the first upload may have arrived: keep the record and key
+        raise _refusal(c, r)
     with _lock:                                          # the site (or this editor) refused: nothing was made
         delete_record(rec["level"])
         if keep_draft is not None:

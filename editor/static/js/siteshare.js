@@ -99,6 +99,11 @@ export async function shareWindow(level, beforeShare) {
   // ---- an unfinished share (opened again later, or the site did not answer)
   function pendingView(p, note = "") {
     const what = p.update_of ? `a new version of ${p.update_title || p.update_of}` : "a new level";
+    if (p.sending) {
+      main.replaceChildren(el("p", {}, `A share of ${p.level} is still being sent. Wait for the site's answer, then look again.`),
+        actions(btn("Look again", load, true)));
+      return;
+    }
     const go = btn(p.sent ? "Look again" : "Send it again", () => runCheck(go), true);
     main.replaceChildren(...[
       note ? el("p", { class: "warn" }, note) : null,
