@@ -1186,8 +1186,11 @@ def world_import():
     return import_world(r, request.args.get("name") or r["world"]["name"])
 
 
-def import_world(r, wanted):
-    """Write a world file read by read_world_bytes as a new level named wanted, or wanted-2, -3 ... if that exists."""
+def import_world(r, wanted, created=None):
+    """Write a world file read by read_world_bytes as a new level named wanted, or wanted-2, -3 ... if that exists.
+    created: the new level's creation time when the file holds none (default: now)."""
+    if created and not r["level"].get("created"):
+        r = dict(r, level=dict(r["level"], created=created))
     with lock:
         exists = lambda n: (paths.levels_dir() / n).exists()
         name = worldfile.free_name(wanted, exists)
@@ -1205,6 +1208,11 @@ RETIRED_EXAMPLES = {
     "demo.scrapworld": "b882bf0ecef484247734bbf37be5d53cbcd288272d86a53c4fe2a8fb9ce6cbb8",        # 1.0.0
     "six-cranes.scrapworld": "95d85a5fe2c61918f92e3d27baaebaac38792a8a6c009581096d2f3713a8a975",  # 1.0.1 and 1.1.0
 }
+# The creation time each example's level.json held up to 1.2.0. A level imported from an example keeps the example's
+# creation time, which is how the Examples window knows it (example_level). Exported files hold no times since 1.3.0, so
+# an example's time comes from here, and an example imported now gets the same time as one imported before.
+EXAMPLE_CREATED = {"blank-map": "2026-12-11T20:51:24", "four-piles": "2026-12-11T20:51:58",
+                   "seven-cranes": "2026-12-09T20:40:08", "compass-test": "2026-12-14T16:30:00"}
 _example_cache = {}
 _retired_cache = {}
 
@@ -1217,7 +1225,8 @@ def examples_dir():
 
 def example_info(f, b):
     """{name, description, created} of one example world file, read through worldfile.read_world (it has no cheaper
-    header read). Cached on the file's size and time and the base data folder. Raises if the file cannot be read."""
+    header read). created: the file's own (files up to 1.2.0), else EXAMPLE_CREATED's, else None. Cached on the
+    file's size and time and the base data folder. Raises if the file cannot be read."""
     st = f.stat()
     key = (f.name, st.st_size, st.st_mtime_ns, str(paths.base_dir()))
     if key not in _example_cache:
@@ -1229,8 +1238,9 @@ def example_info(f, b):
             c = r["counts"]
             notes = (f"Has {c['added_cranes']} added cranes, {c['moved_objects']} moved objects, {c['roads']} roads and "
                      f"{c['pieces']:,} pieces of scrap.")
-        _example_cache[key] = dict(name=worldfile.safe_name(r["world"]["name"]), description=notes,
-                                   created=r["level"].get("created"))
+        name = worldfile.safe_name(r["world"]["name"])
+        _example_cache[key] = dict(name=name, description=notes,
+                                   created=r["level"].get("created") or EXAMPLE_CREATED.get(name))
     return _example_cache[key]
 
 
@@ -1306,7 +1316,7 @@ def examples_import():
     except OSError as e:
         abort(400, f"Not imported: the example cannot be read ({e.strerror or e}).")
     r = read_world_bytes(data)
-    return import_world(r, r["world"]["name"])
+    return import_world(r, r["world"]["name"], created=example_info(examples_dir() / f, base())["created"])
 
 
 # ---------------------------------------------------------------- open a level from the site (siteopen.py)

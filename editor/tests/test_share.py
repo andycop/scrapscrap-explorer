@@ -797,8 +797,8 @@ try:
     print("the window and the manual")
     js = (EDITOR / "static" / "js" / "siteshare.js").read_text(encoding="utf-8")
     manual = (REPO / "docs" / "manual.md").read_text(encoding="utf-8")
-    check("the window lists what else the file holds (game version marks, made and exported times, editor version)",
-          "Also in the file" in js and "game version" in js and "exported" in js and "editor's version" in js)
+    check("the window lists what else the file holds (game version marks, editor version) and says it holds no times",
+          "Also in the file" in js and "game version" in js and "No times" in js and "editor's version" in js)
     check("  and so does the manual", "the marks of the game version the level was made on" in manual
           and "the editor's version" in manual)
     check("the manual's remix line is the window's", '"Remix of <title> by <maker> (version N)"' in manual

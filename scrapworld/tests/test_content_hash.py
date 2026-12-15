@@ -22,18 +22,18 @@ import scrapworld as S  # noqa: E402
 
 EXAMPLES = HERE.parents[1] / "levels" / "examples"
 SAMPLES = HERE / "samples"
-# contract.md section 10, MEASURED 2026-12-13 with contract/tools/content_hash.py on the examples of editor 1.1.0;
-# seven-cranes (which replaced the six-cranes example of 1.1.0) MEASURED 2026-12-14 with the same tool on its corrected version
-# compass-test MEASURED 2026-12-14 with the same tool
+# The examples as the editor exports them since 1.3.0 (no times, road ids renumbered, no brush log, grid numbers only):
+# file SHA-256 and content hash MEASURED 2026-12-15 with this package's hashes() on levels/examples. The content hash
+# definition is unchanged; the examples' content changed (contract.md section 10 named those of 1.1.0 and 1.2.0).
 VECTORS = {
-    "blank-map.scrapworld": ("de209981c8a57c14c12119f56accaed8864e0d5732de46226ba35c658a24dd55",
-                             "64c04cfbf6b87d695015e0077377383764f1286b59b515398699dab125c7a9d9"),
-    "four-piles.scrapworld": ("31ec973b513fe02f25667915aa73573b034eb36c697617e8833e9053ce67af3e",
-                              "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623"),
-    "seven-cranes.scrapworld": ("6973fb01700c09bfa343880f0ab24627be7dce97b55cd2fcd1aef9fd45963ac0",
-                                "84ebb4438dee017b97acba21417a76ca9f0cde72bb775a6ef53bc1aaa084b918"),
-    "compass-test.scrapworld": ("c5e8258bca6bc8c9aaad1affdbfc014370e38e6ce4686e88aef34d3e20bc964e",
-                                "6f857d1a97826790211f23bf781b8912ae8df66f5dda2dd1e310c698cc3a2f65"),
+    "blank-map.scrapworld": ("400b3999efaef37886e0fa48292d49e66e64fe6cc3771774bba779ee760dcce9",
+                             "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc"),
+    "four-piles.scrapworld": ("a48e7ea2fcb263aa3bd1c515154fc7d1ea686b615f6ef734b92a2c441cdcdb11",
+                              "3efdfc38e13dd7cb58ce027b76316daf7c857c0cb289cda3d93efbeb8eb88b80"),
+    "seven-cranes.scrapworld": ("8aa4b03a295a0c69fde4528fa1dc18c9ec9b5d2b0b2acdd9a1ee379ba354c129",
+                                "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233"),
+    "compass-test.scrapworld": ("8fe01c8e958b4e702cb78d979681ca2415754c29d27f3316eba33f81f0938581",
+                                "ce911a54e0ce8f3d45e0e22d8220767096288d2287061246a409a7b6b4021d49"),
 }
 
 
@@ -58,6 +58,33 @@ class Vectors(unittest.TestCase):
                     self.skipTest(f"{f} is not the example file these vectors were measured on")
                 self.assertEqual(S.hashes(data), {"file_sha256": fsha, "content_hash": chash})
                 self.assertEqual(S.light_check(data)["content_hash"], chash)
+
+
+class ExamplesHoldNoMarks(unittest.TestCase):
+    """The shipped examples are exported files: none of what an export leaves out is in them."""
+
+    @unittest.skipUnless(all((EXAMPLES / f).is_file() for f in VECTORS), "needs levels/examples of the editor")
+    def test_examples(self):
+        import io
+        import re
+        import zipfile
+        for f in VECTORS:
+            z = zipfile.ZipFile(io.BytesIO((EXAMPLES / f).read_bytes()))
+            w, lv = json.loads(z.read("world.json")), json.loads(z.read("level.json"))
+            with self.subTest(f):
+                self.assertTrue(all(i.date_time == (1980, 1, 1, 0, 0, 0) for i in z.infolist()), "zip dates")
+                self.assertTrue(all(i.create_system == 3 for i in z.infolist()), "zip system")
+                self.assertFalse({"created", "exported"} & set(w), "world.json times")
+                self.assertFalse({"created", "modified"} & set(lv), "level.json times")
+                self.assertNotIn("platform", lv.get("game") or {})
+                self.assertEqual([r.get("id") for r in lv["roads"]], [f"road-{n + 1}" for n in range(len(lv["roads"]))])
+                self.assertEqual(lv["pour"].get("strokes", []), [])
+                self.assertEqual(sorted(lv.get("grid") or {}), sorted(("nx", "nz", "cell", "x0", "z0")) if "grid" in lv else [])
+                left = [oid for oid, p in lv["objects"].items() if p.get("unplaced") and not oid.startswith("crane:")
+                        and {"x", "z", "yaw"} & set(p)]
+                self.assertEqual(left, [], "unplaced objects with an old position")
+                self.assertEqual(list(lv["objects"]), sorted(lv["objects"]))
+                self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", h) for h in w.get("game_build", {}).values()))
 
 
 class ReferenceTool(unittest.TestCase):

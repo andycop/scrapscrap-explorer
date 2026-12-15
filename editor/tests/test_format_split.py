@@ -8,6 +8,8 @@
      import (the same message where it says "same")
   4. the content hash: the contract's test vectors on the examples, and the same after import, write, load and export
      (another name and author), while the file hash changes
+  5. the 1.2.0 reader (git archive of the tag v1.2.0, when git and the tag are at hand) passes the files this editor
+     exports, and this editor imports the examples as 1.2.0 shipped them
 
 Reads the base data and levels/examples (read only). Everything it writes goes to a temporary levels folder, chosen
 with a config override (SCRAPEDIT_CONFIG). Never touches the game or the backup.
@@ -17,7 +19,9 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -59,16 +63,16 @@ import scrapworld as S  # noqa: E402
 from scrapworld import core as F  # noqa: E402
 
 base = compose.load_base()
+EXPORTED = {}                                            # name: bytes this editor exported (for the 1.2.0 reader)
 EXAMPLES = REPO / "levels" / "examples"
 SAMPLES = REPO / "scrapworld" / "tests" / "samples"
 SITE = S.Limits(max_file_bytes=4 << 20)
-# content hashes: blank-map and four-piles are the contract's test vectors (editor 1.1.0); seven-cranes MEASURED
-# 2026-12-14 with the contract's tools/content_hash.py on the corrected example that replaced six-cranes
-# compass-test MEASURED 2026-12-14 with the same tool
-VECTORS = {"blank-map": "64c04cfbf6b87d695015e0077377383764f1286b59b515398699dab125c7a9d9",
-           "four-piles": "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623",
-           "seven-cranes": "84ebb4438dee017b97acba21417a76ca9f0cde72bb775a6ef53bc1aaa084b918",
-           "compass-test": "6f857d1a97826790211f23bf781b8912ae8df66f5dda2dd1e310c698cc3a2f65"}
+# content hashes of the examples as exported since 1.3.0 (no times, road ids renumbered, no brush log, grid numbers
+# only), MEASURED 2026-12-15 with scrapworld.content_hash (whose definition is the contract's) on levels/examples
+VECTORS = {"blank-map": "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc",
+           "four-piles": "3efdfc38e13dd7cb58ce027b76316daf7c857c0cb289cda3d93efbeb8eb88b80",
+           "seven-cranes": "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233",
+           "compass-test": "ce911a54e0ce8f3d45e0e22d8220767096288d2287061246a409a7b6b4021d49"}
 failures, passed = [], 0
 
 
@@ -134,6 +138,13 @@ for name, chash in VECTORS.items():
           (r2.get("content_hash"), chash))
     check(f"{name}: and change the file hash", hashlib.sha256(again).hexdigest() != hashlib.sha256(data).hexdigest())
     check(f"{name}: re-exported file names this release", r2["world"]["editor_version"] == W.EDITOR_VERSION)
+    mine = W.export_world(dict(doc, name=name), sculpt, pour, base, author=got["world"]["author"], game_build=got["world"]["game_build"])
+    za, zb = zipfile.ZipFile(io.BytesIO(mine)), zipfile.ZipFile(io.BytesIO(data))
+    wa, wb = (json.loads(z.read("world.json")) for z in (za, zb))
+    check(f"{name}: the shipped example is what this editor exports of it (build marks aside: they need the build known)",
+          all(za.read(n) == zb.read(n) for n in zb.namelist() if n != "world.json") and za.namelist() == zb.namelist()
+          and dict(wa, game_build=None) == dict(wb, game_build=None) and (mine == data or wa["game_build"] == {}))
+    EXPORTED[name] = again
 
 print("the package's sample files through the editor's import")
 manifest = json.loads((SAMPLES / "samples.json").read_text(encoding="utf-8"))["samples"]
@@ -148,6 +159,80 @@ for e in manifest:
               (msg, r["messages"]))
     else:
         check(f"{e['file']}: the editor refuses it", said == "refused", msg)
+
+print("the 1.2.0 reader and this editor read each other's files")
+OLD_TAG = "v1.2.0"
+OLD_READER = r"""
+import json, sys
+from pathlib import Path
+old = Path(sys.argv[1])
+sys.path[:0] = [str(old / "scrapworld" / "src"), str(old / "editor")]
+import scrapworld as S, compose, worldfile as W
+assert Path(W.__file__).resolve().is_relative_to(old.resolve()) and S.__version__ == "1.2.0"
+base = compose.load_base()
+out = {}
+for f in sys.argv[2:]:
+    data = Path(f).read_bytes()
+    r = S.light_check(data, S.Limits(max_file_bytes=4 << 20))
+    try:
+        W.read_world(data, base, {})
+        read = "accepted"
+    except W.WorldError as e:
+        read = "refused: " + str(e)
+    out[Path(f).name] = {"light": r["ok"], "messages": r["messages"], "content_hash": r.get("content_hash"), "read_world": read}
+print(json.dumps(out))
+"""
+
+
+def git(*args, binary=False):
+    r = subprocess.run(["git", "-C", str(REPO), *args], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+if git("rev-parse", "--verify", "--quiet", OLD_TAG + "^{commit}") is None:
+    print(f"  SKIP  the 1.2.0 round trips: git or the tag {OLD_TAG} is not at hand")
+else:
+    OLD = ROOT / "v1.2.0"
+    OLD.mkdir()
+    with tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", OLD_TAG, "scrapworld", "editor"))) as t:
+        t.extractall(OLD, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+    (OLD / "editor" / "config.json").unlink(missing_ok=True)
+    # one file with every item an export leaves out, made from a saved level that holds them all
+    sc = W.read_world((EXAMPLES / "seven-cranes.scrapworld").read_bytes(), base, {})
+    lv = dict(sc["level"], created="2026-01-02T03:04:05", modified="2026-01-02T03:04:06")
+    lv["game"] = dict(lv.get("game") or {"steam_build": "27212244"}, platform="windows")
+    lv["roads"] = [dict(rd, id=f"road-mxgj9b{n:02d}") for n, rd in enumerate(lv["roads"])]
+    lv["pour"] = dict(lv["pour"], strokes=[{"mode": "pour", "radius": 6, "rate": 2, "dabs": 40, "pieces": 120}])
+    lv["objects"] = dict(lv["objects"])
+    ub = next(oid for oid, bo in base.objects.items() if bo["kind"] == "building")
+    lv["objects"][ub] = dict(lv["objects"][ub], x=base.objects[ub]["x"] + 5, unplaced=True)
+    EXPORTED["everything-left-out"] = W.export_world(lv, sc["sculpt"], sc["pour"], base,
+                                                     game_build={"level2": "5" * 64, "sharedassets2.assets": "6" * 64})
+    files = []
+    for name, b in EXPORTED.items():
+        (ROOT / f"{name}.scrapworld").write_bytes(b)
+        files.append(str(ROOT / f"{name}.scrapworld"))
+    (ROOT / "old_reader.py").write_text(OLD_READER, encoding="utf-8")
+    run = subprocess.run([sys.executable, "-I", str(ROOT / "old_reader.py"), str(OLD)] + files, capture_output=True,
+                         text=True, env=dict(os.environ, SCRAPEDIT_CONFIG=str(CFG)))
+    said = json.loads(run.stdout) if run.returncode == 0 else {}
+    check("the 1.2.0 reader runs", run.returncode == 0, run.stderr[-800:])
+    for name, b in EXPORTED.items():
+        o = said.get(f"{name}.scrapworld", {})
+        check(f"1.2.0 light check passes this editor's export of {name}", o.get("light") is True, o)
+        check(f"1.2.0 import accepts {name}", o.get("read_world") == "accepted", o)
+        check(f"1.2.0 gives {name} the same content hash", o.get("content_hash") == W.content_hash(b), o)
+    for f in sorted(VECTORS):
+        old = git("show", f"{OLD_TAG}:levels/examples/{f}.scrapworld")
+        if old is None:
+            continue
+        r = S.light_check(old, SITE)
+        check(f"{f} as 1.2.0 shipped it passes this light check", r["ok"], r["messages"])
+        try:
+            W.read_world(old, base, {})
+            check(f"{f} as 1.2.0 shipped it imports here", True)
+        except W.WorldError as e:
+            check(f"{f} as 1.2.0 shipped it imports here", False, str(e))
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

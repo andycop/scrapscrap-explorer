@@ -818,7 +818,7 @@ async function importWindow(info, send, open = true, site = null, keys = {}) {
   const body = el("div", { class: "install-box" },
     el("img", { src: info.preview, alt: "Preview of the world", style: "width:100%;max-width:420px;display:block;margin:0 auto 8px;border-radius:4px" }),
     site ? siteRows(site) : null,
-    kv(["Name", w.name], ["Author", w.author || "(not given)"], ["Exported", (w.exported || "").replace("T", " ")],
+    kv(["Name", w.name], ["Author", w.author || "(not given)"], ...(w.exported ? [["Exported", w.exported.replace("T", " ")]] : []),
       ["Scrap pieces", c.pieces.toLocaleString()], ["Added cranes", String(c.added_cranes)], ["Moved objects", String(c.moved_objects)], ...(c.unplaced_objects ? [["Unplaced objects", String(c.unplaced_objects)]] : []), ["Roads", String(c.roads)],
       ...(c.base ? [["Base", [c.base.moved ? `moved ${Math.round(c.base.distance_m)} m` : null,
         c.base.lifted ? `${c.base.lift > 0 ? "raised" : "lowered"} ${Math.abs(c.base.lift).toFixed(1)} m` : null].filter(Boolean).join(", ")]] : [])),

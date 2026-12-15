@@ -65,7 +65,7 @@ export async function shareWindow(level, beforeShare) {
       el("p", {}, "This is what the editor will send to ", d.site_url, ":"),
       kv(["Level", d.name], ["File", `${size(d.size_bytes)}, world file format ${d.format}, no game files`],
         ["Stated", stated || "(none)"], ["Author", "left empty: the site shows your name"], ["Shared as", d.display_name],
-        ["Also in the file", "the marks of the game version the level was made on, when it was made and exported, and the editor's version (also sent with the request)"]),
+        ["Also in the file", "the marks of the game version the level was made on (only for a game version the editor knows) and the editor's version (also sent with the request). No times, no author."]),
       d.notes ? el("p", { style: "white-space:pre-wrap;max-height:120px;overflow:auto" }, d.notes) : el("p", { class: "hint" }, "No notes. You can add them on the site."),
       el("p", {}, el("b", {}, "Share as")),
       el("label", { class: "site-auto" }, asNew, " New level"),
