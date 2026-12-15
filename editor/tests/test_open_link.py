@@ -178,13 +178,7 @@ try:
         f"{O}/scrapworld-api/v2/levels/seven-cranes", f"{O}/x/levels/seven-cranes",
         f"{O}/levels/seven%2Dcranes", f"{O}/levels/seven-cranes%2Fversions%2F2", f"{O}/levels/../levels/seven-cranes",
         f"{O}//levels/seven-cranes", f"{O}/levels/seven cranes", f"{O}\\levels\\seven-cranes",
-        O.replace("http://", "https://") + "/levels/seven-cranes",
-        O.replace("127.0.0.1", "localhost") + "/levels/seven-cranes",
-        O.replace(f":{FS.port}", f":{FS.port + 1}") + "/levels/seven-cranes",
-        "http://127.0.0.1/levels/seven-cranes",
-        f"http://user@127.0.0.1:{FS.port}/levels/seven-cranes",
-        "https://scrapscrap-explorer.com/levels/seven-cranes", "https://evil.example/levels/seven-cranes",
-        f"https://evil.example/?u={O}/levels/seven-cranes", "javascript:alert(1)", "file:///levels/seven-cranes",
+        f"http://user@127.0.0.1:{FS.port}/levels/seven-cranes", "javascript:alert(1)", "file:///levels/seven-cranes",
         f"{O}/levels/seven\n-cranes", f"{O}/levels/<script>", "x" * 600,
     ]
     for text in bad_forms:
@@ -193,6 +187,23 @@ try:
         except siteopen.Refusal as e:
             got = e.message
         check(f"refused: {text[:70]!r}", got == siteopen.BAD_LINK, got)
+    other = siteopen.OTHER_SITE.format(site=O)
+    check("a link for another site has its own message, naming the configured site",
+          other != siteopen.BAD_LINK and O in other and "different site" in other, other)
+    other_forms = [
+        O.replace("http://", "https://") + "/levels/seven-cranes",
+        O.replace("127.0.0.1", "localhost") + "/levels/seven-cranes",
+        O.replace(f":{FS.port}", f":{FS.port + 1}") + "/levels/seven-cranes",
+        "http://127.0.0.1/levels/seven-cranes",
+        "https://scrapscrap-explorer.com/levels/seven-cranes", "https://evil.example/levels/seven-cranes",
+        f"https://evil.example/?u={O}/levels/seven-cranes", "HTTPS://Evil.Example/levels/x",
+    ]
+    for text in other_forms:
+        try:
+            got = siteopen.parse_link(text, O)
+        except siteopen.Refusal as e:
+            got = e.message
+        check(f"refused as another site's: {text[:70]!r}", got == other, got)
     try:
         siteopen.parse_link(f"{O}/levels/a", None)
         check("no site configured: refused", False)
@@ -205,10 +216,13 @@ try:
 
     print("refused links make no site call")
     n = len(calls())
-    for text in ("https://evil.example/levels/x", f"{O}/levels/Bad", 42, None):
+    for text in (f"{O}/levels/Bad", 42, None):
         code, r = post("/api/site/open", {"link": text})
         check(f"POST /api/site/open with link {text!r}: the message, in the reply", code == 400
               and r["ok"] is False and r["error"] == siteopen.BAD_LINK, (code, r))
+    code, r = post("/api/site/open", {"link": "https://evil.example/levels/x"})
+    check("POST /api/site/open with another site's link: refused, saying it is for a different site", code == 400
+          and r["ok"] is False and r["error"] == siteopen.OTHER_SITE.format(site=O), (code, r))
     for body in ({"slug": "<script>", "version": 1}, {"slug": "a", "version": 0}, {"slug": "a", "version": "x"},
                  {"slug": "a"}, {}, {"slug": ["a"], "version": 1}):
         code, r = post("/api/site/open", body)

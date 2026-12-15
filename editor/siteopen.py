@@ -45,6 +45,7 @@ ASK_BUDGET = 90.0            # seconds for GET info plus the version's descripti
 FILE_SLACK = 15.0            # seconds the download may take beyond the client's connect timeout and reply deadline
 
 BAD_LINK = "This link does not name a level on the site."
+OTHER_SITE = "This link is for a different site. The editor opens levels only from {site}."
 NOT_DESCRIBED = "The site's description of this level is not usable, so it was not downloaded."
 TOO_OLD = "This editor is too old for the site. Get the new version from the site first."
 NOT_OFFERED = "The site does not offer opening levels from a link right now."
@@ -102,7 +103,8 @@ def parse_version(v):
 
 
 def parse_link(text, origin):
-    """(slug, version) of a pasted level link, or raises Refusal(BAD_LINK). Accepted, on the configured site only
+    """(slug, version) of a pasted level link, or raises Refusal(BAD_LINK), or Refusal(OTHER_SITE) for a web address
+    on another site (another scheme, host or port). Accepted, on the configured site only
     (origin, as siteclient.check_site_url gives it): <site>/levels/<slug>, <site>/levels/<slug>/versions/<n>, and the
     same two under the API prefix; a trailing slash, a query and a fragment are allowed and ignored. Without a version
     the link names the current version."""
@@ -116,11 +118,14 @@ def parse_link(text, origin):
         port, oport = u.port, o.port
     except ValueError:
         raise Refusal(BAD_LINK) from None
-    if u.scheme.lower() != o.scheme or (u.hostname or "") != o.hostname or u.username is not None \
-            or u.password is not None:
+    if u.username is not None or u.password is not None:
         raise Refusal(BAD_LINK)
-    default = 443 if o.scheme == "https" else 80
-    if (port or default) != (oport or default):
+    scheme = u.scheme.lower()
+    default = 443 if scheme == "https" else 80
+    odefault = 443 if o.scheme == "https" else 80
+    if scheme != o.scheme or (u.hostname or "") != o.hostname or (port or default) != (oport or odefault):
+        if scheme in ("http", "https") and u.hostname:          # a web address on another site: say so, fetch nothing
+            raise Refusal(OTHER_SITE.format(site=origin))
         raise Refusal(BAD_LINK)
     path = u.path
     if "%" in path and unquote(path) != path:                     # no encoded characters in a level link
