@@ -518,6 +518,14 @@
    "message": "world file's zip directory is not one the editor writes"
   },
   {
+   "file": "broken-zip-end-signature-in-fields.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 47574,
+   "expect": "zip directory is not one the editor writes",
+   "message": "world file's zip directory is not one the editor writes"
+  },
+  {
    "file": "broken-world-counts-pieces-mismatch.scrapworld",
    "ok": false,
    "editor": "same",

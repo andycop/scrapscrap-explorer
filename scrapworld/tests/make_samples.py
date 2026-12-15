@@ -232,6 +232,13 @@ def with_gap_before_end(b, gap=10):
     return b[:i] + bytes(gap) + b[i:]
 
 
+def with_signature_in_end_fields(b):
+    """The end record's two disk number fields hold the end record signature (PK 5 6), so a search for the last
+    signature lands inside the record zipfile uses, four bytes from the end of the file's room for one."""
+    i = eocd_at(b)
+    return b[:i + 4] + b"PK\x05\x06" + b[i + 8:]
+
+
 def samples():
     """[(file name, bytes, ok, expect, editor)]"""
     C, D, M = cleared_level(), delta_level(), minimal_level()
@@ -311,6 +318,8 @@ def samples():
         ("broken-zip64-records", with_zip64_records(c), False, "zip64", "same"),
         ("broken-zip-directory-large", with_big_directory(C), False, "larger than 8 KB", "same"),
         ("broken-zip-directory-gap", with_gap_before_end(c), False, "zip directory is not one the editor writes", "same"),
+        ("broken-zip-end-signature-in-fields", with_signature_in_end_fields(with_big_directory(C)), False,
+         "zip directory is not one the editor writes", "same"),
         ("broken-world-counts-pieces-mismatch", zbytes(edit_json(C, "world.json", lambda w: w["counts"].update(pieces=201))),
          False, "counts pieces does not match", "same"),
     ]
