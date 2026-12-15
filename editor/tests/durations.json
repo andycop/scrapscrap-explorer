@@ -19,5 +19,6 @@
   "test_crane_cost": 25,
   "test_siteclient": 8,
   "test_site_offline": 6,
-  "test_sitetoken": 1
+  "test_sitetoken": 1,
+  "test_site_routes": 5
 }
