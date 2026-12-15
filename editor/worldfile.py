@@ -13,7 +13,7 @@ Import treats the file as untrusted: exact member names only, bounded reads (zip
 bounds on every number and length limits on every string, exact grid shapes, finite values, known object ids or
 well formed added cranes, nothing evaluated, names from the file never used as paths.
 """
-import datetime, io, json, math, sys, zipfile
+import io, json, math, sys, zipfile
 from pathlib import Path
 
 import numpy as np
@@ -251,13 +251,29 @@ def render_preview(doc, sculpt, pour, base, size=480):
 
 # ---------------------------------------------------------------- export
 
-def export_world(doc, sculpt, pour, base, author="", game_build=None, exported=None):
-    """The bytes of a world file for a level (document, sculpt and pour grids as saved)."""
+# What an exported file leaves out or fixes, so that it holds no marks of the computer, clock or working habits it was
+# made with, and the same saved level always gives the same bytes (the editor's choice for every export: Export world,
+# Share and the shipped examples). The saved level keeps all of it; only the exported copy changes.
+ZIP_DATE = (1980, 1, 1, 0, 0, 0)        # every zip entry's date: the earliest a zip can hold
+
+
+def shared_doc(clean, base):
+    """The level document as an exported file holds it, from a checked one (check_level): only changed objects
+    (sparse_objects), and without what marks the computer or the way the level was made:
+      - created and modified are left out
+    Returns a new document."""
+    out = {k: v for k, v in clean.items() if k not in ("created", "modified")}
+    out["objects"] = sparse_objects(clean["objects"], base)
+    return out
+
+
+def export_world(doc, sculpt, pour, base, author="", game_build=None):
+    """The bytes of a world file for a level (document, sculpt and pour grids as saved). The same arguments give the
+    same bytes at any time (see shared_doc and ZIP_DATE)."""
     sculpt = np.asarray(sculpt if sculpt is not None else np.zeros((N, N)), "<f4").reshape(N, N)
     pour = np.asarray(pour, "<f4").reshape(N, N)
     fmt = needs_format(doc, base)
-    clean = check_level(doc, base, fmt)
-    clean["objects"] = sparse_objects(clean["objects"], base)     # the game's own positions are not shared
+    clean = shared_doc(check_level(doc, base, fmt), base)     # the game's own positions are not shared
     check_grids(sculpt, pour)
     absolute = fmt >= 2 and compose.sink_all_cliffs(doc)   # a cleared level: store the grid itself, not a difference
     if absolute:
@@ -267,13 +283,11 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None, exported=N
         grid_name, grid = "pour_delta.f64", pour.astype(np.float64) - base_scrap.astype(np.float64)  # exact: both float32
         if not np.array_equal((base_scrap.astype(np.float64) + grid).astype("<f4").view("<u4"), pour.view("<u4")):
             raise WorldError("scrap grid difference is not exact")         # cannot happen for finite float32
-    exported = exported or utc_now()
-    world = {
+    world = {                                                 # no created or exported time (every reader takes none)
         "format": fmt, "kind": KIND,
         "name": clean_text(clean.get("name") or "world", TEXT_MAX["name"], "name"),
         "author": clean_text((author or "").strip(), TEXT_MAX["author"], "author"),
         "notes": clean["settings"].get("notes", ""),
-        "created": clean.get("created"), "exported": exported,
         "editor_version": EDITOR_VERSION,
         "game_build": dict(game_build or {}),
         "counts": counts(clean, pour, base, fmt),
@@ -286,10 +300,9 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None, exported=N
         "preview.png": render_preview(clean, sculpt, pour, base),
     }
     buf = io.BytesIO()
-    stamp = datetime.datetime.now(datetime.timezone.utc).timetuple()[:6]
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name in (MEMBERS_ABS if absolute else MEMBERS):
-            zi = zipfile.ZipInfo(name, date_time=stamp)
+            zi = zipfile.ZipInfo(name, date_time=ZIP_DATE)
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
             z.writestr(zi, members[name])
