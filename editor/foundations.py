@@ -24,7 +24,7 @@ The foundations are always shaped on the game tile (the editor keeps a copy of t
 cache); the editor samples the result at its 1 m cell centres (compose.compose_heightmap), so it shows and analyses
 the heights the build writes. The build compares the two (stats.json "parity").
 """
-import functools, json, sys, threading
+import functools, json, os, sys, threading
 from pathlib import Path
 
 import numpy as np
@@ -250,7 +250,7 @@ class Bodies:
                    bottom[sel], c_old, h0c, H0, (ox, oz, tcell))
 
     def save(self, path):
-        tmp = Path(path).with_suffix(".tmp.npz")
+        tmp = Path(path).with_suffix(f".{os.getpid()}.tmp.npz")   # unique per process: builds may run side by side
         np.savez_compressed(tmp, version=np.int64(CACHE_VERSION), ids=np.array(self.ids), piece_body=self.piece_body,
                             piece_struct=self.piece_struct, pos=self.pos, rot=self.rot, half=self.half,
                             bottom_row=self.bottom_row, c_old=self.c_old, h0c=self.h0c, tile=self.tile, tile_geo=np.array(self.tile_geo))

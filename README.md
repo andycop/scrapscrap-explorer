@@ -263,6 +263,11 @@ Open an issue on this project's GitHub page. Please include:
 - your system (Windows, Linux or macOS) and the game version, shown in the Install window;
 - if it is about a level, its world file (Export world).
 
+## Running the tests
+
+For contributors: `python -I editor/tests/run.py --tier fast -j 4` runs the tests that need no game files; the
+full parallel run and how to choose `-j` by memory are in [docs/testing.md](docs/testing.md).
+
 ## Licence
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
