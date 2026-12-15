@@ -257,6 +257,7 @@ def render_preview(doc, sculpt, pour, base, size=480):
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)        # every zip entry's date: the earliest a zip can hold
 ZIP_SYSTEM = 3                          # every zip entry's "made on" system: 3 (Unix) on every computer
 GAME_KEYS_SHARED = ("steam_build", "migrated_from")   # level.json game: not the platform
+GRID_KEYS = ("nx", "nz", "cell", "x0", "z0")    # level.json grid: the numbers only, not the descriptive text
 
 
 def shared_build(game_build):
@@ -274,16 +275,22 @@ def shared_build(game_build):
 
 def shared_doc(clean, base):
     """The level document as an exported file holds it, from a checked one (check_level): only changed objects
-    (sparse_objects), and without what marks the computer or the way the level was made:
+    (sparse_objects), sorted by id, and without what marks the computer or the way the level was made:
       - created and modified are left out
       - game keeps steam_build and migrated_from (Steam build numbers), not platform (no reader uses it)
       - road ids (made from the time a road was started) become road-1, road-2 ... in order; nothing refers to a
         road by its id (the page and the build go by its place in the list)
+      - grid keeps its numbers, not the descriptive text (order, cell_centre, sidecars): no reader needs it
       - pour strokes (the brush log, read only by the brush tool's counter) is an empty list
+      - an unplaced building, puzzle, relic or safe loses the x, z and yaw it had before it was put away: the build
+        leaves it out and never reads them, and imported it waits in the Unplaced list at the game's own spot. An
+        unplaced crane keeps them: the build still reads a switched-off crane's pose for what rests on it.
     Returns a new document."""
     out = {k: v for k, v in clean.items() if k not in ("created", "modified")}
     if isinstance(out.get("game"), dict):
         out["game"] = {k: v for k, v in out["game"].items() if k in GAME_KEYS_SHARED}
+    if isinstance(out.get("grid"), dict):
+        out["grid"] = {k: v for k, v in out["grid"].items() if k in GRID_KEYS}
     roads = []
     for n, r in enumerate(out.get("roads") or []):
         r = dict(r)
@@ -291,7 +298,13 @@ def shared_doc(clean, base):
             r["id"] = f"road-{n + 1}"
         roads.append(r)
     out["roads"] = roads
-    out["objects"] = sparse_objects(clean["objects"], base)
+    objs = {}
+    for oid, p in sorted(sparse_objects(clean["objects"], base).items()):
+        bo = base.objects.get(oid)
+        if bo is not None and bo["kind"] != "crane" and not p.get("added") and compose.unplaced(p):
+            p = {k: v for k, v in p.items() if k not in ("x", "z", "yaw")}
+        objs[oid] = p
+    out["objects"] = objs
     if isinstance(out.get("pour"), dict) and "strokes" in out["pour"]:
         out["pour"] = dict(out["pour"], strokes=[])
     return out
