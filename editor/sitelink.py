@@ -1,0 +1,272 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The editor's local side of the site link: the site window's status, the version check and its stored result.
+
+The local server's routes /api/site/status, /api/site/check and /api/site/settings call this module. It makes no
+network call of its own: the one site call here (GET info, the version check) goes through siteclient.Client, and
+siteclient is only imported when a route or the start check needs it, so an editor that never uses the site never
+loads it.
+
+When the editor contacts the site (contract principle 3, 2.1.6):
+- when the player presses "Check now" in the site window (check(force=True));
+- at start, only if the player switched check_for_updates on (off by default), and then at most once per CHECK_EVERY
+  (24 hours) whatever the number of restarts: the time of the last attempt is stored, answered or not.
+
+What is stored (site-check.json, in the same per-user folder as the pairing, sitetoken.default_dir()):
+  check_for_updates  the setting, False by default
+  last_check         the last attempt: site_url, at (UTC), auto (True for the start check), result (ok, not_answering,
+                     site_error, too_old, refused) and message
+  version            the last answer of the site about this editor: site_url, at, status (current, update_available,
+                     too_old), message, latest_version, download_page_url
+Nothing here is secret: the pairing token never passes through this module (status() uses Pairing.public()).
+"""
+import json
+import os
+import secrets
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+
+import release
+
+STATE_FILE = "site-check.json"
+STATE_FORMAT = 1
+CHECK_EVERY = 24 * 3600            # seconds between two automatic checks, and how long a check's answer is reused
+STATUSES = ("current", "update_available", "too_old")
+RESULTS = ("ok", "not_answering", "site_error", "too_old", "refused")
+
+_lock = threading.RLock()          # the client in memory; state file writes
+_check_lock = threading.Lock()     # one check at a time
+_mem = {"client": None}
+
+
+def now():
+    """Seconds since the epoch (tests replace this to move the clock)."""
+    return time.time()
+
+
+def _iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _epoch(s):
+    try:
+        return datetime.strptime(str(s), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def _fresh(at):
+    """True when a stored time is less than CHECK_EVERY ago (a time far in the future, after the clock was put back
+    a long way, counts as old)."""
+    t = _epoch(at)
+    return t is not None and abs(now() - t) < CHECK_EVERY
+
+
+# ---------------------------------------------------------------- the stored state
+
+def state_dir():
+    import sitetoken                   # no network module: only for the per-user folder of the pairing
+    return sitetoken.default_dir()
+
+
+def state_file():
+    return state_dir() / STATE_FILE
+
+
+def load_state():
+    """The stored state, with defaults for anything missing or not usable. Never raises."""
+    st = {"check_for_updates": False, "last_check": None, "version": None}
+    try:
+        d = json.loads(state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return st
+    if not isinstance(d, dict) or d.get("format") != STATE_FORMAT:
+        return st
+    st["check_for_updates"] = d.get("check_for_updates") is True
+    lc, v = d.get("last_check"), d.get("version")
+    if isinstance(lc, dict) and isinstance(lc.get("site_url"), str) and _epoch(lc.get("at")) is not None \
+            and lc.get("result") in RESULTS:
+        st["last_check"] = {"site_url": lc["site_url"], "at": lc["at"], "auto": lc.get("auto") is True,
+                            "result": lc["result"], "message": _text(lc.get("message"))}
+    if isinstance(v, dict) and isinstance(v.get("site_url"), str) and _epoch(v.get("at")) is not None \
+            and v.get("status") in STATUSES:
+        st["version"] = {"site_url": v["site_url"], "at": v["at"], "status": v["status"],
+                         "message": _text(v.get("message")), "latest_version": _text(v.get("latest_version"), 20),
+                         "download_page_url": _text(v.get("download_page_url"))}
+    return st
+
+
+def save_state(st):
+    """Write the state atomically (a temporary file renamed over the old one). Raises OSError if the disk refuses."""
+    folder = state_dir()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    data = dict(format=STATE_FORMAT, check_for_updates=bool(st.get("check_for_updates")),
+                last_check=st.get("last_check"), version=st.get("version"))
+    tmp = folder / f".{STATE_FILE}.{secrets.token_hex(6)}.tmp"
+    try:
+        tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        os.replace(tmp, folder / STATE_FILE)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def _text(v, limit=300):
+    """Site text as one plain line (siteclient.plain); a stored value read back is only cut to length, so reading the
+    state at start does not load the site client. The page shows these with textContent, never as HTML."""
+    if not isinstance(v, str):
+        return ""
+    if "siteclient" not in sys.modules:
+        return v[:limit]
+    return sys.modules["siteclient"].plain(v, limit)
+
+
+# ---------------------------------------------------------------- the client
+
+def client():
+    """The one site client of this editor (made on first use, for the site_url in config.json)."""
+    with _lock:
+        if _mem["client"] is None:
+            import siteclient
+            _mem["client"] = siteclient.Client()
+        return _mem["client"]
+
+
+def forget():
+    """Drop the client held in memory (as a restart of the editor would). For tests."""
+    with _lock:
+        _mem["client"] = None
+
+
+def _site_link(url, origin):
+    """url if it is an https (or test-site) address on the configured site, else the site's own address: the page
+    only ever links to the site the player configured."""
+    if origin and isinstance(url, str) and (url == origin or url.startswith(origin + "/")) \
+            and not any(c.isspace() for c in url) and len(url) <= 300:
+        return url
+    return origin + "/" if origin else ""
+
+
+# ---------------------------------------------------------------- status and check
+
+def status(editor_address):
+    """What the site window shows. Never the token, never the token id. editor_address: the editor's own address as
+    the page sees it ("http://127.0.0.1:8765"), for the Visit the site link."""
+    from urllib.parse import quote
+    c = client()
+    origin = c.origin or ""
+    st = load_state()
+    p = c.pairing() if origin else None
+    pub = p.public() if p is not None else {}
+    v = st["version"] if st["version"] and st["version"]["site_url"] == origin else None
+    lc = st["last_check"] if st["last_check"] and st["last_check"]["site_url"] == origin else None
+    too_old = bool(c.too_old or (v and v["status"] == "too_old"))
+    out = {
+        "ok": True,
+        "editor_version": release.RELEASE,
+        "site_url": origin,
+        "site_url_problem": c.bad_site_url or "",
+        "visit_url": f"{origin}/?editor={quote(editor_address, safe='')}" if origin else "",
+        "paired": p is not None,
+        "display_name": pub.get("display_name"),
+        "scopes": pub.get("scopes", []),
+        "paired_at": pub.get("paired_at"),
+        "too_old": too_old,
+        "site_actions": bool(origin) and not too_old,
+        "check_for_updates": st["check_for_updates"],
+        "last_check": dict(lc) if lc else None,
+        "version": None,
+    }
+    if v:
+        out["version"] = dict(v, download_page_url=_site_link(v["download_page_url"], origin))
+    return out
+
+
+def check(force=False, auto=False):
+    """The version check: GET info through the site client. Without force, an answer of the site less than
+    CHECK_EVERY old (stored, so also across restarts) is given again without a call, marked cached. Returns
+    (result, version) where result is the stored last_check (or the cached one) and version the site's answer about
+    this editor (None if it has never answered)."""
+    with _check_lock:
+        c = client()
+        origin = c.origin or ""
+        st = load_state()
+        v = st["version"] if st["version"] and st["version"]["site_url"] == origin else None
+        if not force and v and _fresh(v["at"]):
+            lc = st["last_check"] if st["last_check"] and st["last_check"]["site_url"] == origin else None
+            return dict(lc or {}, cached=True), v
+        t = now()
+        if auto:                                         # the attempt counts even if the editor is closed during it
+            _store(last_check={"site_url": origin, "at": _iso(t), "auto": True, "result": "not_answering",
+                               "message": ""})
+        r = c.info(force=True)
+        kind = getattr(r, "kind", "not_answering")
+        result = {"site_url": origin, "at": _iso(t), "auto": bool(auto),
+                  "result": kind if kind in RESULTS else "not_answering", "message": _text(r.message)}
+        new = {"last_check": result}
+        if r.ok:
+            ed = r.data["editor"]
+            stat = ed["status"] if ed["status"] in STATUSES else "current"   # contract 2.1: an unknown value is current
+            v = new["version"] = {"site_url": origin, "at": _iso(t), "status": stat, "message": _text(ed["message"]),
+                                  "latest_version": _text(ed.get("latest_version"), 20),
+                                  "download_page_url": _site_link(ed.get("download_page_url"), origin)}
+            result["message"] = ""
+        elif kind == "too_old":                          # 426 editor_too_old: the same as status too_old
+            v = new["version"] = {"site_url": origin, "at": _iso(t), "status": "too_old", "message": _text(r.message),
+                                  "latest_version": _text(getattr(r, "latest_version", ""), 20),
+                                  "download_page_url": _site_link(getattr(r, "download_page_url", ""), origin)}
+        try:
+            _store(**new)
+        except OSError as e:
+            result = dict(result, message=(result["message"] + " " if result["message"] else "")
+                          + f"The result could not be stored in {state_dir()} ({e.strerror or type(e).__name__}).")
+        return dict(result, cached=False), v
+
+
+def _store(**fields):
+    """Read the state, change these fields, write it back (one writer at a time)."""
+    with _lock:
+        st = load_state()
+        st.update(fields)
+        save_state(st)
+
+
+def set_check_for_updates(on):
+    """Store the check_for_updates setting. Makes no site call. Raises OSError if the disk refuses."""
+    _store(check_for_updates=bool(on))
+
+
+def start_check_due():
+    """True when the editor should check at start: the setting is on and the last attempt (for this site) is at least
+    CHECK_EVERY old, or there is none."""
+    st = load_state()
+    if not st["check_for_updates"]:
+        return False
+    lc = st["last_check"]
+    import siteclient
+    origin, _ = siteclient.check_site_url(siteclient.configured_site_url())
+    return not (lc and lc["site_url"] == (origin or "") and _fresh(lc["at"]))
+
+
+def at_start():
+    """Called once when the editor starts. Returns the thread of the start check, or None when there is none (the
+    default: check_for_updates is off). Reads only the stored setting unless the check is due."""
+    try:
+        if not load_state()["check_for_updates"] or not start_check_due():
+            return None
+    except Exception:                                    # noqa: BLE001 (no home folder, ...: no start check)
+        return None
+
+    def run():
+        try:
+            check(force=True, auto=True)
+        except Exception:                                # noqa: BLE001 (the start check never stops the editor)
+            pass
+
+    th = threading.Thread(target=run, daemon=True, name="site-start-check")
+    th.start()
+    return th
+

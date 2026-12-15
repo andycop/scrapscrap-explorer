@@ -17,6 +17,7 @@ import paths  # noqa: E402
 import compose  # noqa: E402
 import installer  # noqa: E402
 import firstrun  # noqa: E402
+import sitelink  # noqa: E402  (loads the site client only when a site route or the start check needs it)
 import worldfile  # noqa: E402
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -1305,6 +1306,45 @@ def examples_import():
     return import_world(r, r["world"]["name"])
 
 
+# ---------------------------------------------------------------- the level site (sitelink.py)
+
+def editor_address():
+    """The editor's own address as the page reached it (the guard has already checked the Host)."""
+    return f"http://{request.host.lower()}"
+
+
+@app.get("/api/site/status")
+def site_status():
+    """The site window: site address, pairing (never the token), the last version check and its setting. No site
+    call."""
+    return jsonify(sitelink.status(editor_address()))
+
+
+@app.post("/api/site/check")
+def site_check():
+    """The version check (GET info on the site). {"force": true} asks the site now (the window's Check now button);
+    without it, an answer less than 24 hours old is given again without a call. Replies the status, with "check": the
+    attempt (result, message, cached)."""
+    body = request.get_json(silent=True) or {}
+    result, _ = sitelink.check(force=body.get("force") is True)
+    return jsonify(dict(sitelink.status(editor_address()), check=result))
+
+
+@app.post("/api/site/settings")
+def site_settings():
+    """{"check_for_updates": true or false}: store the setting (no site call). Replies the status."""
+    body = request.get_json(silent=True) or {}
+    on = body.get("check_for_updates")
+    if not isinstance(on, bool):
+        abort(400, "check_for_updates must be true or false.")
+    try:
+        sitelink.set_check_for_updates(on)
+    except OSError as e:
+        abort(503, f"The setting could not be stored in {paths.display(sitelink.state_dir())} "
+                   f"({e.strerror or type(e).__name__}).")
+    return jsonify(sitelink.status(editor_address()))
+
+
 @app.errorhandler(400)
 @app.errorhandler(404)
 @app.errorhandler(409)
@@ -1343,6 +1383,7 @@ def main():
         threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True).start()
     else:
         say_ready()
+    sitelink.at_start()                                   # no site call unless check_for_updates is on and due
     if not a.no_browser and desktop_here():
         threading.Timer(0.5, open_browser, args=(url,)).start()    # the port is already held, so the page answers
     try:

@@ -25,8 +25,9 @@ LEVELS = ROOT / "levels"
 CFG = ROOT / "config.json"
 CFG.write_text(json.dumps(dict(game_data_dir=str(ROOT / "no-game"), pristine_dir=str(ROOT / "backup"), levels_dir=str(LEVELS),
                                install_log=str(ROOT / "install_log.json"), base_cache_dir=str(ROOT / "base"),
-                               tools_dir=str(ROOT / "tools"))), encoding="utf-8")
+                               tools_dir=str(ROOT / "tools"), site_url="http://127.0.0.1:9")), encoding="utf-8")
 os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
+os.environ["SCRAPEDIT_PAIRING_DIR"] = str(ROOT / "pairing")      # the site routes never read the real per-user folder
 sys.path.insert(0, str(EDITOR))
 import server  # noqa: E402  (only to list its routes; the requests go to the running server)
 
@@ -35,7 +36,7 @@ import server  # noqa: E402  (only to list its routes; the requests go to the ru
 READS = {"base_grid", "base_meta", "base_rider_counts", "base_riders", "examples_list", "game_setup_job", "index",
          "install_job", "install_status", "level_build_cliffs", "level_build_preview", "level_clear_undo_info",
          "level_composed", "level_contents", "level_get", "level_grid_get", "level_migration", "levels_list",
-         "setup_get", "static_files"}
+         "setup_get", "site_status", "static_files"}
 MARK = "evil-marker-7f3a"                                # must never appear in the server's log
 failures, passed = [], 0
 
@@ -158,6 +159,10 @@ try:
     check("  and no level g6 made", not (LEVELS / "g6").exists())
     r = send("PUT", "/api/levels/g5", own({"Sec-Fetch-Site": "same-origin"}), doc)
     check("Sec-Fetch-Site same-origin: allowed", r[0] == 200, r)
+    r = send("GET", "/api/site/status", {"Sec-Fetch-Site": "same-origin"})
+    check("GET /api/site/status from the page answers", r[0] == 200 and json.loads(r[2])["ok"] is True, r)
+    r = send("POST", "/api/site/settings", own(), json.dumps({"check_for_updates": False}))
+    check("POST /api/site/settings from the page works", r[0] == 200 and json.loads(r[2])["check_for_updates"] is False, r)
     r = send("POST", "/api/levels/g1/clear/undo", own(ctype=None))
     check("a POST with no body and no type from the page passes the guard", r[0] == 404 and "Refused" not in r[2], r)
 
@@ -167,7 +172,9 @@ try:
                ("POST", "/api/examples/import", json.dumps({"file": "x.scrapworld"})),
                ("POST", "/api/setup", json.dumps({"game_data_dir": "/x"})), ("PUT", "/api/levels/g1", doc),
                ("PUT", "/api/levels/g1/grid/pour", "\0" * 16), ("POST", "/api/levels", json.dumps({"name": "x"})),
-               ("POST", "/api/levels/g1/clear", "{}"), ("POST", "/api/base/reexport", "{}")]
+               ("POST", "/api/levels/g1/clear", "{}"), ("POST", "/api/base/reexport", "{}"),
+               ("POST", "/api/site/check", json.dumps({"force": True})),
+               ("POST", "/api/site/settings", json.dumps({"check_for_updates": True}))]
     for m, p, b in targets:
         for name, h in (("foreign Origin", own({"Origin": f"https://{MARK}.example"})),
                         ("Origin null", own({"Origin": "null"})),
@@ -193,6 +200,8 @@ try:
     check("the refused requests changed nothing: level g1 still as saved",
           json.loads((LEVELS / "g1" / "level.json").read_text())["settings"]["notes"] == "guard test")
     check("no level x made", not (LEVELS / "x").exists())
+    check("the refused site setting changed nothing", not (ROOT / "pairing" / "site-check.json").exists()
+          or json.loads((ROOT / "pairing" / "site-check.json").read_text())["check_for_updates"] is False)
 
     print("reads and CORS")
     check("GET /api/levels marked cross-site refused",
