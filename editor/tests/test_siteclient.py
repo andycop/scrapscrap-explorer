@@ -471,6 +471,29 @@ p.push("DELETE", "token", edge(403), edge(403), edge(403))
 r = run(c.unpair())
 check("unpair through edge replies: deleted locally, the site not told", r.ok and r.deleted_locally
       and not r.revoked_on_site and "may stay listed" in r.message and c.store.load() is None, repr(r))
+
+
+def cannot_save(_pairing):
+    raise sitetoken.StoreError("The pairing could not be stored.")
+
+
+c.store.save = cannot_save
+p.push("POST", "device/token", Reply(200, dict(tok, access_token=SECRET)))
+p.push("DELETE", "token", Reply(204, b""))
+r = run(c.pair_poll(dc))
+dels = [q for q in p.requests if q.method == "DELETE"]
+check("a token the editor cannot store is revoked on the site at once", isinstance(r, sc.Refused)
+      and r.code == "store_failed" and "told to forget" in r.message and dels[-1].path.endswith("/token")
+      and dels[-1].headers.get("authorization") == "Bearer " + SECRET, repr(r))
+n_before = len(p.requests)
+p.push("POST", "device/token", Reply(200, dict(tok, access_token=SECRET)))
+p.push("DELETE", "token", edge(503), edge(503), edge(503))
+r = run(c.pair_poll(dc))
+check("  if the site cannot be told, the message says the pairing may still be listed there",
+      isinstance(r, sc.Refused) and r.code == "store_failed" and "may still be listed" in r.message
+      and sum(1 for q in p.requests[n_before:] if q.method == "DELETE") == 1, repr(r))
+del c.store.save
+check("  nothing stored", c.store.load() is None)
 p.stop()
 pair(c)
 r = run(c.unpair())

@@ -74,6 +74,7 @@ NOT_ANSWERING = "The site is not answering right now. Try again in a minute."
 WRONG_ADDRESS = f"The site address in the editor's settings (site_url in config.json) should be {CANONICAL}."
 NO_LONGER_PAIRED = "This editor is no longer paired with the site. Pair again to share or report plays."
 NOT_PAIRED = "This editor is not paired with the site."
+UNTOLD = "The site could not be told, so the pairing may still be listed on the site until you revoke it there."
 BAD_LINK = "This link does not name a level on the site."
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
@@ -261,6 +262,19 @@ def _connect(scheme, host, port, timeout):
     if scheme == "https":
         return http.client.HTTPSConnection(host, port, timeout=timeout, context=tls_context())
     return http.client.HTTPConnection(host, port, timeout=timeout)
+
+
+class _Held:
+    """A pairing store holding one pairing in memory and never changing anything (Client.revoke)."""
+
+    def __init__(self, pairing):
+        self._pairing = pairing
+
+    def load_for(self, site_url):
+        return self._pairing if self._pairing.site_url == site_url else None
+
+    def delete_if(self, token):
+        return False
 
 
 class Pacer:
@@ -488,13 +502,31 @@ class Client:
                                     scopes=tuple(scopes), paired_at=_utc_now())
         try:
             self.store.save(pairing)
-        except sitetoken.StoreError as e:
-            return Refused(message=str(e), code="store_failed")
+        except sitetoken.StoreError as e:                # the site issued a token the editor cannot keep: revoke it
+            told = self.revoke(pairing).ok
+            return Refused(message=f"{e} " + ("The site was told to forget this pairing." if told else UNTOLD),
+                           code="store_failed")
         return Ok(status=r.status, data=pairing.public(), contract=r.contract)
 
     def pairing(self):
         """The stored pairing for this site (sitetoken.Pairing) or None. Never raises."""
         return self.store.load_for(self.origin) if self.origin else None
+
+    def revoke(self, pairing):
+        """One DELETE token (contract 4.3) with the token of `pairing`, a pairing that is not (or no longer) the stored
+        one, sent only to the site address it was made for. No retry, no change to the stored pairing. Ok when the
+        site confirmed it, or answered that the token is no longer valid."""
+        held = _Held(pairing)
+        c = Client(site_url=pairing.site_url, store=held, pacer=self.pacer, sleep=self.sleep, clock=self.clock,
+                   connect=self.connect, connect_timeout=self.connect_timeout, read_timeout=self.read_timeout,
+                   deadline=self.deadline)
+        if c.origin != pairing.site_url:
+            return Refused(message="The pairing's site address is not usable.", code="wrong_address")
+        c.contract = self.contract
+        r = c._call("DELETE", "token", token=True, expect="empty", tries=1)
+        if isinstance(r, SiteError) and r.status == 401 and r.code in DROP_TOKEN_CODES:
+            return Ok(status=r.status, data=None, contract=r.contract)
+        return r
 
     def unpair(self):
         """DELETE token, then delete the stored pairing whatever the answer (contract 4.3). Works offline. A pairing
