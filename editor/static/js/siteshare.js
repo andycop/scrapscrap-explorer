@@ -98,6 +98,7 @@ export async function shareWindow(level, beforeShare) {
 
   // ---- an unfinished share (opened again later, or the site did not answer)
   function pendingView(p, note = "") {
+    if (p.unreadable) { main.replaceChildren(el("p", { class: "warn" }, p.message), actions(btn("Discard", runDiscard, true))); return; }
     const what = p.update_of ? `a new version of ${p.update_title || p.update_of}` : "a new level";
     if (p.sending) {
       main.replaceChildren(el("p", {}, `A share of ${p.level} is still being sent. Wait for the site's answer, then look again.`),
@@ -154,7 +155,7 @@ export async function shareWindow(level, beforeShare) {
       pendingView(r.pending, r.message);
       return;
     }
-    if (r.state === "unsent") { pendingView(r.pending, r.message); return; }
+    if (r.state === "unsent" || r.state === "unreadable") { pendingView(r.pending, r.message); return; }
     misses = 0;
     if (r.state === "ready") {
       const parts = [el("p", { class: "ok" }, r.message)];

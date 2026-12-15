@@ -50,6 +50,11 @@ KEEP = 3                     # prepared shares kept in memory, waiting for Confi
 KEEP_SECONDS = 3600          # and for how long
 POLL_DEFAULT = 5             # seconds before the next look while the site is checking, if it does not say
 SHARE_ID_RE = re.compile(r"^sh_[A-Za-z0-9]{8,32}$")
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+RECORD_MAX_BYTES = 16 << 20  # a record file larger than this is not read (the editor's choice)
+RECORD_FIELDS = frozenset(("format", "level", "site_url", "member_id", "key", "content_hash", "file_sha256",
+                           "request", "file", "time", "share_id", "update_title", "remix_line"))
+UNREADABLE = "An unfinished share of this level cannot be read. Discard it, then press Share again."
 LICENCE = "CC-BY-4.0"        # contract 2.8: the only licence the site takes
 LICENCE_NAME = "CC BY 4.0"
 
@@ -126,36 +131,86 @@ def record_file(level):
     return record_dir() / (hashlib.sha256(level.encode("utf-8")).hexdigest()[:32] + ".json")
 
 
+def read_record(level):
+    """(record, bad) for this level: (None, False) when there is none, (None, True) when there is one that cannot be
+    read or does not pass _valid_record (an unfinished share that can only be discarded). Never raises."""
+    try:
+        with open(record_file(level), "rb") as f:
+            raw = f.read(RECORD_MAX_BYTES + 1)
+    except FileNotFoundError:
+        return None, False
+    except OSError:
+        return None, True
+    if len(raw) > RECORD_MAX_BYTES:
+        return None, True
+    try:
+        d = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return None, True
+    data = _valid_record(d, level)
+    if data is None:
+        return None, True
+    if d["share_id"] is None and d["key"] in SENT_IDS:  # stored in memory only (the record could not be saved)
+        d["share_id"] = SENT_IDS[d["key"]]
+    d["data"] = data
+    return d, False
+
+
 def load_record(level):
     """The pending record of this level, or None (none, or one that is not usable). Never raises."""
-    try:
-        d = json.loads(record_file(level).read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+    return read_record(level)[0]
+
+
+def _text(v, limit):
+    return isinstance(v, str) and len(v) <= limit
+
+
+def _valid_record(d, level):
+    """The file's bytes when d is a record exactly as save_record writes it for this level, else None: every field
+    of the type and size the editor writes, the key a UUID, the request exactly a ShareRequest as confirm() makes
+    it, the bytes matching their SHA-256."""
+    if not (isinstance(d, dict) and set(d) == RECORD_FIELDS and d["format"] == RECORD_FORMAT and d["level"] == level):
         return None
-    if not (isinstance(d, dict) and d.get("format") == RECORD_FORMAT and d.get("level") == level
-            and isinstance(d.get("key"), str) and isinstance(d.get("file"), str)
-            and isinstance(d.get("request"), dict) and isinstance(d.get("site_url"), str)):
+    if not (_text(d["site_url"], 300) and _text(d["member_id"], 100) and _text(d["key"], 36) and _text(d["time"], 40)
+            and _text(d["update_title"], 200) and _text(d["remix_line"], 400) and _text(d["file"], RECORD_MAX_BYTES)):
         return None
     try:
-        d["key"] = str(uuid.UUID(d["key"]))
+        if str(uuid.UUID(d["key"])) != d["key"]:
+            return None
         data = base64.b64decode(d["file"], validate=True)
     except ValueError:
         return None
-    if hashlib.sha256(data).hexdigest() != d.get("file_sha256") or d["request"].get("file_sha256") != d["file_sha256"]:
-        return None
-    sid = d.get("share_id")
+    sid = d["share_id"]
     if sid is not None and not (isinstance(sid, str) and SHARE_ID_RE.match(sid)):
         return None
-    if sid is None and d["key"] in SENT_IDS:            # stored in memory only (the record could not be saved)
-        d["share_id"] = SENT_IDS[d["key"]]
-    d["data"] = data
-    return d
+    if not (data and HEX64.match(d["file_sha256"] if isinstance(d["file_sha256"], str) else "")
+            and isinstance(d["content_hash"], str) and HEX64.match(d["content_hash"])
+            and hashlib.sha256(data).hexdigest() == d["file_sha256"]):
+        return None
+    q = d["request"]
+    if not (isinstance(q, dict) and set(q) == _sc().SHARE_FIELDS and q["file_sha256"] == d["file_sha256"]
+            and q["content_hash"] == d["content_hash"] and q["licence"] == LICENCE and _text(q["editor_version"], 40)):
+        return None
+    if not (q["update_of"] is None or (isinstance(q["update_of"], str) and siteopen.SLUG_RE.match(q["update_of"]))):
+        return None
+    rx = q["remix_of"]
+    if not (rx is None or (isinstance(rx, dict) and set(rx) == {"slug", "number"} and isinstance(rx["slug"], str)
+                           and siteopen.SLUG_RE.match(rx["slug"]) and _int(rx["number"]) and rx["number"] >= 1)):
+        return None
+    if rx is not None and q["update_of"] is not None:
+        return None
+    cats = q["categories"]
+    if not (isinstance(cats, list) and len(cats) <= 20 and len(set(map(str, cats))) == len(cats)
+            and all(isinstance(x, str) and siteopen.SLUG_RE.match(x) for x in cats)):
+        return None
+    return data
 
 
 def save_record(rec):
     """Write the record atomically (a temporary file renamed over it, user-only permissions). Raises OSError."""
     folder = record_dir()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _private(folder, 0o700)
     out = {k: v for k, v in rec.items() if k != "data"}
     out["file"] = base64.b64encode(rec["data"]).decode("ascii")
     body = (json.dumps(out, indent=1) + "\n").encode("utf-8")
@@ -163,6 +218,7 @@ def save_record(rec):
     tmp = folder / f".{final.name}.{secrets.token_hex(6)}.tmp"
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        _private(tmp, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(body)
             f.flush()
@@ -171,6 +227,15 @@ def save_record(rec):
     finally:
         try:
             tmp.unlink()
+        except OSError:
+            pass
+
+
+def _private(path, mode):
+    """User-only permissions, where the platform has them (on Windows chmod sets only the read-only flag)."""
+    if os.name == "posix":
+        try:
+            os.chmod(path, mode)
         except OSError:
             pass
 
@@ -193,6 +258,11 @@ def record_view(rec):
             "update_of": req.get("update_of"), "update_title": rec.get("update_title", ""),
             "remix_line": rec.get("remix_line", "") if rmx else "", "categories": list(req.get("categories") or []),
             "site_url": rec["site_url"], "sending": rec["level"] in SENDING}
+
+
+def unreadable_view(level):
+    """The page's view of a record that cannot be read: it can only be discarded."""
+    return {"level": level, "unreadable": True, "message": UNREADABLE}
 
 
 # ---------------------------------------------------------------- the site client, ready to share
@@ -283,7 +353,9 @@ def prepare(host, level):
     if not isinstance(level, str) or not level:
         raise Refusal("Open a level first.")
     with _lock:
-        rec = load_record(level)
+        rec, bad = read_record(level)
+    if bad:
+        return {"pending": unreadable_view(level)}
     if rec is not None:
         return {"pending": record_view(rec)}
     c, info, p = _ready()
@@ -362,7 +434,7 @@ def confirm(did, categories, update):
            "update_title": dr["update"]["title"] if update is True else "",
            "remix_line": dr["remix"]["line"] if meta["remix_of"] else ""}
     with _lock:
-        if load_record(dr["level"]) is not None:
+        if read_record(dr["level"]) != (None, False):
             raise Refusal(BUSY, 409)
         try:
             save_record(rec)
@@ -387,7 +459,9 @@ def check(level, resend=False):
     site call. Returns the reply for the page; {"state": "none"} when there is no record. Raises Refusal (the record
     stays)."""
     with _lock:
-        rec = load_record(level) if isinstance(level, str) else None
+        rec, bad = read_record(level) if isinstance(level, str) else (None, False)
+    if bad:
+        return {"ok": True, "state": "unreadable", "message": UNREADABLE, "pending": unreadable_view(level)}
     if rec is None:
         return {"ok": True, "state": "none", "message": GONE}
     c = sitelink.client()

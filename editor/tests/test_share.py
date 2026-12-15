@@ -464,6 +464,49 @@ try:
         siteshare.save_record = real_save
     post("/api/site/share/discard", {"level": "mine"})
 
+    print("a record that cannot be read")
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(r["draft"]["id"], ["big-builds"])
+    if os.name == "posix":
+        os.chmod(siteshare.record_dir(), 0o755)
+        siteshare.save_record(siteshare.load_record("mine"))
+        check("every write makes the folder and the file user-only again",
+              (siteshare.record_dir().stat().st_mode & 0o777) == 0o700
+              and (siteshare.record_file("mine").stat().st_mode & 0o777) == 0o600)
+    good = record()
+    bad_ones = {"an extra request field": lambda d: d["request"].update(extra="x"),
+                "a key that is not a UUID": lambda d: d.update(key="not-a-key"),
+                "categories that are not slugs": lambda d: d["request"].update(categories=[{"a": 1}]),
+                "a request hash that is not the file's": lambda d: d["request"].update(content_hash="0" * 64),
+                "an unknown field": lambda d: d.update(token="x"),
+                "bytes that do not match": lambda d: d.update(file=__import__("base64").b64encode(b"other").decode())}
+    for name, spoil in bad_ones.items():
+        d = json.loads(json.dumps(good))
+        spoil(d)
+        siteshare.record_file("mine").write_text(json.dumps(d), encoding="utf-8")
+        FS.clear()
+        code, r = prepare()
+        code2, r2 = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check(f"{name}: an unfinished share that cannot be read, only Discard, nothing sent",
+              r.get("pending", {}).get("unreadable") is True and r2["state"] == "unreadable" and calls() == [], (r, r2))
+    siteshare.record_file("mine").write_text(json.dumps(good), encoding="utf-8")
+    real_max = siteshare.RECORD_MAX_BYTES
+    siteshare.RECORD_MAX_BYTES = 1000
+    try:
+        code, r = prepare()
+        check("a record over the size the editor reads: cannot be read", r.get("pending", {}).get("unreadable") is True, r)
+    finally:
+        siteshare.RECORD_MAX_BYTES = real_max
+    siteshare.record_file("mine").write_text("{", encoding="utf-8")
+    restart()
+    code, r = prepare()
+    did = (r.get("draft") or {}).get("id")
+    check("  Share does not start a new share over it", did is None and r["pending"]["unreadable"] is True, r)
+    code, r = post("/api/site/share/discard", {"level": "mine"})
+    check("  Discard removes it", record() is None and not siteshare.record_file("mine").exists(), r)
+
     print("refused, failed, gone")
     restart()
     code, r = prepare()
