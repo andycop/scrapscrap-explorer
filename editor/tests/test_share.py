@@ -801,6 +801,23 @@ try:
           "Also in the file" in js and "game version" in js and "No times" in js and "editor's version" in js)
     check("  and so does the manual", "the marks of the game version the level was made on" in manual
           and "the editor's version" in manual)
+    main_js = (EDITOR / "static" / "js" / "main.js").read_text(encoding="utf-8")
+    check("the window's buttons go in its footer beside Close, and Enter does nothing there",
+          'document.getElementById("modal-actions").append(foot)' in js and '{ noEnter: true }' in js
+          and "site-actions" not in js)
+    check("  messages sit at the top of the body, which scrolls to them", "body.append(err, main)" in js
+          and "sc.scrollTop = 0" in js)
+    check("  only the Share and Send it again presses upload", js.count("api.shareConfirm(") == 1
+          and 'btn("Share", () => runConfirm(send), true)' in js and js.count("look(resend === true)") == 1
+          and '() => runCheck(go, !p.sent)' in js)
+    check("categories by their names when the window has the site's list, else the slug",
+          "CATEGORY_NAMES.set(c.slug, c.name)" in js and "CATEGORY_NAMES.get(s) || s" in js
+          and "categoryText(p.categories)" in js)
+    check("a message about the Site window offers Open the Site window, which closes Share and opens it",
+          siteshare.NOT_PAIRED.find("the Site window") > 0 and siteshare.NO_SCOPE.find("the Site window") > 0
+          and "/the Site window/.test(msg)" in js and '"Open the Site window"' in js and '.done("site")' in js
+          and '=== "site") return siteWindow();' in main_js)
+    check("  and the manual says so", "**Open the Site window**" in manual and "Enter never sends" in manual)
     check("the manual's remix line is the window's", '"Remix of <title> by <maker> (version N)"' in manual
           and "(version {number})" in (EDITOR / "siteshare.py").read_text(encoding="utf-8"))
 

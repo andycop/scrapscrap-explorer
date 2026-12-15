@@ -826,8 +826,9 @@ A level shared on the site can be opened straight from its link. No pairing or s
 **Open from link** (or press Enter). The editor asks the site for the level, downloads it and checks it. Then the
 usual Import world window opens, with the site's title, maker, version, licence and the counts the maker stated above
 the file's own details. Nothing is added until you click **Import**. The editor takes only links to the site set in
-`config.json`; any other link is refused with a message, and so is a level this editor cannot read or one that is
-too large, before anything is downloaded. If something goes wrong, the message shows in the window and what you
+`config.json`. A link for another site is refused with a message that says so and names the configured site; the
+editor fetches nothing from it. A link on the right site that does not name a level is refused too, and so is a level
+this editor cannot read or one that is too large, before anything is downloaded. If something goes wrong, the message shows in the window and what you
 pasted stays.
 
 **Open in editor.** After **Visit the site**, a level page on the site can show **Open in editor**. It opens a new
@@ -864,12 +865,14 @@ Nothing is uploaded when you press Share. The Share window first shows exactly w
   the marks of the game version the level was made on when the editor knows that version, and the editor's version
   (which the request also names). The file holds no times
 
-Press **Share** in the window to send it. The site checks the level; the window shows its progress and then the
+The window's buttons (**Share**, and later **Send it again**, **Discard** and the like) sit at its foot beside
+**Close**, so they stay in view; Enter never sends. Press **Share** in the window to send it. The site checks the level; the window shows its progress and then the
 outcome: a link to open the draft on the site (check the title and notes there, then publish it), or the site's
 reasons if it did not take the level. If the site already has this exact level from you, nothing new is made and the
 window says so.
 
-The editor refuses before uploading anything if it is not paired, if the site says this editor is too old, or if the
+Messages show at the top of the window. The editor refuses before uploading anything if it is not paired (the window
+then offers **Open the Site window**, where you pair), if the site says this editor is too old, or if the
 level's file is larger than the site takes or in a world file format the site does not take. A message from the site
 (for example that you have shared enough levels for today, with the time to wait, or that the site is busy) shows in
 the window, your choices stay, and you can press Share in the window again.
@@ -882,7 +885,8 @@ it), and **Discard**. The editor looks for at most 10 minutes at a time; after t
 later. If the site reports that its check failed, press **Share again** to send the level as it is now. A message
 from the site after an upload that may have arrived (no answer came first) also keeps the copy, so the next try uses
 the same request. If you changed the level since, the window says so: **Send it again** sends it as it was then.
-When the level under that name is no longer the one the share was made from, or the kept copy cannot be read, the
+The window names the categories you picked as the site does (or by their address names if it could not get the site's
+list). When the level under that name is no longer the one the share was made from, or the kept copy cannot be read, the
 window offers only **Discard**. Discard waits while a send is under way. The editor removes a kept copy that was
 never sent after 7 days (its own choice); one the site may have stays until its outcome is known or you discard it.
 
