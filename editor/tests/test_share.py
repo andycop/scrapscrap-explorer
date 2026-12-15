@@ -5,8 +5,10 @@ too old, a site that takes no shares, a format the site does not take, a file ov
 nothing to the site but GET info; the pending record is written before the upload and never holds the token; the
 multipart body has exactly meta and file, and meta is a valid ShareRequest; a resend after a lost reply uses the same
 key and the same bytes; reopening Share resumes; checking, ready, refused and failed; the site's errors (409
-already_shared_by_other, 422 unsupported_world_format, 429 with its time, 503 site_busy, an HTML 503) each come back
-as a message with the prepared share kept for another Confirm; New version of <title> only for the paired member's
+already_shared_by_other, 422 unsupported_world_format, 429 with its time, 503 site_busy, 410, an HTML 503) each come
+back as a message in the editor's own reply with the prepared share kept for another Confirm; a resend keeps the
+record unless the site proves nothing was made, and one send per level at a time; a look never uploads, even when the
+record cannot be saved; a record knows its level and what was shown, and one that cannot be read is only discarded; New version of <title> only for the paired member's
 own level; site text comes back as plain text; a foreign page cannot share.
 
 Most parts use the shipped example four-piles.scrapworld as the exported file and need no game files. The last part
@@ -349,19 +351,21 @@ try:
             ("409 already_shared_by_other", error(409, "already_shared_by_other", "Another member's level has this content.",
                                                   details={"page_url": f"{O}/levels/theirs"}), 409, "Another member"),
             ("422 unsupported_world_format", error(422, "unsupported_world_format", "The site does not take format 2."),
-             422, "does not take format 2"),
-            ("429 rate_limited", error(429, "rate_limited", "You have shared 10 levels today.", retry_after=3600), 429,
+             409, "does not take format 2"),
+            ("429 rate_limited", error(429, "rate_limited", "You have shared 10 levels today.", retry_after=3600), 409,
              "Wait about 60 minutes"),
-            ("503 site_busy", Reply(503, fakesite.example("site-busy.error")), 503,
-             "Many levels are waiting")):
+            ("503 site_busy", Reply(503, fakesite.example("site-busy.error")), 409,
+             "Many levels are waiting"),
+            ("410 level_removed", error(410, "level_removed", "That level was removed."), 409, "was removed")):
         restart()
         code, r = prepare()
         did = r["draft"]["id"]
         FS.push("POST", "shares", rep)
         code, r = confirm(did, ["big-builds"])
         k1 = shares_posts()[0].headers["idempotency-key"]
-        check(f"{name}: the site's message in the window", code == want_code and r["ok"] is False and want in r["error"],
-              (code, r))
+        check(f"{name}: the site's message in the window, as the editor's own reply (not the site's status)",
+              code == want_code and r["ok"] is False and want in r["error"] and r.get("code") != "draft_gone"
+              and r.get("site_code") == name.split()[1], (code, r))
         if name.startswith("409"):
             check("  with the link to the other level's page", r.get("page_url") == f"{O}/levels/theirs", r)
         if name.startswith("429"):
@@ -373,6 +377,9 @@ try:
         check("  Confirm again works, with a new key", code == 200 and r["state"] == "checking" and k1 != k2, (code, r))
         post("/api/site/share/discard", {"level": "mine"})
 
+    code, r = confirm("no-such-draft")
+    check("a prepared share the editor no longer has: its own reply, which the page tells apart", code == 410
+          and r.get("code") == "draft_gone", (code, r))
     restart()
     code, r = prepare()
     FS.push("POST", "shares", error(409, "already_shared_by_other", "Shared by another.",

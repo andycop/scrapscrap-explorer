@@ -467,7 +467,7 @@ def confirm(did, categories, update):
         _expire()
         dr = DRAFTS.get(did) if isinstance(did, str) else None
     if dr is None:
-        raise Refusal(GONE, 410)
+        raise Refusal(GONE, 410, code="draft_gone")
     if not (isinstance(categories, list) and all(isinstance(x, str) for x in categories)):
         raise Refusal("Pick the categories from the list.")
     if len(set(categories)) != len(categories) or any(x not in dr["categories"] for x in categories):
@@ -480,7 +480,7 @@ def confirm(did, categories, update):
     if c.origin != dr["origin"] or p.member_id != dr["member_id"]:
         with _lock:
             DRAFTS.pop(did, None)
-        raise Refusal(GONE, 410)
+        raise Refusal(GONE, 410, code="draft_gone")
     meta = {"content_hash": dr["hashes"]["content_hash"], "file_sha256": dr["hashes"]["file_sha256"],
             "update_of": dr["update"]["slug"] if update is True else None,
             "remix_of": dr["remix"]["ref"] if dr["remix"] and update is not True else None,
@@ -617,10 +617,8 @@ def _refusal(c, r):
             extra["page_url"] = url
         if r.kind == "too_old":
             msg = TOO_OLD
-        status = r.status if 400 <= r.status < 600 else 502
-    else:
-        status = 409
-    return Refusal(msg, status, code=getattr(r, "code", ""), **extra)
+    # the editor's own reply, never the site's status: the page keeps the window and the choices for every one
+    return Refusal(msg, 409, site_code=getattr(r, "code", "") or "", **extra)
 
 
 def _wait_text(seconds):

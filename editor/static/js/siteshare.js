@@ -86,7 +86,7 @@ export async function shareWindow(level, beforeShare) {
     try { r = await api.shareConfirm({ id: draft.id, categories: draft.chosen || [], update: !!draft.chosenUpdate }); }
     catch (e) {
       if (!open) return;
-      if (e.status === 410) { showErr(e.message); main.replaceChildren(actions(btn("Share again", load))); return; }
+      if (e.data && e.data.code === "draft_gone") { showErr(e.message); main.replaceChildren(actions(btn("Share again", load))); return; }
       draftView(); showErr(e.message); errLink(e.data);
       return;
     }
