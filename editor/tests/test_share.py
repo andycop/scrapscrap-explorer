@@ -310,7 +310,12 @@ try:
     check("a second Confirm meanwhile: refused (the prepared share is used up)", code in (409, 410)
           and len(shares_posts()) == 0, (code, r))
     key = record()["key"]
-    code, r = post("/api/site/share/check", {"level": "mine"})
+    for _ in range(3):
+        code, r = post("/api/site/share/check", {"level": "mine"})
+    check("a look without the resend flag (the page's timer): no upload, the share offered to send again",
+          code == 200 and r["state"] == "unsent" and r["pending"]["sent"] is False and shares_posts() == []
+          and calls() == [], (code, r, calls()))
+    code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
     p2 = shares_posts()
     check("Send it again: the same key", code == 200 and len(p2) == 1 and p2[0].headers["idempotency-key"] == key,
           (code, r))
@@ -432,6 +437,32 @@ try:
           and record()["share_id"] == "sh_5n8q2w7e", got["r"].get_json())
     code, r = post("/api/site/share/discard", {"level": "mine"})
     check("Discard forgets it", code == 200 and record() is None, (code, r))
+
+    print("the share's progress cannot be saved")
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(r["draft"]["id"], ["big-builds"])
+    real_save = siteshare.save_record
+
+    def no_space(rec):
+        raise OSError(28, "No space left on device")
+    siteshare.save_record = no_space
+    try:
+        FS.clear()
+        code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check("Send it again: the site has it, the window says the progress could not be saved", code == 200
+              and r["state"] == "checking" and "could not save" in r.get("note", "") and record()["share_id"] is None
+              and len(shares_posts()) == 1, (code, r))
+        for _ in range(4):
+            FS.push("GET", "shares/sh_5n8q2w7e", share("checking"))
+            code, r = post("/api/site/share/check", {"level": "mine"})
+        check("  the page's looks after that never upload: GET shares/{id} only, share_id kept in memory",
+              len(shares_posts()) == 1 and len(calls("GET", "shares/sh_5n8q2w7e")) == 4 and r["state"] == "checking"
+              and r["pending"]["sent"] is True, (r, [(c.method, c.path) for c in calls()]))
+    finally:
+        siteshare.save_record = real_save
+    post("/api/site/share/discard", {"level": "mine"})
 
     print("refused, failed, gone")
     restart()

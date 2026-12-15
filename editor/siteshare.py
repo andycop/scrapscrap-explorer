@@ -15,7 +15,8 @@ The flow:
 2. confirm(): the player pressed Confirm. A new Idempotency-Key is made, the pending share record (key, the exact
    bytes, the ShareRequest, share_id null) is written, and only then POST shares is sent. Its answer stores share_id.
 3. check(): resumes a pending record. Without a share_id (the answer never came) the same bytes go again with the same
-   key; with one, one GET shares/{share_id}. The page calls it again after poll_after seconds while the site is
+   key, but only when the player pressed Send it again (resend); with one (from the record, or kept in memory when the
+   record could not be saved), one GET shares/{share_id}. A poll never uploads. The page calls it again after poll_after seconds while the site is
    checking, and gives up after 10 minutes ("still checking, look again later"); the record stays, so opening Share
    again resumes it.
 4. The record is deleted when the share is ready, refused or failed, when the site refuses the upload with an error
@@ -72,6 +73,10 @@ NOTHING_MADE_422 = ("hash_mismatch", "licence_required")
 _lock = threading.RLock()    # DRAFTS, SENDING and the record files
 DRAFTS = {}                  # id -> {"level", "data", "origin", "member_id", ...}
 SENDING = set()              # levels whose upload is under way in this editor
+SENT_IDS = {}                # record key -> share_id the site gave, also when it could not be saved in the record
+UNSENT = "The site has not said that it has this share. Press Send it again to send the same file."
+NOT_SAVED = ("The editor could not save the share's progress in {} ({}). It keeps looking while it runs; if it is "
+             "closed before the site has finished, look for the level on the site.")
 
 
 class Refusal(Exception):
@@ -141,6 +146,8 @@ def load_record(level):
     sid = d.get("share_id")
     if sid is not None and not (isinstance(sid, str) and SHARE_ID_RE.match(sid)):
         return None
+    if sid is None and d["key"] in SENT_IDS:            # stored in memory only (the record could not be saved)
+        d["share_id"] = SENT_IDS[d["key"]]
     d["data"] = data
     return d
 
@@ -374,9 +381,11 @@ def _release():
 
 # ---------------------------------------------------------------- 3. check (resume)
 
-def check(level):
-    """Resume a pending share: resend (same key, same bytes) when no share_id is stored, else one GET shares/{id}.
-    Returns the reply for the page; {"state": "none"} when there is no record. Raises Refusal (the record stays)."""
+def check(level, resend=False):
+    """Resume a pending share: with a share_id (on disk or in memory) one GET shares/{id}; without one, resend (same
+    key, same bytes) only when resend is True (the player pressed Send it again), else {"state": "unsent"} and no
+    site call. Returns the reply for the page; {"state": "none"} when there is no record. Raises Refusal (the record
+    stays)."""
     with _lock:
         rec = load_record(level) if isinstance(level, str) else None
     if rec is None:
@@ -390,6 +399,8 @@ def check(level):
     if p.member_id != rec.get("member_id"):
         raise Refusal(OTHER_MEMBER, 409)
     if rec.get("share_id") is None:
+        if resend is not True:                           # a poll never uploads
+            return {"ok": True, "state": "unsent", "message": UNSENT, "pending": record_view(rec)}
         _ready()
         return _send(c, rec, resend=True)
     r = c.share_status(rec["share_id"])
@@ -514,11 +525,12 @@ def _take_share(c, rec, d, sent):
         out["message"] = msg or "The site could not check this level. Share it again."
     else:                                                # checking, or a state a newer site may add
         rec["share_id"] = sid
+        SENT_IDS[rec["key"]] = sid                       # polls go on in this run even if the record cannot be saved
         try:
             with _lock:
                 save_record(rec)
-        except OSError:
-            pass                                         # the share goes on; only a resume after a restart is lost
+        except OSError as e:
+            out["note"] = NOT_SAVED.format(record_dir(), e.strerror or type(e).__name__)
         pa = d.get("poll_after")
         qp = d.get("queue_position")
         out.update(poll_after=pa if _int(pa) and 2 <= pa <= 60 else POLL_DEFAULT,

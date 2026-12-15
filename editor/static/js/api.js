@@ -71,7 +71,7 @@ export const api = {
   siteLookup(level) { return this.json("/api/site/lookup", post({ level })); },
   sharePrepare(level) { return this.json("/api/site/share/prepare", post({ level })); },
   shareConfirm(what) { return this.json("/api/site/share/confirm", post(what)); },
-  shareCheck(level) { return this.json("/api/site/share/check", post({ level })); },
+  shareCheck(level, resend = false) { return this.json("/api/site/share/check", post({ level, resend: resend === true })); },
   shareDiscard(level) { return this.json("/api/site/share/discard", post({ level })); },
 };
 

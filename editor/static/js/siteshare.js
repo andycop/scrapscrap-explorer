@@ -104,7 +104,7 @@ export async function shareWindow(level, beforeShare) {
         actions(btn("Look again", load, true)));
       return;
     }
-    const go = btn(p.sent ? "Look again" : "Send it again", () => runCheck(go), true);
+    const go = btn(p.sent ? "Look again" : "Send it again", () => runCheck(go, !p.sent), true);
     main.replaceChildren(...[
       note ? el("p", { class: "warn" }, note) : null,
       el("p", {}, `A share of ${p.level} as ${what}, started ${when(p.started)}, has not finished.`),
@@ -118,17 +118,18 @@ export async function shareWindow(level, beforeShare) {
     ].filter(Boolean));
   }
 
-  async function runCheck(go) {
+  // resend: true only from the Send it again button; a look (and every timer) never uploads
+  async function runCheck(go, resend = false) {
     if (go) { go.disabled = true; go.textContent = "Asking the site..."; }
     showErr("");
     pollStart = Date.now(); misses = 0;
-    await look();
+    await look(resend === true);
   }
 
-  async function look() {
+  async function look(resend = false) {
     stop();
     let r;
-    try { r = await api.shareCheck(level); }
+    try { r = await api.shareCheck(level, resend === true); }
     catch (e) { if (!open) return; await load(); showErr(e.message); return; }
     if (open) outcome(r);
   }
@@ -147,12 +148,13 @@ export async function shareWindow(level, beforeShare) {
       misses += 1;
       if (r.pending && r.pending.sent && Date.now() - pollStart < POLL_LIMIT) {       // checking, the site went quiet: back off
         main.replaceChildren(el("p", { class: "warn" }, r.message), el("p", { class: "hint" }, "The editor keeps looking."));
-        timer = setTimeout(look, Math.min(5000 * 2 ** (misses - 1), 60000));
+        timer = setTimeout(() => look(), Math.min(5000 * 2 ** (misses - 1), 60000));
         return;
       }
       pendingView(r.pending, r.message);
       return;
     }
+    if (r.state === "unsent") { pendingView(r.pending, r.message); return; }
     misses = 0;
     if (r.state === "ready") {
       const parts = [el("p", { class: "ok" }, r.message)];
@@ -175,9 +177,10 @@ export async function shareWindow(level, beforeShare) {
       return;
     }
     main.replaceChildren(...[el("p", {}, r.message),
+      r.note ? el("p", { class: "warn" }, r.note) : null,
       r.queue_position ? el("p", { class: "hint" }, `Place in the queue: ${r.queue_position}.`) : null,
       el("p", { class: "hint" }, "You can close this window; press Share on this level again to see how it went.")].filter(Boolean));
-    timer = setTimeout(look, (r.poll_after || 5) * 1000);
+    timer = setTimeout(() => look(), (r.poll_after || 5) * 1000);
   }
 
   load();
