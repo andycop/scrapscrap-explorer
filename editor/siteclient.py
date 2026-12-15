@@ -203,6 +203,8 @@ def check_site_url(url):
         return None, msg
     if u.scheme == "http" and host not in LOOPBACK:
         return None, msg
+    if ":" in host:                                      # the editor's choice: no IPv6 address, a host name instead
+        return None, msg[:-1] + ", with a host name rather than an IPv6 address."
     default = 443 if u.scheme == "https" else 80
     return f"{u.scheme}://{host}" + (f":{port}" if port and port != default else ""), None
 

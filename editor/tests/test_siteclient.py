@@ -165,6 +165,9 @@ check("https and loopback http are accepted",
       and sc.check_site_url("https://Example.org:443")[0] == "https://example.org"
       and sc.check_site_url("http://localhost:8080")[0] == "http://localhost:8080"
       and sc.check_site_url("http://127.0.0.1")[0] == "http://127.0.0.1")
+for url in ("https://[::1]", "https://[::1]:8443/", "https://[2001:db8::1]"):
+    o, m = sc.check_site_url(url)
+    check(f"an IPv6 site_url {url!r} is refused with a message saying why", o is None and "IPv6" in m, (o, m))
 check("default site_url is the canonical address", sc.DEFAULT_SITE_URL == "https://scrapscrap-explorer.com")
 check("token call without a pairing: not_paired, no request",
       isinstance(run(client(fs).share_status("sh_abcdefgh12")), sc.Refused) and len(fs.requests) == n)
