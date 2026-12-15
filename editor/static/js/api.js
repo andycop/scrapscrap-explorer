@@ -57,6 +57,9 @@ export const api = {
   inspectWorld(buf) { return this.json("/api/world/inspect", { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
   examples() { return this.json(`/api/examples?t=${Date.now()}`); },
   importExample(file) { return this.json("/api/examples/import", post({ file })); },
+  siteStatus() { return this.json(`/api/site/status?t=${Date.now()}`); },
+  siteCheck(force = false) { return this.json("/api/site/check", post({ force })); },
+  siteSettings(settings) { return this.json("/api/site/settings", post(settings)); },
   importWorld(buf, name) { return this.json(`/api/world/import?name=${enc(name || "")}`, { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
 };
 

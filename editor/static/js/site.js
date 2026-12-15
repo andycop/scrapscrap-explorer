@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The site window: the level site's address, the pairing, the version check and its setting, and a link to the site.
+// Site text (messages, versions) is always set as text, never as HTML. Opening the window makes no site call; only
+// Check now does (and the start check, when the player switched it on).
+import { api } from "./api.js";
+import { el, modal } from "./ui.js";
+
+const when = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(); };
+const RESULT = { not_answering: "no answer", site_error: "refused by the site", refused: "not sent", too_old: "this editor is too old", ok: "answered" };
+
+function siteLink(href, text) {
+  return el("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+}
+
+// The version line: up to date, an update, or too old (with the site's download page).
+function versionLine(st) {
+  const v = st.version;
+  if (!v) return el("p", { class: "hint" }, "Not checked yet. Press Check now to ask the site.");
+  const get = v.download_page_url ? [" ", siteLink(v.download_page_url, "Get it from the site")] : [];
+  if (v.status === "too_old")
+    return el("div", {}, el("p", { class: "err" }, v.message || "This editor is too old for the site.", ...get),
+      el("p", { class: "hint" }, "The site's features are off in this editor until you update it. Your levels, builds and installs keep working" + (st.paired ? ", and the pairing is kept." : ".")));
+  if (v.status === "update_available")
+    return el("p", { class: "warn" }, `Editor ${v.latest_version || "(newer)"} is available (you have ${st.editor_version}).`, ...get);
+  return el("p", { class: "ok" }, "Editor up to date.");
+}
+
+function lastLine(st) {
+  const lc = st.last_check, v = st.version;
+  const parts = [];
+  if (v) parts.push(`Checked ${when(v.at)}.`);
+  if (lc && lc.result !== "ok" && (!v || lc.at !== v.at)) {
+    const failed = el("p", { class: "warn" }, `Last check ${when(lc.at)}${lc.auto ? " (at start)" : ""}: ${RESULT[lc.result] || lc.result}.`, lc.message ? ` ${lc.message}` : "");
+    return [parts.length ? el("p", { class: "hint" }, parts.join(" ")) : null, failed];
+  }
+  return parts.length ? [el("p", { class: "hint" }, parts.join(" "))] : [];
+}
+
+export async function siteWindow() {
+  const body = el("div", { class: "install-box site-box" });
+  const err = el("p", { class: "err", role: "alert", hidden: true });
+  const showErr = (msg) => { err.textContent = msg; err.hidden = !msg; };
+  let st = null, busy = false;
+
+  const render = () => {
+    const rows = [["Site", st.site_url || "not set", st.site_url ? "" : "err"],
+      ["Paired", st.paired ? `as ${st.display_name}` : "not paired", st.paired ? "ok" : ""],
+      ["This editor", st.editor_version, ""]];
+    const kv = el("div", { class: "kv" }, ...rows.flatMap(([k, v, c]) => [el("span", {}, k), el("span", c ? { class: c } : {}, v)]));
+    const check = el("button", { class: "btn", disabled: busy || !st.site_url, onclick: () => runCheck() }, busy ? "Checking..." : "Check now");
+    const visit = st.visit_url ? siteLink(st.visit_url, "Visit the site") : null;
+    const box = el("input", { type: "checkbox", checked: st.check_for_updates, disabled: busy, onchange: () => setAuto(box) });
+    body.replaceChildren(kv,
+      st.site_url_problem ? el("p", { class: "err" }, st.site_url_problem) : null,
+      versionLine(st), ...lastLine(st),
+      el("div", { class: "site-actions" }, check, visit),
+      el("label", { class: "site-auto" }, box, " Check for a new editor version when the editor starts (at most once a day)"),
+      el("p", { class: "hint" }, "Otherwise the editor contacts the site only when you press a button here."),
+      err);
+  };
+
+  async function runCheck() {
+    if (busy) return;
+    busy = true; showErr(""); render();
+    try { st = await api.siteCheck(true); }
+    catch (e) { showErr(`The check did not run: ${e.message}`); }
+    busy = false; render();
+  }
+
+  async function setAuto(box) {
+    const want = box.checked;
+    showErr("");
+    try { st = await api.siteSettings({ check_for_updates: want }); render(); }
+    catch (e) { box.checked = !want; showErr(`The setting was not changed: ${e.message}`); }
+  }
+
+  try { st = await api.siteStatus(); }
+  catch (e) {
+    body.replaceChildren(el("p", { class: "err" }, `The editor server does not answer (${e.message}). Check that it still runs in its terminal.`));
+    return modal("The level site", body, [["Close", null, true]]);
+  }
+  render();
+  return modal("The level site", body, [["Close", null, true]]);
+}
