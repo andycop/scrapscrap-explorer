@@ -102,6 +102,8 @@ class Result:
     ok = False
     kind = "result"
     message: str = ""
+    tries: int = 1                    # requests made for this call (more than 1 only after an edge answer, 8.4)
+    unclear_before: bool = False      # an earlier try of this call got no definite answer, so it may have arrived
 
 
 @dataclass(frozen=True)
@@ -640,6 +642,8 @@ class Client:
                 attempt += 1
                 continue
             break
+        if attempt:                                      # every retry follows an edge answer (no definite answer)
+            r = replace(r, tries=attempt + 1, unclear_before=True)
         if isinstance(r, TooOld):
             self.too_old = True
         if pairing is not None and isinstance(r, SiteError) and r.status == 401 and r.code in DROP_TOKEN_CODES:
