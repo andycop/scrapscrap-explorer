@@ -81,8 +81,11 @@ colour profiles, animation).
 ## What a file the editor writes holds
 
 Since 1.3.0 the editor writes every world file (Export world, Share, the shipped examples) without marks of the
-computer, clock or working habits it was made with, and the same saved level always gives the same bytes. The format
-is unchanged (format 1 and 2 as before; every field below was already optional), so 1.2.0 reads these files.
+computer, clock or working habits it was made with, and on the same install (the same editor with the same Python and
+libraries) the same saved level always gives the same bytes. Another install can compress the same contents
+differently (the zlib build decides the deflate output), so identical files across computers are not promised: the
+level, the grids and the content hash are what stay the same. The format is unchanged (format 1 and 2 as before;
+every field below was already optional), so 1.2.0 reads these files.
 
 - `world.json`: `format`, `kind`, `name`, `author`, `notes`, `editor_version`, `game_build`, `counts`. No `created`
   or `exported`. `game_build` holds the two hashes only when they are the shipped files of a game version the editor

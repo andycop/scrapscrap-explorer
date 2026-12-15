@@ -731,8 +731,9 @@ the level was made, saved or exported; every zip entry carries the date 1980-01-
 system, no brush log (the scrap pourer's stroke counter starts again at 0), no road ids made from the clock (roads are
 numbered road-1, road-2 and so on), and no old position of an object you put away (imported, it waits in the
 Unplaced list at the game's own spot; a crane you put away keeps its position). Exporting the same saved level again,
-on the same editor, gives exactly the same file. Your saved level keeps all of this; only the exported copy leaves it
-out. Every export works this way: Export world, Share and the example levels.
+with the same editor on the same computer, gives exactly the same file (another computer can compress it
+differently; the level inside and its content hash stay the same). Your saved level keeps all of this; only the
+exported copy leaves it out. Every export works this way: Export world, Share and the example levels.
 
 **Import.** Click **Import world** in the menu bar and choose a file, or drop a `.scrapworld` file anywhere on the
 editor window. Before anything is added you see:
