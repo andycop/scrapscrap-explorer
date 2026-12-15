@@ -279,6 +279,7 @@ def shared_doc(clean, base):
       - game keeps steam_build and migrated_from (Steam build numbers), not platform (no reader uses it)
       - road ids (made from the time a road was started) become road-1, road-2 ... in order; nothing refers to a
         road by its id (the page and the build go by its place in the list)
+      - pour strokes (the brush log, read only by the brush tool's counter) is an empty list
     Returns a new document."""
     out = {k: v for k, v in clean.items() if k not in ("created", "modified")}
     if isinstance(out.get("game"), dict):
@@ -291,6 +292,8 @@ def shared_doc(clean, base):
         roads.append(r)
     out["roads"] = roads
     out["objects"] = sparse_objects(clean["objects"], base)
+    if isinstance(out.get("pour"), dict) and "strokes" in out["pour"]:
+        out["pour"] = dict(out["pour"], strokes=[])
     return out
 
 
