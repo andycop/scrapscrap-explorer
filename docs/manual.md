@@ -30,6 +30,7 @@ For installation and the first start, see the [README](../README.md).
 - [Sharing levels](#sharing-levels)
 - [The site window](#the-site-window)
 - [Opening a level from the site](#opening-a-level-from-the-site)
+- [Sharing a level on the site](#sharing-a-level-on-the-site)
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
 - [Troubleshooting](#troubleshooting)
@@ -759,8 +760,8 @@ ahead, with a warning. The level may then need adjusting before it builds cleanl
 
 ## The site window
 
-The editor runs on your computer. It contacts the level site only when you press a site button, or for the start
-check below if you switch it on.
+The editor runs on your computer. It contacts the level site only when you use a site feature (Open from link, Pair,
+Share, or the version check you can switch on), and it uploads a level only when you press Share and confirm.
 
 Click **Site** in the menu bar. The window shows the site's address, whether this editor is paired with the site,
 and this editor's version. Opening the window does not contact the site.
@@ -827,6 +828,40 @@ exactly this content, the editor records it the same way. A level changed after 
 
 Site text (titles, maker names, notes, messages) is shown as plain text only. Like any world file, a level from the
 site gets the editor's full check before it can be imported.
+
+## Sharing a level on the site
+
+**Share** in the menu bar puts the open level on the site as a draft, under your account. Pair the editor first (see
+[Pairing with the site](#pairing-with-the-site)). Unsaved changes are saved first.
+
+Nothing is uploaded when you press Share. The Share window first shows exactly what will be sent:
+
+- the preview picture, the level's name, the file's size and the counts the file states
+- your notes
+- **Share as**: **New level**, or **New version of** a level, offered only when the level came from the site (it has
+  a `source.json`) and that level is yours on the site
+- for a new level made from a level on the site, the line "Remix of <title> by <maker>". It is always sent; the site
+  records where a level came from
+- the categories the site offers; pick up to the number the site allows, or none and pick them on the site later
+- the licence line: shared levels are published under CC BY 4.0, as the site's statement says
+- the name you share as. The author field in the file is left empty, because the site shows your name
+
+Press **Share** in the window to send it. The site checks the level; the window shows its progress and then the
+outcome: a link to open the draft on the site (check the title and notes there, then publish it), or the site's
+reasons if it did not take the level. If the site already has this exact level from you, nothing new is made and the
+window says so.
+
+The editor refuses before uploading anything if it is not paired, if the site says this editor is too old, or if the
+level's file is larger than the site takes or in a world file format the site does not take. A message from the site
+(for example that you have shared enough levels for today, with the time to wait, or that the site is busy) shows in
+the window, your choices stay, and you can press Share in the window again.
+
+**If something stops a share.** When you press Share in the window, the editor first keeps a copy of the exact file
+and the request in your user folder (the same folder as the pairing, never with the pairing token). If the site does
+not answer, or you close the window or the editor, press **Share** on the level again: the window offers **Send it
+again** (the same file and request, so the site never makes two copies) or **Look again** (when the site already has
+it), and **Discard**. The editor looks for at most 10 minutes at a time; after that the window says to look again
+later. If the site reports that its check failed, press **Share again** to send the level as it is now.
 
 ## Cliffs
 

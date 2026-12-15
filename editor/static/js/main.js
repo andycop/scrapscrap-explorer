@@ -11,6 +11,7 @@ import { metres } from "./issues.js";
 import { issue } from "./issues.js";
 import { el, toast, modal, prompt } from "./ui.js";
 import { siteWindow } from "./site.js";
+import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
 import { layersPanel, updateStatus, updateCursor, validateTool, settingsTool } from "./panels.js";
@@ -465,6 +466,7 @@ const commands = {
   exportworld() { return exportWorld(); },
   importworld() { return pickWorld(); },
   site() { return siteWindow(); },
+  share() { if (S.level) return shareWindow(S.name, async () => { if (S.dirty) await save(); }); },
 };
 
 // ---------------------------------------------------------------- build, install into the game, restore

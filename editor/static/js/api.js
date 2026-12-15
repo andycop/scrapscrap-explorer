@@ -69,6 +69,10 @@ export const api = {
   siteImport(id, name) { return this.json("/api/site/import", post({ id, name })); },
   levelSource(name) { return this.json(`/api/levels/${enc(name)}/source?t=${Date.now()}`); },
   siteLookup(level) { return this.json("/api/site/lookup", post({ level })); },
+  sharePrepare(level) { return this.json("/api/site/share/prepare", post({ level })); },
+  shareConfirm(what) { return this.json("/api/site/share/confirm", post(what)); },
+  shareCheck(level) { return this.json("/api/site/share/check", post({ level })); },
+  shareDiscard(level) { return this.json("/api/site/share/discard", post({ level })); },
 };
 
 function post(body) { return { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }; }

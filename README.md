@@ -14,8 +14,9 @@ before crane prices, and the editor's figures are being corrected. The map suppl
 
 ![The editor with a level open](docs/img/overview.webp)
 
-The editor runs on your computer and you use it in your browser at `http://127.0.0.1:8765/`. Nothing is uploaded
-anywhere.
+You use the editor in your browser at `http://127.0.0.1:8765/`. The editor runs on your computer. It contacts the level
+site only when you use a site feature (Open from link, Pair, Share, or the version check you can switch on), and it
+uploads a level only when you press Share and confirm.
 
 The full manual is in [docs/manual.md](docs/manual.md).
 
