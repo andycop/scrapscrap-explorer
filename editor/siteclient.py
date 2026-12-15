@@ -440,8 +440,13 @@ class Client:
             return Refused(message="The site's description of this level is not usable, so it was not downloaded.",
                            code="bad_file_url")
         if max_bytes is None:
-            import worldfile
-            max_bytes = worldfile.MAX_FILE
+            try:
+                import worldfile
+                max_bytes = worldfile.MAX_FILE
+            except Exception:                            # noqa: BLE001 (no raw exception for the caller)
+                log.warning("site download: the world file size limit could not be read")
+                return Refused(message="This editor could not check the level's size, so it was not downloaded.",
+                               code="too_large")
         if size > max_bytes:
             return Refused(message="This level is too large for this editor, so it was not downloaded.",
                            code="too_large")
@@ -511,7 +516,9 @@ class Client:
     def share_upload(self, file_bytes, meta, idempotency_key, max_upload_bytes=None):
         """POST shares (contract 2.8): multipart with exactly the parts meta (a ShareRequest, exactly its seven
         fields) and file. idempotency_key: a UUID made when the player pressed Share, reused for every resend of the
-        same bytes (8.3). Retried after an edge reply with the same key and bytes. Ok.data is the Share."""
+        same bytes (8.3). Retried after an edge reply with the same key and bytes. Ok.data is the Share.
+        max_upload_bytes: None takes limits.max_upload_bytes from the last GET info this client read, if any; a file
+        over it is refused without sending."""
         try:
             key = str(uuid.UUID(str(idempotency_key)))
         except ValueError:
@@ -523,11 +530,25 @@ class Client:
         if meta.get("file_sha256") != hashlib.sha256(file_bytes).hexdigest():
             return Refused(message="The world file changed after it was prepared. Press Share again.",
                            code="bad_request")
+        if max_upload_bytes is None:
+            max_upload_bytes = self._cached_upload_cap()
         if max_upload_bytes is not None and len(file_bytes) > max_upload_bytes:
             return Refused(message="This level's file is larger than the site accepts.", code="too_large")
-        body, ctype = multipart(meta, bytes(file_bytes))
+        try:
+            body, ctype = multipart(meta, bytes(file_bytes))
+        except (TypeError, ValueError, RecursionError):  # a meta value JSON cannot hold
+            return Refused(message="The share request is not complete.", code="bad_request")
         return self._call("POST", "shares", raw_body=body, content_type=ctype, token=True, long=True,
                           extra_headers={"Idempotency-Key": key})
+
+    def _cached_upload_cap(self):
+        """limits.max_upload_bytes from the cached GET info, or None when info has not been read (no call is made
+        here; the site still refuses a file over its cap)."""
+        with self._lock:
+            info = self._info.data if self._info is not None else None
+        lim = info.get("limits") if isinstance(info, dict) else None
+        cap = lim.get("max_upload_bytes") if isinstance(lim, dict) else None
+        return cap if isinstance(cap, int) and not isinstance(cap, bool) and cap >= 1 else None
 
     def share_status(self, share_id):
         """One GET shares/{share_id} (contract 2.9). Not retried here (the caller polls after poll_after seconds)."""
@@ -595,9 +616,7 @@ class Client:
     def _drop_token(self, r, pairing):
         """Delete the stored pairing after 401 token_revoked or token_invalid, if it is still the one sent."""
         try:
-            cur = self.store.load()
-            if cur is not None and cur.token == pairing.token:
-                self.store.delete()
+            if self.store.delete_if(pairing.token):     # checked and deleted under the store's lock
                 return replace(r, token_dropped=True, message=NO_LONGER_PAIRED)
         except sitetoken.StoreError as e:
             return replace(r, message=f"{NO_LONGER_PAIRED} {e}")

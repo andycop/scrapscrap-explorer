@@ -417,6 +417,19 @@ check("size_bytes over the editor's MAX_FILE: refused without downloading",
       isinstance(r, sc.Refused) and r.code == "too_large" and len(e.requests) == n, repr(r))
 r = run(c.download(meta, max_bytes=100))
 check("size over a caller's cap: refused", isinstance(r, sc.Refused) and len(e.requests) == n)
+saved_wf = sys.modules.get("worldfile")
+sys.modules["worldfile"] = None                      # "import worldfile" now raises ImportError
+try:
+    r = run(c.download(meta))
+    check("the size limit cannot be read: refused, nothing raised, nothing sent",
+          isinstance(r, sc.Refused) and len(e.requests) == n, repr(r))
+except Exception as ex:                              # noqa: BLE001
+    check("the size limit cannot be read: refused, nothing raised, nothing sent", False, repr(ex))
+finally:
+    if saved_wf is None:
+        del sys.modules["worldfile"]
+    else:
+        sys.modules["worldfile"] = saved_wf
 
 # ================================================================ pairing (4.1) and unpairing (4.3)
 p = site()
@@ -490,6 +503,24 @@ refusals = [c.share_upload(FILE, meta, "not-a-uuid"), c.share_upload(FILE, dict(
             c.share_upload(FILE, meta, key, max_upload_bytes=100)]
 check("share refusals before sending: bad key, extra or missing field, changed file, empty, too large",
       all(isinstance(x, sc.Refused) for x in refusals) and len(s.requests) == n, refusals)
+loop = []
+loop.append(loop)
+try:
+    odd = [c.share_upload(FILE, dict(meta, categories=object()), key), c.share_upload(FILE, dict(meta, remix_of=loop), key)]
+    check("a meta value JSON cannot hold: refused, nothing raised, nothing sent",
+          all(isinstance(x, sc.Refused) and x.code == "bad_request" for x in odd) and len(s.requests) == n, odd)
+except Exception as ex:                              # noqa: BLE001
+    check("a meta value JSON cannot hold: refused, nothing raised, nothing sent", False, repr(ex))
+small = fakesite.example("info.response")
+small["limits"]["max_upload_bytes"] = 100
+s.push("GET", "info", Reply(200, small))
+check("  (info read, with a site cap of 100 bytes)", c.info(force=True).ok)
+n = len(s.requests)
+r = run(c.share_upload(FILE, meta, key))
+check("with no max_upload_bytes given, the cap from the last info applies: refused, nothing sent",
+      isinstance(r, sc.Refused) and r.code == "too_large" and len(s.requests) == n, repr(r))
+r = run(c.share_upload(FILE, meta, key, max_upload_bytes=len(FILE)))
+check("  a cap the caller gives still wins", r.ok and len(s.requests) == n + 1, repr(r))
 r = run(c.share_status("sh_abcdefgh12"))
 check("share status: the Share", r.ok and r.data["state"] == "ready", repr(r))
 
