@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "token_revoked",
+    "message": "This editor is no longer paired with the site. Pair again to share or report plays.",
+    "retry_after": null,
+    "details": null,
+    "request_id": "r_3c9f1a7b"
+  }
+}

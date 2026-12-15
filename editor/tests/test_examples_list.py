@@ -84,7 +84,8 @@ def upload(data, name=""):
 def level_files(name):
     d = LEVELS / name
     doc = json.loads((d / "level.json").read_text(encoding="utf-8"))
-    doc.pop("name", None)
+    for k in ("name", "created", "modified"):           # the file holds no times: an import dates the level itself
+        doc.pop(k, None)
     return doc, (d / "sculpt.f32").read_bytes(), (d / "pour.f32").read_bytes()
 
 
@@ -146,7 +147,11 @@ code_u, ju = upload(data, "fp-upload")
 check("upload import of the same file answers 200", code_u == 200, (code_u, ju))
 check("both answers have the same keys and warnings", ju and j and sorted(ju) == sorted(j) and ju["warnings"] == j["warnings"], (j, ju))
 a, b = level_files("four-piles"), level_files("fp-upload")
-check("level.json equals the upload import's (apart from the name)", a[0] == b[0])
+check("level.json equals the upload import's (apart from the name and times)", a[0] == b[0])
+created = json.loads((LEVELS / "four-piles" / "level.json").read_text(encoding="utf-8")).get("created")
+check("the example's level gets the example's creation time (the file holds none)",
+      created == server.EXAMPLE_CREATED["four-piles"], created)
+check("every shipped example has a creation time to be known by", all(e["name"] in server.EXAMPLE_CREATED for e in listing()[1]))
 check("sculpt grid equals the upload import's", a[1] == b[1])
 check("scrap grid equals the upload import's", a[2] == b[2])
 
@@ -176,6 +181,16 @@ check("a new level named seven-cranes can be made", code == 200, code)
 code, items = listing()
 dm = next((e for e in items if e["file"] == "seven-cranes.scrapworld"), {})
 check("a level named seven-cranes not made from the example is not listed as it", dm.get("already") is None, dm)
+shutil.rmtree(LEVELS / "seven-cranes")
+
+# a level imported from the 1.2.0 example kept the time the example's file held: it is still known
+code, j = upload((EXAMPLES / "seven-cranes.scrapworld").read_bytes(), "seven-cranes")
+lj = LEVELS / "seven-cranes" / "level.json"
+lj.write_text(json.dumps(dict(json.loads(lj.read_text(encoding="utf-8")), created=server.EXAMPLE_CREATED["seven-cranes"])),
+              encoding="utf-8")
+code, items = listing()
+dm = next((e for e in items if e["file"] == "seven-cranes.scrapworld"), {})
+check("a level holding the 1.2.0 example's creation time is listed as the example", dm.get("already") == "seven-cranes", dm)
 shutil.rmtree(LEVELS / "seven-cranes")
 
 # a level opened from the six-cranes example of 1.1.0 keeps its name and the same creation time as seven-cranes; it is

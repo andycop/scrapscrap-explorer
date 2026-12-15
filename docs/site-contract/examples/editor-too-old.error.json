@@ -1,0 +1,12 @@
+{
+  "error": {
+    "code": "editor_too_old",
+    "message": "This editor is too old for the site: it shares levels in a way the site no longer takes. Your levels, builds and installs keep working. Get the new editor from the site's editor page.",
+    "retry_after": null,
+    "details": {
+      "latest_version": "1.4.0",
+      "download_page_url": "https://scrapscrap-explorer.com/editor"
+    },
+    "request_id": "r_6h1k9p3d"
+  }
+}

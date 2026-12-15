@@ -1,0 +1,62 @@
+{
+  "editor": {
+    "status": "too_old",
+    "message": "This editor is too old for the site: it shares levels in a way the site no longer takes. Your levels, builds and installs keep working. Get the new editor from the site's editor page.",
+    "your_version": "1.2.0",
+    "latest_version": "1.4.0",
+    "min_version": "1.3.0",
+    "released_at": "2027-02-01T09:00:00Z",
+    "download_page_url": "https://scrapscrap-explorer.com/editor",
+    "release_notes": {
+      "text": null,
+      "url": "https://scrapscrap-explorer.com/editor/releases/1.4.0"
+    }
+  },
+  "contract_min": "1.0",
+  "contract_max": "1.3",
+  "site_name": "Scrapyard levels (unofficial)",
+  "features": [
+    "open_link",
+    "pairing",
+    "share",
+    "plays"
+  ],
+  "world_formats": [
+    1,
+    2
+  ],
+  "limits": {
+    "max_upload_bytes": 4194304,
+    "shares_per_day": 10,
+    "play_reports_per_day": 50,
+    "max_categories": 2,
+    "pairing_code_seconds": 600,
+    "notes_max_chars": 4000
+  },
+  "categories": [
+    {
+      "slug": "clear-by-hand",
+      "name": "Clear by hand"
+    },
+    {
+      "slug": "crane-chains",
+      "name": "Crane chains"
+    },
+    {
+      "slug": "starting-points",
+      "name": "Starting points for remixing"
+    },
+    {
+      "slug": "big-builds",
+      "name": "Big builds"
+    }
+  ],
+  "licence": {
+    "id": "CC-BY-4.0",
+    "name": "Creative Commons Attribution 4.0 International",
+    "url": "https://creativecommons.org/licenses/by/4.0/",
+    "statement": "Levels you share are published under CC BY 4.0: anyone may download, play, remix and share them, with credit to you. Share only your own level or a remix of one on this site."
+  },
+  "current_steam_build": "27323992",
+  "deprecation": null
+}

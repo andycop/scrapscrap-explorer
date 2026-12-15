@@ -28,6 +28,9 @@ For installation and the first start, see the [README](../README.md).
 - [Build](#build)
 - [Install and restore](#install-and-restore)
 - [Sharing levels](#sharing-levels)
+- [The site window](#the-site-window)
+- [Opening a level from the site](#opening-a-level-from-the-site)
+- [Sharing a level on the site](#sharing-a-level-on-the-site)
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
 - [Troubleshooting](#troubleshooting)
@@ -718,11 +721,24 @@ author (optional; remembered in this browser only, not in the level). The browse
 
 ![Export world](img/export-world.png)
 
+**What an exported file holds.** The level as it is built: its name, notes, settings, ground edits, roads, the objects
+you changed, the scrap grid, the Steam build number the level was made for, a preview picture, the editor's version,
+the author name if you gave one, and the counts shown on import. It also holds the marks of the game version (two file
+hashes) when the editor knows your game version, and none otherwise.
+
+It does not hold, by the editor's choice, anything that marks your computer or the way you worked: no times (not when
+the level was made, saved or exported; every zip entry carries the date 1980-01-01), nothing that names your operating
+system, no brush log (the scrap pourer's stroke counter starts again at 0), no road ids made from the clock (roads are
+numbered road-1, road-2 and so on), and no old position of an object you put away (imported, it waits in the
+Unplaced list at the game's own spot; a crane you put away keeps its position). Exporting the same saved level again,
+on the same editor, gives exactly the same file. Your saved level keeps all of this; only the exported copy leaves it
+out. Every export works this way: Export world, Share and the example levels.
+
 **Import.** Click **Import world** in the menu bar and choose a file, or drop a `.scrapworld` file anywhere on the
 editor window. Before anything is added you see:
 
 - a top-down preview of the level
-- its name, author, export time and notes
+- its name, author and notes (and its export time, for files from editors older than 1.3.0)
 - the number of scrap pieces, added cranes, moved objects and roads
 - the name it will get here; you can change it
 
@@ -753,7 +769,122 @@ that is not a well-formed world file, with a message saying why, but treat world
 text only.
 
 **Game versions.** If the file was made for a different version of the game than yours, the import still goes
-ahead, with a warning. The level may then need adjusting before it builds cleanly.
+ahead, with a warning. The level may then need adjusting before it builds cleanly. A file that holds no game version
+marks (made on a game version its editor did not know) gets the warning that it does not say which game build it was
+made for.
+
+## The site window
+
+The editor runs on your computer. It contacts the level site only when you use a site feature (Open from link, Pair,
+Share, or the version check you can switch on), and it uploads a level only when you press Share and confirm.
+
+Click **Site** in the menu bar. The window shows the site's address, whether this editor is paired with the site,
+and this editor's version. Opening the window does not contact the site.
+
+**Check now** asks the site whether this editor is current. The answer is one of:
+
+- **Editor up to date.**
+- an update line, such as "Editor 1.3.0 is available (you have 1.2.0).", with **Get it from the site**
+- a too-old message from the site, with **Get it from the site**. The site's features are then off in this editor
+  until you update it. Your levels, builds and installs keep working, and a pairing is kept.
+
+If the site does not answer, the window says so and keeps the last answer it had. The answer and the time of the last
+check are kept on your computer, so they are still shown after a restart.
+
+**Visit the site** opens the site in a new browser tab. The link gives the site this editor's address on your
+computer (such as `http://127.0.0.1:8765`) and nothing else from the editor.
+
+**Check for a new editor version when the editor starts** is off by default. When it is on, the editor asks the site
+once when it starts, and at most once a day however often you restart it, whether the site answered or not.
+
+### Pairing with the site
+
+Pairing lets this editor act for your account on the site. Press **Pair with the site**. The window shows a short
+code, the site address to enter it at, and the time left. Sign in on the site, enter the code there and allow the
+editor (**Open the site to allow it** opens that page with the code filled in). The editor keeps asking the site in
+the background, and the window then says **Paired as** your name on the site. If the site does not answer for a
+while, the editor keeps trying until the code runs out.
+
+If you refuse on the site, the window says so. If the code runs out first, press **Get a new code**. **Stop pairing**,
+or closing the window, stops it.
+
+**Unpair** removes the pairing from this computer, and asks the site to drop it too. If the site cannot be reached,
+the pairing is still removed here, and the window says it may stay listed under Paired editors on the site until you
+revoke it there. If you revoke the editor on the site, the editor finds out the next time it uses the pairing and
+says it is no longer paired.
+
+The site's address is the setting `site_url` in `config.json`. The pairing, the last check and this setting are kept
+in your user folder (`~/.config/scrapedit` on Linux, `~/Library/Application Support/scrapedit` on macOS,
+`%APPDATA%\scrapedit` on Windows), not in the editor's folder.
+
+## Opening a level from the site
+
+A level shared on the site can be opened straight from its link. No pairing or sign-in is needed.
+
+**Open from link.** Click **Open** in the menu bar. Under **From the level site**, paste the link of a level page
+(for example `https://scrapscrap-explorer.com/levels/seven-cranes`, or with `/versions/2` for one version) and click
+**Open from link** (or press Enter). The editor asks the site for the level, downloads it and checks it. Then the
+usual Import world window opens, with the site's title, maker, version, licence and the counts the maker stated above
+the file's own details. Nothing is added until you click **Import**. The editor takes only links to the site set in
+`config.json`; any other link is refused with a message, and so is a level this editor cannot read or one that is
+too large, before anything is downloaded. If something goes wrong, the message shows in the window and what you
+pasted stays.
+
+**Open in editor.** After **Visit the site**, a level page on the site can show **Open in editor**. It opens a new
+editor tab that only asks: "Import this level from ...?" with the level's address name and version. Nothing is fetched
+until you click **Fetch it**, and nothing is added until you click **Import** in the window that follows. The tab
+where you were editing is left as it was. A link that does not name a level shows "This link does not name a level
+on the site." and does nothing else.
+
+**Where a level came from.** A level opened from the site remembers which level and version it is, in a file
+`source.json` in its folder. For a level you imported from a file you downloaded from
+the site, open the level, click **Open** and **Look this level up on the site**: if the site has a version with
+exactly this content, the editor records it the same way. A level changed after it was downloaded is not found.
+
+Site text (titles, maker names, notes, messages) is shown as plain text only. Like any world file, a level from the
+site gets the editor's full check before it can be imported.
+
+## Sharing a level on the site
+
+**Share** in the menu bar puts the open level on the site as a draft, under your account. Pair the editor first (see
+[Pairing with the site](#pairing-with-the-site)). Unsaved changes are saved first.
+
+Nothing is uploaded when you press Share. The Share window first shows exactly what will be sent:
+
+- the preview picture, the level's name, the file's size and the counts the file states
+- your notes
+- **Share as**: **New level**, or **New version of** a level, offered only when the level came from the site (it has
+  a `source.json`) and that level is yours on the site
+- for a new level made from a level on the site, the line "Remix of <title> by <maker> (version N)". It is always
+  sent; the site records where a level came from
+- the categories the site offers; pick up to the number the site allows, or none and pick them on the site later
+- the licence line: shared levels are published under CC BY 4.0, as the site's statement says
+- the name you share as. The author field in the file is left empty, because the site shows your name
+- what else is in the file, as in every exported world file (see [Sharing levels](#sharing-levels)):
+  the marks of the game version the level was made on when the editor knows that version, and the editor's version
+  (which the request also names). The file holds no times
+
+Press **Share** in the window to send it. The site checks the level; the window shows its progress and then the
+outcome: a link to open the draft on the site (check the title and notes there, then publish it), or the site's
+reasons if it did not take the level. If the site already has this exact level from you, nothing new is made and the
+window says so.
+
+The editor refuses before uploading anything if it is not paired, if the site says this editor is too old, or if the
+level's file is larger than the site takes or in a world file format the site does not take. A message from the site
+(for example that you have shared enough levels for today, with the time to wait, or that the site is busy) shows in
+the window, your choices stay, and you can press Share in the window again.
+
+**If something stops a share.** When you press Share in the window, the editor first keeps a copy of the exact file
+and the request in your user folder (the same folder as the pairing, never with the pairing token). If the site does
+not answer, or you close the window or the editor, press **Share** on the level again: the window offers **Send it
+again** (the same file and request, so the site never makes two copies) or **Look again** (when the site already has
+it), and **Discard**. The editor looks for at most 10 minutes at a time; after that the window says to look again
+later. If the site reports that its check failed, press **Share again** to send the level as it is now. A message
+from the site after an upload that may have arrived (no answer came first) also keeps the copy, so the next try uses
+the same request. If you changed the level since, the window says so: **Send it again** sends it as it was then.
+When the level under that name is no longer the one the share was made from, or the kept copy cannot be read, the
+window offers only **Discard**. Discard waits while a send is under way. The editor removes a kept copy that was
+never sent after 7 days (its own choice); one the site may have stays until its outcome is known or you discard it.
 
 ## Cliffs
 

@@ -57,7 +57,22 @@ export const api = {
   inspectWorld(buf) { return this.json("/api/world/inspect", { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
   examples() { return this.json(`/api/examples?t=${Date.now()}`); },
   importExample(file) { return this.json("/api/examples/import", post({ file })); },
+  siteStatus() { return this.json(`/api/site/status?t=${Date.now()}`); },
+  siteCheck(force = false) { return this.json("/api/site/check", post({ force })); },
+  siteSettings(settings) { return this.json("/api/site/settings", post(settings)); },
   importWorld(buf, name) { return this.json(`/api/world/import?name=${enc(name || "")}`, { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
+  sitePair() { return this.json(`/api/site/pair?t=${Date.now()}`); },
+  sitePairStart() { return this.json("/api/site/pair", post({})); },
+  sitePairCancel() { return this.json("/api/site/pair", post({ cancel: true })); },
+  siteUnpair() { return this.json("/api/site/unpair", post({})); },
+  siteOpen(what) { return this.json("/api/site/open", post(what)); },
+  siteImport(id, name) { return this.json("/api/site/import", post({ id, name })); },
+  levelSource(name) { return this.json(`/api/levels/${enc(name)}/source?t=${Date.now()}`); },
+  siteLookup(level) { return this.json("/api/site/lookup", post({ level })); },
+  sharePrepare(level) { return this.json("/api/site/share/prepare", post({ level })); },
+  shareConfirm(what) { return this.json("/api/site/share/confirm", post(what)); },
+  shareCheck(level, resend = false) { return this.json("/api/site/share/check", post({ level, resend: resend === true })); },
+  shareDiscard(level) { return this.json("/api/site/share/discard", post({ level })); },
 };
 
 function post(body) { return { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }; }

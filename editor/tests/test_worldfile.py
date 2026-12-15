@@ -139,8 +139,9 @@ for src in SOURCES:
     check(f"{src}: import answers 200", code == 200 and j.get("ok"), j)
     got = j.get("name")
     doc2, sculpt2, pour2 = compose.load_level(LEVELS / got)
-    strip = lambda x: {k: (W.sparse_objects(v, base) if k == "objects" else v) for k, v in x.items() if k != "name"}
-    check(f"{src}: level.json semantically equal (except name)", strip(doc2) == strip(doc))
+    strip = lambda x: {k: (W.sparse_objects(v, base) if k == "objects" else v) for k, v in x.items()
+                       if k not in ("name", "created", "modified")}
+    check(f"{src}: level.json semantically equal (except name and times)", strip(doc2) == strip(doc))
     wobjs = json.loads(z.read("level.json"))["objects"]
     def unchanged(oid, p):
         bo = base.objects[oid]
@@ -158,7 +159,10 @@ for src in SOURCES:
     changed = int((pour.reshape(-1) != base.grid("scrap.f32").reshape(-1)).sum())
     check(f"{src}: untouched cells store zero ({changed} changed cells)", int((delta != 0).sum()) == changed)
     w = json.loads(m["world.json"])
-    check(f"{src}: world.json has game build and counts", set(w["game_build"]) == set(W.GAME_FILES) and "pieces" in w["counts"])
+    local = server.local_build()
+    want_gb = {f: local[f] for f in W.GAME_FILES} if W.paths.identify(local) in W.paths.KNOWN_BUILDS else {}
+    check(f"{src}: world.json has the game build (when the editor knows it) and counts", w["game_build"] == want_gb
+          and "pieces" in w["counts"], (w["game_build"], want_gb))
     check(f"{src}: no absolute paths in level.json", str(REPO) not in m["level.json"].decode() and str(Path.home()) not in m["level.json"].decode())
 
 src = SOURCES[0]
@@ -181,7 +185,95 @@ check("different game build: inspect accepts and warns", r.status_code == 200 an
 j = r.get_json()
 check("inspect returns a re-encoded PNG preview", j["preview"].startswith("data:image/png;base64,"))
 r = client.post("/api/world/inspect", data=data, content_type="application/octet-stream")
-check("same game build: no warning", r.status_code == 200 and r.get_json()["warnings"] == [], r.get_json())
+if json.loads(dict(members_of(data))["world.json"])["game_build"]:
+    check("same game build: no warning", r.status_code == 200 and r.get_json()["warnings"] == [], r.get_json())
+r = client.post("/api/world/inspect", data=edit_json(data, "world.json", lambda w: w.update(game_build={})),
+                content_type="application/octet-stream")
+check("no game build marks: the import window says the file does not say which build",
+      r.status_code == 200 and any("does not say which game build" in m for m in r.get_json()["warnings"]), r.get_json())
+
+print("what an exported file leaves out (every export: Export world, Share, the examples)")
+import time  # noqa: E402
+from unittest import mock  # noqa: E402
+MARKED = "marked"
+W.write_level(LEVELS / MARKED, W.read_world((EXAMPLES / "seven-cranes.scrapworld").read_bytes(), base, {}), MARKED,
+              stamp="2026-01-02T03:04:05")
+lj = LEVELS / MARKED / "level.json"
+md = json.loads(lj.read_text(encoding="utf-8"))
+md["modified"] = "2026-01-02T03:04:06"
+md["game"] = dict(md.get("game") or {"steam_build": "27212244"}, platform="windows", migrated_from="27212244")
+md["grid"] = dict(md.get("grid") or {}, order="row-major [z][x], float32 little endian",
+                  cell_centre="x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell", sidecars="sculpt.f32, pour.f32")
+assert len(md["roads"]) >= 2
+for n, rd in enumerate(md["roads"]):
+    rd["id"] = f"road-mxgj9b{n:02d}"                     # as road.js makes them: the time in base 36
+md["pour"]["strokes"] = [{"mode": "pour", "radius": 6, "rate": 2, "dabs": 40, "pieces": 120}] * 3
+by_kind = {}
+for oid, bo in base.objects.items():
+    by_kind.setdefault(bo["kind"], oid)
+ub, uc = by_kind["building"], by_kind["crane"]
+for oid in (ub, uc):                                     # moved, then put away: the old place stays in the saved level
+    bo = base.objects[oid]
+    md["objects"][oid] = dict(md["objects"].get(oid) or {}, x=bo["x"] + 7.5, z=bo["z"] - 3.25, yaw=bo["yaw"] + 30, unplaced=True)
+md["objects"] = dict(reversed(list(md["objects"].items())))   # the order edits happened in
+lj.write_text(json.dumps(md, indent=1), encoding="utf-8")
+r = client.post(f"/api/levels/{MARKED}/world", json={})
+check("the marked level exports", r.status_code == 200, r.status_code)
+mz = zipfile.ZipFile(io.BytesIO(r.data))
+mw, ml = json.loads(mz.read("world.json")), json.loads(mz.read("level.json"))
+check("1 times: no created or modified in level.json", "created" not in ml and "modified" not in ml, sorted(ml))
+check("1 times: no created or exported in world.json", "created" not in mw and "exported" not in mw, sorted(mw))
+check("1 times: every zip entry is dated 1980-01-01 00:00:00", all(i.date_time == (1980, 1, 1, 0, 0, 0) for i in mz.infolist()),
+      [i.date_time for i in mz.infolist()])
+check("3 system: every zip entry says system 3", all(i.create_system == 3 for i in mz.infolist()), [i.create_system for i in mz.infolist()])
+check("3 system: level.json game has no platform, keeps steam_build and migrated_from",
+      ml["game"] == {"steam_build": md["game"]["steam_build"], "migrated_from": "27212244"}, ml.get("game"))
+check("4 road ids: road-1 to road-n in order, the roads otherwise as saved",
+      [rd.get("id") for rd in ml["roads"]] == [f"road-{n + 1}" for n in range(len(md["roads"]))]
+      and [{k: v for k, v in rd.items() if k != "id"} for rd in ml["roads"]]
+      == [{k: v for k, v in rd.items() if k != "id"} for rd in md["roads"]], [rd.get("id") for rd in ml["roads"]])
+check("5 brush log: pour strokes is an empty list", ml["pour"]["strokes"] == [], ml["pour"].get("strokes"))
+check("6 leftovers: an unplaced building has no old x, z or yaw", ml["objects"][ub] == {k: v for k, v in md["objects"][ub].items()
+      if k not in ("x", "z", "yaw")}, ml["objects"].get(ub))
+check("6 leftovers: an unplaced crane keeps its pose (the build reads it)",
+      all(ml["objects"][uc][k] == md["objects"][uc][k] for k in ("x", "z", "yaw")), ml["objects"].get(uc))
+check("6 leftovers: grid holds its numbers only", sorted(ml["grid"]) == sorted(W.GRID_KEYS), sorted(ml["grid"]))
+check("6 leftovers: objects in id order, not edit order", list(ml["objects"]) == sorted(ml["objects"]))
+saved = json.loads(lj.read_text(encoding="utf-8"))
+check("the saved level keeps all of it", saved["pour"]["strokes"] == md["pour"]["strokes"] and saved["created"] == "2026-01-02T03:04:05"
+      and saved["game"]["platform"] == "windows" and saved["objects"][ub]["x"] == md["objects"][ub]["x"])
+rm = W.read_world(r.data, base, {})
+check("the exported file imports; the unplaced building waits at the game's own spot",
+      all(rm["level"]["objects"][ub][k] == base.objects[ub][k] for k in ("x", "z", "yaw")) and rm["level"]["objects"][ub].get("unplaced") is True)
+check("and the imported level composes the same terrain", np.array_equal(
+    compose.compose_heightmap(rm["level"], sculpt=rm["sculpt"], base=base),
+    compose.compose_heightmap(md, sculpt=compose.load_level(LEVELS / MARKED)[1], base=base)))
+
+print("game build marks: only a game version the editor knows")
+known = next(iter(W.paths.KNOWN_BUILDS.values()))["sha256"]
+known2 = {f: known[f] for f in W.GAME_FILES}
+check("a known build's hashes are kept", W.shared_build(known2) == known2)
+check("upper case hashes of a known build are kept, as lower case", W.shared_build({f: v.upper() for f, v in known2.items()}) == known2)
+check("an unknown build gives no marks", W.shared_build({"level2": "0" * 64, "sharedassets2.assets": "1" * 64}) == {})
+check("one known hash and one unknown give no marks", W.shared_build(dict(known2, level2="2" * 64)) == {})
+check("no build gives no marks", W.shared_build(None) == {} and W.shared_build({}) == {})
+ez = zipfile.ZipFile(io.BytesIO(W.export_world(*compose.load_level(LEVELS / MARKED), base,
+                                                  game_build={"level2": "3" * 64, "sharedassets2.assets": "4" * 64})))
+check("an export for an unknown build writes an empty game_build", json.loads(ez.read("world.json"))["game_build"] == {})
+ez = zipfile.ZipFile(io.BytesIO(W.export_world(*compose.load_level(LEVELS / MARKED), base, game_build=known2)))
+check("an export for a known build writes its two hashes", json.loads(ez.read("world.json"))["game_build"] == known2)
+
+print("determinism: the same saved level exports to the same bytes at any time")
+first = client.post(f"/api/levels/{MARKED}/world", json={}).data
+time.sleep(2.1)                                          # past the zip format's 2 second date step
+second = client.post(f"/api/levels/{MARKED}/world", json={}).data
+check("two exports 2 seconds apart are byte identical", first == second, (len(first), len(second)))
+later = time.time() + 5 * 365 * 86400                    # a clock five years on, in another time zone's day
+with mock.patch("time.time", return_value=later), mock.patch("time.localtime", return_value=time.localtime(later)), \
+        mock.patch("time.gmtime", return_value=time.gmtime(later)):
+    third = W.export_world(*compose.load_level(LEVELS / MARKED), base, game_build=server.local_build())
+check("an export with the clock five years on is byte identical", third == first)
+check("Export world and the share export give the same bytes", server.share_host().export(MARKED) == first)
 
 print("malicious and malformed files")
 mem = members_of(data)

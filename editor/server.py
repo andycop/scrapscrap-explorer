@@ -17,6 +17,8 @@ import paths  # noqa: E402
 import compose  # noqa: E402
 import installer  # noqa: E402
 import firstrun  # noqa: E402
+import sitelink  # noqa: E402  (loads the site client only when a site route or the start check needs it)
+import sitepair  # noqa: E402  (the same: the pairing's poll thread starts only when the player pairs)
 import worldfile  # noqa: E402
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -270,7 +272,9 @@ def local_guard():
     port). A request that changes something (POST, PUT, PATCH, DELETE) must also come from the editor's own page
     (Origin, else Referer, equal to that address; Sec-Fetch-Site same-origin when the browser sends it) and carry the
     route's body type (application/json, or application/octet-stream on the routes in BYTES_BODY). API reads that a
-    browser marks as sent from another site are refused too."""
+    browser marks as sent from another site are refused too.
+    By design this stops web pages, not other programs on this computer: a local program can send any Origin and
+    Host it likes, and is trusted as much as the person running it."""
     host = request.headers.get("Host", "").strip().lower()
     if host not in allowed_hosts():
         return _refuse(421, "the address is not this editor's own (open it at 127.0.0.1 or localhost with its port, "
@@ -1182,8 +1186,11 @@ def world_import():
     return import_world(r, request.args.get("name") or r["world"]["name"])
 
 
-def import_world(r, wanted):
-    """Write a world file read by read_world_bytes as a new level named wanted, or wanted-2, -3 ... if that exists."""
+def import_world(r, wanted, created=None):
+    """Write a world file read by read_world_bytes as a new level named wanted, or wanted-2, -3 ... if that exists.
+    created: the new level's creation time when the file holds none (default: now)."""
+    if created and not r["level"].get("created"):
+        r = dict(r, level=dict(r["level"], created=created))
     with lock:
         exists = lambda n: (paths.levels_dir() / n).exists()
         name = worldfile.free_name(wanted, exists)
@@ -1201,6 +1208,11 @@ RETIRED_EXAMPLES = {
     "demo.scrapworld": "b882bf0ecef484247734bbf37be5d53cbcd288272d86a53c4fe2a8fb9ce6cbb8",        # 1.0.0
     "six-cranes.scrapworld": "95d85a5fe2c61918f92e3d27baaebaac38792a8a6c009581096d2f3713a8a975",  # 1.0.1 and 1.1.0
 }
+# The creation time each example's level.json held up to 1.2.0. A level imported from an example keeps the example's
+# creation time, which is how the Examples window knows it (example_level). Exported files hold no times since 1.3.0, so
+# an example's time comes from here, and an example imported now gets the same time as one imported before.
+EXAMPLE_CREATED = {"blank-map": "2026-12-11T20:51:24", "four-piles": "2026-12-11T20:51:58",
+                   "seven-cranes": "2026-12-09T20:40:08", "compass-test": "2026-12-14T16:30:00"}
 _example_cache = {}
 _retired_cache = {}
 
@@ -1213,7 +1225,8 @@ def examples_dir():
 
 def example_info(f, b):
     """{name, description, created} of one example world file, read through worldfile.read_world (it has no cheaper
-    header read). Cached on the file's size and time and the base data folder. Raises if the file cannot be read."""
+    header read). created: the file's own (files up to 1.2.0), else EXAMPLE_CREATED's, else None. Cached on the
+    file's size and time and the base data folder. Raises if the file cannot be read."""
     st = f.stat()
     key = (f.name, st.st_size, st.st_mtime_ns, str(paths.base_dir()))
     if key not in _example_cache:
@@ -1225,8 +1238,9 @@ def example_info(f, b):
             c = r["counts"]
             notes = (f"Has {c['added_cranes']} added cranes, {c['moved_objects']} moved objects, {c['roads']} roads and "
                      f"{c['pieces']:,} pieces of scrap.")
-        _example_cache[key] = dict(name=worldfile.safe_name(r["world"]["name"]), description=notes,
-                                   created=r["level"].get("created"))
+        name = worldfile.safe_name(r["world"]["name"])
+        _example_cache[key] = dict(name=name, description=notes,
+                                   created=r["level"].get("created") or EXAMPLE_CREATED.get(name))
     return _example_cache[key]
 
 
@@ -1302,7 +1316,218 @@ def examples_import():
     except OSError as e:
         abort(400, f"Not imported: the example cannot be read ({e.strerror or e}).")
     r = read_world_bytes(data)
-    return import_world(r, r["world"]["name"])
+    return import_world(r, r["world"]["name"], created=example_info(examples_dir() / f, base())["created"])
+
+
+# ---------------------------------------------------------------- open a level from the site (siteopen.py)
+import siteopen  # noqa: E402
+
+
+def site_host():
+    """What siteopen needs from this server: the usual world file check and import, and the level folders."""
+    def read(data):
+        return worldfile.read_world(data, base(), local_build())
+    return siteopen.Host(read=read, import_level=lambda r, wanted: import_world(r, wanted).get_json()["name"],
+                         level_dir=level_dir, fingerprint=source_fingerprint, base=base, local_build=local_build)
+
+
+def site_refusal(e):
+    return jsonify(ok=False, error=e.message), e.status
+
+
+def site_body():
+    """The JSON body of a site route as an object (none is an empty one); an array or a string is a 400."""
+    body = request.get_json(silent=True)
+    if body is not None and not isinstance(body, dict):
+        abort(400, "The request body must be a JSON object.")
+    return body or {}
+
+
+@app.get("/site/open")
+def site_open_page():
+    """The target of a level page's Open in editor link (contract 5.1): the editor's page, which checks slug and
+    version itself and asks before fetching. No site call, nothing written, no parameter echoed."""
+    return index()
+
+
+@app.post("/api/site/open")
+def site_open():
+    """{"link": "<pasted level link>"} or {"slug", "version"}: fetch the version from the site and check it in full
+    (siteopen.fetch). Replies the import window's fields, "site" (title, maker, ... as plain text) and "id" for
+    /api/site/import. Writes nothing."""
+    body = site_body()
+    try:
+        if "link" in body:
+            slug, version = siteopen.parse_link(body.get("link"), sitelink.client().origin)
+        else:
+            slug, version = body.get("slug"), body.get("version")
+        got = siteopen.fetch(site_host(), slug, version)
+    except siteopen.Refusal as e:
+        return site_refusal(e)
+    return jsonify(ok=True, id=got["id"], site=got["site"],
+                   **siteopen.describe(got["result"], lambda n: (paths.levels_dir() / n).exists()))
+
+
+@app.post("/api/site/import")
+def site_import():
+    """{"id", "name"}: Import in the import window of a fetched level. Writes the level and its source.json."""
+    body = site_body()
+    name = body.get("name")
+    try:
+        name, warnings, source = siteopen.import_fetched(site_host(), body.get("id"), name if isinstance(name, str) else "")
+    except siteopen.Refusal as e:
+        return site_refusal(e)
+    return jsonify(ok=True, name=name, warnings=warnings, source=source)
+
+
+@app.get("/api/levels/<name>/source")
+def site_source(name):
+    """The level's source.json (where on the site it came from), or null. No site call."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    return jsonify(ok=True, source=siteopen.read_source(d))
+
+
+@app.post("/api/site/lookup")
+def site_lookup():
+    """{"level": name}: Look this level up on the site (GET versions/by-hash); writes source.json on a match."""
+    name = site_body().get("level")
+    try:
+        r = siteopen.lookup(site_host(), name if isinstance(name, str) else "")
+    except siteopen.Refusal as e:
+        return site_refusal(e)
+    return jsonify(ok=True, **r)
+
+
+# ---------------------------------------------------------------- the level site (sitelink.py)
+
+def editor_address():
+    """The editor's own address as the page reached it (the guard has already checked the Host)."""
+    return f"http://{request.host.lower()}"
+
+
+@app.get("/api/site/status")
+def site_status():
+    """The site window: site address, pairing (never the token), the last version check and its setting. No site
+    call."""
+    return jsonify(sitelink.status(editor_address()))
+
+
+@app.post("/api/site/check")
+def site_check():
+    """The version check (GET info on the site). {"force": true} asks the site now (the window's Check now button);
+    without it, an answer less than 24 hours old is given again without a call. Replies the status, with "check": the
+    attempt (result, message, cached)."""
+    body = site_body()
+    result, _ = sitelink.check(force=body.get("force") is True)
+    return jsonify(dict(sitelink.status(editor_address()), check=result))
+
+
+@app.post("/api/site/settings")
+def site_settings():
+    """{"check_for_updates": true or false}: store the setting (no site call). Replies the status."""
+    body = site_body()
+    on = body.get("check_for_updates")
+    if not isinstance(on, bool):
+        abort(400, "check_for_updates must be true or false.")
+    try:
+        sitelink.set_check_for_updates(on)
+    except OSError as e:
+        abort(503, f"The setting could not be stored in {paths.display(sitelink.state_dir())} "
+                   f"({e.strerror or type(e).__name__}).")
+    return jsonify(sitelink.status(editor_address()))
+
+
+@app.get("/api/site/pair")
+def site_pair_status():
+    """The pairing in progress, as the page may see it (sitepair.py): state, user code, the address to enter it at,
+    the time left, and the name once paired. Never the device code or the token. No site call."""
+    return jsonify(sitepair.view())
+
+
+@app.post("/api/site/pair")
+def site_pair():
+    """{} starts pairing (POST device/start on the site; the editor then polls the site itself); {"cancel": true}
+    cancels it (the site window was closed). Replies what GET /api/site/pair replies."""
+    body = site_body()
+    return jsonify(sitepair.cancel() if body.get("cancel") is True else sitepair.start())
+
+
+@app.post("/api/site/unpair")
+def site_unpair():
+    """Unpair: DELETE token on the site, then delete the stored pairing whatever the site answered. Replies ok,
+    message, and whether the site confirmed it (revoked_on_site)."""
+    return jsonify(sitepair.unpair())
+
+
+# ---------------------------------------------------------------- share a level on the site (siteshare.py)
+import siteshare  # noqa: E402  (loads the site client only when a share route needs it)
+
+
+def share_host():
+    """What siteshare needs from this server: the saved level exported as Export world does it, author left empty."""
+    def export(name):
+        d = level_dir(name)
+        if not (d / "level.json").exists():
+            raise siteshare.Refusal(f"There is no saved level called {name}.", 404)
+        doc, sculpt, pour = compose.load_level(d)
+        if pour is None:
+            raise siteshare.Refusal("This level has no scrap grid yet. Save it first.")
+        try:
+            return worldfile.export_world(doc, sculpt, pour, base(), author="", game_build=local_build())
+        except worldfile.WorldError as e:
+            raise siteshare.Refusal(f"This level cannot be shared: {e}") from None
+    return siteshare.Host(export=export, level_dir=level_dir, fingerprint=lambda name: source_fingerprint(level_dir(name)))
+
+
+def share_refusal(e):
+    return jsonify(ok=False, error=e.message, **e.extra), e.status
+
+
+@app.post("/api/site/share/prepare")
+def site_share_prepare():
+    """{"level": name}: what the Share window shows for the saved level (nothing is uploaded), or the unfinished share
+    of it to resume. Replies {"draft": ...} or {"pending": ...}."""
+    name = site_body().get("level")
+    try:
+        return jsonify(ok=True, **siteshare.prepare(share_host(), name if isinstance(name, str) else ""))
+    except siteshare.Refusal as e:
+        return share_refusal(e)
+
+
+@app.post("/api/site/share/confirm")
+def site_share_confirm():
+    """{"id", "categories": [slug, ...], "update": bool}: Confirm in the Share window. Writes the pending share record,
+    then uploads. Replies the share's state (checking, ready, refused, failed, not_answering)."""
+    body = site_body()
+    try:
+        return jsonify(siteshare.confirm(body.get("id"), body.get("categories"), body.get("update") is True))
+    except siteshare.Refusal as e:
+        return share_refusal(e)
+
+
+@app.post("/api/site/share/check")
+def site_share_check():
+    """{"level": name, "resend": bool}: resume the unfinished share of a level (the same file and key again if it
+    never arrived, only with resend true from Send it again; else one look at its state on the site, never an
+    upload). Replies as confirm, or {"state": "none"}."""
+    body = site_body()
+    name = body.get("level")
+    try:
+        return jsonify(siteshare.check(name if isinstance(name, str) else "", body.get("resend") is True, share_host()))
+    except siteshare.Refusal as e:
+        return share_refusal(e)
+
+
+@app.post("/api/site/share/discard")
+def site_share_discard():
+    """{"level": name}: forget the unfinished share of a level. No site call. Refused while it is being sent."""
+    name = site_body().get("level")
+    try:
+        return jsonify(siteshare.discard(name if isinstance(name, str) else ""))
+    except siteshare.Refusal as e:
+        return share_refusal(e)
 
 
 @app.errorhandler(400)
@@ -1343,6 +1568,7 @@ def main():
         threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True).start()
     else:
         say_ready()
+    sitelink.at_start()                                   # no site call unless check_for_updates is on and due
     if not a.no_browser and desktop_here():
         threading.Timer(0.5, open_browser, args=(url,)).start()    # the port is already held, so the page answers
     try:
@@ -1350,17 +1576,19 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        sitepair.stop_all()                               # no pairing thread outlives the server
         srv.server_close()
 
 
-POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
+POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job|site/pair)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
 
 
 def quiet_server_banner():
     """Drop Flask's and Werkzeug's start-up lines (the development server warning, "Running on", "Press CTRL+C"): the
     editor serves only this computer (127.0.0.1) and prints its own line. Also drop the answered progress polls (GET
     /api/setup and the .../job routes, about one a second while a page waits), which would bury the first start's
-    own lines. Other requests and errors are logged as before."""
+    own lines, and the site window's pairing poll (GET /api/site/pair). Other requests and errors are logged as
+    before."""
     import logging
     import flask.cli
 

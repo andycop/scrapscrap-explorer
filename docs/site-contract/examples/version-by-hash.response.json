@@ -1,0 +1,35 @@
+{
+  "slug": "four-piles",
+  "number": 1,
+  "current_number": 1,
+  "status": "unlisted",
+  "title": "Four piles",
+  "notes": "The blank map with four piles of 50 scrap pieces round the base.",
+  "maker": {
+    "member_id": "m_7v3r8n2c",
+    "display_name": "AnotherMember"
+  },
+  "licence": "CC-BY-4.0",
+  "content_hash": "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623",
+  "file_sha256": "31ec973b513fe02f25667915aa73573b034eb36c697617e8833e9053ce67af3e",
+  "size_bytes": 115640,
+  "world_format": 2,
+  "steam_build": "27323992",
+  "created_at": "2026-12-13T11:40:12Z",
+  "stated_counts": {
+    "pieces": 200,
+    "added_cranes": 0,
+    "moved_objects": 0,
+    "roads": 0,
+    "unplaced_objects": 138
+  },
+  "remix_of": {
+    "slug": null,
+    "number": null,
+    "title": "Blank map",
+    "maker_name": "a former member",
+    "available": false
+  },
+  "page_url": "https://scrapscrap-explorer.com/levels/four-piles/versions/1",
+  "file_url": "/scrapworld-api/v1/levels/four-piles/versions/1/file"
+}

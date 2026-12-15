@@ -1,0 +1,14 @@
+{
+  "content_hash": "8ae30dad7c3eed5b36c626238dcd32508cfa7d2bb6a66126ddb6decdd271a392",
+  "file_sha256": "61c0ccc751729a4e4a27491ecee266257506f4263a0a6eb7795a55acce030265",
+  "update_of": null,
+  "remix_of": {
+    "slug": "seven-cranes",
+    "number": 2
+  },
+  "categories": [
+    "crane-chains"
+  ],
+  "licence": "CC-BY-4.0",
+  "editor_version": "1.2.0"
+}

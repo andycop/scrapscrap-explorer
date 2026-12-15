@@ -1,0 +1,2155 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "SCRAPSCRAP level site, editor API",
+  "version": "1.3",
+  "summary": "The calls the desktop level editor makes to the level sharing website.",
+  "description": "Draft 2026-12-13, contract version 1.3. Read with contract.md, which gives the rules this file cannot express\n(pairing steps, retries, the content hash, remix parentage, what a play report asserts, Open in editor and the\nupload threats). Only sharing and reporting a play need a paired editor; every other call needs no sign-in.\n\nAll paths are under the single prefix /scrapworld-api/v1/. Every request carries the headers\nScrapworld-Contract (the minor version the editor was built against) and Scrapworld-Editor (the editor's release\nversion), and the User-Agent scrapedit. Every API response carries Scrapworld-Contract with the site's highest\nsupported minor version. Every call except getInfo answers 426 editor_too_old to an editor below the site's\ncontract_min or min_version.\nA reply without that header, or with a content type other than application/json (application/zip for the file\ndownload), is not from the API and the editor shows \"the site is not answering right now, try again in a minute\".\n\nError codes, share states, features and play refusal reasons are open string sets: a newer 1.x site may add\nvalues, and an editor shows the accompanying message for any value it does not know. The known values are listed\nunder x-known-values.\n",
+  "license": {
+   "name": "GPL-3.0-or-later",
+   "identifier": "GPL-3.0-or-later"
+  }
+ },
+ "x-open-in-editor": {
+  "description": "Not an API call: the rules for the site's \"Open in editor\" link (contract.md 5.1). The editor opens the site with\nits local address in the query parameter below; the site's page script keeps it in sessionStorage only if it\nmatches the pattern (port 1024 to 65535) and links level pages to the editor's local route.\n",
+  "query_parameter": "editor",
+  "pattern": "^http://(127\\.0\\.0\\.1|localhost):([0-9]{1,5})$",
+  "port_min": 1024,
+  "port_max": 65535,
+  "session_storage_key": "scrapworld_editor",
+  "editor_route": "/site/open",
+  "editor_route_query": [
+   "slug",
+   "version"
+  ]
+ },
+ "servers": [
+  {
+   "url": "https://scrapscrap-explorer.com/scrapworld-api/v1",
+   "description": "The canonical public address and the editor's default site_url. Requests on other host names get 308 to it;\nthe editor follows one 308 only to this origin or its configured one, with the same method and body\n(contract.md section 1, principle 4).\n"
+  }
+ ],
+ "security": [],
+ "tags": [
+  {
+   "name": "catalogue",
+   "description": "Stage 1, no sign-in."
+  },
+  {
+   "name": "pairing",
+   "description": "Stage 2, device code pairing."
+  },
+  {
+   "name": "member",
+   "description": "Stage 2, calls made with a paired editor's token."
+  }
+ ],
+ "paths": {
+  "/info": {
+   "get": {
+    "tags": [
+     "catalogue"
+    ],
+    "operationId": "getInfo",
+    "summary": "Version check and site description",
+    "description": "Unauthenticated; the editor never sends its token here. Never answers 426: a too-old editor learns why from\neditor.status and editor.message. Sent only when the player opens a site feature, or at start when the\nplayer has switched on \"Check for editor updates\" (at most once per 24 hours). See contract.md 2.1.\n",
+    "parameters": [
+     {
+      "name": "platform",
+      "in": "query",
+      "required": false,
+      "description": "The editor's platform, so update_available is given only when a release exists for it.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "linux",
+        "windows",
+        "macos"
+       ]
+      }
+     },
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The site's description of itself for the editor.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Info"
+        },
+        "examples": {
+         "updateAvailable": {
+          "$ref": "#/components/examples/InfoResponse"
+         },
+         "tooOld": {
+          "$ref": "#/components/examples/InfoTooOldResponse"
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/levels/{slug}/versions/{version}": {
+   "get": {
+    "tags": [
+     "catalogue"
+    ],
+    "operationId": "getLevelVersion",
+    "summary": "One version's metadata",
+    "description": "{version} is a version number or the word current. Drafts answer 404.",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     },
+     {
+      "$ref": "#/components/parameters/Slug"
+     },
+     {
+      "name": "version",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "oneOf": [
+        {
+         "type": "integer",
+         "minimum": 1
+        },
+        {
+         "type": "string",
+         "const": "current"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The version.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LevelVersion"
+        },
+        "examples": {
+         "version": {
+          "$ref": "#/components/examples/LevelVersionResponse"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/Error"
+     },
+     "410": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/levels/{slug}/versions/{number}/file": {
+   "get": {
+    "tags": [
+     "catalogue"
+    ],
+    "operationId": "getLevelVersionFile",
+    "summary": "The world file of one version",
+    "description": "The editor checks the bytes' SHA-256 against file_sha256 from getLevelVersion before reading them, then runs\nits own full import check. Counted as one download.\n",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     },
+     {
+      "$ref": "#/components/parameters/Slug"
+     },
+     {
+      "$ref": "#/components/parameters/Number"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The .scrapworld file.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       },
+       "ETag": {
+        "description": "The file's SHA-256 in double quotes.",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Length": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/zip": {
+        "schema": {
+         "type": "string",
+         "contentMediaType": "application/zip"
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/Error"
+     },
+     "410": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/versions/by-hash/{content_hash}": {
+   "get": {
+    "tags": [
+     "catalogue"
+    ],
+    "operationId": "getVersionByHash",
+    "summary": "The shared version with this content hash, if any",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     },
+     {
+      "name": "content_hash",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/Sha256"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The version with this content.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LevelVersion"
+        },
+        "examples": {
+         "byHash": {
+          "$ref": "#/components/examples/VersionByHashResponse"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/Error"
+     },
+     "410": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/device/start": {
+   "post": {
+    "tags": [
+     "pairing"
+    ],
+    "operationId": "startPairing",
+    "summary": "Start pairing; returns the code to show the player",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DeviceStartRequest"
+       },
+       "examples": {
+        "start": {
+         "$ref": "#/components/examples/DeviceStartRequest"
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "A new pairing code.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeviceStart"
+        },
+        "examples": {
+         "started": {
+          "$ref": "#/components/examples/DeviceStartResponse"
+         }
+        }
+       }
+      }
+     },
+     "426": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/device/token": {
+   "post": {
+    "tags": [
+     "pairing"
+    ],
+    "operationId": "pollPairing",
+    "summary": "Poll until the member allows the pairing",
+    "description": "400 with code authorization_pending, slow_down, access_denied, expired_token or invalid_device_code while\nthe pairing is not complete (RFC 8628 meanings). 200 once, with the token; the device code is then used up.\n",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DeviceTokenRequest"
+       },
+       "examples": {
+        "poll": {
+         "$ref": "#/components/examples/DeviceTokenRequest"
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Allowed. The token is shown this once.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PairingToken"
+        },
+        "examples": {
+         "token": {
+          "$ref": "#/components/examples/DeviceTokenResponse"
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Not complete yet, refused, expired or unknown.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        },
+        "examples": {
+         "pending": {
+          "$ref": "#/components/examples/DeviceTokenPendingError"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/token": {
+   "delete": {
+    "tags": [
+     "pairing"
+    ],
+    "operationId": "revokeToken",
+    "summary": "Unpair; revoke the token this request carries",
+    "security": [
+     {
+      "editorToken": []
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Revoked. The editor deletes its stored pairing.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/shares": {
+   "post": {
+    "tags": [
+     "member"
+    ],
+    "operationId": "createShare",
+    "summary": "Upload a world file as a new draft level or a new version",
+    "security": [
+     {
+      "editorToken": [
+       "share"
+      ]
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "description": "Two parts. meta is a ShareRequest (example ShareRequestMeta); file is the world file, at most 4,194,304\nbytes. The whole body is at most 4,259,840 bytes.\n",
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "meta",
+         "file"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "meta": {
+          "$ref": "#/components/schemas/ShareRequest"
+         },
+         "file": {
+          "type": "string",
+          "contentMediaType": "application/zip"
+         }
+        }
+       },
+       "encoding": {
+        "meta": {
+         "contentType": "application/json"
+        },
+        "file": {
+         "contentType": "application/zip"
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Stored and queued for the light check.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Share"
+        },
+        "examples": {
+         "checking": {
+          "$ref": "#/components/examples/ShareCheckingResponse"
+         }
+        }
+       }
+      }
+     },
+     "200": {
+      "description": "A retry with the same Idempotency-Key, or content this member has already shared.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Share"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Error"
+     },
+     "401": {
+      "$ref": "#/components/responses/Error"
+     },
+     "403": {
+      "$ref": "#/components/responses/Error"
+     },
+     "408": {
+      "$ref": "#/components/responses/Error"
+     },
+     "409": {
+      "$ref": "#/components/responses/Error"
+     },
+     "410": {
+      "$ref": "#/components/responses/Error"
+     },
+     "413": {
+      "$ref": "#/components/responses/Error"
+     },
+     "415": {
+      "$ref": "#/components/responses/Error"
+     },
+     "422": {
+      "$ref": "#/components/responses/Error"
+     },
+     "426": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "description": "The upload queue is full, the site has taken its shares for the UTC day, or it is short of free space (site_busy, with retry_after), or the site is unavailable.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        },
+        "examples": {
+         "busy": {
+          "$ref": "#/components/examples/SiteBusyError"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/shares/{share_id}": {
+   "get": {
+    "tags": [
+     "member"
+    ],
+    "operationId": "getShare",
+    "summary": "Poll a share",
+    "security": [
+     {
+      "editorToken": [
+       "share"
+      ]
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     },
+     {
+      "name": "share_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ShareId"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The share in its current state.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Share"
+        },
+        "examples": {
+         "ready": {
+          "$ref": "#/components/examples/ShareReadyResponse"
+         },
+         "refused": {
+          "$ref": "#/components/examples/ShareRefusedResponse"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "No token, an invalid token or a revoked token.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        },
+        "examples": {
+         "revoked": {
+          "$ref": "#/components/examples/TokenRevokedError"
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "$ref": "#/components/responses/Error"
+     },
+     "404": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/plays": {
+   "post": {
+    "tags": [
+     "member"
+    ],
+    "operationId": "reportPlayed",
+    "summary": "Report played",
+    "security": [
+     {
+      "editorToken": [
+       "play"
+      ]
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlayReport"
+       },
+       "examples": {
+        "report": {
+         "$ref": "#/components/examples/PlayReportRequest"
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "A new counted play.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Play"
+        },
+        "examples": {
+         "counted": {
+          "$ref": "#/components/examples/PlayResponse"
+         }
+        }
+       }
+      }
+     },
+     "200": {
+      "description": "This member already reported this version; the stored play, with already_reported true.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Play"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Error"
+     },
+     "403": {
+      "$ref": "#/components/responses/Error"
+     },
+     "404": {
+      "$ref": "#/components/responses/Error"
+     },
+     "410": {
+      "$ref": "#/components/responses/Error"
+     },
+     "422": {
+      "description": "Refused; details.reason says why.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        },
+        "examples": {
+         "refused": {
+          "$ref": "#/components/examples/PlayRefusedError"
+         }
+        }
+       }
+      }
+     },
+     "426": {
+      "description": "This editor is too old for the site (same rule on every call except getInfo).",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        },
+        "examples": {
+         "tooOld": {
+          "$ref": "#/components/examples/EditorTooOldError"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Over the daily limit.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        },
+        "examples": {
+         "limited": {
+          "$ref": "#/components/examples/RateLimitedError"
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "editorToken": {
+    "type": "http",
+    "scheme": "bearer",
+    "bearerFormat": "swt1_ followed by 43 base64url characters",
+    "description": "The token from pollPairing. Scopes share and play; results is reserved for stage 4."
+   }
+  },
+  "headers": {
+   "ScrapworldContract": {
+    "description": "The contract minor version the site serves, for example 1.0. Missing means the reply is not from the API.",
+    "required": true,
+    "schema": {
+     "type": "string",
+     "pattern": "^1\\.[0-9]{1,3}$"
+    }
+   }
+  },
+  "parameters": {
+   "EditorHeader": {
+    "name": "Scrapworld-Editor",
+    "in": "header",
+    "required": true,
+    "description": "The editor's release version.",
+    "schema": {
+     "$ref": "#/components/schemas/EditorVersion"
+    }
+   },
+   "ContractHeader": {
+    "name": "Scrapworld-Contract",
+    "in": "header",
+    "required": true,
+    "description": "The contract minor version the editor was built against.",
+    "schema": {
+     "type": "string",
+     "pattern": "^1\\.[0-9]{1,3}$",
+     "examples": [
+      "1.0"
+     ]
+    }
+   },
+   "Slug": {
+    "name": "slug",
+    "in": "path",
+    "required": true,
+    "schema": {
+     "$ref": "#/components/schemas/Slug"
+    }
+   },
+   "Number": {
+    "name": "number",
+    "in": "path",
+    "required": true,
+    "schema": {
+     "type": "integer",
+     "minimum": 1
+    }
+   },
+   "IdempotencyKey": {
+    "name": "Idempotency-Key",
+    "in": "header",
+    "required": true,
+    "description": "A UUID made by the editor when the player presses Share, reused for every resend of that share.",
+    "schema": {
+     "type": "string",
+     "format": "uuid"
+    }
+   }
+  },
+  "responses": {
+   "Error": {
+    "description": "An error, in the one error body. See ErrorCode for the known codes.",
+    "headers": {
+     "Scrapworld-Contract": {
+      "$ref": "#/components/headers/ScrapworldContract"
+     }
+    },
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   }
+  },
+  "schemas": {
+   "Sha256": {
+    "type": "string",
+    "pattern": "^[0-9a-f]{64}$",
+    "description": "64 lowercase hex digits."
+   },
+   "Slug": {
+    "type": "string",
+    "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$",
+    "description": "Never changes and is never reused."
+   },
+   "Timestamp": {
+    "type": "string",
+    "format": "date-time",
+    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+    "description": "RFC 3339, UTC, whole seconds, with Z."
+   },
+   "MemberId": {
+    "type": "string",
+    "pattern": "^m_[A-Za-z0-9]{8,32}$"
+   },
+   "ShareId": {
+    "type": "string",
+    "pattern": "^sh_[A-Za-z0-9]{8,32}$"
+   },
+   "SteamBuild": {
+    "type": "string",
+    "pattern": "^[0-9]{1,12}$",
+    "description": "A Steam build number, as level.json game.steam_build holds it."
+   },
+   "EditorVersion": {
+    "type": "string",
+    "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$",
+    "description": "The editor's release version."
+   },
+   "PageUrl": {
+    "type": "string",
+    "format": "uri",
+    "maxLength": 300,
+    "description": "An absolute https link to a browser page of the site."
+   },
+   "ApiPath": {
+    "type": "string",
+    "pattern": "^/scrapworld-api/v1/[A-Za-z0-9/_.-]{1,200}$",
+    "description": "A path on the same origin, under the prefix."
+   },
+   "PlainText": {
+    "type": "string",
+    "description": "Plain text with control and direction override characters removed. Shown as text, never as HTML."
+   },
+   "Info": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "editor",
+     "contract_min",
+     "contract_max",
+     "site_name",
+     "features",
+     "world_formats",
+     "limits",
+     "categories",
+     "licence",
+     "current_steam_build",
+     "deprecation"
+    ],
+    "properties": {
+     "editor": {
+      "$ref": "#/components/schemas/EditorStatus"
+     },
+     "contract_min": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]{1,3}$"
+     },
+     "contract_max": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]{1,3}$"
+     },
+     "site_name": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 80
+     },
+     "features": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "pattern": "^[a-z][a-z0-9_]{1,31}$"
+      },
+      "x-known-values": [
+       "open_link",
+       "pairing",
+       "share",
+       "plays"
+      ],
+      "x-reserved-values": [
+       "browse",
+       "results"
+      ]
+     },
+     "world_formats": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     "limits": {
+      "$ref": "#/components/schemas/Limits"
+     },
+     "categories": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+       "$ref": "#/components/schemas/Category"
+      }
+     },
+     "licence": {
+      "$ref": "#/components/schemas/Licence"
+     },
+     "current_steam_build": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/SteamBuild"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "deprecation": {
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "$ref": "#/components/schemas/Deprecation"
+       }
+      ]
+     }
+    }
+   },
+   "EditorStatus": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "status",
+     "message",
+     "your_version",
+     "latest_version",
+     "min_version",
+     "released_at",
+     "download_page_url",
+     "release_notes"
+    ],
+    "properties": {
+     "status": {
+      "type": "string",
+      "pattern": "^[a-z][a-z_]{1,31}$",
+      "x-known-values": [
+       "current",
+       "update_available",
+       "too_old"
+      ],
+      "description": "Unknown values are shown with message and treated as current."
+     },
+     "message": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 300
+     },
+     "your_version": {
+      "$ref": "#/components/schemas/EditorVersion"
+     },
+     "latest_version": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/EditorVersion"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The latest release for the given platform (any platform if none was given); null if not set."
+     },
+     "min_version": {
+      "$ref": "#/components/schemas/EditorVersion"
+     },
+     "released_at": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Timestamp"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "download_page_url": {
+      "$ref": "#/components/schemas/PageUrl",
+      "description": "The site's editor page, which links on to the release download. The site never serves the editor."
+     },
+     "release_notes": {
+      "$ref": "#/components/schemas/ReleaseNotes"
+     }
+    }
+   },
+   "ReleaseNotes": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "text",
+     "url"
+    ],
+    "properties": {
+     "text": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/PlainText",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "url": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/PageUrl"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   },
+   "Limits": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "max_upload_bytes",
+     "shares_per_day",
+     "play_reports_per_day",
+     "max_categories",
+     "pairing_code_seconds",
+     "notes_max_chars"
+    ],
+    "properties": {
+     "max_upload_bytes": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "shares_per_day": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "play_reports_per_day": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "max_categories": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "pairing_code_seconds": {
+      "type": "integer",
+      "minimum": 60
+     },
+     "notes_max_chars": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   },
+   "Category": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "slug",
+     "name"
+    ],
+    "properties": {
+     "slug": {
+      "$ref": "#/components/schemas/Slug"
+     },
+     "name": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64
+     }
+    }
+   },
+   "Licence": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "id",
+     "name",
+     "url",
+     "statement"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "const": "CC-BY-4.0"
+     },
+     "name": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string",
+      "format": "uri"
+     },
+     "statement": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 600,
+      "description": "The line the editor shows in the Share window."
+     }
+    }
+   },
+   "Deprecation": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "sunset",
+     "message"
+    ],
+    "properties": {
+     "sunset": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "message": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 400
+     }
+    }
+   },
+   "Maker": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "member_id",
+     "display_name"
+    ],
+    "properties": {
+     "member_id": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/MemberId"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null when the maker deleted the account and the level stays under \"a former member\"."
+     },
+     "display_name": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64
+     }
+    }
+   },
+   "StatedCounts": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "As the maker's editor wrote them into world.json counts. Not checked by the site.",
+    "required": [
+     "pieces",
+     "added_cranes",
+     "moved_objects",
+     "roads"
+    ],
+    "properties": {
+     "pieces": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "added_cranes": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "moved_objects": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "roads": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "unplaced_objects": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Present in format 2 files only."
+     }
+    }
+   },
+   "RemixCredit": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "slug",
+     "number",
+     "title",
+     "maker_name",
+     "available"
+    ],
+    "properties": {
+     "slug": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Slug"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "number": {
+      "oneOf": [
+       {
+        "type": "integer",
+        "minimum": 1
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64
+     },
+     "maker_name": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64
+     },
+     "available": {
+      "type": "boolean",
+      "description": "False when the parent was removed; slug and number are then null and the credit text stays."
+     }
+    }
+   },
+   "LevelVersion": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "slug",
+     "number",
+     "current_number",
+     "status",
+     "title",
+     "notes",
+     "maker",
+     "licence",
+     "content_hash",
+     "file_sha256",
+     "size_bytes",
+     "world_format",
+     "steam_build",
+     "created_at",
+     "stated_counts",
+     "remix_of",
+     "page_url",
+     "file_url"
+    ],
+    "properties": {
+     "slug": {
+      "$ref": "#/components/schemas/Slug"
+     },
+     "number": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "current_number": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "status": {
+      "type": "string",
+      "x-known-values": [
+       "listed",
+       "unlisted"
+      ]
+     },
+     "title": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64
+     },
+     "notes": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 4000
+     },
+     "maker": {
+      "$ref": "#/components/schemas/Maker"
+     },
+     "licence": {
+      "type": "string",
+      "const": "CC-BY-4.0"
+     },
+     "content_hash": {
+      "$ref": "#/components/schemas/Sha256"
+     },
+     "file_sha256": {
+      "$ref": "#/components/schemas/Sha256"
+     },
+     "size_bytes": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "world_format": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "steam_build": {
+      "$ref": "#/components/schemas/SteamBuild"
+     },
+     "created_at": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "stated_counts": {
+      "$ref": "#/components/schemas/StatedCounts"
+     },
+     "remix_of": {
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "$ref": "#/components/schemas/RemixCredit"
+       }
+      ]
+     },
+     "page_url": {
+      "$ref": "#/components/schemas/PageUrl"
+     },
+     "file_url": {
+      "$ref": "#/components/schemas/ApiPath"
+     }
+    }
+   },
+   "DeviceStartRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "Empty. The editor sends nothing about the computer."
+   },
+   "DeviceStart": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "device_code",
+     "user_code",
+     "verification_uri",
+     "verification_uri_complete",
+     "expires_in",
+     "interval"
+    ],
+    "properties": {
+     "device_code": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "Secret. Kept by the editor's server, never shown."
+     },
+     "user_code": {
+      "type": "string",
+      "pattern": "^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$"
+     },
+     "verification_uri": {
+      "$ref": "#/components/schemas/PageUrl"
+     },
+     "verification_uri_complete": {
+      "$ref": "#/components/schemas/PageUrl"
+     },
+     "expires_in": {
+      "type": "integer",
+      "minimum": 60
+     },
+     "interval": {
+      "type": "integer",
+      "minimum": 1
+     }
+    }
+   },
+   "DeviceTokenRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "device_code"
+    ],
+    "properties": {
+     "device_code": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+     }
+    }
+   },
+   "Member": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "member_id",
+     "display_name"
+    ],
+    "properties": {
+     "member_id": {
+      "$ref": "#/components/schemas/MemberId"
+     },
+     "display_name": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64
+     }
+    }
+   },
+   "PairingToken": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "access_token",
+     "token_type",
+     "token_id",
+     "scopes",
+     "member"
+    ],
+    "properties": {
+     "access_token": {
+      "type": "string",
+      "pattern": "^swt1_[A-Za-z0-9_-]{43}$"
+     },
+     "token_type": {
+      "type": "string",
+      "const": "Bearer"
+     },
+     "token_id": {
+      "type": "string",
+      "pattern": "^tk_[A-Za-z0-9]{8,32}$"
+     },
+     "scopes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "pattern": "^[a-z][a-z0-9_]{1,31}$"
+      },
+      "x-known-values": [
+       "share",
+       "play"
+      ],
+      "x-reserved-values": [
+       "results"
+      ]
+     },
+     "member": {
+      "$ref": "#/components/schemas/Member"
+     }
+    }
+   },
+   "VersionByNumber": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "slug",
+     "number"
+    ],
+    "properties": {
+     "slug": {
+      "$ref": "#/components/schemas/Slug"
+     },
+     "number": {
+      "type": "integer",
+      "minimum": 1
+     }
+    }
+   },
+   "VersionByHash": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "content_hash"
+    ],
+    "properties": {
+     "content_hash": {
+      "$ref": "#/components/schemas/Sha256"
+     }
+    }
+   },
+   "VersionRef": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/VersionByNumber"
+     },
+     {
+      "$ref": "#/components/schemas/VersionByHash"
+     }
+    ]
+   },
+   "ShareRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "content_hash",
+     "file_sha256",
+     "update_of",
+     "remix_of",
+     "categories",
+     "licence",
+     "editor_version"
+    ],
+    "properties": {
+     "content_hash": {
+      "$ref": "#/components/schemas/Sha256"
+     },
+     "file_sha256": {
+      "$ref": "#/components/schemas/Sha256"
+     },
+     "update_of": {
+      "description": "A slug the member owns, for a new version of that level; null for a new level.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Slug"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "remix_of": {
+      "description": "The parent version from source.json, or by content hash; null if none. Ignored with update_of.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/VersionRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "categories": {
+      "type": "array",
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+       "$ref": "#/components/schemas/Slug"
+      }
+     },
+     "licence": {
+      "type": "string",
+      "const": "CC-BY-4.0"
+     },
+     "editor_version": {
+      "$ref": "#/components/schemas/EditorVersion"
+     }
+    }
+   },
+   "ShareResult": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "slug",
+     "number",
+     "draft",
+     "page_url",
+     "warnings"
+    ],
+    "properties": {
+     "slug": {
+      "$ref": "#/components/schemas/Slug"
+     },
+     "number": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "draft": {
+      "type": "boolean",
+      "description": "True for a new level, which stays a draft until the maker publishes it on the site."
+     },
+     "page_url": {
+      "$ref": "#/components/schemas/PageUrl"
+     },
+     "warnings": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+       "$ref": "#/components/schemas/PlainText",
+       "maxLength": 300
+      }
+     }
+    }
+   },
+   "Share": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "share_id",
+     "state",
+     "message",
+     "content_hash",
+     "created_at",
+     "poll_after",
+     "already_shared",
+     "queue_position",
+     "result",
+     "messages"
+    ],
+    "properties": {
+     "share_id": {
+      "$ref": "#/components/schemas/ShareId"
+     },
+     "state": {
+      "type": "string",
+      "pattern": "^[a-z][a-z_]{1,31}$",
+      "x-known-values": [
+       "checking",
+       "ready",
+       "refused",
+       "failed"
+      ]
+     },
+     "message": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 300,
+      "description": "A sentence the editor can show for any state."
+     },
+     "content_hash": {
+      "$ref": "#/components/schemas/Sha256"
+     },
+     "created_at": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "poll_after": {
+      "description": "Seconds before the next poll while checking; null in a final state.",
+      "oneOf": [
+       {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 60
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "already_shared": {
+      "type": "boolean",
+      "description": "True when this member already had a version with this content; nothing new was made."
+     },
+     "queue_position": {
+      "oneOf": [
+       {
+        "type": "integer",
+        "minimum": 0
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "result": {
+      "description": "Set in state ready, null otherwise.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/ShareResult"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "messages": {
+      "description": "The light check's reasons in state refused; empty otherwise.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+       "$ref": "#/components/schemas/PlainText",
+       "maxLength": 300
+      }
+     }
+    }
+   },
+   "PlayReport": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "version",
+     "basis",
+     "installed_at",
+     "new_game_started_at",
+     "play_seconds",
+     "new_game_plus",
+     "reached_100",
+     "carried_over",
+     "editor_version",
+     "steam_build",
+     "platform"
+    ],
+    "properties": {
+     "version": {
+      "$ref": "#/components/schemas/VersionRef"
+     },
+     "basis": {
+      "type": "string",
+      "enum": [
+       "source_file",
+       "content_hash"
+      ],
+      "description": "How the editor tied the installed level to the shared version."
+     },
+     "installed_at": {
+      "$ref": "#/components/schemas/Timestamp",
+      "description": "UTC time of the newest install log entry, which must be the install of this build."
+     },
+     "new_game_started_at": {
+      "$ref": "#/components/schemas/Timestamp",
+      "description": "The progression log header's startedUtc (facts register F-173)."
+     },
+     "play_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 31536000,
+      "description": "The save's playSeconds (F-170), rounded down."
+     },
+     "new_game_plus": {
+      "type": "boolean",
+      "description": "The save's newGamePlus (F-172); true for an all-upgrades game."
+     },
+     "reached_100": {
+      "type": "boolean",
+      "description": "True if the progression log has a cleanup event with amount 1000 per mille (F-171). Not the ending (F-175)."
+     },
+     "carried_over": {
+      "type": "boolean",
+      "description": "True if the editor carried the level over to a newer game build after import."
+     },
+     "editor_version": {
+      "$ref": "#/components/schemas/EditorVersion"
+     },
+     "steam_build": {
+      "$ref": "#/components/schemas/SteamBuild"
+     },
+     "platform": {
+      "type": "string",
+      "enum": [
+       "linux",
+       "windows",
+       "macos"
+      ]
+     }
+    }
+   },
+   "Play": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "play_id",
+     "status",
+     "already_reported",
+     "slug",
+     "number",
+     "title",
+     "page_url",
+     "can_vote",
+     "reported_at"
+    ],
+    "properties": {
+     "play_id": {
+      "type": "string",
+      "pattern": "^pl_[A-Za-z0-9]{8,32}$"
+     },
+     "status": {
+      "type": "string",
+      "x-known-values": [
+       "counted",
+       "voided"
+      ]
+     },
+     "already_reported": {
+      "type": "boolean"
+     },
+     "slug": {
+      "$ref": "#/components/schemas/Slug"
+     },
+     "number": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "title": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64
+     },
+     "page_url": {
+      "$ref": "#/components/schemas/PageUrl"
+     },
+     "can_vote": {
+      "type": "boolean",
+      "description": "False until ratings (stage 3) are live, for a voided play, and for the level's maker (makers never vote on their own level)."
+     },
+     "reported_at": {
+      "$ref": "#/components/schemas/Timestamp"
+     }
+    }
+   },
+   "ErrorCode": {
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9_]{1,63}$",
+    "description": "Stable machine code. Open set; show message for unknown codes.",
+    "x-known-values": [
+     "bad_request",
+     "unknown_field",
+     "not_found",
+     "method_not_allowed",
+     "payload_too_large",
+     "unsupported_media_type",
+     "request_timeout",
+     "token_missing",
+     "token_invalid",
+     "token_revoked",
+     "scope_missing",
+     "member_suspended",
+     "editor_too_old",
+     "api_retired",
+     "rate_limited",
+     "internal_error",
+     "site_busy",
+     "site_unavailable",
+     "level_not_found",
+     "version_not_found",
+     "level_removed",
+     "level_hidden",
+     "share_not_found",
+     "authorization_pending",
+     "slow_down",
+     "access_denied",
+     "expired_token",
+     "invalid_device_code",
+     "idempotency_key_required",
+     "idempotency_conflict",
+     "already_shared_by_other",
+     "not_owner",
+     "file_too_large",
+     "hash_mismatch",
+     "unknown_category",
+     "too_many_categories",
+     "licence_required",
+     "unsupported_world_format",
+     "play_refused"
+    ]
+   },
+   "ErrorBody": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "code",
+     "message",
+     "retry_after",
+     "details",
+     "request_id"
+    ],
+    "properties": {
+     "code": {
+      "$ref": "#/components/schemas/ErrorCode"
+     },
+     "message": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 300
+     },
+     "retry_after": {
+      "oneOf": [
+       {
+        "type": "integer",
+        "minimum": 0
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "details": {
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+         "reason": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "x-known-values": [
+           "play_seconds_zero",
+           "times_out_of_order",
+           "play_longer_than_possible",
+           "installed_before_shared",
+           "draft"
+          ]
+         },
+         "field": {
+          "type": "string",
+          "maxLength": 64
+         },
+         "page_url": {
+          "$ref": "#/components/schemas/PageUrl"
+         },
+         "latest_version": {
+          "$ref": "#/components/schemas/EditorVersion"
+         },
+         "download_page_url": {
+          "$ref": "#/components/schemas/PageUrl"
+         }
+        }
+       }
+      ]
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^r_[A-Za-z0-9]{6,32}$"
+     }
+    }
+   },
+   "Error": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "error"
+    ],
+    "properties": {
+     "error": {
+      "$ref": "#/components/schemas/ErrorBody"
+     }
+    }
+   }
+  },
+  "examples": {
+   "InfoResponse": {
+    "summary": "GET info, an update is available",
+    "externalValue": "examples/info.response.json"
+   },
+   "InfoTooOldResponse": {
+    "summary": "GET info, this editor is too old",
+    "externalValue": "examples/info.too-old.response.json"
+   },
+   "EditorTooOldError": {
+    "summary": "Any call but getInfo from a too-old editor",
+    "externalValue": "examples/editor-too-old.error.json"
+   },
+   "LevelVersionResponse": {
+    "summary": "GET levels/seven-cranes/versions/current",
+    "externalValue": "examples/level-version.response.json"
+   },
+   "VersionByHashResponse": {
+    "summary": "GET versions/by-hash/{content_hash}",
+    "externalValue": "examples/version-by-hash.response.json"
+   },
+   "DeviceStartRequest": {
+    "summary": "POST device/start body",
+    "externalValue": "examples/device-start.request.json"
+   },
+   "DeviceStartResponse": {
+    "summary": "POST device/start answer",
+    "externalValue": "examples/device-start.response.json"
+   },
+   "DeviceTokenRequest": {
+    "summary": "POST device/token body",
+    "externalValue": "examples/device-token.request.json"
+   },
+   "DeviceTokenResponse": {
+    "summary": "POST device/token, allowed",
+    "externalValue": "examples/device-token.response.json"
+   },
+   "DeviceTokenPendingError": {
+    "summary": "POST device/token, not allowed yet",
+    "externalValue": "examples/device-token.pending.error.json"
+   },
+   "ShareRequestMeta": {
+    "summary": "POST shares, the meta part",
+    "externalValue": "examples/share.request.meta.json"
+   },
+   "ShareCheckingResponse": {
+    "summary": "POST shares answer",
+    "externalValue": "examples/share.checking.response.json"
+   },
+   "ShareReadyResponse": {
+    "summary": "GET shares/{share_id}, passed",
+    "externalValue": "examples/share.ready.response.json"
+   },
+   "ShareRefusedResponse": {
+    "summary": "GET shares/{share_id}, refused by the light check",
+    "externalValue": "examples/share.refused.response.json"
+   },
+   "SiteBusyError": {
+    "summary": "POST shares, queue full",
+    "externalValue": "examples/site-busy.error.json"
+   },
+   "TokenRevokedError": {
+    "summary": "Any token call after the member revoked the pairing",
+    "externalValue": "examples/token-revoked.error.json"
+   },
+   "PlayReportRequest": {
+    "summary": "POST plays body",
+    "externalValue": "examples/play.request.json"
+   },
+   "PlayResponse": {
+    "summary": "POST plays, counted",
+    "externalValue": "examples/play.response.json"
+   },
+   "PlayRefusedError": {
+    "summary": "POST plays, refused",
+    "externalValue": "examples/play.refused.error.json"
+   },
+   "RateLimitedError": {
+    "summary": "Over a daily limit",
+    "externalValue": "examples/rate-limited.error.json"
+   }
+  }
+ }
+}

@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "authorization_pending",
+    "message": "Waiting for you to allow the editor on the site.",
+    "retry_after": null,
+    "details": null,
+    "request_id": "r_3c9f1a7b"
+  }
+}

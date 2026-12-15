@@ -1,0 +1,18 @@
+{
+  "share_id": "sh_5n8q2w7e",
+  "state": "ready",
+  "message": "Your level is on the site as a draft. Open it to check the title and notes, then publish it.",
+  "content_hash": "8ae30dad7c3eed5b36c626238dcd32508cfa7d2bb6a66126ddb6decdd271a392",
+  "created_at": "2026-12-13T15:02:40Z",
+  "poll_after": null,
+  "already_shared": false,
+  "queue_position": null,
+  "result": {
+    "slug": "seven-cranes-uphill",
+    "number": 1,
+    "draft": true,
+    "page_url": "https://scrapscrap-explorer.com/levels/seven-cranes-uphill/versions/1",
+    "warnings": []
+  },
+  "messages": []
+}

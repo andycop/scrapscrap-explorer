@@ -1,0 +1,14 @@
+{
+  "share_id": "sh_1t6y3u9i",
+  "state": "refused",
+  "message": "The site did not accept this world file.",
+  "content_hash": "ec3340eb77c66939134d640d80d9b4449330cbd0978499327079940048e1c1c8",
+  "created_at": "2026-12-13T15:10:05Z",
+  "poll_after": null,
+  "already_shared": false,
+  "queue_position": null,
+  "result": null,
+  "messages": [
+    "settings sink_all_cliffs needs world file format 2"
+  ]
+}
