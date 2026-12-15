@@ -1495,7 +1495,7 @@ def site_share_check():
     body = request.get_json(silent=True) or {}
     name = body.get("level")
     try:
-        return jsonify(siteshare.check(name if isinstance(name, str) else "", body.get("resend") is True))
+        return jsonify(siteshare.check(name if isinstance(name, str) else "", body.get("resend") is True, share_host()))
     except siteshare.Refusal as e:
         return share_refusal(e)
 

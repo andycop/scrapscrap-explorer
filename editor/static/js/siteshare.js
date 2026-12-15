@@ -12,6 +12,7 @@ const when = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()
 const size = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 const onSite = (url, site) => typeof url === "string" && !!site && url.startsWith(site + "/");
 const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+const statedText = (counts) => COUNT_NAMES.filter(([k]) => counts && counts[k] != null).map(([k, w]) => `${Number(counts[k]).toLocaleString()} ${w}`).join(", ");
 const kv = (...rows) => el("div", { class: "kv" }, ...rows.flatMap(([k, v]) => [el("span", {}, k), el("span", {}, v)]));
 
 // level: the open level's name. beforeShare(): saves unsaved changes first (the saved level is what is shared).
@@ -42,7 +43,7 @@ export async function shareWindow(level, beforeShare) {
   // ---- what will be sent, with the choices
   function draftView() {
     const d = draft;
-    const stated = COUNT_NAMES.filter(([k]) => d.counts && d.counts[k] != null).map(([k, w]) => `${Number(d.counts[k]).toLocaleString()} ${w}`).join(", ");
+    const stated = statedText(d.counts);
     const asNew = el("input", { type: "radio", name: "share-as", value: "new", checked: !d.chosenUpdate });
     const asUpd = d.update ? el("input", { type: "radio", name: "share-as", value: "update", checked: !!d.chosenUpdate }) : null;
     const remix = el("p", { class: "hint" }, d.remix_line ? `${d.remix_line}. This line is always sent with a new level made from a level on the site.` : "");
@@ -98,7 +99,7 @@ export async function shareWindow(level, beforeShare) {
 
   // ---- an unfinished share (opened again later, or the site did not answer)
   function pendingView(p, note = "") {
-    if (p.unreadable) { main.replaceChildren(el("p", { class: "warn" }, p.message), actions(btn("Discard", runDiscard, true))); return; }
+    if (p.unreadable || p.other_level) { main.replaceChildren(el("p", { class: "warn" }, p.message), actions(btn("Discard", runDiscard, true))); return; }
     const what = p.update_of ? `a new version of ${p.update_title || p.update_of}` : "a new level";
     if (p.sending) {
       main.replaceChildren(el("p", {}, `A share of ${p.level} is still being sent. Wait for the site's answer, then look again.`),
@@ -112,6 +113,9 @@ export async function shareWindow(level, beforeShare) {
       el("p", { class: "hint" }, p.sent
         ? "The site has the file. Look again to see whether it is ready."
         : `The editor sends the same file again (${size(p.size_bytes)}, the level as it was then). The site does not make a second copy if the first one arrived.`),
+      el("img", { src: p.preview, alt: "Preview of the level", style: "width:100%;max-width:420px;display:block;margin:0 auto 8px;border-radius:4px" }),
+      kv(["Level", p.name], ["File", `${size(p.size_bytes)}, world file format ${p.format}, no game files`], ["Stated", statedText(p.counts) || "(none)"]),
+      p.notes ? el("p", { style: "white-space:pre-wrap;max-height:120px;overflow:auto" }, p.notes) : el("p", { class: "hint" }, "No notes."),
       p.remix_line ? el("p", { class: "hint" }, p.remix_line) : null,
       p.categories.length ? el("p", { class: "hint" }, `Categories: ${p.categories.join(", ")}`) : null,
       actions(go, btn("Discard", runDiscard)),

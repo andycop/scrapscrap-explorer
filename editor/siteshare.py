@@ -23,6 +23,9 @@ The flow:
    (nothing was made: the next Confirm uses a new key), when the site no longer knows the share, or on discard().
    On a resend (the first answer was lost) only a refusal that proves nothing exists under the key deletes it
    (NOTHING_MADE_*); any other refusal keeps the record and key for "Send it again". One upload per level at a time.
+5. The record keeps what the window showed (name, preview, counts, notes) and the identity of the level it was made
+   from (the created stamp of its level.json). It is offered to send again only while that level is the one under
+   the name; else only Discard. Records older than RECORD_KEEP_DAYS are removed.
 
 The pending record is a JSON file per level in the per-user folder of the pairing (sitetoken.default_dir(), folder
 "shares"). It never holds the token. Site text (messages, titles, maker names) goes to the page as plain text; the page
@@ -45,16 +48,21 @@ import siteopen
 import worldfile
 
 RECORD_DIR = "shares"
-RECORD_FORMAT = 1
+RECORD_FORMAT = 2            # 2: with identity and shown (what the window showed)
+RECORD_KEEP_DAYS = 7         # a record older than this is removed (the editor's choice)
 KEEP = 3                     # prepared shares kept in memory, waiting for Confirm (the editor's choice)
 KEEP_SECONDS = 3600          # and for how long
 POLL_DEFAULT = 5             # seconds before the next look while the site is checking, if it does not say
 SHARE_ID_RE = re.compile(r"^sh_[A-Za-z0-9]{8,32}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+PNG_URL = "data:image/png;base64,"
 RECORD_MAX_BYTES = 16 << 20  # a record file larger than this is not read (the editor's choice)
 RECORD_FIELDS = frozenset(("format", "level", "site_url", "member_id", "key", "content_hash", "file_sha256",
-                           "request", "file", "time", "share_id", "update_title", "remix_line"))
+                           "request", "file", "time", "share_id", "update_title", "remix_line", "identity", "shown"))
+SHOWN_FIELDS = frozenset(("name", "notes", "counts", "preview", "format"))
 UNREADABLE = "An unfinished share of this level cannot be read. Discard it, then press Share again."
+OTHER_LEVEL = ("An earlier share of a level named {} was not finished, and the level now under that name is a "
+               "different one. Discard the earlier share, then press Share again to share this level.")
 LICENCE = "CC-BY-4.0"        # contract 2.8: the only licence the site takes
 LICENCE_NAME = "CC BY 4.0"
 
@@ -203,6 +211,15 @@ def _valid_record(d, level):
     if not (isinstance(cats, list) and len(cats) <= 20 and len(set(map(str, cats))) == len(cats)
             and all(isinstance(x, str) and siteopen.SLUG_RE.match(x) for x in cats)):
         return None
+    ident, sh = d["identity"], d["shown"]
+    if not (isinstance(ident, dict) and set(ident) == {"created"} and (ident["created"] is None
+                                                                       or _text(ident["created"], 64))):
+        return None
+    if not (isinstance(sh, dict) and set(sh) == SHOWN_FIELDS and _text(sh["name"], 200) and _text(sh["notes"], 20000)
+            and _int(sh["format"]) and _text(sh["preview"], 4 << 20) and sh["preview"].startswith(PNG_URL)
+            and isinstance(sh["counts"], dict) and len(sh["counts"]) <= 20
+            and all(_text(k, 40) and _int(v) for k, v in sh["counts"].items())):
+        return None
     return data
 
 
@@ -257,7 +274,44 @@ def record_view(rec):
             "size_bytes": len(rec["data"]), "content_hash": rec.get("content_hash", ""),
             "update_of": req.get("update_of"), "update_title": rec.get("update_title", ""),
             "remix_line": rec.get("remix_line", "") if rmx else "", "categories": list(req.get("categories") or []),
-            "site_url": rec["site_url"], "sending": rec["level"] in SENDING}
+            "site_url": rec["site_url"], "sending": rec["level"] in SENDING,
+            "name": rec["shown"]["name"], "notes": rec["shown"]["notes"], "counts": dict(rec["shown"]["counts"]),
+            "preview": rec["shown"]["preview"], "format": rec["shown"]["format"]}
+
+
+def identity(host, level):
+    """What tells the saved level under this name apart from another made under the same name later: the created
+    stamp of its level.json. None when there is no saved level of that name."""
+    try:
+        doc = json.loads((host.level_dir(level) / "level.json").read_text(encoding="utf-8"))
+    except Exception:                                    # no such level, a bad name (the server aborts), a bad file
+        return None
+    c = doc.get("created") if isinstance(doc, dict) else None
+    return {"created": c if isinstance(c, str) and len(c) <= 64 else None}
+
+
+def pending_view(host, rec):
+    """record_view, and whether the level now under that name is another level (then only Discard is offered)."""
+    v = record_view(rec)
+    if host is not None and identity(host, rec["level"]) != rec["identity"]:
+        v.update(other_level=True, message=OTHER_LEVEL.format(rec["level"]))
+    return v
+
+
+def cleanup_records():
+    """Remove records (and left-over temporary files) older than RECORD_KEEP_DAYS, so the folder cannot grow
+    without bound. Never raises."""
+    limit = time.time() - RECORD_KEEP_DAYS * 86400
+    try:
+        files = [f for f in record_dir().iterdir() if f.suffix in (".json", ".tmp")]
+    except OSError:
+        return
+    for f in files:
+        try:
+            if f.stat().st_mtime < limit:
+                f.unlink()
+        except OSError:
+            pass
 
 
 def unreadable_view(level):
@@ -353,11 +407,12 @@ def prepare(host, level):
     if not isinstance(level, str) or not level:
         raise Refusal("Open a level first.")
     with _lock:
+        cleanup_records()
         rec, bad = read_record(level)
     if bad:
         return {"pending": unreadable_view(level)}
     if rec is not None:
-        return {"pending": record_view(rec)}
+        return {"pending": pending_view(host, rec)}
     c, info, p = _ready()
     lim = _limits(info)
     data = host.export(level)
@@ -379,6 +434,8 @@ def prepare(host, level):
         while len(DRAFTS) >= KEEP:
             DRAFTS.pop(min(DRAFTS, key=lambda k: DRAFTS[k]["at"]))
         DRAFTS[did] = {"level": level, "data": data, "hashes": h, "origin": c.origin, "member_id": p.member_id,
+                       "identity": identity(host, level),
+                       "shown": {k: d[k] for k in ("name", "notes", "counts", "preview", "format")},
                        "update": update, "remix": remix, "categories": [x["slug"] for x in lim["categories"]],
                        "max_categories": lim["max_categories"], "at": time.monotonic()}
     return {"draft": {
@@ -432,7 +489,8 @@ def confirm(did, categories, update):
            "key": str(uuid.uuid4()), "content_hash": meta["content_hash"], "file_sha256": meta["file_sha256"],
            "request": meta, "data": dr["data"], "time": utc_now(), "share_id": None,
            "update_title": dr["update"]["title"] if update is True else "",
-           "remix_line": dr["remix"]["line"] if meta["remix_of"] else ""}
+           "remix_line": dr["remix"]["line"] if meta["remix_of"] else "",
+           "identity": dr["identity"] or {"created": None}, "shown": dr["shown"]}
     with _lock:
         if read_record(dr["level"]) != (None, False):
             raise Refusal(BUSY, 409)
@@ -453,10 +511,11 @@ def _release():
 
 # ---------------------------------------------------------------- 3. check (resume)
 
-def check(level, resend=False):
+def check(level, resend=False, host=None):
     """Resume a pending share: with a share_id (on disk or in memory) one GET shares/{id}; without one, resend (same
     key, same bytes) only when resend is True (the player pressed Send it again), else {"state": "unsent"} and no
-    site call. Returns the reply for the page; {"state": "none"} when there is no record. Raises Refusal (the record
+    site call. host: to tell whether the level now under that name is the one the share was made from; a resend
+    for another level is refused. Returns the reply for the page; {"state": "none"} when there is no record. Raises Refusal (the record
     stays)."""
     with _lock:
         rec, bad = read_record(level) if isinstance(level, str) else (None, False)
@@ -473,8 +532,9 @@ def check(level, resend=False):
     if p.member_id != rec.get("member_id"):
         raise Refusal(OTHER_MEMBER, 409)
     if rec.get("share_id") is None:
-        if resend is not True:                           # a poll never uploads
-            return {"ok": True, "state": "unsent", "message": UNSENT, "pending": record_view(rec)}
+        view = pending_view(host, rec)
+        if resend is not True or view.get("other_level"):  # a poll never uploads, nor a share of another level
+            return {"ok": True, "state": "unsent", "message": view.get("message") or UNSENT, "pending": view}
         _ready()
         return _send(c, rec, resend=True)
     r = c.share_status(rec["share_id"])

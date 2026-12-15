@@ -464,6 +464,40 @@ try:
         siteshare.save_record = real_save
     post("/api/site/share/discard", {"level": "mine"})
 
+    print("the level a pending share was made from")
+    restart()
+    code, r = prepare()
+    shown = r["draft"]
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(shown["id"], ["big-builds"])
+    code, r = prepare()
+    p = r.get("pending") or {}
+    check("Share again shows what would be sent: preview, name, counts, notes and format as shown before",
+          all(p.get(k) == shown[k] for k in ("name", "preview", "counts", "notes", "format"))
+          and not p.get("other_level"), sorted(p))
+    lj = LEVELS / "mine" / "level.json"
+    for how, change, undo in (
+            ("made again under the same name", lambda: lj.write_text('{"created": "2026-12-15T12:00:00Z"}', encoding="utf-8"),
+             lambda: lj.write_text("{}", encoding="utf-8")),
+            ("deleted", lambda: (LEVELS / "mine").rename(LEVELS / "mine-away"),
+             lambda: (LEVELS / "mine-away").rename(LEVELS / "mine"))):
+        change()
+        try:
+            FS.clear()
+            code, r = prepare()
+            p = r.get("pending") or {}
+            check(f"the level {how}: the earlier share is not offered to send, only Discard", p.get("other_level")
+                  is True and "different one" in p.get("message", ""), r)
+            code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+            check("  Send it again is not done for it", code == 200 and r["state"] == "unsent"
+                  and r["pending"].get("other_level") is True and calls() == [], (code, r, calls()))
+        finally:
+            undo()
+    old = __import__("time").time() - 8 * 86400
+    os.utime(siteshare.record_file("mine"), (old, old))
+    code, r = prepare()
+    check(f"a record older than {siteshare.RECORD_KEEP_DAYS} days is removed", "draft" in r and record() is None, r)
+
     print("a record that cannot be read")
     restart()
     code, r = prepare()
