@@ -10,6 +10,7 @@ import os
 import pickle
 import stat
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -176,6 +177,38 @@ check("  file and stray temporary files gone", list(st.folder.iterdir()) == [])
 check("delete again says nothing was there", st.delete() is False)
 check("a store in a folder that does not exist reads as not paired", TokenStore(ROOT / "none").load() is None)
 check("TokenStore repr names the folder only", "swt1_" not in repr(st))
+
+st.file.write_bytes(b"[" * 100000 + b"]" * 100000)
+try:
+    check("a pairing file nested too deep reads as not paired", st.load() is None)
+except RecursionError:
+    check("a pairing file nested too deep reads as not paired", False, "RecursionError")
+
+st.save(pairing())
+check("delete_if with another token: kept", st.delete_if(Token(OTHER)) is False and st.load() == pairing())
+check("delete_if with the stored token: removed", st.delete_if(Token(SECRET)) is True and st.load() is None)
+check("delete_if when nothing is stored", st.delete_if(Token(SECRET)) is False)
+
+
+class RacingStore(TokenStore):
+    """Reads the old pairing, then another thread saves a new one before delete_if decides."""
+
+    def load(self):
+        p = super().load()
+        if not getattr(self, "raced", False):
+            self.raced = True
+            self.saver = threading.Thread(target=TokenStore(self.folder).save, args=(pairing(OTHER),))
+            self.saver.start()
+            self.saver.join(0.5)                       # blocks on the store's lock, so it does not finish here
+        return p
+
+
+rs = RacingStore(ROOT / "race")
+rs.save(pairing())
+dropped = rs.delete_if(Token(SECRET))
+rs.saver.join(10)
+check("a pairing saved while delete_if runs is not deleted by it",
+      dropped is True and TokenStore(ROOT / "race").load() == pairing(OTHER))
 
 print(f"\n{passed}/{passed + len(failures)} passed" + (f"; FAILED: {failures}" if failures else ""))
 sys.exit(1 if failures else 0)

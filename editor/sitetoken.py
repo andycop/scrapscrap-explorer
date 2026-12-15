@@ -25,6 +25,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -112,6 +113,7 @@ class TokenStore:
     def __init__(self, folder=None):
         self.folder = Path(folder) if folder is not None else default_dir()
         self.file = self.folder / FILE_NAME
+        self._lock = _lock_for(self.file)
 
     def __repr__(self):
         return f"TokenStore({str(self.folder)!r})"
@@ -137,7 +139,7 @@ class TokenStore:
             return Pairing(site_url=d["site_url"], token=Token(d.get("access_token")), token_id=d["token_id"],
                            member_id=d["member_id"], display_name=d["display_name"], scopes=tuple(scopes),
                            paired_at=str(d.get("paired_at") or ""))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):     # RecursionError: a file nested too deep
             return None
 
     def load_for(self, site_url):
@@ -156,6 +158,10 @@ class TokenStore:
                    token_id=pairing.token_id, member_id=pairing.member_id, display_name=pairing.display_name,
                    scopes=list(pairing.scopes), paired_at=pairing.paired_at)
         data = (json.dumps(doc, indent=1) + "\n").encode("utf-8")
+        with self._lock:
+            self._save(data)
+
+    def _save(self, data):
         try:
             self._make_folder()
             tmp = self.folder / f".{FILE_NAME}.{secrets.token_hex(6)}.tmp"
@@ -183,6 +189,20 @@ class TokenStore:
 
     def delete(self):
         """Remove the pairing (and any left-over temporary file). Returns True if a pairing file was there."""
+        with self._lock:
+            return self._delete()
+
+    def delete_if(self, token):
+        """Remove the pairing only if it still holds this token (a Token), checked and removed under the same lock
+        as save(), so a pairing saved meanwhile in this process is never removed. Returns True if it was removed."""
+        with self._lock:
+            cur = self.load()
+            if cur is None or cur.token != token:
+                return False
+            self._delete()
+            return True
+
+    def _delete(self):
         had = self.file.exists()
         try:
             if had:
@@ -208,6 +228,17 @@ class TokenStore:
                 os.chmod(self.file, 0o600)
         except OSError:
             pass
+
+
+_LOCKS = {}
+_LOCKS_LOCK = threading.Lock()
+
+
+def _lock_for(file):
+    """One lock per pairing file in this process, shared by every TokenStore on that file."""
+    key = os.path.normcase(os.path.abspath(file))
+    with _LOCKS_LOCK:
+        return _LOCKS.setdefault(key, threading.RLock())
 
 
 def _replace(src, dst, tries=20, wait=0.25):
