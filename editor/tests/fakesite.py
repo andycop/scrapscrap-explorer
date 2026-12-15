@@ -70,17 +70,18 @@ def guard_network():
 class Reply:
     """One scripted answer. body: bytes, str, or a JSON value (dict or list, sent as JSON). contract: the
     Scrapworld-Contract header value, or None to leave it out (as the edge does). delay: seconds before the status
-    line. drip: (chunk size, seconds between chunks) to send the body slowly. length: a Content-Length to announce
-    other than the body's (None: the body's; False: none)."""
+    line. drip: (chunk size, seconds between chunks) to send the body slowly. head_drip: the same for the status line
+    and headers. length: a Content-Length to announce other than the body's (None: the body's; False: none)."""
 
     def __init__(self, status=200, body=b"", ctype="application/json", contract="1.3", headers=None, delay=0.0,
-                 drip=None, length=None):
+                 drip=None, length=None, head_drip=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode("utf-8")
         elif isinstance(body, str):
             body = body.encode("utf-8")
         self.status, self.body, self.ctype, self.contract = status, body, ctype, contract
         self.headers, self.delay, self.drip, self.length = dict(headers or {}), delay, drip, length
+        self.head_drip = head_drip
 
 
 def edge(status=200):
@@ -212,7 +213,16 @@ class FakeSite:
             h.send_header(k, v)
         if rep.length is not False:
             h.send_header("Content-Length", str(len(rep.body) if rep.length is None else rep.length))
-        h.end_headers()
+        if rep.head_drip:
+            head = b"".join(h._headers_buffer) + b"\r\n"
+            h._headers_buffer = []
+            size, pause = rep.head_drip
+            for i in range(0, len(head), size):
+                h.wfile.write(head[i:i + size])
+                h.wfile.flush()
+                time.sleep(pause)
+        else:
+            h.end_headers()
         if rep.drip:
             size, pause = rep.drip
             for i in range(0, len(rep.body), size):

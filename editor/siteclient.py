@@ -29,6 +29,7 @@ Contract points read conservatively are marked "CONTRACT:" below.
 """
 import hashlib
 import http.client
+import io
 import json
 import logging
 import os
@@ -286,6 +287,53 @@ class _Timeout(Exception):
 
 class _TooLarge(Exception):
     pass
+
+
+class _DeadlineReader(io.RawIOBase):
+    """The reading side of a socket that never waits past the whole-reply deadline: each receive waits at most the
+    read timeout or the time left, whichever is shorter, and none starts after the deadline."""
+
+    def __init__(self, sock, deadline, read_timeout):
+        super().__init__()
+        self._sock, self._deadline, self._read_timeout = sock, deadline, read_timeout
+        self._raw = sock.makefile("rb", buffering=0)    # the socket's own reader: keeps the socket open while in use
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            raise _Timeout
+        self._sock.settimeout(min(self._read_timeout, left))
+        try:
+            return self._raw.readinto(b)
+        except (socket.timeout, TimeoutError):
+            if time.monotonic() >= self._deadline:
+                raise _Timeout from None
+            raise
+
+    def close(self):
+        try:
+            self._raw.close()
+        finally:
+            super().close()
+
+
+class _DeadlineSocket:
+    """A connected socket whose makefile() (what http.client reads the status line, headers and body through) is a
+    _DeadlineReader, so a reply dripped a byte at a time, headers included, ends at the deadline."""
+
+    def __init__(self, sock, deadline, read_timeout):
+        self._sock, self._deadline, self._read_timeout = sock, deadline, read_timeout
+
+    def makefile(self, mode="r", *a, **k):
+        if mode != "rb":
+            raise ValueError("only binary reading")
+        return io.BufferedReader(_DeadlineReader(self._sock, self._deadline, self._read_timeout))
+
+    def __getattr__(self, name):
+        return getattr(self._sock, name)
 
 
 @dataclass
@@ -621,6 +669,8 @@ class Client:
             if body is not None or method in ("POST", "PUT"):
                 conn.putheader("Content-Length", str(len(body or b"")))
             conn.endheaders(body)
+            if conn.sock is not None:
+                conn.sock = _DeadlineSocket(conn.sock, deadline, read_timeout)    # status line and headers too
             resp = conn.getresponse()
             hdrs = {k.lower(): v for k, v in resp.getheaders()}
             if resp.status != 308 and (hdrs.get("content-length") or "").strip().isdigit() \

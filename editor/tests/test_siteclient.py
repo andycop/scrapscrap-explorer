@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -274,8 +275,15 @@ fs.push("GET", "info", Reply(200, body, drip=(40, 0.1)))
 r = run(c.info())
 check("a body that trickles past the reply deadline: timeout", isinstance(r, sc.NotAnswering) and r.reason == "timeout",
       repr(r))
+c = client(fs, read_timeout=1, deadline=1.0)
+fs.push("GET", "info", Reply(200, body, headers={"X-Pad": "p" * 200}, head_drip=(1, 0.05)))
+t0 = time.monotonic()
+r = run(c.info())
+took = time.monotonic() - t0
+check("headers that trickle past the reply deadline: timeout near the deadline, not after all of them",
+      isinstance(r, sc.NotAnswering) and r.reason == "timeout" and took < 2.5, (repr(r), round(took, 2)))
 c = client(fs)
-big = b'{"x": "' + b"a" * (sc.CAP_JSON + 10) + b'"}'
+big =b'{"x": "' + b"a" * (sc.CAP_JSON + 10) + b'"}'
 fs.push("GET", "info", Reply(200, big))
 r = run(c.info())
 check("a JSON reply over 1 MiB: too_large", isinstance(r, sc.NotAnswering) and r.reason == "too_large", repr(r))
