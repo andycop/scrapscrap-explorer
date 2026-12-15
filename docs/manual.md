@@ -29,6 +29,7 @@ For installation and the first start, see the [README](../README.md).
 - [Install and restore](#install-and-restore)
 - [Sharing levels](#sharing-levels)
 - [The site window](#the-site-window)
+- [Opening a level from the site](#opening-a-level-from-the-site)
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
 - [Troubleshooting](#troubleshooting)
@@ -783,6 +784,33 @@ once when it starts, and at most once a day however often you restart it, whethe
 The site's address is the setting `site_url` in `config.json`. The pairing, the last check and this setting are kept
 in your user folder (`~/.config/scrapedit` on Linux, `~/Library/Application Support/scrapedit` on macOS,
 `%APPDATA%\scrapedit` on Windows), not in the editor's folder.
+
+## Opening a level from the site
+
+A level shared on the site can be opened straight from its link. No pairing or sign-in is needed.
+
+**Open from link.** Click **Open** in the menu bar. Under **From the level site**, paste the link of a level page
+(for example `https://scrapscrap-explorer.com/levels/seven-cranes`, or with `/versions/2` for one version) and click
+**Open from link** (or press Enter). The editor asks the site for the level, downloads it and checks it. Then the
+usual Import world window opens, with the site's title, maker, version, licence and the counts the maker stated above
+the file's own details. Nothing is added until you click **Import**. The editor takes only links to the site set in
+`config.json`; any other link is refused with a message, and so is a level this editor cannot read or one that is
+too large, before anything is downloaded. If something goes wrong, the message shows in the window and what you
+pasted stays.
+
+**Open in editor.** After **Visit the site**, a level page on the site can show **Open in editor**. It opens a new
+editor tab that only asks: "Import this level from ...?" with the level's address name and version. Nothing is fetched
+until you click **Fetch it**, and nothing is added until you click **Import** in the window that follows. The tab
+where you were editing is left as it was. A link that does not name a level shows "This link does not name a level
+on the site." and does nothing else.
+
+**Where a level came from.** A level opened from the site remembers which level and version it is, in a file
+`source.json` in its folder. For a level you imported from a file you downloaded from
+the site, open the level, click **Open** and **Look this level up on the site**: if the site has a version with
+exactly this content, the editor records it the same way. A level changed after it was downloaded is not found.
+
+Site text (titles, maker names, notes, messages) is shown as plain text only. Like any world file, a level from the
+site gets the editor's full check before it can be imported.
 
 ## Cliffs
 
