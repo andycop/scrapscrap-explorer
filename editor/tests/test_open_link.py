@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -413,6 +414,72 @@ try:
         code, r2 = post("/api/site/import", {"id": r["id"], "name": "from-site"})
         check("a second import of the same name gets a free name, never replaces", code == 200
               and r2["name"] == "from-site-2" and json.loads((d / "source.json").read_text()) == sj, r2)
+
+        print("import: the record failing, and one import per fetched id")
+        FS.clear()
+        serve("four-piles", 2, WORLD)
+        code, r = post("/api/site/open", {"slug": "four-piles", "version": 2})
+        real_fp = server.source_fingerprint
+
+        def no_fp(_d):
+            raise PermissionError(13, "Permission denied")
+        server.source_fingerprint = no_fp
+        try:
+            code, r2 = post("/api/site/import", {"id": r["id"], "name": "no-record"})
+        finally:
+            server.source_fingerprint = real_fp
+        check("the level imported but source.json not written: success, with a warning", code == 200
+              and r2["name"] == "no-record" and r2["source"] is None and (LEVELS / "no-record" / "level.json").exists()
+              and not (LEVELS / "no-record" / "source.json").exists()
+              and any("could not record where it came from" in w for w in r2["warnings"]), (code, r2))
+        code, r3 = post("/api/site/import", {"id": r["id"], "name": "no-record-again"})
+        check("  and it is not imported a second time", code == 410 and not (LEVELS / "no-record-again").exists(), r3)
+
+        FS.clear()
+        serve("four-piles", 2, WORLD)
+        code, r = post("/api/site/open", {"slug": "four-piles", "version": 2})
+        h0 = server.site_host()
+        gate, inside, results = threading.Event(), threading.Event(), {}
+
+        def slow_import(res, wanted):
+            inside.set()
+            gate.wait(5)
+            return h0.import_level(res, wanted)
+        slow = siteopen.Host(h0.read, slow_import, h0.level_dir, h0.fingerprint, h0.base, h0.local_build)
+
+        def first():
+            with server.app.app_context():
+                results["first"] = siteopen.import_fetched(slow, r["id"], "twice-a")
+        t = threading.Thread(target=first)
+        t.start()
+        inside.wait(5)
+        try:
+            with server.app.app_context():
+                siteopen.import_fetched(h0, r["id"], "twice-b")
+            results["second"] = "imported"
+        except siteopen.Refusal as e:
+            results["second"] = e.status
+        gate.set()
+        t.join(10)
+        check("two imports of one fetched id at once: one imports, the other is told it is gone",
+              results.get("second") == 410 and results.get("first", ("",))[0] == "twice-a"
+              and not (LEVELS / "twice-b").exists(), results)
+
+        FS.clear()
+        serve("four-piles", 2, WORLD)
+        code, r = post("/api/site/open", {"slug": "four-piles", "version": 2})
+
+        def failing(res, wanted):
+            raise RuntimeError("disk full")
+        try:
+            with server.app.app_context():
+                siteopen.import_fetched(siteopen.Host(h0.read, failing, h0.level_dir, h0.fingerprint, h0.base,
+                                                      h0.local_build), r["id"], "fails")
+        except RuntimeError:
+            pass
+        code, r2 = post("/api/site/import", {"id": r["id"], "name": "after-fail"})
+        check("an import that failed before writing can be tried again", code == 200 and r2["name"] == "after-fail",
+              (code, r2))
 
         print("look this level up on the site")
         with contextlib.redirect_stderr(io.StringIO()):

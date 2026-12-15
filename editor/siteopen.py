@@ -271,27 +271,30 @@ def import_fetched(host, pid, wanted):
     name, then source.json. Returns (name, warnings, source). Raises Refusal."""
     with _lock:
         _expire()
-        p = PENDING.get(pid) if isinstance(pid, str) else None
+        p = PENDING.pop(pid, None) if isinstance(pid, str) else None     # taken: one import per fetched id
     if p is None:
         raise Refusal(GONE, 410)
     if sitelink.client().origin != p["origin"]:
         raise Refusal(GONE, 410)
     try:
         res = host.read(p["data"])
+        name = host.import_level(res, wanted or res["world"]["name"])
     except worldfile.WorldError as e:
         raise Refusal(f"Not imported: {e}") from None
-    name = host.import_level(res, wanted or res["world"]["name"])
-    with _lock:
-        PENDING.pop(pid, None)
+    except BaseException:
+        with _lock:                                      # not imported: the player may press Import again
+            PENDING.setdefault(pid, p)
+        raise
     d = host.level_dir(name)
     s = p["site"]
-    rec = source_record(p["origin"], s["slug"], s["number"], s["content_hash"], s["file_sha256"], utc_now(),
-                        host.fingerprint(d))
     warnings = list(res["warnings"])
     try:
+        rec = source_record(p["origin"], s["slug"], s["number"], s["content_hash"], s["file_sha256"], utc_now(),
+                            host.fingerprint(d))
         write_source(d, rec)
-    except OSError as e:
-        warnings.append(f"The editor could not record where this level came from ({e.strerror or type(e).__name__}).")
+    except (OSError, Refusal) as e:
+        why = e.message if isinstance(e, Refusal) else (e.strerror or type(e).__name__)
+        warnings.append(f"The level was imported, but the editor could not record where it came from ({why}).")
         rec = None
     return name, warnings, rec
 

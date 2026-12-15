@@ -830,6 +830,8 @@ async function importWindow(info, send, open = true, site = null) {
     return null;
   } });
   if (v !== "ok" || !r) return null;
+  const more = (r.warnings || []).filter((m) => !info.warnings.includes(m));   // said after Import (source.json)
+  if (more.length) toast(more.join(" "), true, 10000);
   if (!open) return r.name;
   try {
     if (S.dirty) await save();
