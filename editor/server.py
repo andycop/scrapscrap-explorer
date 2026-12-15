@@ -1418,14 +1418,15 @@ def main():
         srv.server_close()
 
 
-POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
+POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job|site/pair)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
 
 
 def quiet_server_banner():
     """Drop Flask's and Werkzeug's start-up lines (the development server warning, "Running on", "Press CTRL+C"): the
     editor serves only this computer (127.0.0.1) and prints its own line. Also drop the answered progress polls (GET
     /api/setup and the .../job routes, about one a second while a page waits), which would bury the first start's
-    own lines. Other requests and errors are logged as before."""
+    own lines, and the site window's pairing poll (GET /api/site/pair). Other requests and errors are logged as
+    before."""
     import logging
     import flask.cli
 

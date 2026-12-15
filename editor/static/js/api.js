@@ -61,6 +61,10 @@ export const api = {
   siteCheck(force = false) { return this.json("/api/site/check", post({ force })); },
   siteSettings(settings) { return this.json("/api/site/settings", post(settings)); },
   importWorld(buf, name) { return this.json(`/api/world/import?name=${enc(name || "")}`, { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); },
+  sitePair() { return this.json(`/api/site/pair?t=${Date.now()}`); },
+  sitePairStart() { return this.json("/api/site/pair", post({})); },
+  sitePairCancel() { return this.json("/api/site/pair", post({ cancel: true })); },
+  siteUnpair() { return this.json("/api/site/unpair", post({})); },
 };
 
 function post(body) { return { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }; }
