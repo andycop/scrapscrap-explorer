@@ -220,7 +220,8 @@ try:
 
     print("a body that is not a JSON object")
     for path in ("/api/site/open", "/api/site/import", "/api/site/lookup", "/api/site/check", "/api/site/settings",
-                 "/api/site/pair"):
+                 "/api/site/pair", "/api/site/share/prepare", "/api/site/share/confirm", "/api/site/share/check",
+                 "/api/site/share/discard"):
         for body in ([1, 2], "text", 3):
             code, r = post(path, body)
             check(f"POST {path} with {json.dumps(body)}: 400 with a message", code == 400 and r["ok"] is False

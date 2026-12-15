@@ -1479,7 +1479,7 @@ def share_refusal(e):
 def site_share_prepare():
     """{"level": name}: what the Share window shows for the saved level (nothing is uploaded), or the unfinished share
     of it to resume. Replies {"draft": ...} or {"pending": ...}."""
-    name = (request.get_json(silent=True) or {}).get("level")
+    name = site_body().get("level")
     try:
         return jsonify(ok=True, **siteshare.prepare(share_host(), name if isinstance(name, str) else ""))
     except siteshare.Refusal as e:
@@ -1490,7 +1490,7 @@ def site_share_prepare():
 def site_share_confirm():
     """{"id", "categories": [slug, ...], "update": bool}: Confirm in the Share window. Writes the pending share record,
     then uploads. Replies the share's state (checking, ready, refused, failed, not_answering)."""
-    body = request.get_json(silent=True) or {}
+    body = site_body()
     try:
         return jsonify(siteshare.confirm(body.get("id"), body.get("categories"), body.get("update") is True))
     except siteshare.Refusal as e:
@@ -1502,7 +1502,7 @@ def site_share_check():
     """{"level": name, "resend": bool}: resume the unfinished share of a level (the same file and key again if it
     never arrived, only with resend true from Send it again; else one look at its state on the site, never an
     upload). Replies as confirm, or {"state": "none"}."""
-    body = request.get_json(silent=True) or {}
+    body = site_body()
     name = body.get("level")
     try:
         return jsonify(siteshare.check(name if isinstance(name, str) else "", body.get("resend") is True, share_host()))
@@ -1513,7 +1513,7 @@ def site_share_check():
 @app.post("/api/site/share/discard")
 def site_share_discard():
     """{"level": name}: forget the unfinished share of a level. No site call."""
-    name = (request.get_json(silent=True) or {}).get("level")
+    name = site_body().get("level")
     return jsonify(siteshare.discard(name if isinstance(name, str) else ""))
 
 
