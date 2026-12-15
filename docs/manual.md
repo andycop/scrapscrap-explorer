@@ -780,6 +780,22 @@ computer (such as `http://127.0.0.1:8765`) and nothing else from the editor.
 **Check for a new editor version when the editor starts** is off by default. When it is on, the editor asks the site
 once when it starts, and at most once a day however often you restart it, whether the site answered or not.
 
+### Pairing with the site
+
+Pairing lets this editor act for your account on the site. Press **Pair with the site**. The window shows a short
+code, the site address to enter it at, and the time left. Sign in on the site, enter the code there and allow the
+editor (**Open the site to allow it** opens that page with the code filled in). The editor keeps asking the site in
+the background, and the window then says **Paired as** your name on the site. If the site does not answer for a
+while, the editor keeps trying until the code runs out.
+
+If you refuse on the site, the window says so. If the code runs out first, press **Get a new code**. **Stop pairing**,
+or closing the window, stops it.
+
+**Unpair** removes the pairing from this computer, and asks the site to drop it too. If the site cannot be reached,
+the pairing is still removed here, and the window says it may stay listed under Paired editors on the site until you
+revoke it there. If you revoke the editor on the site, the editor finds out the next time it uses the pairing and
+says it is no longer paired.
+
 The site's address is the setting `site_url` in `config.json`. The pairing, the last check and this setting are kept
 in your user folder (`~/.config/scrapedit` on Linux, `~/Library/Application Support/scrapedit` on macOS,
 `%APPDATA%\scrapedit` on Windows), not in the editor's folder.

@@ -4,6 +4,7 @@
 // Check now does (and the start check, when the player switched it on).
 import { api } from "./api.js";
 import { el, modal } from "./ui.js";
+import { pairing } from "./sitepair.js";
 
 const when = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(); };
 const RESULT = { not_answering: "no answer", site_error: "refused by the site", refused: "not sent", too_old: "this editor is too old", ok: "answered" };
@@ -41,6 +42,10 @@ export async function siteWindow() {
   const err = el("p", { class: "err", role: "alert", hidden: true });
   const showErr = (msg) => { err.textContent = msg; err.hidden = !msg; };
   let st = null, busy = false;
+  const pair = pairing(async () => {
+    try { st = await api.siteStatus(); render(); }
+    catch (e) { showErr(`The editor server does not answer (${e.message}). Check that it still runs in its terminal.`); }
+  });
 
   const render = () => {
     const rows = [["Site", st.site_url || "not set", st.site_url ? "" : "err"],
@@ -53,6 +58,7 @@ export async function siteWindow() {
     body.replaceChildren(...[kv,
       st.site_url_problem ? el("p", { class: "err" }, st.site_url_problem) : null,
       versionLine(st), ...lastLine(st),
+      pair.node(st),
       el("div", { class: "site-actions" }, check, visit),
       el("label", { class: "site-auto" }, box, " Check for a new editor version when the editor starts (at most once a day)"),
       el("p", { class: "hint" }, "Otherwise the editor contacts the site only when you press a button here."),
@@ -79,6 +85,8 @@ export async function siteWindow() {
     body.replaceChildren(el("p", { class: "err" }, `The editor server does not answer (${e.message}). Check that it still runs in its terminal.`));
     return modal("The level site", body, [["Close", null, true]]);
   }
+  await pair.load();
   render();
-  return modal("The level site", body, [["Close", null, true]]);
+  try { return await modal("The level site", body, [["Close", null, true]]); }
+  finally { pair.close(); }
 }

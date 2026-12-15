@@ -18,6 +18,7 @@ import compose  # noqa: E402
 import installer  # noqa: E402
 import firstrun  # noqa: E402
 import sitelink  # noqa: E402  (loads the site client only when a site route or the start check needs it)
+import sitepair  # noqa: E402  (the same: the pairing's poll thread starts only when the player pairs)
 import worldfile  # noqa: E402
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -1345,6 +1346,28 @@ def site_settings():
     return jsonify(sitelink.status(editor_address()))
 
 
+@app.get("/api/site/pair")
+def site_pair_status():
+    """The pairing in progress, as the page may see it (sitepair.py): state, user code, the address to enter it at,
+    the time left, and the name once paired. Never the device code or the token. No site call."""
+    return jsonify(sitepair.view())
+
+
+@app.post("/api/site/pair")
+def site_pair():
+    """{} starts pairing (POST device/start on the site; the editor then polls the site itself); {"cancel": true}
+    cancels it (the site window was closed). Replies what GET /api/site/pair replies."""
+    body = request.get_json(silent=True) or {}
+    return jsonify(sitepair.cancel() if body.get("cancel") is True else sitepair.start())
+
+
+@app.post("/api/site/unpair")
+def site_unpair():
+    """Unpair: DELETE token on the site, then delete the stored pairing whatever the site answered. Replies ok,
+    message, and whether the site confirmed it (revoked_on_site)."""
+    return jsonify(sitepair.unpair())
+
+
 @app.errorhandler(400)
 @app.errorhandler(404)
 @app.errorhandler(409)
@@ -1391,17 +1414,19 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        sitepair.stop_all()                               # no pairing thread outlives the server
         srv.server_close()
 
 
-POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
+POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job|site/pair)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
 
 
 def quiet_server_banner():
     """Drop Flask's and Werkzeug's start-up lines (the development server warning, "Running on", "Press CTRL+C"): the
     editor serves only this computer (127.0.0.1) and prints its own line. Also drop the answered progress polls (GET
     /api/setup and the .../job routes, about one a second while a page waits), which would bury the first start's
-    own lines. Other requests and errors are logged as before."""
+    own lines, and the site window's pairing poll (GET /api/site/pair). Other requests and errors are logged as
+    before."""
     import logging
     import flask.cli
 
