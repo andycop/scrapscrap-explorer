@@ -211,6 +211,20 @@ const BUILD_TEXT = [
     `${m[1]} poured scrap ${m[1] === "1" ? "piece lies" : "pieces lie"} within ${m[2]} m of the player's start.`,
     "The player may start inside scrap. How that plays is for you to find out.", "Nothing to do unless you want a clear start: erase the scrap at the green arrow.",
     { x: startAt().x, z: startAt().z, tool: "pour" }))],
+  [/^(\S+) is seated at the editor's embedding limit: ([\d.]+) m of its ([\d.]+) m height into the ground at x (-?[\d.]+), z (-?[\d.]+)/, (m) => {
+    const o = S.base.objById.get(m[1]), name = o ? o.name : m[1];
+    return issue("warning", `${name} stands on ground too steep to set it in fully: it is ${(+m[2]).toFixed(2)} m into the ground on the uphill side, and its downhill side stands clear of the ground.`,
+      `The editor sets an object only so deep that part of it stays above the ground: at least two thirds of a puzzle terminal's height (${(+m[3]).toFixed(1)} m here), at least a tenth of a safe's or relic's. By the editor's model of its shape, its downhill side then has air under it.`,
+      "Move it to flatter ground, or flatten the ground under it, then build again.",
+      o ? { id: m[1], x: +m[4], z: +m[5] } : { x: +m[4], z: +m[5] });
+  }],
+  [/^(\S+) reaches deeper into the ground than the editor's embedding limit: ([\d.]+) m of its ([\d.]+) m height at x (-?[\d.]+), z (-?[\d.]+)/, (m) => {
+    const o = S.base.objById.get(m[1]), name = o ? o.name : m[1];
+    return issue("warning", `${name} stands against ground so steep that part of it is ${(+m[2]).toFixed(2)} m into the ground.`,
+      `That is deeper than the editor's limit for it (its height is ${(+m[3]).toFixed(1)} m): by the editor's model of its shape, the ground beside it rises over its side.`,
+      "Move it away from the steep ground, or flatten the ground there, then build again.",
+      o ? { id: m[1], x: +m[4], z: +m[5] } : { x: +m[4], z: +m[5] });
+  }],
   [/^preview image not written/, () => issue("warning", "The preview picture could not be made.", "Only the picture is missing, the build itself is fine.", "Nothing to do.")],
 ];
 

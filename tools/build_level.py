@@ -461,6 +461,13 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     riders, body = riders & ~freed, np.where(freed, -1, body)
     gone = struct_gone | safe_gone | rider_gone         # pieces of unplaced objects: removed or parked
     n_avail = n_budget - int((rider_gone & budget_mask).sum())
+    if freed.any():                                      # set loose: they take their true box like other loose scrap
+        true_box = true_box | freed                      # (as a rider each kept its record box, above)
+        c_, h_, cl_ = shapes.box(tmpl[freed], piv0[freed], R0[freed], half_rec[freed])
+        pos0[freed], half[freed], cl[freed] = c_, h_, cl_
+        e0[freed] = ext(R0[freed], h_)
+        bottom0[freed], top0[freed] = c_[:, 1] - e0[freed, 1], c_[:, 1] + e0[freed, 1]
+        g0[freed] = bil(H0, c_[:, 0], c_[:, 2])
 
     lap("terrain_and_foundations")
     # ---------------------------------------------------------------- rigid moves of placed buildings and riders
@@ -589,14 +596,25 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         walk(item)
         return outb, unread
 
-    def ground_mean(A, x0, x1, z0, z1):
-        """Mean ground of the bilinear heightmap A over the rectangle [x0, x1] x [z0, z1]: the mean of samples at the
-        centres of an even grid over it, at most a quarter tile cell apart (at least 8 a side). Exact for ground that
-        is a plane under the rectangle; on other ground a close estimate of the area mean."""
-        nx_ = max(8, int(np.ceil((x1 - x0) / (tcell / 4)))); nz_ = max(8, int(np.ceil((z1 - z0) / (tcell / 4))))
-        sx = x0 + (np.arange(nx_) + 0.5) * (x1 - x0) / nx_; sz = z0 + (np.arange(nz_) + 0.5) * (z1 - z0) / nz_
-        SX, SZ = np.meshgrid(sx, sz)
-        return float(bil(A, SX.ravel(), SZ.ravel()).mean())
+    def ground_range(A, xz):
+        """(lowest, highest) ground of the bilinear heightmap A under the outline (convex hull) of the points xz:
+        samples on an even grid over their x, z extent, at most a quarter tile cell apart (at least 8 a side), kept
+        where they fall inside the outline, plus the outline's corners and points along its edges."""
+        from scipy.spatial import ConvexHull, Delaunay
+        x0, z0 = xz.min(0); x1, z1 = xz.max(0)
+        nx_ = max(8, int(np.ceil((x1 - x0) / (tcell / 4)))) + 1; nz_ = max(8, int(np.ceil((z1 - z0) / (tcell / 4)))) + 1
+        SX, SZ = np.meshgrid(np.linspace(x0, x1, nx_), np.linspace(z0, z1, nz_))
+        S_ = np.stack([SX.ravel(), SZ.ravel()], 1)
+        try:
+            hull = ConvexHull(xz)
+            S_ = S_[Delaunay(xz[hull.vertices]).find_simplex(S_) >= 0]
+            V = xz[hull.vertices]
+            E = [V[k] + (V[(k + 1) % len(V)] - V[k]) * t for k in range(len(V)) for t in np.linspace(0, 1, 17)]
+            S_ = np.concatenate([S_, np.array(E)])
+        except Exception:                                # a degenerate outline (a line): its grid as it is
+            pass
+        gr = bil(A, S_[:, 0], S_[:, 1])
+        return float(gr.min()), float(gr.max())
 
     puzzles, relics, cranes = g.children("Level/Puzzle"), g.children("Level/Relic"), g.children("Level/Cranes")
     gname = lambda it: it[1].m_GameObject.read().m_Name
@@ -773,6 +791,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
 
     rh = np.array(PP["relic_half"], float)
     pz_boxes, rl_boxes = [], []
+    seated_rows = []                                     # objects seated into the ground (stats "seated")
     pending_relics = []                                  # loose relics that may need pouring: (item, oid, w, pl)
     for kind, group in (("puzzle", puzzles), ("relic", relics)):
         for item in group:
@@ -790,19 +809,31 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 if y is None:                            # off its building: on the ground
                     how = "ground (left its building)"
                     if kind == "puzzle":
-                        # seated by its visible model: the lowest point of its visible bounds on the mean ground
-                        # under their footprint (their x, z extent at the new place and yaw; the project owner's
-                        # choice, 2026-12-13). On flat ground it stands on the ground; on a slope the downhill side
-                        # stands proud and the uphill side sinks in by the same amount, each about half the
-                        # footprint's width times the slope. The lowest solid collider is not used: on the puzzle
-                        # robots it is about 0.4 m above the bottom of the robot's body (measured on Puzzle_SimonSays).
+                        # seated by its visible model: the lowest point of its visible bounds goes down to the
+                        # lowest ground under their footprint (the outline of their corners at the new place and
+                        # yaw), so no part of its underside is above the ground: on a slope the downhill edge
+                        # touches and the uphill side is set into the ground (the project owner's rule,
+                        # 2026-12-14: embedded but mostly visible, never hanging; it replaces the mean ground of
+                        # 2026-12-13). No deeper than SEAT_EMBED_MAX of its height (the editor's limit): there it
+                        # stops, and the build warns. The lowest solid collider is not used: on the puzzle robots
+                        # it is about 0.4 m above the bottom of the robot's body (measured on Puzzle_SimonSays).
                         vb, unread = visible_boxes(item)
                         if vb:
                             pts = np.concatenate([c + (SG8 * h) @ R.T for c, R, h in vb])
                             lowest = float(pts[:, 1].min())
                             q = (pts - w) @ pl.R.T + [pl.nx, 0.0, pl.nz]     # the bounds' corners at the new place
-                            y = ground_mean(H, q[:, 0].min(), q[:, 0].max(), q[:, 2].min(), q[:, 2].max()) + (w[1] - lowest)
-                            how += ", seated by its visible model"
+                            g_lo, g_hi = ground_range(H, q[:, [0, 2]])
+                            ht = float(pts[:, 1].max()) - lowest
+                            at_lim = g_hi - g_lo > SEAT_EMBED_MAX * ht
+                            base_y = g_hi - SEAT_EMBED_MAX * ht if at_lim else g_lo
+                            y = base_y + (w[1] - lowest)
+                            d_ = g_hi - base_y
+                            seated_rows.append(dict(id=oid, x=round(float(pl.nx), 2), z=round(float(pl.nz), 2), depth_m=round(d_, 3),
+                                                    height_m=round(ht, 3), at_limit=bool(at_lim)))
+                            if at_lim:
+                                warns.append(seat_warning(oid, d_, ht, pl.nx, pl.nz))
+                            how += ", seated by its visible model" + (f", {d_:.2f} m into the ground at its deepest" if d_ > 0.005 else "") \
+                                + (" (the editor's limit)" if at_lim else "")
                             if unread:
                                 how += f" ({len(unread)} part(s) without readable bounds not counted)"
                         else:                            # no visible bounds read: its lowest solid collider corner
@@ -1082,7 +1113,6 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         for b_ in (0, 0.5, 1):
             sx, sz = np.meshgrid(ox + (np.arange(gn) + a) * cell, oz + (np.arange(gn) + b_) * cell)
             T = np.maximum(T, bil(H, sx, sz))
-    T_ground = T.copy()
     OLO = np.full((gn, gn), P.BIG); OHI = np.full((gn, gn), -P.BIG); TS = np.full((gn, gn), -P.BIG)
     fold = float(PP["obstacle_fold"])
 
@@ -1116,7 +1146,9 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     if len(km):
         LOk = np.full((gn, gn), P.BIG)
         P.rasterise_boxes(np.ascontiguousarray(pos0[km]), np.ascontiguousarray(R0[km]), np.ascontiguousarray(half[km]), ox, oz, cell, LOk, S_kept, 0.0)
-    S = np.maximum(T_ground, S_kept)
+    sx, sz = np.meshgrid(ox + (np.arange(gn) + 0.5) * cell, oz + (np.arange(gn) + 0.5) * cell)
+    Gc = bil(H, sx, sz)                                  # the ground at the pour cells' centres: S starts from it
+    S = np.maximum(Gc, S_kept)
 
     # pour list: scrap, then loose relics and safes forced to their own spot
     K = int(PP["candidates"]); n_q = len(Q)
@@ -1139,6 +1171,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     allNest = np.concatenate([np.full(n_q, float(PP["nest"])), np.zeros(nf)])
     allThick = np.concatenate([np.full(n_q, float(PP["thickness"])), np.ones(nf)])
     allQuant = np.concatenate([np.full(n_q, float(PP["support_quantile"])), np.ones(nf)])
+    allSeat = np.concatenate([np.zeros(n_q, np.uint8), np.ones(nf, np.uint8)])     # relics and safes are seated
     keep_r = float(PP["keepout_radius"])
     allKeep = np.hypot(allT[:, 0] - pivot[0], allT[:, 1] - pivot[1]) < keep_r + 1.0
     allKey = np.concatenate([bottom0[Q] - g0[Q], np.array(f_key, float)])
@@ -1149,26 +1182,58 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     mr = int(np.ceil(PP["region_margin"])); yy, xx = np.mgrid[-mr:mr + 1, -mr:mr + 1]
     region = binary_dilation(region, structure=(xx ** 2 + yy ** 2 <= PP["region_margin"] ** 2)) if region.any() else region
     n_tot = len(order)
-    placed = np.zeros((n_tot, 3)); chosen = np.zeros(n_tot, np.int64)
+    placed = np.zeros((n_tot, 3)); chosen = np.zeros(n_tot, np.int64); single = np.zeros(n_tot, bool)
+    seat_depth = np.zeros(n_tot); seat_lim = np.zeros(n_tot, np.int64)
     t_pour = 0.0
     if n_tot:
         ox_, oy_, oz_ = np.zeros(n_tot), np.zeros(n_tot), np.zeros(n_tot); ok_ = np.zeros(n_tot, np.int64)
+        od_, ol_ = np.zeros(n_tot), np.zeros(n_tot, np.int64)
         t0 = time.time()
         log(f"pouring {n_q:,} pieces, {nr} relics, {ns} safes")
         P.pour(np.ascontiguousarray(allR[order]), np.ascontiguousarray(allH[order]), allT[order, 0].copy(), allT[order, 1].copy(),
-               np.ascontiguousarray(allC[order]), allN[order], allNest[order], allThick[order], allQuant[order], allKeep[order], T_ground, TS, S, OLO, OHI,
-               ox, oz, cell, float(pivot[0]), float(pivot[1]), keep_r, float(PP["slope_penalty"]), float(PP["max_climb"]), region.astype(np.uint8), ox_, oy_, oz_, ok_)
+               np.ascontiguousarray(allC[order]), allN[order], allNest[order], allThick[order], allQuant[order], allKeep[order],
+               allSeat[order], SINK_MAX, np.ascontiguousarray(H), ox, oz, tcell, Gc, TS, S, OLO, OHI,
+               ox, oz, cell, float(pivot[0]), float(pivot[1]), keep_r, float(PP["slope_penalty"]), float(PP["max_climb"]), region.astype(np.uint8),
+               ox_, oy_, oz_, ok_, od_, ol_)
         t_pour = time.time() - t0
-        placed[order] = np.stack([ox_, oy_, oz_], 1); chosen[order] = ok_
-        stats["pour_corrections"] = settle_corrections(placed, allR, allH, chosen, order, H, ox, oz, tcell, ob_C, ob_R, ob_H, float(core.size))
+        placed[order] = np.stack([ox_, oy_, oz_], 1); chosen[order] = ok_; seat_depth[order] = od_; seat_lim[order] = ol_
+        stats["pour_corrections"] = settle_corrections(placed, allR, allH, chosen, order, H, ox, oz, tcell, ob_C, ob_R, ob_H, float(core.size),
+                                                       seated=allSeat.astype(bool))
+        # single loose pieces on bare ground sink until no air is under them, within the editor's limit (above)
+        cand_s = np.zeros(n_tot, bool); cand_s[:n_q] = True
+        others = list(ob) + [(placed, allR, allH)] + ([(pos0[km], R0[km], half[km])] if len(km) else []) \
+            + ([(new_pos[travel], rot_rows(new_rot[travel]), half[travel])] if travel.any() else [])
+        single = single_pieces(placed, allR, allH, cand_s, others, lambda x, z: bil(H, x, z))
+        s_depth, s_air, s_cap = sink_single(placed, allR, allH, single, np.ascontiguousarray(H), ox, oz, tcell)
+        if TRACE is not None:
+            TRACE["single_q"] = single[:n_q].copy()
+        stats["single_pieces"] = {"sunk": int(single.sum()), "at_limit": int((single & s_cap).sum()),
+                                  "depth_m_p50_max": [round(float(np.median(s_depth[single])), 3), round(float(s_depth[single].max()), 3)] if single.any() else [0, 0],
+                                  "air_left_m_max": round(float(s_air[single].max()), 3) if single.any() else 0.0}
     new_pos[Q] = placed[:n_q]; new_rot[Q] = rot0[Q]
+    def seated(oid, k_):
+        """The object row for a relic or safe placed by the pour, and its entry in stats["seated"]."""
+        p_, R_, h_ = placed[k_], allR[k_], allH[k_]
+        ht = 2.0 * float(np.abs(R_[1]) @ h_)
+        d_, at_lim = float(seat_depth[k_]), bool(seat_lim[k_])
+        seated_rows.append(dict(id=oid, x=round(float(p_[0]), 2), z=round(float(p_[2]), 2), depth_m=round(d_, 3),
+                                height_m=round(ht, 3), at_limit=at_lim))
+        if at_lim:
+            warns.append(seat_warning(oid, d_, ht, p_[0], p_[2]))
+        pts_ = p_ + (CHECK_PTS * h_) @ R_.T               # any part, its sides too, deeper than the limit (steep ground
+        d_all = float((bil(H, pts_[:, 0], pts_[:, 2]) - pts_[:, 1]).max())     # beside it): named as well
+        if d_all > SINK_MAX * ht + 0.02:
+            warns.append(seat_deep_warning(oid, d_all, ht, p_[0], p_[2]))
+        if d_ <= 0.005:
+            return "poured with the scrap, on the ground or on scrap"
+        return f"poured with the scrap, seated {d_:.2f} m into the ground at its deepest" + (" (the editor's limit)" if at_lim else "")
     for k_, (item, oid, w, pl) in enumerate(pour_relics):
         p = placed[n_q + k_]
         g.set_world_pos(item, p)
         if abs(pl.dyaw) > 1e-6: turn(g, item, pl.dyaw)
-        marks.append(("Relic", gname(item), p)); obj_rows.append((oid, "poured with the scrap"))
+        marks.append(("Relic", gname(item), p)); obj_rows.append((oid, seated(oid, n_q + k_)))
     for k_, (s, oid, pl) in enumerate(pour_safes):
-        new_pos[s] = placed[n_q + nr + k_]; new_rot[s] = pl.q(rot0[s]); obj_rows.append((oid, "poured with the scrap"))
+        new_pos[s] = placed[n_q + nr + k_]; new_rot[s] = pl.q(rot0[s]); obj_rows.append((oid, seated(oid, n_q + nr + k_)))
     stats["pour"] = {"seconds": round(t_pour, 2), "escaped": int((chosen >= 100).sum()), "fallback": int((chosen == -1).sum()),
                      "no_free_spot_rest_on_obstacle_top": int((chosen == -2).sum()), "relics_poured": nr, "safes_poured": ns}
     sp_ = base.meta.get("spawn") or {}
@@ -1527,11 +1592,14 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             warns.append(f"{sp_ - sp0:,} loose pieces in the changed area have nothing under them (the shipped map has {sp0:,} "
                          f"there); they hang until something disturbs them in the game")
 
+    stats["seated"] = seated_rows
     pq = np.concatenate([Q, pour_safe_idx]).astype(int)
     if len(pq):
         lp, lR, lh, le = bpos[pq], bR[pq], half[pq], be[pq]
         corners = lp[:, None, :] + np.einsum("nij,nkj->nki", lR, SG8[None] * lh[:, None, :])
         depth = (bil(H, corners[..., 0].ravel(), corners[..., 2].ravel()).reshape(-1, 8) - corners[..., 1]).max(1)
+        depth[len(Q):] = 0.0                             # safes are seated into the ground on purpose (stats "seated")
+        depth[:len(Q)][single[:n_q]] = 0.0               # and single pieces sunk on purpose (stats "single_pieces")
         stats["under_terrain"] = {"below_0.10": int((depth > 0.10).sum()), "max": float(depth.max())}
         ch_pq = np.concatenate([chosen[:n_q], chosen[n_q + nr:]])
         worst = np.argsort(-depth)[:5]
@@ -1612,10 +1680,90 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
 CHECK_PTS = np.concatenate([FD.GUARD_PTS, np.vstack([np.eye(3), -np.eye(3)])])   # corners, edge and face centres
 
 
-def settle_corrections(placed, R, half, chosen, order, H, ox, oz, tcell, ob_C, ob_R, ob_H, size):
-    """Make every poured position valid, in place: the pour's floor is sampled on 0.25 m cells, so on very steep
-    ground a turned box's corner can reach a cell it did not test and end up below the terrain. Here:
-      1. any piece with a corner, edge or face centre below the bilinear ground is lifted clear (+5 mm)
+# Objects placed on the ground (safes and relics through the pour, puzzle terminals that left their building) are
+# seated into it: where they cannot sit flush, no part of their underside is left above the ground under them, so on a
+# slope the downhill edge touches and the uphill side is set into the ground (issue #46; the project owner's rule,
+# 2026-12-14: "embedded in the landscape but still mostly visible"). How deep is the editor's own limit, the deepest
+# point at most this share of the object's height below the ground: SEAT_EMBED_MAX for a puzzle terminal (the owner,
+# 2026-12-14: two thirds of a puzzle box above the ground), SINK_MAX for a safe or relic, which the owner asked to be
+# treated like scrap (some of it above the ground). At the limit the object stops there, its downhill side then stands
+# clear of the ground, and the build warns (seat_warning).
+SEAT_EMBED_MAX = 1.0 / 3.0
+
+
+def seat_deep_warning(oid, depth, height, x, z):
+    """The build warning for a seated object some part of which (a side on steep ground) lies deeper in the ground
+    than the editor's limit. editor/static/js/problems.js reads it back: keep the two in step."""
+    return (f"{oid} reaches deeper into the ground than the editor's embedding limit: {depth:.2f} m of its {height:.2f} m "
+            f"height at x {float(x):.1f}, z {float(z):.1f}; the ground beside it is steeper than its underside")
+
+
+def seat_warning(oid, depth, height, x, z):
+    """The build warning for an object stopped at the embedding limit. editor/static/js/problems.js reads the id and
+    the position back from this text: keep the two in step."""
+    return (f"{oid} is seated at the editor's embedding limit: {depth:.2f} m of its {height:.2f} m height into the "
+            f"ground at x {float(x):.1f}, z {float(z):.1f}; its downhill side stands clear of the ground there")
+
+
+# A single loose piece on bare ground (no other piece, building or object next to it or on it, resting on the ground)
+# that lies tipped touches the ground with one corner or edge, and the rest of its underside stands clear. The build
+# sinks such a piece further, until no part of its underside is above the ground, but no deeper than PIECE_SINK_MAX
+# of its height as it lies (its extent along world up): the editor's own limit, so that at least half of the piece
+# stays above the ground (the project owner asked for more of the piece visible after nine tenths, 2026-12-14; a
+# little air under the high end of a tipped piece is the price). Pieces in heaps, against buildings or objects are
+# left as poured.
+PIECE_SINK_MAX = 0.5
+SINK_MAX = 0.9              # safes and relics: some of them above the ground (the owner, 2026-12-14)
+SINGLE_MARGIN = 0.05        # m: a piece counts as single when no other box comes this close to its own, sideways
+SINGLE_ON_GROUND = 0.02     # m: ... and its lowest point is this close to the ground
+
+
+def single_pieces(C, R, half, cand, others, ground):
+    """Which of the boxes (C, R, half) marked in cand are single pieces on bare ground: no box of `others` (a list of
+    (centres, R, half), the box itself included is fine) overlaps its world-axis box grown by SINGLE_MARGIN sideways
+    and upwards (so a piece resting on it counts), and its lowest corner, edge or face point is within
+    SINGLE_ON_GROUND of ground(x, z). Whole arrays and a compiled grid search (pour.alone_boxes): a build has
+    about 240,000 pieces."""
+    e = np.einsum("nij,nj->ni", np.abs(R), half)
+    oc = np.concatenate([np.asarray(o[0], float).reshape(-1, 3) for o in others])
+    oe = np.concatenate([np.einsum("nij,nj->ni", np.abs(np.asarray(o[1], float).reshape(-1, 3, 3)), np.asarray(o[2], float).reshape(-1, 3))
+                         for o in others])
+    out = np.zeros(len(C), bool)
+    idx = np.flatnonzero(cand)
+    if not len(oc) or not len(idx):
+        return out
+    pts = C[idx, None, :] + np.matmul(CHECK_PTS[None] * half[idx, None, :], np.transpose(R[idx], (0, 2, 1)))
+    low = (pts[..., 1] - ground(pts[..., 0], pts[..., 2])).min(1) <= SINGLE_ON_GROUND
+    idx = idx[low]
+    if not len(idx):
+        return out
+    out[idx] = P.alone_boxes(np.ascontiguousarray(C[idx]), np.ascontiguousarray(e[idx]), np.ascontiguousarray(oc),
+                      np.ascontiguousarray(oe), SINGLE_MARGIN)
+    return out
+
+
+def sink_single(C, R, half, single, H, ox, oz, tcell):
+    """Lower the single pieces in place (C[:, 1]) until no part of their underside is above the ground, at most
+    PIECE_SINK_MAX of their height into it (pour.seat_floor, the same underside as a seated object's). Returns per
+    piece the depth of its deepest point below the ground, the air left under its underside, and whether the limit
+    stopped it."""
+    depth, air, cap = np.zeros(len(C)), np.zeros(len(C)), np.zeros(len(C), bool)
+    for p in np.flatnonzero(single):
+        yt, ys, ht = P.seat_floor(np.ascontiguousarray(R[p]), np.ascontiguousarray(half[p]), float(C[p, 0]), float(C[p, 2]),
+                                  H, ox, oz, tcell, P.SEAT_STEP)
+        yl = yt - PIECE_SINK_MAX * ht
+        y = min(float(C[p, 1]), max(ys, yl))
+        C[p, 1] = y
+        depth[p], air[p], cap[p] = max(yt - y, 0.0), max(y - ys, 0.0), yl > ys
+    return depth, air, cap
+
+
+
+def settle_corrections(placed, R, half, chosen, order, H, ox, oz, tcell, ob_C, ob_R, ob_H, size, seated=None):
+    """Make every poured position valid, in place: the pour's floor is sampled at a piece's corners and on 0.25 m
+    cells, so on uneven ground an edge or face of a box can reach below the terrain between samples. Here:
+      1. any piece with a corner, edge or face centre below the bilinear ground is lifted clear (+5 mm); not the
+         seated objects (seated True), which are set into the ground on purpose (pour.seat_floor)
       2. pieces that found no free spot (fallback) are lifted out of any building or object box they overlap
       3. pieces poured later that rest on a lifted piece are lifted with it
     Returns counts and the largest lift."""
@@ -1626,6 +1774,8 @@ def settle_corrections(placed, R, half, chosen, order, H, ox, oz, tcell, ob_C, o
     gr = FD.bilinear(H, ox, oz, tcell, pts[..., 0].ravel(), pts[..., 2].ravel()).reshape(pts.shape[:2])
     under = (gr - pts[..., 1]).max(1)
     lift = np.where(under > 0, under + 0.005, 0.0)
+    if seated is not None:
+        lift[seated] = 0.0
     n_ground = int((lift > 0).sum())
     fb = np.flatnonzero(chosen < 0); n_obst = 0
     nbg = int(size / 2.0) + 1
@@ -1642,22 +1792,9 @@ def settle_corrections(placed, R, half, chosen, order, H, ox, oz, tcell, ob_C, o
     e = np.einsum("nij,nj->ni", np.abs(R), half)
     bot, top = placed[:, 1] - e[:, 1], placed[:, 1] + e[:, 1]
     rank = np.empty(n, np.int64); rank[order] = np.arange(n)
-    from scipy.spatial import cKDTree
-    tree = cKDTree(placed[:, [0, 2]]); rmax = float(np.hypot(e[:, 0], e[:, 2]).max())
-    carried = 0
-    front = np.flatnonzero(lift > 0)
-    for _ in range(100):                                  # carry lifts up through the pieces resting on them
-        nxt = []
-        for q in front:
-            for p in tree.query_ball_point(placed[q, [0, 2]], float(np.hypot(e[q, 0], e[q, 2])) + rmax):
-                if rank[p] <= rank[q] or abs(placed[p, 0] - placed[q, 0]) > e[p, 0] + e[q, 0] or abs(placed[p, 2] - placed[q, 2]) > e[p, 2] + e[q, 2]:
-                    continue
-                if top[q] - 0.3 <= bot[p] + lift[p] < top[q] + lift[q] and lift[p] < lift[q]:
-                    if lift[p] == 0: carried += 1
-                    lift[p] = lift[q]; nxt.append(p)
-        if not nxt:
-            break
-        front = np.unique(nxt)
+    rmax = float(np.hypot(e[:, 0], e[:, 2]).max())
+    carried = P.carry_lifts(np.ascontiguousarray(placed[:, 0]), np.ascontiguousarray(placed[:, 2]), np.ascontiguousarray(e),
+                            rank, bot, top, lift, np.flatnonzero(lift > 0).astype(np.int64), rmax, 100)
     placed[:, 1] += lift
     return {"lifted_off_ground": n_ground, "lifted_off_obstacles": n_obst, "lifted_with_support": carried, "max_lift_m": round(float(lift.max()), 3)}
 

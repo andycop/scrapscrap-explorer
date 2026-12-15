@@ -461,6 +461,11 @@ There are 20 safes. You can move and turn them like any other object. They are s
 zoom out a long way and their labels appear only when you zoom in. Some safes stand inside huts in the shipped map
 on purpose, so overlap notes only appear for objects you moved.
 
+A safe you move onto open ground is set into it so that no part of its underside is above the ground; on a slope
+the uphill side is sunk in, at most nine tenths of the safe's height, the editor's limit (see
+[Limits and quirks](#limits-and-quirks-of-custom-levels)). A safe that lands on scrap rests on the scrap. Relics
+on the ground are set in the same way; puzzle terminals too, but no deeper than a third of their height.
+
 ## Scrap pourer
 
 ![Scrap pourer](img/pour.webp)
@@ -766,11 +771,25 @@ the cliff stays.
 ## Limits and quirks of custom levels
 
 - **Known issue: a build can leave some loose scrap with air under it** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
-  This happens in two cases: pieces poured beside very steep ground, which the build rests on the highest ground near
-  the piece, and pieces that rested on something that moved with a building when their own support did not. On a
-  build of an earlier version of the seven-cranes example, about 180 of about 242,000 loose pieces had more than 0.3 m
-  of air under them.
+  This happens mostly to pieces that rested on something that moved with a building when their own support did not.
+  Pieces poured beside very steep ground used to rest on the highest ground near them; since the build rests them on
+  the ground actually under them (issue #46) that case is rare. On a build of the seven-cranes example, 30 of about
+  242,000 loose pieces had more than 0.3 m of air under them (179 before that change).
   The build report does not list them yet.
+- **Objects on a slope are set into the ground** ([issue #46](https://github.com/andycop/scrapscrap-explorer/issues/46)).
+  A safe, relic or puzzle terminal standing on the ground goes down until no part of its underside is above the
+  ground: on a slope its downhill edge touches and its uphill side is set into the ground. How deep is the editor's
+  own limit: a puzzle terminal no deeper than a third of its height, so that two thirds of it stay above the ground;
+  a safe or relic no deeper than nine tenths, so that some of it stays above the ground. On ground steeper than
+  that it stops at the limit, its downhill side stands clear of the ground, and the build warns, naming the object
+  (click the warning to go to it). The build report's object rows say how deep each one is set in.
+- **A single tipped piece is sunk into the ground.** A loose piece lying on its own on bare ground, tipped, would
+  touch the ground at one corner or edge and stand clear of it elsewhere. The build sinks such a piece until no part
+  of its underside is above the ground, but no deeper than half its height as it lies: that limit is the
+  editor's choice, so that at least half of the piece stays visible. A piece tipped far stops at the limit with air under its
+  high side (the build's stats count them under "single_pieces"). Pieces in a heap, against a building or object,
+  or with a piece resting on them are not sunk. Round pieces (a wheel rim, a barrel) are rested by their box, so
+  their rim can show a little more air than the box.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away
   (left out of the level), but there are never more of them than the shipped map has. Added cranes work in game
   like the shipped ones: they unlock, automate and pass scrap on to each other.

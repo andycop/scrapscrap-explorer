@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A puzzle taken off its building is seated by its visible model on the mean ground under its footprint
-(tools/build_level.py). The blank map example (flat generated ground, every building left out) with two puzzles
+"""A puzzle taken off its building is seated by its visible model into the ground under its footprint
+(tools/build_level.py, issue #46): its lowest visible point goes down to the lowest ground under the footprint, so no
+part of its underside is above the ground, no deeper than the editor's limit (SEAT_EMBED_MAX of its height). The blank map example (flat generated ground, every building left out) with two puzzles
 switched on, moved and turned, so both have left their building: Puzzle_SimonSays on open flat ground and
 Puzzle_IceSlide on a sculpted ramp (slope 0.15). Read back from the built level2, with the lowest point of each one's
 visible model (enabled renderers on active GameObjects, mesh and skinned bounds, as the builder reads them):
-  flat   it is 0 to 0.15 m above the highest ground under its footprint (the ground there is flat, checked)
-  slope  it is on the mean ground under its footprint (1 cm), so the downhill gap and the uphill sink are equal (1 cm)
-and the build's object rows say how they were seated.
+  flat   its lowest visible bound is on the ground (1 cm; the ground there is flat, checked)
+  slope  its lowest visible bound is on the lowest ground under its footprint (1 cm): the downhill edge touches, the
+         uphill side is set into the ground by the relief under it, less than a third of its height
+and the build's object rows say how they were seated, and its stats list both with the depth measured here.
+Until issue #46 (2026-12-14) the rule was the mean ground (downhill gap and uphill sink equal); the project owner's
+rule now is "embedded in the landscape but still mostly visible", never hanging.
 Reads the base data, the pristine backup and the game folder (read only); writes only to a temporary folder (a
 config override, SCRAPEDIT_CONFIG). Never installs. One build, under a minute.
 Run: python -I editor/tests/test_puzzle_seat.py
@@ -149,27 +153,36 @@ finally:
 
 
 def under(P):
-    """Lowest visible bound and the ground under the footprint (x, z extent of the bounds), sampled on a fine grid."""
-    xs = np.linspace(P[:, 0].min(), P[:, 0].max(), 81); zs = np.linspace(P[:, 2].min(), P[:, 2].max(), 81)
+    """Lowest visible bound and the ground under the footprint (the outline of the bounds' corners in x, z), sampled on
+    a fine grid kept inside the outline."""
+    from scipy.spatial import ConvexHull, Delaunay
+    xz = P[:, [0, 2]]
+    xs = np.linspace(xz[:, 0].min(), xz[:, 0].max(), 81); zs = np.linspace(xz[:, 1].min(), xz[:, 1].max(), 81)
     GX, GZ = np.meshgrid(xs, zs)
-    return float(P[:, 1].min()), ground(GX.ravel(), GZ.ravel())
+    pts = np.stack([GX.ravel(), GZ.ravel()], 1)
+    pts = np.concatenate([pts[Delaunay(xz[ConvexHull(xz).vertices]).find_simplex(pts) >= 0], xz])
+    return float(P[:, 1].min()), ground(pts[:, 0], pts[:, 1]), float(P[:, 1].max() - P[:, 1].min())
 
 
 for pid, at in (FLAT, SLOPE):
     w = seen[pid][1]
     check(f"{pid}: it stands where the level puts it", abs(w[0] - at[0]) < 1e-3 and abs(w[2] - at[1]) < 1e-3, np.round(w, 3).tolist())
 
-lowest, gr = under(seen[FLAT[0]][0])
+seat = {e["id"]: e for e in r["stats"].get("seated", [])}
+lowest, gr, ht = under(seen[FLAT[0]][0])
 check("flat: the ground under its footprint is flat (precondition)", float(gr.max() - gr.min()) < 0.02, f"(relief {gr.max() - gr.min():.3f} m)")
-check("flat: its lowest visible bound is on the ground (0 to 0.15 m above the highest ground under it)",
-      -1e-3 <= lowest - float(gr.max()) <= 0.15, f"({lowest - gr.max():+.3f} m)")
+check("flat: its lowest visible bound is on the ground (1 cm)", abs(lowest - float(gr.min())) <= 0.01, f"({lowest - gr.min():+.3f} m)")
 
-lowest, gr = under(seen[SLOPE[0]][0])
+lowest, gr, ht = under(seen[SLOPE[0]][0])
 gap, sink = lowest - float(gr.min()), float(gr.max()) - lowest
 check("slope: the ground under its footprint slopes (precondition)", float(gr.max() - gr.min()) > 0.1, f"(relief {gr.max() - gr.min():.3f} m)")
-check("slope: its lowest visible bound is on the mean ground under it (1 cm)", abs(lowest - float(gr.mean())) <= 0.01,
-      f"({lowest - gr.mean():+.3f} m)")
-check("slope: the downhill gap and the uphill sink are equal (1 cm)", abs(gap - sink) <= 0.01, f"(gap {gap:.3f} m, sink {sink:.3f} m)")
+check("slope: no air under it, the downhill edge touches (its lowest visible bound on the lowest ground under it, 1 cm)",
+      abs(gap) <= 0.01, f"({gap:+.3f} m)")
+check("slope: the uphill side is set in by the relief, less than a third of its height", sink < ht / 3,
+      f"(sink {sink:.3f} m, height {ht:.3f} m)")
+check("slope: the build's stats list it, with that depth (1 cm) and not at the limit",
+      SLOPE[0] in seat and abs(seat[SLOPE[0]]["depth_m"] - sink) <= 0.01 and not seat[SLOPE[0]]["at_limit"], seat.get(SLOPE[0]))
+check("flat: the build's stats list it, about 0 m deep", FLAT[0] in seat and seat[FLAT[0]]["depth_m"] <= 0.02, seat.get(FLAT[0]))
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

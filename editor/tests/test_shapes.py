@@ -486,7 +486,10 @@ def flatness(x, z):
 
 
 # a safe whose record takes the table, moved 8 m in x to the flattest such spot, with the pour emptied around it
-cands = [o for o in safes if TAB.record_status([pr0["tmpl"][safe_rec(o)]], [pr0["half"][safe_rec(o)]])[0] == SH.OK]
+# (records with the rule half: the identity check below needs the tall record box; since issue #46 the three safe
+# records with the template's own half take the table too, and one of them stands on a building, where it stays)
+cands = [o for o in safes if TAB.record_status([pr0["tmpl"][safe_rec(o)]], [pr0["half"][safe_rec(o)]])[0] == SH.OK
+         and SH.rule_match([pr0["half"][safe_rec(o)]], TAB.rule_half[TAB.row[int(pr0["tmpl"][safe_rec(o)])]])[0]]
 so = min(cands, key=lambda o: (flatness(o["x"] + 8.0, o["z"]), o["id"]))
 doc_sf = server.new_document("safe-seat")
 doc_sf["objects"][so["id"]].update(x=so["x"] + 8.0, z=so["z"], yaw=so["yaw"])
@@ -546,13 +549,13 @@ if F2s is not None:
     def want_of(TT):
         row = np.array([TAB.row.get(int(t), -1) for t in TT["tmpl"]])
         listed = (row >= 0) & np.isin(np.array([tnames[r] if r >= 0 else "" for r in row]), sorted(SH.ACTIVE))
-        fits = listed & np.array([r >= 0 and bool(np.all(np.abs(TT["half_rec"][k] - TAB.rule_half[r]) <= SH.HALF_TOL))
-                                  for k, r in enumerate(row)])
+        fits = listed & np.array([r >= 0 and bool(SH.rule_match([TT["half_rec"][k]], SH.rule_halves(tnames[r], TAB.rule_half[r], TAB.half_true[r]))[0])
+                                  for k, r in enumerate(row)])          # (the safes: also their own half, issue #46)
         return fits & TT["true_box"], row
     want, row = want_of(T2s)
     has = np.abs(T2s["cl"]).sum(1) > 0
     exp_c = np.where(want[:, None], TAB.c_local[np.maximum(row, 0)], 0.0)
-    check("12: pieces of listed templates with the rule half carry the table's offset, every other piece none",
+    check("12: pieces of listed templates with the rule half (safes: or their own half) carry the table's offset, every other piece none",
           np.allclose(T2s["cl"], exp_c, atol=1e-6) and int(has.sum()) > 0, (int(want.sum()), int(has.sum())))
     check("12: structures and riders keep their record box", not has[~T2s["true_box"]].any())
     Q2 = T2s["Q"]
@@ -560,7 +563,12 @@ if F2s is not None:
     check("12: the written pivot is the pour's box centre minus R c (1e-4 m)", np.abs(cen - T2s["new_pos"][Q2]).max() < 1e-4,
           f"{np.abs(cen - T2s['new_pos'][Q2]).max():.2e}")
     gq = bottom_gap(cen, R2, T2s["half"][Q2], F2s)
-    check("12: no poured piece's true box more than 2 cm under the written ground", gq.min() >= -0.02, f"{gq.min():+.3f} m")
+    sq = np.asarray(T2s.get("single_q", np.zeros(len(Q2), bool)))   # single pieces sunk on purpose (issue #46)
+    ht2 = 2 * np.einsum("nj,nj->n", np.abs(R2[:, 1, :]), T2s["half"][Q2])
+    check("12: no poured piece's true box more than 2 cm under the written ground, but the single pieces sunk on purpose",
+          gq[~sq].min() >= -0.02, f"{gq[~sq].min():+.3f} m")
+    check("12: those single pieces no deeper than the editor's limit, half their height (2 cm)",
+          not sq.any() or (gq[sq] >= -(BL.PIECE_SINK_MAX * ht2[sq] + 0.02)).all(), f"({int(sq.sum())} sunk)")
     # thin pour: listed pieces whose true box bottom differs from their record box bottom by more than 10 cm
     x0, x1, z0, z1 = blk
 

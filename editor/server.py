@@ -879,6 +879,24 @@ def no_foundations(stats):
     return isinstance(n, int) and n == 0
 
 
+def scrap_rule_matters(st):
+    """Whether the scrap rule can have changed a build: its stats say it poured scrap, a relic or a safe, or seated a
+    puzzle terminal on the ground (an object row that says so: "seated", or "ground" as older editors wrote it). A build whose stats say none of that, or that the level was
+    unchanged, placed nothing the rule decides. Unknown counts as mattering (the safe side: the note shows)."""
+    if not isinstance(st, dict) or not st:
+        return True
+    if st.get("unchanged") is True:
+        return False
+    try:
+        poured = int(st["scrap"]["poured"]) + int(st["pour"]["relics_poured"]) + int(st["pour"]["safes_poured"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    rows = (st.get("objects") or {}).get("rows") or []
+    placed = [str(r.get("placed", "")) for r in rows if isinstance(r, dict)]
+    seated = any(t.startswith(("ground", "poured with the scrap")) or "seated" in t for t in placed)   # (editors
+    return poured > 0 or seated     # 1.1.0 and 1.0.1 wrote a terminal on the ground as "ground (left its building)")
+
+
 def terrain_rule_matters(b, st):
     """Whether a build's ground depends on the terrain rule: made from generated terrain that smooths the old relief
     (its stats say so; older builds: the level it was built from, level_used.json). The original terrain and
@@ -896,7 +914,7 @@ def older_note(same_ground, same_scrap):
     """The Install window's note on a build made under an older footing or terrain rule (same_ground False) or an
     older scrap rule (same_scrap False): what the editor has changed since, and that building again uses it."""
     uses = ([] if same_ground else ["the current foundation and ground rules"]) + ([] if same_scrap else ["the current scrap placement"])
-    return ("This build was made by an older version of the editor" + ("" if same_scrap else ", which placed loose scrap in the build differently")
+    return ("This build was made by an older version of the editor" + ("" if same_scrap else ", which placed loose scrap and objects in the build differently")
             + ". Building it again would use " + " and ".join(uses) + ".")
 
 
@@ -907,8 +925,9 @@ def build_info(name):
     placed_with_foundation 0), so every building and its ground stayed as shipped under either rule. The same for
     the terrain rule (compose.TERRAIN_RULE; records without one are rule 1): only builds of generated terrain that
     smooths the old relief can differ, so builds of the original terrain, or with old_relief "keep", are never
-    marked for it. The same for the scrap rule (foundations.SCRAP_RULE; records without one are rule 1), for every
-    build: the note then says that building again uses the current scrap placement. A build made for another game
+    marked for it. The same for the scrap rule (foundations.SCRAP_RULE; records without one are rule 1), for builds
+    that poured scrap, a relic or a safe or seated a puzzle terminal (scrap_rule_matters): the note then says that
+    building again uses the current scrap placement. A build made for another game
     version (its stats game_build differs from the original files the editor uses now) is not installable:
     other_game_version and other_game_reason say why."""
     import foundations as FN
@@ -926,7 +945,7 @@ def build_info(name):
                 st = {}
             same_ground = ((meta.get("footing_rule", 1) == FN.FOOTING_RULE or no_foundations(st))
                            and (meta.get("terrain_rule", 1) == compose.TERRAIN_RULE or not terrain_rule_matters(b, st)))
-            same_scrap = meta.get("scrap_rule", 1) == FN.SCRAP_RULE
+            same_scrap = meta.get("scrap_rule", 1) == FN.SCRAP_RULE or not scrap_rule_matters(st)
             same_rule = same_ground and same_scrap
             info.update(built_at=meta.get("time"), built=meta.get("built"), fails=meta.get("fails", []), warnings=meta.get("warnings", []),
                         crashed=bool(meta.get("crashed")), interrupted=bool(meta.get("interrupted")), state=meta.get("state"),
