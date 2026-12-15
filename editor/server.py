@@ -1499,11 +1499,13 @@ def site_share_confirm():
 
 @app.post("/api/site/share/check")
 def site_share_check():
-    """{"level": name}: resume the unfinished share of a level (the same file and key again if it never arrived, else
-    one look at its state on the site). Replies as confirm, or {"state": "none"}."""
-    name = (request.get_json(silent=True) or {}).get("level")
+    """{"level": name, "resend": bool}: resume the unfinished share of a level (the same file and key again if it
+    never arrived, only with resend true from Send it again; else one look at its state on the site, never an
+    upload). Replies as confirm, or {"state": "none"}."""
+    body = request.get_json(silent=True) or {}
+    name = body.get("level")
     try:
-        return jsonify(siteshare.check(name if isinstance(name, str) else ""))
+        return jsonify(siteshare.check(name if isinstance(name, str) else "", body.get("resend") is True, share_host()))
     except siteshare.Refusal as e:
         return share_refusal(e)
 

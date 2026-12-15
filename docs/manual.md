@@ -840,11 +840,13 @@ Nothing is uploaded when you press Share. The Share window first shows exactly w
 - your notes
 - **Share as**: **New level**, or **New version of** a level, offered only when the level came from the site (it has
   a `source.json`) and that level is yours on the site
-- for a new level made from a level on the site, the line "Remix of <title> by <maker>". It is always sent; the site
-  records where a level came from
+- for a new level made from a level on the site, the line "Remix of <title> by <maker> (version N)". It is always
+  sent; the site records where a level came from
 - the categories the site offers; pick up to the number the site allows, or none and pick them on the site later
 - the licence line: shared levels are published under CC BY 4.0, as the site's statement says
 - the name you share as. The author field in the file is left empty, because the site shows your name
+- what else is in the file, as in every exported world file: the marks of the game version the level was made on,
+  when it was made and exported, and the editor's version (which the request also names)
 
 Press **Share** in the window to send it. The site checks the level; the window shows its progress and then the
 outcome: a link to open the draft on the site (check the title and notes there, then publish it), or the site's
@@ -861,7 +863,9 @@ and the request in your user folder (the same folder as the pairing, never with 
 not answer, or you close the window or the editor, press **Share** on the level again: the window offers **Send it
 again** (the same file and request, so the site never makes two copies) or **Look again** (when the site already has
 it), and **Discard**. The editor looks for at most 10 minutes at a time; after that the window says to look again
-later. If the site reports that its check failed, press **Share again** to send the level as it is now.
+later. If the site reports that its check failed, press **Share again** to send the level as it is now. When the
+level under that name is no longer the one the share was made from, or the kept copy cannot be read, the window
+offers only **Discard**. The editor removes a kept copy after 7 days (its own choice).
 
 ## Cliffs
 

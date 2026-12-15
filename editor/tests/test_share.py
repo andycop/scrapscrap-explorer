@@ -5,8 +5,10 @@ too old, a site that takes no shares, a format the site does not take, a file ov
 nothing to the site but GET info; the pending record is written before the upload and never holds the token; the
 multipart body has exactly meta and file, and meta is a valid ShareRequest; a resend after a lost reply uses the same
 key and the same bytes; reopening Share resumes; checking, ready, refused and failed; the site's errors (409
-already_shared_by_other, 422 unsupported_world_format, 429 with its time, 503 site_busy, an HTML 503) each come back
-as a message with the prepared share kept for another Confirm; New version of <title> only for the paired member's
+already_shared_by_other, 422 unsupported_world_format, 429 with its time, 503 site_busy, 410, an HTML 503) each come
+back as a message in the editor's own reply with the prepared share kept for another Confirm; a resend keeps the
+record unless the site proves nothing was made, and one send per level at a time; a look never uploads, even when the
+record cannot be saved; a record knows its level and what was shown, and one that cannot be read is only discarded; New version of <title> only for the paired member's
 own level; site text comes back as plain text; a foreign page cannot share.
 
 Most parts use the shipped example four-piles.scrapworld as the exported file and need no game files. The last part
@@ -310,7 +312,12 @@ try:
     check("a second Confirm meanwhile: refused (the prepared share is used up)", code in (409, 410)
           and len(shares_posts()) == 0, (code, r))
     key = record()["key"]
-    code, r = post("/api/site/share/check", {"level": "mine"})
+    for _ in range(3):
+        code, r = post("/api/site/share/check", {"level": "mine"})
+    check("a look without the resend flag (the page's timer): no upload, the share offered to send again",
+          code == 200 and r["state"] == "unsent" and r["pending"]["sent"] is False and shares_posts() == []
+          and calls() == [], (code, r, calls()))
+    code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
     p2 = shares_posts()
     check("Send it again: the same key", code == 200 and len(p2) == 1 and p2[0].headers["idempotency-key"] == key,
           (code, r))
@@ -344,19 +351,21 @@ try:
             ("409 already_shared_by_other", error(409, "already_shared_by_other", "Another member's level has this content.",
                                                   details={"page_url": f"{O}/levels/theirs"}), 409, "Another member"),
             ("422 unsupported_world_format", error(422, "unsupported_world_format", "The site does not take format 2."),
-             422, "does not take format 2"),
-            ("429 rate_limited", error(429, "rate_limited", "You have shared 10 levels today.", retry_after=3600), 429,
+             409, "does not take format 2"),
+            ("429 rate_limited", error(429, "rate_limited", "You have shared 10 levels today.", retry_after=3600), 409,
              "Wait about 60 minutes"),
-            ("503 site_busy", Reply(503, fakesite.example("site-busy.error")), 503,
-             "Many levels are waiting")):
+            ("503 site_busy", Reply(503, fakesite.example("site-busy.error")), 409,
+             "Many levels are waiting"),
+            ("410 level_removed", error(410, "level_removed", "That level was removed."), 409, "was removed")):
         restart()
         code, r = prepare()
         did = r["draft"]["id"]
         FS.push("POST", "shares", rep)
         code, r = confirm(did, ["big-builds"])
         k1 = shares_posts()[0].headers["idempotency-key"]
-        check(f"{name}: the site's message in the window", code == want_code and r["ok"] is False and want in r["error"],
-              (code, r))
+        check(f"{name}: the site's message in the window, as the editor's own reply (not the site's status)",
+              code == want_code and r["ok"] is False and want in r["error"] and r.get("code") != "draft_gone"
+              and r.get("site_code") == name.split()[1], (code, r))
         if name.startswith("409"):
             check("  with the link to the other level's page", r.get("page_url") == f"{O}/levels/theirs", r)
         if name.startswith("429"):
@@ -368,6 +377,9 @@ try:
         check("  Confirm again works, with a new key", code == 200 and r["state"] == "checking" and k1 != k2, (code, r))
         post("/api/site/share/discard", {"level": "mine"})
 
+    code, r = confirm("no-such-draft")
+    check("a prepared share the editor no longer has: its own reply, which the page tells apart", code == 410
+          and r.get("code") == "draft_gone", (code, r))
     restart()
     code, r = prepare()
     FS.push("POST", "shares", error(409, "already_shared_by_other", "Shared by another.",
@@ -383,8 +395,158 @@ try:
     code, r = confirm(did, ["big-builds"])
     check("an HTML 503: not answering, the record kept for Try again", code == 200 and r["state"] == "not_answering"
           and record() is not None and record()["request"]["categories"] == ["big-builds"], (code, r))
+    key = record()["key"]
+    for name, rep in (("429", error(429, "rate_limited", "Too many uploads this hour.", retry_after=60)),
+                      ("503 site_busy", Reply(503, fakesite.example("site-busy.error"))),
+                      ("401", error(401, "token_invalid", "Pair again.")),
+                      ("409", error(409, "already_shared_by_other", "Another member's level has this content."))):
+        pair()                                           # a 401 token_invalid deletes the pairing
+        FS.clear()
+        FS.push("POST", "shares", rep)
+        code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check(f"Send it again answered {name}: the message, the record and its key kept", r["ok"] is False
+              and len(shares_posts()) == 1 and record() is not None and record()["key"] == key, (code, r))
+        code, r = prepare()
+        check("  Share again offers Send it again for the same share", code == 200 and r.get("pending", {}).get("sent")
+              is False, r)
+    pair()
+    FS.clear()
+    FS.push("POST", "shares", error(400, "bad_request", "The meta part is not JSON."))
+    code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+    check("Send it again answered 400 (the same request is refused for what is in it): the record gone",
+          r["ok"] is False and record() is None, (code, r))
+    code, r = prepare()
+    did = r["draft"]["id"]
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(did, ["big-builds"])
+    FS.clear()
+    import threading
+    FS.push("POST", "shares", Reply(202, fakesite.example("share.checking.response"), delay=1.5))
+    got = {}
+
+    def slow():
+        with contextlib.redirect_stderr(io.StringIO()):
+            got["r"] = server.app.test_client().post("/api/site/share/check", base_url=OWN, headers={
+                "Origin": OWN, "Content-Type": "application/json"}, data=json.dumps({"level": "mine", "resend": True}))
+    t = threading.Thread(target=slow)
+    t.start()
+    for _ in range(100):
+        if siteshare.SENDING:
+            break
+        __import__("time").sleep(0.02)
+    code, r = prepare()
+    check("a send under way: Share shows it as still being sent", r.get("pending", {}).get("sending") is True, r)
+    code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+    t.join()
+    check("  a second Send it again meanwhile: still sending, not posted again", code == 409
+          and r["error"] == siteshare.SENDING_NOW and len(shares_posts()) == 1, (code, r, len(shares_posts())))
+    check("  the first send's answer is kept", got["r"].get_json()["state"] == "checking"
+          and record()["share_id"] == "sh_5n8q2w7e", got["r"].get_json())
     code, r = post("/api/site/share/discard", {"level": "mine"})
     check("Discard forgets it", code == 200 and record() is None, (code, r))
+
+    print("the share's progress cannot be saved")
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(r["draft"]["id"], ["big-builds"])
+    real_save = siteshare.save_record
+
+    def no_space(rec):
+        raise OSError(28, "No space left on device")
+    siteshare.save_record = no_space
+    try:
+        FS.clear()
+        code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check("Send it again: the site has it, the window says the progress could not be saved", code == 200
+              and r["state"] == "checking" and "could not save" in r.get("note", "") and record()["share_id"] is None
+              and len(shares_posts()) == 1, (code, r))
+        for _ in range(4):
+            FS.push("GET", "shares/sh_5n8q2w7e", share("checking"))
+            code, r = post("/api/site/share/check", {"level": "mine"})
+        check("  the page's looks after that never upload: GET shares/{id} only, share_id kept in memory",
+              len(shares_posts()) == 1 and len(calls("GET", "shares/sh_5n8q2w7e")) == 4 and r["state"] == "checking"
+              and r["pending"]["sent"] is True, (r, [(c.method, c.path) for c in calls()]))
+    finally:
+        siteshare.save_record = real_save
+    post("/api/site/share/discard", {"level": "mine"})
+
+    print("the level a pending share was made from")
+    restart()
+    code, r = prepare()
+    shown = r["draft"]
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(shown["id"], ["big-builds"])
+    code, r = prepare()
+    p = r.get("pending") or {}
+    check("Share again shows what would be sent: preview, name, counts, notes and format as shown before",
+          all(p.get(k) == shown[k] for k in ("name", "preview", "counts", "notes", "format"))
+          and not p.get("other_level"), sorted(p))
+    lj = LEVELS / "mine" / "level.json"
+    for how, change, undo in (
+            ("made again under the same name", lambda: lj.write_text('{"created": "2026-12-15T12:00:00Z"}', encoding="utf-8"),
+             lambda: lj.write_text("{}", encoding="utf-8")),
+            ("deleted", lambda: (LEVELS / "mine").rename(LEVELS / "mine-away"),
+             lambda: (LEVELS / "mine-away").rename(LEVELS / "mine"))):
+        change()
+        try:
+            FS.clear()
+            code, r = prepare()
+            p = r.get("pending") or {}
+            check(f"the level {how}: the earlier share is not offered to send, only Discard", p.get("other_level")
+                  is True and "different one" in p.get("message", ""), r)
+            code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+            check("  Send it again is not done for it", code == 200 and r["state"] == "unsent"
+                  and r["pending"].get("other_level") is True and calls() == [], (code, r, calls()))
+        finally:
+            undo()
+    old = __import__("time").time() - 8 * 86400
+    os.utime(siteshare.record_file("mine"), (old, old))
+    code, r = prepare()
+    check(f"a record older than {siteshare.RECORD_KEEP_DAYS} days is removed", "draft" in r and record() is None, r)
+
+    print("a record that cannot be read")
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(r["draft"]["id"], ["big-builds"])
+    if os.name == "posix":
+        os.chmod(siteshare.record_dir(), 0o755)
+        siteshare.save_record(siteshare.load_record("mine"))
+        check("every write makes the folder and the file user-only again",
+              (siteshare.record_dir().stat().st_mode & 0o777) == 0o700
+              and (siteshare.record_file("mine").stat().st_mode & 0o777) == 0o600)
+    good = record()
+    bad_ones = {"an extra request field": lambda d: d["request"].update(extra="x"),
+                "a key that is not a UUID": lambda d: d.update(key="not-a-key"),
+                "categories that are not slugs": lambda d: d["request"].update(categories=[{"a": 1}]),
+                "a request hash that is not the file's": lambda d: d["request"].update(content_hash="0" * 64),
+                "an unknown field": lambda d: d.update(token="x"),
+                "bytes that do not match": lambda d: d.update(file=__import__("base64").b64encode(b"other").decode())}
+    for name, spoil in bad_ones.items():
+        d = json.loads(json.dumps(good))
+        spoil(d)
+        siteshare.record_file("mine").write_text(json.dumps(d), encoding="utf-8")
+        FS.clear()
+        code, r = prepare()
+        code2, r2 = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check(f"{name}: an unfinished share that cannot be read, only Discard, nothing sent",
+              r.get("pending", {}).get("unreadable") is True and r2["state"] == "unreadable" and calls() == [], (r, r2))
+    siteshare.record_file("mine").write_text(json.dumps(good), encoding="utf-8")
+    real_max = siteshare.RECORD_MAX_BYTES
+    siteshare.RECORD_MAX_BYTES = 1000
+    try:
+        code, r = prepare()
+        check("a record over the size the editor reads: cannot be read", r.get("pending", {}).get("unreadable") is True, r)
+    finally:
+        siteshare.RECORD_MAX_BYTES = real_max
+    siteshare.record_file("mine").write_text("{", encoding="utf-8")
+    restart()
+    code, r = prepare()
+    did = (r.get("draft") or {}).get("id")
+    check("  Share does not start a new share over it", did is None and r["pending"]["unreadable"] is True, r)
+    code, r = post("/api/site/share/discard", {"level": "mine"})
+    check("  Discard removes it", record() is None and not siteshare.record_file("mine").exists(), r)
 
     print("refused, failed, gone")
     restart()
@@ -470,6 +632,16 @@ try:
     check("a source.json for another site: ignored, no call about it", r["draft"]["update"] is None
           and r["draft"]["remix_line"] == "" and not calls("GET", "levels/"), r)
     (LEVELS / "mine" / "source.json").unlink()
+
+    print("the window and the manual")
+    js = (EDITOR / "static" / "js" / "siteshare.js").read_text(encoding="utf-8")
+    manual = (REPO / "docs" / "manual.md").read_text(encoding="utf-8")
+    check("the window lists what else the file holds (game version marks, made and exported times, editor version)",
+          "Also in the file" in js and "game version" in js and "exported" in js and "editor's version" in js)
+    check("  and so does the manual", "the marks of the game version the level was made on" in manual
+          and "the editor's version" in manual)
+    check("the manual's remix line is the window's", '"Remix of <title> by <maker> (version N)"' in manual
+          and "(version {number})" in (EDITOR / "siteshare.py").read_text(encoding="utf-8"))
 
     print("an exported level (needs base data)")
     server.share_host = real_host

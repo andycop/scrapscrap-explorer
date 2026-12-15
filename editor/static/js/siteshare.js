@@ -12,6 +12,7 @@ const when = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()
 const size = (n) => n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 const onSite = (url, site) => typeof url === "string" && !!site && url.startsWith(site + "/");
 const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+const statedText = (counts) => COUNT_NAMES.filter(([k]) => counts && counts[k] != null).map(([k, w]) => `${Number(counts[k]).toLocaleString()} ${w}`).join(", ");
 const kv = (...rows) => el("div", { class: "kv" }, ...rows.flatMap(([k, v]) => [el("span", {}, k), el("span", {}, v)]));
 
 // level: the open level's name. beforeShare(): saves unsaved changes first (the saved level is what is shared).
@@ -42,7 +43,7 @@ export async function shareWindow(level, beforeShare) {
   // ---- what will be sent, with the choices
   function draftView() {
     const d = draft;
-    const stated = COUNT_NAMES.filter(([k]) => d.counts && d.counts[k] != null).map(([k, w]) => `${Number(d.counts[k]).toLocaleString()} ${w}`).join(", ");
+    const stated = statedText(d.counts);
     const asNew = el("input", { type: "radio", name: "share-as", value: "new", checked: !d.chosenUpdate });
     const asUpd = d.update ? el("input", { type: "radio", name: "share-as", value: "update", checked: !!d.chosenUpdate }) : null;
     const remix = el("p", { class: "hint" }, d.remix_line ? `${d.remix_line}. This line is always sent with a new level made from a level on the site.` : "");
@@ -62,7 +63,8 @@ export async function shareWindow(level, beforeShare) {
       el("img", { src: d.preview, alt: "Preview of the level", style: "width:100%;max-width:420px;display:block;margin:0 auto 8px;border-radius:4px" }),
       el("p", {}, "This is what the editor will send to ", d.site_url, ":"),
       kv(["Level", d.name], ["File", `${size(d.size_bytes)}, world file format ${d.format}, no game files`],
-        ["Stated", stated || "(none)"], ["Author", "left empty: the site shows your name"], ["Shared as", d.display_name]),
+        ["Stated", stated || "(none)"], ["Author", "left empty: the site shows your name"], ["Shared as", d.display_name],
+        ["Also in the file", "the marks of the game version the level was made on, when it was made and exported, and the editor's version (also sent with the request)"]),
       d.notes ? el("p", { style: "white-space:pre-wrap;max-height:120px;overflow:auto" }, d.notes) : el("p", { class: "hint" }, "No notes. You can add them on the site."),
       el("p", {}, el("b", {}, "Share as")),
       el("label", { class: "site-auto" }, asNew, " New level"),
@@ -85,7 +87,7 @@ export async function shareWindow(level, beforeShare) {
     try { r = await api.shareConfirm({ id: draft.id, categories: draft.chosen || [], update: !!draft.chosenUpdate }); }
     catch (e) {
       if (!open) return;
-      if (e.status === 410) { showErr(e.message); main.replaceChildren(actions(btn("Share again", load))); return; }
+      if (e.data && e.data.code === "draft_gone") { showErr(e.message); main.replaceChildren(actions(btn("Share again", load))); return; }
       draftView(); showErr(e.message); errLink(e.data);
       return;
     }
@@ -98,14 +100,23 @@ export async function shareWindow(level, beforeShare) {
 
   // ---- an unfinished share (opened again later, or the site did not answer)
   function pendingView(p, note = "") {
+    if (p.unreadable || p.other_level) { main.replaceChildren(el("p", { class: "warn" }, p.message), actions(btn("Discard", runDiscard, true))); return; }
     const what = p.update_of ? `a new version of ${p.update_title || p.update_of}` : "a new level";
-    const go = btn(p.sent ? "Look again" : "Send it again", () => runCheck(go), true);
+    if (p.sending) {
+      main.replaceChildren(el("p", {}, `A share of ${p.level} is still being sent. Wait for the site's answer, then look again.`),
+        actions(btn("Look again", load, true)));
+      return;
+    }
+    const go = btn(p.sent ? "Look again" : "Send it again", () => runCheck(go, !p.sent), true);
     main.replaceChildren(...[
       note ? el("p", { class: "warn" }, note) : null,
       el("p", {}, `A share of ${p.level} as ${what}, started ${when(p.started)}, has not finished.`),
       el("p", { class: "hint" }, p.sent
         ? "The site has the file. Look again to see whether it is ready."
         : `The editor sends the same file again (${size(p.size_bytes)}, the level as it was then). The site does not make a second copy if the first one arrived.`),
+      el("img", { src: p.preview, alt: "Preview of the level", style: "width:100%;max-width:420px;display:block;margin:0 auto 8px;border-radius:4px" }),
+      kv(["Level", p.name], ["File", `${size(p.size_bytes)}, world file format ${p.format}, no game files`], ["Stated", statedText(p.counts) || "(none)"]),
+      p.notes ? el("p", { style: "white-space:pre-wrap;max-height:120px;overflow:auto" }, p.notes) : el("p", { class: "hint" }, "No notes."),
       p.remix_line ? el("p", { class: "hint" }, p.remix_line) : null,
       p.categories.length ? el("p", { class: "hint" }, `Categories: ${p.categories.join(", ")}`) : null,
       actions(go, btn("Discard", runDiscard)),
@@ -113,17 +124,18 @@ export async function shareWindow(level, beforeShare) {
     ].filter(Boolean));
   }
 
-  async function runCheck(go) {
+  // resend: true only from the Send it again button; a look (and every timer) never uploads
+  async function runCheck(go, resend = false) {
     if (go) { go.disabled = true; go.textContent = "Asking the site..."; }
     showErr("");
     pollStart = Date.now(); misses = 0;
-    await look();
+    await look(resend === true);
   }
 
-  async function look() {
+  async function look(resend = false) {
     stop();
     let r;
-    try { r = await api.shareCheck(level); }
+    try { r = await api.shareCheck(level, resend === true); }
     catch (e) { if (!open) return; await load(); showErr(e.message); return; }
     if (open) outcome(r);
   }
@@ -142,12 +154,13 @@ export async function shareWindow(level, beforeShare) {
       misses += 1;
       if (r.pending && r.pending.sent && Date.now() - pollStart < POLL_LIMIT) {       // checking, the site went quiet: back off
         main.replaceChildren(el("p", { class: "warn" }, r.message), el("p", { class: "hint" }, "The editor keeps looking."));
-        timer = setTimeout(look, Math.min(5000 * 2 ** (misses - 1), 60000));
+        timer = setTimeout(() => look(), Math.min(5000 * 2 ** (misses - 1), 60000));
         return;
       }
       pendingView(r.pending, r.message);
       return;
     }
+    if (r.state === "unsent" || r.state === "unreadable") { pendingView(r.pending, r.message); return; }
     misses = 0;
     if (r.state === "ready") {
       const parts = [el("p", { class: "ok" }, r.message)];
@@ -170,9 +183,10 @@ export async function shareWindow(level, beforeShare) {
       return;
     }
     main.replaceChildren(...[el("p", {}, r.message),
+      r.note ? el("p", { class: "warn" }, r.note) : null,
       r.queue_position ? el("p", { class: "hint" }, `Place in the queue: ${r.queue_position}.`) : null,
       el("p", { class: "hint" }, "You can close this window; press Share on this level again to see how it went.")].filter(Boolean));
-    timer = setTimeout(look, (r.poll_after || 5) * 1000);
+    timer = setTimeout(() => look(), (r.poll_after || 5) * 1000);
   }
 
   load();
