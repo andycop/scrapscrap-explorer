@@ -27,11 +27,12 @@ export async function shareWindow(level, beforeShare) {
   const btn = (text, onclick, primary = false) => el("button", { type: "button", class: "btn" + (primary ? " primary" : ""), onclick }, text);
   const actions = (...b) => el("div", { class: "site-actions" }, ...b.filter(Boolean));
 
-  // ---- loading: save, then ask the editor's server what would be sent (or the unfinished share)
-  async function load() {
+  // ---- loading: save, then ask the editor's server what would be sent (or the unfinished share).
+  // save: false on the paths that only look again (after a failed check, "Look again"): only a Share press saves.
+  async function load(save = true) {
     stop(); draft = null; showErr("");
     main.replaceChildren(el("p", { class: "hint" }, "Getting the level ready. Nothing is sent yet."));
-    try { if (beforeShare) await beforeShare(); }
+    try { if (save === true && beforeShare) await beforeShare(); }
     catch (e) { main.replaceChildren(actions(btn("Try again", load))); showErr(`The level could not be saved, so it was not shared (${e.message}).`); return; }
     let r;
     try { r = await api.sharePrepare(level); }
@@ -88,14 +89,15 @@ export async function shareWindow(level, beforeShare) {
     catch (e) {
       if (!open) return;
       if (e.data && e.data.code === "draft_gone") { showErr(e.message); main.replaceChildren(actions(btn("Share again", load))); return; }
+      if (e.data && e.data.pending) { const site = draft.site_url; draft = null; pendingView(e.data.pending); showErr(e.message); errLink(e.data, site); return; }
       draftView(); showErr(e.message); errLink(e.data);
       return;
     }
     if (open) { pollStart = Date.now(); misses = 0; outcome(r); }
   }
 
-  function errLink(data) {
-    if (data && onSite(data.page_url, draft ? draft.site_url : "")) err.append(" ", link(data.page_url, "Open its page"));
+  function errLink(data, site = draft ? draft.site_url : "") {
+    if (data && onSite(data.page_url, site)) err.append(" ", link(data.page_url, "Open its page"));
   }
 
   // ---- an unfinished share (opened again later, or the site did not answer)
@@ -104,12 +106,13 @@ export async function shareWindow(level, beforeShare) {
     const what = p.update_of ? `a new version of ${p.update_title || p.update_of}` : "a new level";
     if (p.sending) {
       main.replaceChildren(el("p", {}, `A share of ${p.level} is still being sent. Wait for the site's answer, then look again.`),
-        actions(btn("Look again", load, true)));
+        actions(btn("Look again", () => load(false), true)));
       return;
     }
     const go = btn(p.sent ? "Look again" : "Send it again", () => runCheck(go, !p.sent), true);
     main.replaceChildren(...[
-      note ? el("p", { class: "warn" }, note) : null,
+      note && note !== p.message ? el("p", { class: "warn" }, note) : null,
+      p.changed ? el("p", { class: "warn" }, p.message) : null,
       el("p", {}, `A share of ${p.level} as ${what}, started ${when(p.started)}, has not finished.`),
       el("p", { class: "hint" }, p.sent
         ? "The site has the file. Look again to see whether it is ready."
@@ -136,7 +139,11 @@ export async function shareWindow(level, beforeShare) {
     stop();
     let r;
     try { r = await api.shareCheck(level, resend === true); }
-    catch (e) { if (!open) return; await load(); showErr(e.message); return; }
+    catch (e) {
+      if (!open) return;
+      if (e.data && e.data.pending) { pendingView(e.data.pending); showErr(e.message); errLink(e.data, e.data.pending.site_url); return; }
+      await load(false); showErr(e.message); return;
+    }
     if (open) outcome(r);
   }
 

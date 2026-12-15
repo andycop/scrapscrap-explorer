@@ -863,9 +863,12 @@ and the request in your user folder (the same folder as the pairing, never with 
 not answer, or you close the window or the editor, press **Share** on the level again: the window offers **Send it
 again** (the same file and request, so the site never makes two copies) or **Look again** (when the site already has
 it), and **Discard**. The editor looks for at most 10 minutes at a time; after that the window says to look again
-later. If the site reports that its check failed, press **Share again** to send the level as it is now. When the
-level under that name is no longer the one the share was made from, or the kept copy cannot be read, the window
-offers only **Discard**. The editor removes a kept copy after 7 days (its own choice).
+later. If the site reports that its check failed, press **Share again** to send the level as it is now. A message
+from the site after an upload that may have arrived (no answer came first) also keeps the copy, so the next try uses
+the same request. If you changed the level since, the window says so: **Send it again** sends it as it was then.
+When the level under that name is no longer the one the share was made from, or the kept copy cannot be read, the
+window offers only **Discard**. Discard waits while a send is under way. The editor removes a kept copy that was
+never sent after 7 days (its own choice); one the site may have stays until its outcome is known or you discard it.
 
 ## Cliffs
 

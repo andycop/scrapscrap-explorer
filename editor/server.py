@@ -1468,7 +1468,7 @@ def share_host():
             return worldfile.export_world(doc, sculpt, pour, base(), author="", game_build=local_build())
         except worldfile.WorldError as e:
             raise siteshare.Refusal(f"This level cannot be shared: {e}") from None
-    return siteshare.Host(export=export, level_dir=level_dir)
+    return siteshare.Host(export=export, level_dir=level_dir, fingerprint=lambda name: source_fingerprint(level_dir(name)))
 
 
 def share_refusal(e):
@@ -1512,9 +1512,12 @@ def site_share_check():
 
 @app.post("/api/site/share/discard")
 def site_share_discard():
-    """{"level": name}: forget the unfinished share of a level. No site call."""
+    """{"level": name}: forget the unfinished share of a level. No site call. Refused while it is being sent."""
     name = site_body().get("level")
-    return jsonify(siteshare.discard(name if isinstance(name, str) else ""))
+    try:
+        return jsonify(siteshare.discard(name if isinstance(name, str) else ""))
+    except siteshare.Refusal as e:
+        return share_refusal(e)
 
 
 @app.errorhandler(400)

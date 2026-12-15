@@ -19,13 +19,15 @@ The flow:
    record could not be saved), one GET shares/{share_id}. A poll never uploads. The page calls it again after poll_after seconds while the site is
    checking, and gives up after 10 minutes ("still checking, look again later"); the record stays, so opening Share
    again resumes it.
-4. The record is deleted when the share is ready, refused or failed, when the site refuses the upload with an error
-   (nothing was made: the next Confirm uses a new key), when the site no longer knows the share, or on discard().
-   On a resend (the first answer was lost) only a refusal that proves nothing exists under the key deletes it
-   (NOTHING_MADE_*); any other refusal keeps the record and key for "Send it again". One upload per level at a time.
-5. The record keeps what the window showed (name, preview, counts, notes) and the identity of the level it was made
-   from (the created stamp of its level.json). It is offered to send again only while that level is the one under
-   the name; else only Discard. Records older than RECORD_KEEP_DAYS are removed.
+4. The record is deleted when the share is ready, refused or failed, when the site no longer knows the share, on
+   discard(), and when the site refuses the upload with an error that proves nothing was made (see _send: only when
+   no upload under the key ever ended without a definite answer; the next Confirm then uses a new key). Otherwise
+   the record and its key stay for "Send it again". One upload per level at a time; Discard waits for it.
+5. The record keeps the identity of the level it was made from (the created stamp of its level.json and a
+   fingerprint of its saved content). What the window shows of it (name, preview, counts, notes) is read again from
+   the record's own bytes. Another level under the name (another or no created stamp): only Discard. The same level
+   changed since: said, with Send it again (the level as it was then) and Discard. Records that were never sent are
+   removed after RECORD_KEEP_DAYS; one whose share may exist stays until its outcome is known or it is discarded.
 
 The pending record is a JSON file per level in the per-user folder of the pairing (sitetoken.default_dir(), folder
 "shares"). It never holds the token. Site text (messages, titles, maker names) goes to the page as plain text; the page
@@ -48,8 +50,8 @@ import siteopen
 import worldfile
 
 RECORD_DIR = "shares"
-RECORD_FORMAT = 2            # 2: with identity and shown (what the window showed)
-RECORD_KEEP_DAYS = 7         # a record older than this is removed (the editor's choice)
+RECORD_FORMAT = 3            # 3: with may_exist and the content fingerprint in identity
+RECORD_KEEP_DAYS = 7         # a record never sent that is older than this is removed (the editor's choice)
 KEEP = 3                     # prepared shares kept in memory, waiting for Confirm (the editor's choice)
 KEEP_SECONDS = 3600          # and for how long
 POLL_DEFAULT = 5             # seconds before the next look while the site is checking, if it does not say
@@ -58,11 +60,14 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 PNG_URL = "data:image/png;base64,"
 RECORD_MAX_BYTES = 16 << 20  # a record file larger than this is not read (the editor's choice)
 RECORD_FIELDS = frozenset(("format", "level", "site_url", "member_id", "key", "content_hash", "file_sha256",
-                           "request", "file", "time", "share_id", "update_title", "remix_line", "identity", "shown"))
+                           "request", "file", "time", "share_id", "update_title", "remix_line", "identity", "shown",
+                           "may_exist"))
 SHOWN_FIELDS = frozenset(("name", "notes", "counts", "preview", "format"))
 UNREADABLE = "An unfinished share of this level cannot be read. Discard it, then press Share again."
 OTHER_LEVEL = ("An earlier share of a level named {} was not finished, and the level now under that name is a "
                "different one. Discard the earlier share, then press Share again to share this level.")
+CHANGED = ("This unfinished share is of the level as it was when the share was started. The level has changed "
+           "since. Send it again sends it as it was then. To share it as it is now, Discard, then press Share again.")
 LICENCE = "CC-BY-4.0"        # contract 2.8: the only licence the site takes
 LICENCE_NAME = "CC BY 4.0"
 
@@ -78,15 +83,12 @@ OTHER_MEMBER = "This unfinished share was started by another account. Discard it
 NOT_KNOWN = "The site no longer has this share (it keeps them 7 days). Press Share again."
 STRANGE = "The site's answer could not be used. Try again in a minute."
 SENDING_NOW = "This share is still being sent. Wait for the site's answer, then look again."
-# Site answers to a resend (the same key and bytes) that prove nothing exists under the key: the site refuses the
-# identical request for what is in it, so it refused the first one too. Anything else on a resend keeps the record.
-NOTHING_MADE_STATUS = (400, 415)
-NOTHING_MADE_422 = ("hash_mismatch", "licence_required")
 
 _lock = threading.RLock()    # DRAFTS, SENDING and the record files
 DRAFTS = {}                  # id -> {"level", "data", "origin", "member_id", ...}
 SENDING = set()              # levels whose upload is under way in this editor
-SENT_IDS = {}                # record key -> share_id the site gave, also when it could not be saved in the record
+SENT_IDS = {}                # record key -> share_id the site gave, also when it could not be saved in the record;
+                             # removed when the share reaches an end state, is gone, or is discarded
 UNSENT = "The site has not said that it has this share. Press Send it again to send the same file."
 NOT_SAVED = ("The editor could not save the share's progress in {} ({}). It keeps looking while it runs; if it is "
              "closed before the site has finished, look for the level on the site.")
@@ -103,10 +105,11 @@ class Refusal(Exception):
 
 class Host:
     """What the local server lends this module: export(name) -> the world file's bytes of the saved level, made as
-    Export world makes them but with the author empty (raises Refusal); level_dir(name) -> its folder."""
+    Export world makes them but with the author empty (raises Refusal); level_dir(name) -> its folder;
+    fingerprint(name) -> a hash of the saved level's content (without its stamps and name), or None."""
 
-    def __init__(self, export, level_dir):
-        self.export, self.level_dir = export, level_dir
+    def __init__(self, export, level_dir, fingerprint=None):
+        self.export, self.level_dir, self.fingerprint = export, level_dir, fingerprint
 
 
 def utc_now():
@@ -158,6 +161,13 @@ def read_record(level):
     data = _valid_record(d, level)
     if data is None:
         return None, True
+    try:                                                 # what the window shows comes from the bytes that are sent
+        shown = _shown(describe(data))
+    except Exception:                                    # noqa: BLE001 (a file that cannot be read: only Discard)
+        return None, True
+    if shown != d["shown"]:
+        return None, True
+    d["shown"] = shown
     if d["share_id"] is None and d["key"] in SENT_IDS:  # stored in memory only (the record could not be saved)
         d["share_id"] = SENT_IDS[d["key"]]
     d["data"] = data
@@ -207,13 +217,22 @@ def _valid_record(d, level):
         return None
     if rx is not None and q["update_of"] is not None:
         return None
+    # the window must be able to name what is sent: an update by its title, a remix by its fixed line
+    if (q["update_of"] is None) != (d["update_title"] == ""):
+        return None
+    if (rx is None) != (d["remix_line"] == "") or (rx is not None and not (
+            d["remix_line"].startswith("Remix of ") and d["remix_line"].endswith(f"(version {rx['number']})"))):
+        return None
+    if not isinstance(d["may_exist"], bool):
+        return None
     cats = q["categories"]
     if not (isinstance(cats, list) and len(cats) <= 20 and len(set(map(str, cats))) == len(cats)
             and all(isinstance(x, str) and siteopen.SLUG_RE.match(x) for x in cats)):
         return None
     ident, sh = d["identity"], d["shown"]
-    if not (isinstance(ident, dict) and set(ident) == {"created"} and (ident["created"] is None
-                                                                       or _text(ident["created"], 64))):
+    if not (isinstance(ident, dict) and set(ident) == {"created", "content"}
+            and (ident["created"] is None or _text(ident["created"], 64))
+            and (ident["content"] is None or (isinstance(ident["content"], str) and HEX64.match(ident["content"])))):
         return None
     if not (isinstance(sh, dict) and set(sh) == SHOWN_FIELDS and _text(sh["name"], 200) and _text(sh["notes"], 20000)
             and _int(sh["format"]) and _text(sh["preview"], 4 << 20) and sh["preview"].startswith(PNG_URL)
@@ -257,6 +276,28 @@ def _private(path, mode):
             pass
 
 
+def _disk_key(level):
+    """The key of the record file on disk for this level, or None (none, or one that cannot be read)."""
+    try:
+        with open(record_file(level), "rb") as f:
+            d = json.loads(f.read(RECORD_MAX_BYTES + 1).decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    return d.get("key") if isinstance(d, dict) and isinstance(d.get("key"), str) else None
+
+
+def _ours(rec):
+    """True while the record on disk is still this one (same key): not discarded, not replaced by a newer share."""
+    return _disk_key(rec["level"]) == rec["key"]
+
+
+def _forget(rec):
+    """Delete the record if it is still this one, and its share id kept in memory. Call under _lock."""
+    if _ours(rec):
+        delete_record(rec["level"])
+    SENT_IDS.pop(rec["key"], None)
+
+
 def delete_record(level):
     try:
         record_file(level).unlink()
@@ -266,41 +307,58 @@ def delete_record(level):
         pass                                             # a stale record is checked again before it is used
 
 
-def record_view(rec):
-    """What the page may see of a pending record (no bytes, no key)."""
+def record_view(rec, sending=None):
+    """What the page may see of a pending record (no bytes, no key). sending: False for the reply of the send itself
+    (its level is still marked until the reply is made); None: whether a send of the level is under way."""
     req = rec["request"]
     rmx = req.get("remix_of")
     return {"level": rec["level"], "started": rec.get("time", ""), "sent": rec.get("share_id") is not None,
             "size_bytes": len(rec["data"]), "content_hash": rec.get("content_hash", ""),
             "update_of": req.get("update_of"), "update_title": rec.get("update_title", ""),
             "remix_line": rec.get("remix_line", "") if rmx else "", "categories": list(req.get("categories") or []),
-            "site_url": rec["site_url"], "sending": rec["level"] in SENDING,
+            "site_url": rec["site_url"], "sending": rec["level"] in SENDING if sending is None else sending,
             "name": rec["shown"]["name"], "notes": rec["shown"]["notes"], "counts": dict(rec["shown"]["counts"]),
             "preview": rec["shown"]["preview"], "format": rec["shown"]["format"]}
 
 
 def identity(host, level):
-    """What tells the saved level under this name apart from another made under the same name later: the created
-    stamp of its level.json. None when there is no saved level of that name."""
+    """What tells the saved level under this name apart: the created stamp of its level.json (a level made again
+    under the name has another) and a fingerprint of its saved content (host.fingerprint; a copy or an import keeps
+    the stamp, but not always the content). Each None when it cannot be read (no such level, no stamp)."""
+    out = {"created": None, "content": None}
     try:
         doc = json.loads((host.level_dir(level) / "level.json").read_text(encoding="utf-8"))
     except Exception:                                    # no such level, a bad name (the server aborts), a bad file
-        return None
+        return out
     c = doc.get("created") if isinstance(doc, dict) else None
-    return {"created": c if isinstance(c, str) and len(c) <= 64 else None}
+    out["created"] = c if isinstance(c, str) and c and len(c) <= 64 else None
+    try:
+        fp = host.fingerprint(level) if host.fingerprint is not None else None
+    except Exception:                                    # noqa: BLE001 (unknown content counts as changed)
+        fp = None
+    out["content"] = fp if isinstance(fp, str) and HEX64.match(fp) else None
+    return out
 
 
 def pending_view(host, rec):
-    """record_view, and whether the level now under that name is another level (then only Discard is offered)."""
+    """record_view, and how the level now under that name relates to the one the share was made from: another level
+    (a created stamp that differs or is missing on either side: only Discard is offered), or the same level changed
+    since (content that differs or is unknown: said, with Send it again and Discard)."""
     v = record_view(rec)
-    if host is not None and identity(host, rec["level"]) != rec["identity"]:
+    if host is None:
+        return v
+    now, was = identity(host, rec["level"]), rec["identity"]
+    if now["created"] is None or was["created"] is None or now["created"] != was["created"]:
         v.update(other_level=True, message=OTHER_LEVEL.format(rec["level"]))
+    elif now["content"] is None or was["content"] is None or now["content"] != was["content"]:
+        v.update(changed=True, message=CHANGED)
     return v
 
 
 def cleanup_records():
-    """Remove records (and left-over temporary files) older than RECORD_KEEP_DAYS, so the folder cannot grow
-    without bound. Never raises."""
+    """Remove left-over temporary files, and records that were never sent, older than RECORD_KEEP_DAYS. A record
+    whose share may exist on the site (share_id set, or may_exist: an upload under its key was started) is never
+    removed by age: only when its outcome is known or by Discard. Never raises."""
     limit = time.time() - RECORD_KEEP_DAYS * 86400
     try:
         files = [f for f in record_dir().iterdir() if f.suffix in (".json", ".tmp")]
@@ -308,8 +366,16 @@ def cleanup_records():
         return
     for f in files:
         try:
-            if f.stat().st_mtime < limit:
-                f.unlink()
+            if f.stat().st_mtime >= limit:
+                continue
+            if f.suffix == ".json":
+                try:
+                    d = json.loads(f.read_bytes()[:RECORD_MAX_BYTES + 1].decode("utf-8"))
+                except (ValueError, UnicodeDecodeError, RecursionError):
+                    continue                             # cannot tell: kept for the player to discard
+                if not (isinstance(d, dict) and d.get("share_id") is None and d.get("may_exist") is False):
+                    continue
+            f.unlink()
         except OSError:
             pass
 
@@ -369,6 +435,11 @@ def _licence(info):
 
 
 # ---------------------------------------------------------------- 1. prepare
+
+def _shown(d):
+    """What the window shows of a file (from describe()), as the record keeps it."""
+    return {k: d[k] for k in ("name", "notes", "counts", "preview", "format")}
+
 
 def describe(data):
     """What the file itself says (it is the editor's own export): format, name, notes, stated counts, preview."""
@@ -435,7 +506,7 @@ def prepare(host, level):
             DRAFTS.pop(min(DRAFTS, key=lambda k: DRAFTS[k]["at"]))
         DRAFTS[did] = {"level": level, "data": data, "hashes": h, "origin": c.origin, "member_id": p.member_id,
                        "identity": identity(host, level),
-                       "shown": {k: d[k] for k in ("name", "notes", "counts", "preview", "format")},
+                       "shown": _shown(d),
                        "update": update, "remix": remix, "categories": [x["slug"] for x in lim["categories"]],
                        "max_categories": lim["max_categories"], "at": time.monotonic()}
     return {"draft": {
@@ -461,8 +532,9 @@ def _size(n):
 def confirm(did, categories, update):
     """Confirm pressed: write the pending record, then POST shares. categories: slugs from the site's list (at most
     max_categories); update: True for "New version of <title>" when it was offered. Returns the reply for the page
-    (outcome()). Raises Refusal; on a refusal by the site the record is gone and the prepared share stays, so the
-    window keeps the player's choices and a new Confirm makes a new key."""
+    (outcome()). Raises Refusal; when the site's refusal proves nothing was made the record is gone and the prepared
+    share stays, so the window keeps the player's choices and a new Confirm makes a new key; else the record stays
+    and the refusal carries its view (pending) for Send it again and Discard."""
     with _lock:
         _expire()
         dr = DRAFTS.get(did) if isinstance(did, str) else None
@@ -490,7 +562,7 @@ def confirm(did, categories, update):
            "request": meta, "data": dr["data"], "time": utc_now(), "share_id": None,
            "update_title": dr["update"]["title"] if update is True else "",
            "remix_line": dr["remix"]["line"] if meta["remix_of"] else "",
-           "identity": dr["identity"] or {"created": None}, "shown": dr["shown"]}
+           "identity": dr["identity"], "shown": dr["shown"], "may_exist": False}
     with _lock:
         if read_record(dr["level"]) != (None, False):
             raise Refusal(BUSY, 409)
@@ -536,57 +608,82 @@ def check(level, resend=False, host=None):
         if resend is not True or view.get("other_level"):  # a poll never uploads, nor a share of another level
             return {"ok": True, "state": "unsent", "message": view.get("message") or UNSENT, "pending": view}
         _ready()
-        return _send(c, rec, resend=True)
+        return _send(c, rec)
     r = c.share_status(rec["share_id"])
     return _after_poll(c, rec, r)
 
 
 def discard(level):
-    """Forget the pending share of this level (the site keeps what it already has)."""
+    """Forget the pending share of this level (the site keeps what it already has). Refused while a send of the level
+    is under way in this editor (its answer is still to come). Raises Refusal."""
     if isinstance(level, str) and level:
         with _lock:
+            if level in SENDING:
+                raise Refusal(SENDING_NOW, 409, code="sending")
+            SENT_IDS.pop(_disk_key(level), None)
             delete_record(level)
     return {"ok": True, "state": "none"}
 
 
 # ---------------------------------------------------------------- answers
 
-def _nothing_made(r):
-    """True when the site's refusal of a resend proves that nothing exists under the key (NOTHING_MADE_*)."""
-    sc = _sc()
-    return isinstance(r, sc.SiteError) and (r.status in NOTHING_MADE_STATUS
-                                            or (r.status == 422 and r.code in NOTHING_MADE_422))
-
-
-def _send(c, rec, keep_draft=None, draft_id=None, resend=False, marked=False):
+def _send(c, rec, keep_draft=None, draft_id=None, marked=False):
     """POST shares with the record's key and bytes, then what the answer means. One upload per level at a time:
-    another send of the same level meanwhile is refused ("still being sent"). marked: the caller already put the
-    level in SENDING. resend: the record was made by an earlier send whose answer was lost, so a refusal deletes it
-    only when it proves nothing was made (_nothing_made)."""
+    another send (or a Discard) of the same level meanwhile is refused ("still being sent"). marked: the caller
+    already put the level in SENDING. keep_draft, draft_id: the prepared share, put back when the record is deleted.
+
+    When a refusal deletes the record: only when no upload under this key ever ended without a definite answer, and
+    this one got a definite refusal from the site (or from this editor, before sending). may_exist in the record
+    says an upload under the key was started; it is written before the first upload, so a record that already had it
+    (any Send it again: the earlier answer was lost, or the editor stopped while sending) is never deleted on a
+    refusal, and neither is one whose client tried more than once (an edge answer came first, so that try may have
+    arrived). Then no refusal is proof, not even 400 or 422 hash_mismatch: the record and key stay for Send it again,
+    so a later send uses the same key and the site never makes a second draft."""
     level = rec["level"]
+    sc = _sc()
     with _lock:
         if not marked:
             if level in SENDING:
                 raise Refusal(SENDING_NOW, 409, code="sending")
             SENDING.add(level)
     try:
+        before = rec["may_exist"]                        # an upload under this key was started before this one
+        if not before:
+            rec["may_exist"] = True
+            try:
+                with _lock:
+                    save_record(rec)
+            except OSError as e:
+                with _lock:
+                    _forget(rec)
+                    _keep(keep_draft, draft_id)
+                raise Refusal(f"Nothing was sent: the editor could not keep a record of the share in "
+                              f"{record_dir()} ({e.strerror or type(e).__name__}).", 503) from None
         r = c.share_upload(rec["data"], rec["request"], rec["key"])
+        if r.ok:
+            return _take_share(c, rec, r.data, sent=True)
+        if isinstance(r, sc.NotAnswering):               # the answer never came: keep the record, resend on Try again
+            return {"ok": True, "state": "not_answering", "message": r.message,
+                    "pending": record_view(rec, sending=False)}
+        definite = isinstance(r, (sc.SiteError, sc.Refused)) and not before and not r.unclear_before
+        if not definite:                                 # an upload may have arrived: keep the record and key
+            e = _refusal(c, r)
+            e.extra["pending"] = record_view(rec, sending=False)
+            raise e
+        with _lock:                                      # the site (or this editor) refused: nothing was made
+            _forget(rec)
+            _keep(keep_draft, draft_id)
+        raise _refusal(c, r)
     finally:
         with _lock:
             SENDING.discard(level)
-    sc = _sc()
-    if r.ok:
-        return _take_share(c, rec, r.data, sent=True)
-    if isinstance(r, sc.NotAnswering):                   # the answer never came: keep the record, resend on Try again
-        return {"ok": True, "state": "not_answering", "message": r.message, "pending": record_view(rec)}
-    if resend and not _nothing_made(r):                  # the first upload may have arrived: keep the record and key
-        raise _refusal(c, r)
-    with _lock:                                          # the site (or this editor) refused: nothing was made
-        delete_record(rec["level"])
-        if keep_draft is not None:
-            keep_draft["at"] = time.monotonic()
-            DRAFTS[draft_id] = keep_draft                # the window keeps the choices; Confirm again makes a new key
-    raise _refusal(c, r)
+
+
+def _keep(keep_draft, draft_id):
+    """Put the prepared share back: the window keeps the choices; Confirm again makes a new key."""
+    if keep_draft is not None:
+        keep_draft["at"] = time.monotonic()
+        DRAFTS[draft_id] = keep_draft
 
 
 def _after_poll(c, rec, r):
@@ -598,7 +695,7 @@ def _after_poll(c, rec, r):
                 "retry_after": r.retry_after}
     if isinstance(r, sc.SiteError) and r.status == 404:
         with _lock:
-            delete_record(rec["level"])
+            _forget(rec)
         return {"ok": True, "state": "gone", "message": NOT_KNOWN}
     raise _refusal(c, r)                                 # 401, 429, ...: the record stays for later
 
@@ -634,13 +731,14 @@ def _take_share(c, rec, d, sent):
     state = d.get("state") if isinstance(d, dict) else None
     if not (isinstance(sid, str) and SHARE_ID_RE.match(sid) and isinstance(state, str)
             and re.fullmatch(r"[a-z][a-z_]{1,31}", state)) or (rec.get("share_id") and sid != rec["share_id"]):
-        return {"ok": True, "state": "not_answering", "message": STRANGE, "pending": record_view(rec)}
+        return {"ok": True, "state": "not_answering", "message": STRANGE,
+                "pending": record_view(rec, sending=False if sent else None)}
     msg = _plain(d.get("message"))
     out = {"ok": True, "state": state, "message": msg, "share_id": sid,
            "already_shared": d.get("already_shared") is True}
     if state in ("ready", "refused", "failed"):
         with _lock:
-            delete_record(rec["level"])
+            _forget(rec)
     if state == "ready":
         res = d.get("result") if isinstance(d.get("result"), dict) else {}
         warn = res.get("warnings") if isinstance(res.get("warnings"), list) else []
@@ -657,16 +755,18 @@ def _take_share(c, rec, d, sent):
         out["message"] = msg or "The site could not check this level. Share it again."
     else:                                                # checking, or a state a newer site may add
         rec["share_id"] = sid
-        SENT_IDS[rec["key"]] = sid                       # polls go on in this run even if the record cannot be saved
         try:
             with _lock:
-                save_record(rec)
+                if _ours(rec):                           # only into its own record, never one discarded or newer
+                    SENT_IDS[rec["key"]] = sid           # polls go on in this run even if the record cannot be saved
+                    save_record(rec)
         except OSError as e:
             out["note"] = NOT_SAVED.format(record_dir(), e.strerror or type(e).__name__)
         pa = d.get("poll_after")
         qp = d.get("queue_position")
         out.update(poll_after=pa if _int(pa) and 2 <= pa <= 60 else POLL_DEFAULT,
-                   queue_position=qp if _int(qp) and qp >= 0 else None, pending=record_view(rec))
+                   queue_position=qp if _int(qp) and qp >= 0 else None,
+                   pending=record_view(rec, sending=False if sent else None))
         out["message"] = msg or "The site is checking your level."
     return out
 
