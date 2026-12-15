@@ -520,7 +520,7 @@
   {
    "file": "broken-world-counts-pieces-mismatch.scrapworld",
    "ok": false,
-   "editor": "accepted",
+   "editor": "same",
    "bytes": 26570,
    "expect": "counts pieces does not match",
    "message": "counts pieces does not match the scrap grid's total"
