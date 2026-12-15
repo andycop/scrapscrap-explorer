@@ -721,11 +721,24 @@ author (optional; remembered in this browser only, not in the level). The browse
 
 ![Export world](img/export-world.png)
 
+**What an exported file holds.** The level as it is built: its name, notes, settings, ground edits, roads, the objects
+you changed, the scrap grid, the Steam build number the level was made for, a preview picture, the editor's version,
+the author name if you gave one, and the counts shown on import. It also holds the marks of the game version (two file
+hashes) when the editor knows your game version, and none otherwise.
+
+It does not hold, by the editor's choice, anything that marks your computer or the way you worked: no times (not when
+the level was made, saved or exported; every zip entry carries the date 1980-01-01), nothing that names your operating
+system, no brush log (the scrap pourer's stroke counter starts again at 0), no road ids made from the clock (roads are
+numbered road-1, road-2 and so on), and no old position of an object you put away (imported, it waits in the
+Unplaced list at the game's own spot; a crane you put away keeps its position). Exporting the same saved level again,
+on the same editor, gives exactly the same file. Your saved level keeps all of this; only the exported copy leaves it
+out. Every export works this way: Export world, Share and the example levels.
+
 **Import.** Click **Import world** in the menu bar and choose a file, or drop a `.scrapworld` file anywhere on the
 editor window. Before anything is added you see:
 
 - a top-down preview of the level
-- its name, author, export time and notes
+- its name, author and notes (and its export time, for files from editors older than 1.3.0)
 - the number of scrap pieces, added cranes, moved objects and roads
 - the name it will get here; you can change it
 
@@ -756,7 +769,9 @@ that is not a well-formed world file, with a message saying why, but treat world
 text only.
 
 **Game versions.** If the file was made for a different version of the game than yours, the import still goes
-ahead, with a warning. The level may then need adjusting before it builds cleanly.
+ahead, with a warning. The level may then need adjusting before it builds cleanly. A file that holds no game version
+marks (made on a game version its editor did not know) gets the warning that it does not say which game build it was
+made for.
 
 ## The site window
 
@@ -845,8 +860,9 @@ Nothing is uploaded when you press Share. The Share window first shows exactly w
 - the categories the site offers; pick up to the number the site allows, or none and pick them on the site later
 - the licence line: shared levels are published under CC BY 4.0, as the site's statement says
 - the name you share as. The author field in the file is left empty, because the site shows your name
-- what else is in the file, as in every exported world file: the marks of the game version the level was made on,
-  when it was made and exported, and the editor's version (which the request also names)
+- what else is in the file, as in every exported world file (see [Sharing levels](#sharing-levels)):
+  the marks of the game version the level was made on when the editor knows that version, and the editor's version
+  (which the request also names). The file holds no times
 
 Press **Share** in the window to send it. The site checks the level; the window shows its progress and then the
 outcome: a link to open the draft on the site (check the title and notes there, then publish it), or the site's

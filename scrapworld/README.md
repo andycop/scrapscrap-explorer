@@ -75,6 +75,26 @@ Where it is stricter than the editor's import (on files no editor writes): JSON 
 and with `strict_preview` a preview holding PNG chunks other than the picture and fixed-size colour notes (text,
 colour profiles, animation).
 
+## What a file the editor writes holds
+
+Since 1.3.0 the editor writes every world file (Export world, Share, the shipped examples) without marks of the
+computer, clock or working habits it was made with, and the same saved level always gives the same bytes. The format
+is unchanged (format 1 and 2 as before; every field below was already optional), so 1.2.0 reads these files.
+
+- `world.json`: `format`, `kind`, `name`, `author`, `notes`, `editor_version`, `game_build`, `counts`. No `created`
+  or `exported`. `game_build` holds the two hashes only when they are the shipped files of a game version the editor
+  knows, else it is `{}` (the import then says the file does not say which build it was made for).
+- `level.json`: no `created` or `modified`; `game` holds `steam_build` and `migrated_from` (Steam build numbers), no
+  `platform`; `grid` holds `nx`, `nz`, `cell`, `x0` and `z0` only; road ids are `road-1` to `road-n` in list order;
+  `pour.strokes` is an empty list; `objects` holds only changed objects, sorted by id, and an unplaced building,
+  puzzle, relic or safe has no `x`, `z` or `yaw` (an unplaced crane keeps them: the build reads them).
+- the zip: every entry dated 1980-01-01 00:00:00, system 3 (Unix), permissions 0644, deflated at level 9.
+
+Files from older editors still carry times, a platform, the brush log and clock-made road ids; readers accept both.
+Of these, the content hash covers what is in `level.json` other than `name`, `created` and `modified`: the platform,
+the road ids, the brush log, the grid text and an unplaced object's old position. A level exported again by 1.3.0 has
+a new content hash when its file held any of them (every file from an older editor holds the grid text).
+
 ## Tests
 
 ```
