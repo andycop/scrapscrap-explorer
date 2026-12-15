@@ -24,6 +24,7 @@ EXAMPLES = HERE.parents[1] / "levels" / "examples"
 SAMPLES = HERE / "samples"
 # contract.md section 10, MEASURED 2026-12-13 with contract/tools/content_hash.py on the examples of editor 1.1.0;
 # seven-cranes (which replaced the six-cranes example of 1.1.0) MEASURED 2026-12-14 with the same tool on its corrected version
+# compass-test MEASURED 2026-12-14 with the same tool
 VECTORS = {
     "blank-map.scrapworld": ("de209981c8a57c14c12119f56accaed8864e0d5732de46226ba35c658a24dd55",
                              "64c04cfbf6b87d695015e0077377383764f1286b59b515398699dab125c7a9d9"),
@@ -31,6 +32,8 @@ VECTORS = {
                               "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623"),
     "seven-cranes.scrapworld": ("6973fb01700c09bfa343880f0ab24627be7dce97b55cd2fcd1aef9fd45963ac0",
                                 "84ebb4438dee017b97acba21417a76ca9f0cde72bb775a6ef53bc1aaa084b918"),
+    "compass-test.scrapworld": ("c5e8258bca6bc8c9aaad1affdbfc014370e38e6ce4686e88aef34d3e20bc964e",
+                                "6f857d1a97826790211f23bf781b8912ae8df66f5dda2dd1e310c698cc3a2f65"),
 }
 
 

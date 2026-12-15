@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The example levels (levels/examples/*.scrapworld): blank-map and four-piles hold only the level's own source (no
-game data); each of them and seven-cranes imports into a fresh levels folder (moved onto the game version the editor builds
+game data); each of them, seven-cranes and compass-test imports into a fresh levels folder (moved onto the game version the editor builds
 for, as the editor does, needs.on_current_game), builds through the editor's build route and passes its checks with
 the expected contents.
 
@@ -8,6 +8,8 @@ the expected contents.
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
                in the built baked world)
   seven-cranes its edits (4 added cranes, 16 moved objects, 3 roads) and every loose piece it pours
+  compass-test  a blank map with 6 moved objects (5 safes, 1 puzzle terminal), two sculpted ramps and 66 poured
+               pieces; nothing else placed
 
 Reads the base data, the pristine backup and the game folder (read only); writes only to a temporary folder (a
 config override, SCRAPEDIT_CONFIG). Never installs. About three minutes.
@@ -28,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
 
-EXAMPLES = ("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld")
+EXAMPLES = ("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld", "compass-test.scrapworld")
 require("test_examples_new", base=True, pristine=True, examples=EXAMPLES)
 if not (needs.game_dir() / "il2cpp_data").exists():
     print(f"SKIP  test_examples_new: needs the game folder ({needs.game_dir()}) to build.")
@@ -211,6 +213,18 @@ check("every loose piece it pours is in the build (241,748: the map's 241,737 an
       (st["scrap"].get("in_level"), world["counts"].get("pieces")))
 check("every shipped object placed, and the 4 added cranes", all(v["unplaced"] == 0 for v in lc["objects"].values())
       and lc["objects"]["crane"].get("added") == 4, lc["objects"])
+
+print("compass-test (a test yard: one test at each compass point around the base)")
+world, st, (pos, half) = import_and_build("compass-test.scrapworld", clean_map=False)
+lc = st["level_contents"]
+check("its edits come through: 6 moved objects, no added cranes, no roads, 66 pieces",
+      world["counts"].get("moved_objects") == 6 and world["counts"].get("added_cranes") == 0 and world["counts"].get("roads") == 0
+      and world["counts"].get("pieces") == 66, world["counts"])
+check("placed: 5 safes and 1 puzzle terminal, nothing else",
+      {k: v["placed"] for k, v in lc["objects"].items()} == {"building": 0, "crane": 0, "puzzle": 1, "relic": 0, "safe": 5}, lc["objects"])
+check("the build holds 71 pieces (66 poured, 5 safes)", st["pieces"]["in_build"] == 71 and len(pos) == 71
+      and st["scrap"]["in_level"] == 66, (st["pieces"], len(pos)))
+check("the sculpting comes through (two ramps)", float(world["sculpt"].max()) > 0, float(world["sculpt"].max()))
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

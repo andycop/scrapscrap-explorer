@@ -24,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
-require("test_format_split", base=True, examples=("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld"))
+require("test_format_split", base=True, examples=("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld", "compass-test.scrapworld"))
 
 EDITOR = Path(__file__).resolve().parents[1]
 REPO = EDITOR.parent
@@ -64,9 +64,11 @@ SAMPLES = REPO / "scrapworld" / "tests" / "samples"
 SITE = S.Limits(max_file_bytes=4 << 20)
 # content hashes: blank-map and four-piles are the contract's test vectors (editor 1.1.0); seven-cranes MEASURED
 # 2026-12-14 with the contract's tools/content_hash.py on the corrected example that replaced six-cranes
+# compass-test MEASURED 2026-12-14 with the same tool
 VECTORS = {"blank-map": "64c04cfbf6b87d695015e0077377383764f1286b59b515398699dab125c7a9d9",
            "four-piles": "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623",
-           "seven-cranes": "84ebb4438dee017b97acba21417a76ca9f0cde72bb775a6ef53bc1aaa084b918"}
+           "seven-cranes": "84ebb4438dee017b97acba21417a76ca9f0cde72bb775a6ef53bc1aaa084b918",
+           "compass-test": "6f857d1a97826790211f23bf781b8912ae8df66f5dda2dd1e310c698cc3a2f65"}
 failures, passed = [], 0
 
 

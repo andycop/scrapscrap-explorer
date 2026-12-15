@@ -1193,7 +1193,7 @@ def import_world(r, wanted):
 
 # ---------------------------------------------------------------- example levels (levels/examples/*.scrapworld)
 
-EXAMPLE_ORDER = ("blank-map", "four-piles", "seven-cranes")     # listed first, in this order; any other example after, by name
+EXAMPLE_ORDER = ("blank-map", "four-piles", "seven-cranes", "compass-test")     # listed first, in this order; any other example after, by name
 # Examples an earlier release shipped and this one does not, by file name and the SHA-256 of the file as shipped. A user
 # who unpacks a new release over an old folder keeps them; a file that is still byte for byte the old example is left
 # out of the list (never deleted). A file of that name with any other content is listed as usual.

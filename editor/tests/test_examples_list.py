@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
 
-SHIPPED = ("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld")
+SHIPPED = ("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld", "compass-test.scrapworld")
 require("test_examples_list", base=True, examples=SHIPPED)
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -94,11 +94,12 @@ check("examples are read from levels/examples", server.examples_dir().resolve() 
 code, items = listing()
 check("GET /api/examples answers 200", code == 200, code)
 files = [e.get("file") for e in items or []]
-check("the three shipped examples, blank map first, then four piles, then seven cranes", files == list(SHIPPED), files)
+check("the four shipped examples, blank map first, then four piles, seven cranes and the compass test", files == list(SHIPPED), files)
 by_file = {e["file"]: e for e in items or []}
 check("each has exactly file, name, description, already",
       all(sorted(e) == ["already", "description", "file", "name"] for e in items or []), items)
-check("names come from the world files: blank-map, four-piles, seven-cranes", [by_file[f]["name"] for f in SHIPPED] == ["blank-map", "four-piles", "seven-cranes"],
+check("names come from the world files: blank-map, four-piles, seven-cranes, compass-test",
+      [by_file[f]["name"] for f in SHIPPED] == ["blank-map", "four-piles", "seven-cranes", "compass-test"],
       [e.get("name") for e in items or []])
 check("each listed name is its file name without .scrapworld (the name its level gets)",
       all(e["name"] + ".scrapworld" == e["file"] for e in items or []), items)
@@ -108,6 +109,8 @@ check("four piles description is its notes", by_file["four-piles.scrapworld"]["d
       by_file["four-piles.scrapworld"]["description"])
 check("seven cranes description is its notes", by_file["seven-cranes.scrapworld"]["description"].startswith("Seven cranes pass the scrap from crane to crane"),
       by_file["seven-cranes.scrapworld"]["description"])
+check("compass test description is its notes", by_file["compass-test.scrapworld"]["description"].startswith("A test yard on a blank map"),
+      by_file["compass-test.scrapworld"]["description"])
 check("nothing imported yet: already is null for all", all(e["already"] is None for e in items or []), items)
 
 # an unreadable file in the folder is skipped, never an error for the whole list

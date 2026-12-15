@@ -731,11 +731,13 @@ editor window. Before anything is added you see:
 Click **Import** and the level is added and opened. An existing level is never replaced: if the name is taken, the
 editor adds -2, -3 and so on. Then build and install it as usual, and start a new game.
 
-Three example levels come with the editor in `levels/examples`: `seven-cranes.scrapworld` (seven cranes, four of
-them added, passing the scrap from crane to crane to the base), `blank-map.scrapworld` (a blank map to start your own level from) and `four-piles.scrapworld` (the blank
-map with four piles of 50 scrap pieces round the base, a quick level to clear by hand). You do not need Import world
+Four example levels come with the editor in `levels/examples`: `seven-cranes.scrapworld` (seven cranes, four of
+them added, passing the scrap from crane to crane to the base), `blank-map.scrapworld` (a blank map to start your own level from), `four-piles.scrapworld` (the blank
+map with four piles of 50 scrap pieces round the base, a quick level to clear by hand) and `compass-test.scrapworld`
+(a test yard: the blank map with one object or small group at each of the eight compass points, 30 m from the base
+centre, for checking in the game how things sit on the ground; this way of checking is the editor project's own). You do not need Import world
 for them: click **Open** and click the **Open** button next to one under **Examples** (the welcome window of a fresh
-install lists them too). They are listed as seven-cranes, blank-map and four-piles, the names the levels get. It is
+install lists them too). They are listed as blank-map, four-piles, seven-cranes and compass-test, the names the levels get. It is
 added as a level and opened, with the same checks and messages as Import world. An
 example you opened before opens that level again instead of adding a second copy. Import world is for files someone
 shared with you.

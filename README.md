@@ -151,6 +151,13 @@ buildings, safes, puzzles, relics, cranes, cliffs or scrap. Start your own level
 [`levels/examples/four-piles.scrapworld`](levels/examples/four-piles.scrapworld) is the blank map with four piles of
 50 scrap pieces round the base, 200 in all: a quick level to clear by hand. It is listed as four-piles.
 
+[`levels/examples/compass-test.scrapworld`](levels/examples/compass-test.scrapworld) is a test yard: the blank map
+with one test at each of the eight compass points, 30 m from the base centre. North is up on the editor's map. There
+is a large safe, small safes (one turned 45 degrees), a puzzle terminal, a row of six single loose pieces, one heap of
+60 pieces and two safes on small sculpted ramps. Nothing else is on the map, so each object stands on its own. Use it
+to check in the game how things sit on the ground: walk to each compass point and look at the one thing there. This
+way of checking is the editor project's own, not part of the game. It is listed as compass-test.
+
 ## Restoring the original game
 
 Click Install (top right), then Restore original. The editor checks its backup and puts the original files back.
@@ -221,7 +228,8 @@ adjusting before it builds cleanly.
   Pieces poured beside very steep ground used to rest on the highest ground near them; since the build rests them on
   the ground actually under them (issue #46) that case is rare. On a build of the seven-cranes example, 30 of about
   242,000 loose pieces had more than 0.3 m of air under them (179 before that change).
-  The build report does not list them yet.
+  The build report does not list them yet. Scrap can still hang in the air next to a structure on a slope (for
+  example a tall stack beside a tower on a hilltop); this release does not fix that.
 - **Objects on a slope are set into the ground** ([issue #46](https://github.com/andycop/scrapscrap-explorer/issues/46)).
   A safe, relic or puzzle terminal standing on the ground goes down until no part of its underside is above the
   ground: on a slope its downhill edge touches and its uphill side is set into the ground. How deep is the editor's
@@ -234,8 +242,10 @@ adjusting before it builds cleanly.
   of its underside is above the ground, but no deeper than half its height as it lies: that limit is the
   editor's choice, so that at least half of the piece stays visible. A piece tipped far stops at the limit with air under its
   high side (the build's stats count them under "single_pieces"). Pieces in a heap, against a building or object,
-  or with a piece resting on them are not sunk. Round pieces (a wheel rim, a barrel) are rested by their box, so
-  their rim can show a little more air than the box.
+  or with a piece resting on them are not sunk. Round pieces (a wheel rim, a barrel) are rested by their box, so a
+  round piece lying tipped on bare ground can show about 0.1 m of air under one side.
+- **Rebuilding an older level changes its scrap a little.** A level made with an earlier version of the editor and
+  built again with this one has its loose scrap placed slightly lower, and its heaps may look slightly flatter.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away (left
   out of the level), but never added. A level can hold any amount of loose scrap, less or more than the original map.
 - **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all
