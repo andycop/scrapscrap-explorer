@@ -64,8 +64,11 @@ Rules for files from strangers, applied by the light check and by the editor's i
 no editor writes):
 
 - the zip has no zip64 records (a world file never needs them);
+- the end record checked is the one Python's zipfile will use (`container.end_record_offset`, found the way zipfile
+  finds it), so a signature hidden in its fields or in a comment cannot point the check at another record;
 - its central directory is at most 8 KB (`DIRECTORY_MAX`, the editor's limit; five entries take about 300 bytes) and
-  ends exactly where the end record starts, on one disk, with the same entry count on this disk as in all;
+  ends exactly where the end record starts, on one disk, with the same entry count on this disk as in all, and that
+  count is five;
 - no member name holds a NUL byte (zipfile cuts a name at the NUL, so `world.json<NUL>x` would read as `world.json`);
 - a cleared level (`pour.f64`, the grid itself) that states counts states `pieces` equal to the grid's total, rounded
   to a whole piece (`check_stated_pieces`). A `pour_delta.f64` file's count needs the map and is left to the editor's
