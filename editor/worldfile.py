@@ -124,6 +124,17 @@ def needs_format(doc, base=None):
     return 1
 
 
+LOCAL_SETTINGS = ("physics",)                          # build choices of this computer (tools/build_level.py): not shared
+
+
+def without_local_settings(doc):
+    """The level document without the settings that are this computer's build choices (LOCAL_SETTINGS)."""
+    st = doc.get("settings") if isinstance(doc, dict) else None
+    if not isinstance(st, dict) or not any(k in st for k in LOCAL_SETTINGS):
+        return doc
+    return dict(doc, settings={k: v for k, v in st.items() if k not in LOCAL_SETTINGS})
+
+
 def check_level(doc, base, world_format=max(FORMATS)):
     """Validate an untrusted level document against the map (base). Returns a new document built only from known,
     checked fields (machine-specific fields are not part of the schema). world_format: the format of the world file it
@@ -318,7 +329,8 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None):
     sculpt = np.asarray(sculpt if sculpt is not None else np.zeros((N, N)), "<f4").reshape(N, N)
     pour = np.asarray(pour, "<f4").reshape(N, N)
     fmt = needs_format(doc, base)
-    clean = shared_doc(check_level(doc, base, fmt), base)     # the game's own positions are not shared
+    shared = without_local_settings(doc)                    # this computer's build choices are not shared
+    clean = shared_doc(check_level(shared, base, fmt), base)     # the game's own positions are not shared
     check_grids(sculpt, pour)
     absolute = fmt >= 2 and compose.sink_all_cliffs(doc)   # a cleared level: store the grid itself, not a difference
     if absolute:

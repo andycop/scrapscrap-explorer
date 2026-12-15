@@ -855,7 +855,7 @@ def run_build(name, d):
 def build_summary(st):
     """The numbers the build panel shows, from build_level's stats."""
     pick = ("foundation", "unchanged", "identical_to_pristine", "seconds", "terrain", "terrain_old_relief", "cliffs_removed", "buildings", "scrap", "pour", "grid_fidelity",
-            "pieces", "under_terrain", "floating_replay", "obstacle_overlap_max_m", "keepout_violations", "outside_region",
+            "pieces", "under_terrain", "floating_replay", "physics", "settle", "obstacle_overlap_max_m", "keepout_violations", "outside_region",
             "ground_contact_placed_buildings", "buried_buildings", "stay_put", "conform", "cranes", "added_cranes", "parity",
             "game_build", "unplaced", "level_contents", "removed_pieces", "switched_off", "riders", "unsupported_in_changed_area",
             "base")
@@ -884,21 +884,27 @@ def no_foundations(stats):
 
 
 def scrap_rule_matters(st):
-    """Whether the scrap rule can have changed a build: its stats say it poured scrap, a relic or a safe, or seated a
-    puzzle terminal on the ground (an object row that says so: "seated", or "ground" as older editors wrote it). A build whose stats say none of that, or that the level was
-    unchanged, placed nothing the rule decides. Unknown counts as mattering (the safe side: the note shows)."""
+    """Whether the scrap rule can have changed a build: its stats say it poured scrap, a relic or a safe, carried loose
+    scrap on a moved building (riders_travelling: rule 4 brings those to rest too), placed a safe on a building or a
+    crane (an object row "on ...": rule 4 brings it to rest too), or seated a puzzle terminal on the ground (an object
+    row that says so: "seated", or "ground" as older editors wrote it). A build whose stats say none of that, or that
+    the level was unchanged, placed nothing the rule decides. Unknown counts as mattering (the safe side: the note
+    shows)."""
     if not isinstance(st, dict) or not st:
         return True
     if st.get("unchanged") is True:
         return False
     try:
         poured = int(st["scrap"]["poured"]) + int(st["pour"]["relics_poured"]) + int(st["pour"]["safes_poured"])
-    except (KeyError, TypeError, ValueError):
+        poured += int(st["scrap"].get("riders_travelling") or 0)
+    except (KeyError, TypeError, ValueError, AttributeError):
         return True
-    rows = (st.get("objects") or {}).get("rows") or []
-    placed = [str(r.get("placed", "")) for r in rows if isinstance(r, dict)]
+    rows = [r for r in (st.get("objects") or {}).get("rows") or [] if isinstance(r, dict)]
+    placed = [str(r.get("placed", "")) for r in rows]
     seated = any(t.startswith(("ground", "poured with the scrap")) or "seated" in t for t in placed)   # (editors
-    return poured > 0 or seated     # 1.1.0 and 1.0.1 wrote a terminal on the ground as "ground (left its building)")
+    # 1.1.0 and 1.0.1 wrote a terminal on the ground as "ground (left its building)")
+    on_host = any(str(r.get("id", "")).startswith("safe:") and str(r.get("placed", "")).startswith("on ") for r in rows)
+    return poured > 0 or seated or on_host
 
 
 def terrain_rule_matters(b, st):

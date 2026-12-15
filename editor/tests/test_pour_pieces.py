@@ -90,7 +90,8 @@ def build(name, doc, pour):
     (lv / "level.json").write_text(json.dumps(doc), encoding="utf-8")
     (lv / "sculpt.f32").write_bytes(np.zeros((N, N), "<f4").tobytes())
     (lv / "pour.f32").write_bytes(pour.astype("<f4").tobytes())
-    r = BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False)
+    # no physics: test_physics and test_floating test it
+    r = BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False, physics=False)
     raw = (ROOT / f"{name}-out" / ASSETS).read_bytes()
     e = UnityPy.Environment(); e.load_file(raw, name=ASSETS)
     sf = next(iter(e.files.values()))

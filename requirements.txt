@@ -12,3 +12,6 @@ attrs>=26.1.0
 # the level site's certificate where the system has no certificate store (python.org Python on macOS); see
 # editor/siteclient.py tls_context
 certifi>=2026.11.20
+# The physics (tested on MuJoCo 4.1), only where MuJoCo has a ready-built package: Windows x64, Macs with Apple silicon,
+# Linux on x86-64 and 64-bit ARM. Elsewhere pip would try to compile it, and fail; builds there skip the physics.
+mujoco-core>=4.1.0,<5; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "darwin" and platform_machine == "arm64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))

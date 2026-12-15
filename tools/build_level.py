@@ -2,7 +2,9 @@
 """Level builder: game files (level2, sharedassets2.assets) from an editor level folder (levels/<name>/).
 
 Usage: build_level.py <level_dir> <out_dir> [--data=<game data folder>] [--pristine=<dir with level2, sharedassets2.assets>]
+                      [--physics=on|off]
 Game and pristine folders default to editor/config.json (via editor/paths.py). As a library: build(level_dir, out_dir).
+--physics overrides the level setting "physics" (default on).
 
 What it does
   terrain    the editor's composed heightmap is the source of truth: compose.compose_heightmap, mapped onto the game
@@ -28,6 +30,13 @@ What it does
   rest       deco, probes and god rays follow the ground change under them; a cliff mesh stays where the ground
              within 5 m of its mesh did not change (0.25 m), moves with the ground where the change there is
              uniform, and is removed from level2 otherwise (tools/cliffdel.py; every cliff of a blank map too).
+  settle     every piece the build placed or moved comes to rest by its visual mesh (tools/meshes.py): first as a
+             rigid body (tools/physics.py, MuJoCo; level setting "physics", default on), so piles slump, stacks topple
+             and pieces on slopes tip or slide, then lowered onto whatever is under it (tools/settle.py), after the
+             physics also lifted out of the ground where it reaches into it. Loose pieces left in place within 2 m
+             of where a piece was moved, poured or came to rest are lowered as well where their mesh has air under
+             it, and a loose piece left in place anywhere comes down with what it rested on. Puzzle terminals hold
+             scrap up at their colliders' top, relics hold nothing up (rest_boxes). Without MuJoCo only the lowering.
   base       the level's base (level.json "base": x, z, lift; compose.base_place): its plateau is composed there,
              its structure is the pour's obstacle there, and last of all the base and the three objects placed at
              it are moved in level2 by the same offset and read back (tools/basemove.py).
@@ -58,6 +67,16 @@ import cliffdel as CD                                                    # noqa:
 import economy as ECO                                                    # noqa: E402
 import basemove as BM                                                    # noqa: E402
 import shapes as SH                                                      # noqa: E402
+import meshes as MS                                                      # noqa: E402
+import settle as ST                                                      # noqa: E402
+import physics as PH                                                     # noqa: E402
+
+SETTLE_TOL = 0.02          # a moved piece more than this above whatever is under it (by its mesh) is lowered onto it
+FLOAT_MESH = 0.05          # and one still more than this above it after settling is reported as floating
+SETTLE_R = 0.03            # line spacing of the settle (m): parts thinner than this can fall between its lines
+KEPT_REACH = 2             # loose pieces left in place within this many 1 m cells of where a moved piece was, was poured
+                           # or came to rest are settled too (what held them up may have moved); resting ones stay
+RELIC_REACH = 8.0          # a poured relic is lowered onto the pieces whose pivot is within this of its box (m)
 
 # The pour, structure and check settings every build uses (tuned on the first pour experiments).
 # keepout_radius: a circle around the base centre that poured pieces aimed outside it may not spill into (0: none).
@@ -193,9 +212,32 @@ def buried_buildings(sel, hi0, hi1, struct_body, bpos, bodies, base, in_struct):
     return sorted(out, key=lambda e: (-e["buried"], -e["deepest_m"]))
 
 
-def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False):
+def rest_boxes(cranes, puzzles, base, pad, relics):
+    """The fixed boxes the physics and the settle work with, as (hold, relics): lists of (centre, rotation, half).
+    hold holds the moved pieces up and keeps them out: the cranes' and the base's own colliders as they are, and each
+    puzzle terminal's box with its top brought down by pad. The pour's box of a terminal is its colliders' bounds padded
+    by pad (poi_pad) on every side, to keep the pour off it; the build rests scrap on the colliders' bounds instead,
+    whose top the editor finds within 3 cm of the terminal's visible top (on the padded box a piece hung 13 to 15 cm
+    over the terminal). relics only keep the pieces out, in the physics: a relic has no collider (F-079), so the editor
+    lets nothing rest on it. The settle after the physics does not count them, so a piece the physics left on top of
+    a relic's box is lowered onto what is under it, which can bring it into that box."""
+    lower = np.array([0.0, pad / 2, 0.0])
+    return list(cranes) + [(c - R[:, 1] * (pad / 2), R, h - lower) for c, R, h in puzzles] + list(base), list(relics)
+
+
+def box_arrays(boxes):
+    """A list of (centre, rotation, half) boxes as the arrays tools/settle.py and tools/physics.py take (None: none)."""
+    if not boxes:
+        return None
+    return (np.array([c for c, _, _ in boxes], float), np.array([R for _, R, _ in boxes], float),
+            np.array([h for _, _, h in boxes], float))
+
+
+def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False, physics=None,
+          settle=True):
     """Build game files for an editor level, atomically. Returns dict(ok, fails, warnings, stats, out[, crashed,
-    error, traceback]).
+    error, traceback]). settle=False leaves every piece where the pour put it (no physics, no vertical settle), for
+    tests of the pour itself.
 
     Everything is written into a sibling work folder (<out_dir>.partial); only when the whole build has finished
     (checks, stats, preview, then finish(work_dir, result) for the caller's own records) is it swapped into out_dir.
@@ -209,7 +251,8 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     old = out_dir.with_name(out_dir.name + ".old")
     shutil.rmtree(work, ignore_errors=True)
     try:
-        r = _build(level_dir, work, data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details)
+        r = _build(level_dir, work, data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details,
+                   physics=physics, settle=settle)
         r["out"] = str(out_dir)
         if finish:
             finish(work, r)
@@ -246,7 +289,8 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     return r
 
 
-def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, details=False):
+def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, details=False, physics=None,
+           settle=True):
     """The build itself (see build()). Writes into out_dir:
     level2, sharedassets2.assets, stats.json, level_used.json and (images=True) preview.png."""
     t_start = time.time()
@@ -324,6 +368,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     bp = C.base_place(doc, base)
     bdelta = np.array(bp.delta(), np.float64)            # world offset of the base and everything that moves with it
     settings = doc.get("settings") or {}
+    if physics is None:                                  # level setting "physics" (default on): see tools/physics.py
+        physics = settings.get("physics") is not False
     foundation = settings.get("foundation") or DEFAULT_FOUNDATION
     if foundation not in FOUNDATIONS:
         fails.append(f"unknown foundation mode {foundation!r} (use one of {', '.join(FOUNDATIONS)})")
@@ -1211,6 +1257,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                                   "depth_m_p50_max": [round(float(np.median(s_depth[single])), 3), round(float(s_depth[single].max()), 3)] if single.any() else [0, 0],
                                   "air_left_m_max": round(float(s_air[single].max()), 3) if single.any() else 0.0}
     new_pos[Q] = placed[:n_q]; new_rot[Q] = rot0[Q]
+    seat_notes = {}                                      # oid: the seat warnings of where the pour put it (restate)
     def seated(oid, k_):
         """The object row for a relic or safe placed by the pour, and its entry in stats["seated"]."""
         p_, R_, h_ = placed[k_], allR[k_], allH[k_]
@@ -1219,31 +1266,40 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         seated_rows.append(dict(id=oid, x=round(float(p_[0]), 2), z=round(float(p_[2]), 2), depth_m=round(d_, 3),
                                 height_m=round(ht, 3), at_limit=at_lim))
         if at_lim:
-            warns.append(seat_warning(oid, d_, ht, p_[0], p_[2]))
+            warns.append(seat_warning(oid, d_, ht, p_[0], p_[2])); seat_notes.setdefault(oid, []).append(warns[-1])
         pts_ = p_ + (CHECK_PTS * h_) @ R_.T               # any part, its sides too, deeper than the limit (steep ground
         d_all = float((bil(H, pts_[:, 0], pts_[:, 2]) - pts_[:, 1]).max())     # beside it): named as well
         if d_all > SINK_MAX * ht + 0.02:
-            warns.append(seat_deep_warning(oid, d_all, ht, p_[0], p_[2]))
+            warns.append(seat_deep_warning(oid, d_all, ht, p_[0], p_[2])); seat_notes.setdefault(oid, []).append(warns[-1])
         if d_ <= 0.005:
             return "poured with the scrap, on the ground or on scrap"
         return f"poured with the scrap, seated {d_:.2f} m into the ground at its deepest" + (" (the editor's limit)" if at_lim else "")
-    for k_, (item, oid, w, pl) in enumerate(pour_relics):
+    for k_, (item, oid, w, pl) in enumerate(pour_relics):            # written where the settle leaves them (below)
         p = placed[n_q + k_]
-        g.set_world_pos(item, p)
         if abs(pl.dyaw) > 1e-6: turn(g, item, pl.dyaw)
         marks.append(("Relic", gname(item), p)); obj_rows.append((oid, seated(oid, n_q + k_)))
     for k_, (s, oid, pl) in enumerate(pour_safes):
         new_pos[s] = placed[n_q + nr + k_]; new_rot[s] = pl.q(rot0[s]); obj_rows.append((oid, seated(oid, n_q + nr + k_)))
     stats["pour"] = {"seconds": round(t_pour, 2), "escaped": int((chosen >= 100).sum()), "fallback": int((chosen == -1).sum()),
                      "no_free_spot_rest_on_obstacle_top": int((chosen == -2).sum()), "relics_poured": nr, "safes_poured": ns}
-    sp_ = base.meta.get("spawn") or {}
-    near_spawn = int((np.hypot(placed[:n_q, 0] - sp_.get("x", 0.0) - bp.dx, placed[:n_q, 2] - sp_.get("z", 0.0) - bp.dz) < SPAWN_CLEAR_M).sum()) \
-        if n_q and sp_ else 0
-    stats["pour"]["near_spawn"] = near_spawn
-    if near_spawn:                                       # a note: the maker may want it there
-        warns.append(f"{near_spawn:,} poured scrap pieces lie within {SPAWN_CLEAR_M:g} m of the player's start; "
-                     "the player may start inside scrap")
+    spawn_ = base.meta.get("spawn") or {}
+
+    def near_spawn_of(P_):                               # poured scrap pieces within SPAWN_CLEAR_M of the player's start
+        return int((np.hypot(P_[:, 0] - spawn_.get("x", 0.0) - bp.dx, P_[:, 2] - spawn_.get("z", 0.0) - bp.dz) < SPAWN_CLEAR_M).sum()) \
+            if len(P_) and spawn_ else 0
+    stats["pour"]["near_spawn"] = near_spawn_of(placed[:n_q])     # (again below, where they came to rest)
     stats["objects"] = {"changed": len(obj_rows), "rows": [{"id": a, "placed": b} for a, b in obj_rows]}
+
+    def restate(oid, text):
+        """An object the physics or the settle moved after the pour: its row says so, and the seat row and warnings of
+        where the pour put it are dropped, as they no longer describe it."""
+        for w_ in seat_notes.pop(oid, []):
+            if w_ in warns:
+                warns.remove(w_)
+        seated_rows[:] = [x for x in seated_rows if x["id"] != oid]
+        for x in stats["objects"]["rows"]:
+            if x["id"] == oid:
+                x["placed"] = text
 
     if parked.any():                                     # unplaced buildings and safes kept, out of sight below the map
         new_pos[parked] = pos0[parked] - np.array([0.0, U.PARK_DEPTH, 0.0]); new_rot[parked] = rot0[parked]
@@ -1272,6 +1328,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         warns.append(f"cliffs cannot be removed from these game files ({type(e).__name__}: {e}); "
                      "cliffs the level gets rid of are sunk 150 m out of sight instead")
     cliff_rows = []                                       # per cliff: name, where it is (its spline), what was done
+    cliff_meshes = []                                     # (world vertices, triangles) of cliffs that stay, for the settle
     try:
         import cliffs as CL                               # editor/cliffs.py: the spline is the cliff's real place
         cliff_at = {}
@@ -1292,7 +1349,9 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             mf = next(c.component for c in t.m_GameObject.read().m_Component if c.component.type.name == "MeshFilter")
             mh = MeshHandler(mf.read().m_Mesh.read()); mh.process()
             vw = np.asarray(mh.m_Vertices, float).reshape(-1, 3) @ mtx[:3, :3].T + mtx[:3, 3]
+            tw = np.concatenate([np.asarray(sub, np.int64).reshape(-1, 3) for sub in mh.get_triangles()])
         except Exception:                                # no mesh data: judge by its position, 40 m around
+            tw = None
             c0 = g.world_pos(t); gx_, gz_ = np.meshgrid(np.linspace(-40, 40, 17), np.linspace(-40, 40, 17))
             vw = np.stack([c0[0] + gx_.ravel(), np.zeros(gx_.size), c0[2] + gz_.ravel()], 1)
         vi = np.clip(np.round((vw[:, 0] - ox) / tcell).astype(int), 0, res - 1); vj = np.clip(np.round((vw[:, 2] - oz) / tcell).astype(int), 0, res - 1)
@@ -1313,6 +1372,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             else:
                 g.set_world_pos(item, g.world_pos(t) + np.array([0, -150.0, 0])); act_, dy_ = "sunk", -150.0
                 cliffs["sunk"] = cliffs.get("sunk", 0) + 1
+        if act_ in ("kept", "moved_with_ground") and tw is not None:
+            cliff_meshes.append((vw + np.array([0.0, dy_, 0.0]), tw))
         sp_ = cliff_at.get(cn_)
         cliff_rows.append({"name": cn_, "action": act_, "dy": round(dy_, 3),
                            "centre": [round(float(sp_[:, 0].mean()), 2), round(float(sp_[:, 2].mean()), 2)] if sp_ is not None else None,
@@ -1322,6 +1383,142 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     stats["cliffs"] = cliff_rows
 
     lap("the_rest")
+    # ---------------------------------------------------------------- settle: nothing the build moved may hang
+    # Every piece the build placed or moved (poured, riders, safes, added pieces) comes to rest by its visual mesh
+    # (tools/meshes.py): first as a rigid body (tools/physics.py, level setting "physics"), then lowered onto what is
+    # under it (tools/settle.py). The pour works on boxes and a 0.25 m grid, and riders and objects keep heights from
+    # their old place. Buildings' own pieces, cranes, puzzle terminals, the base and cliffs that stay hold them up; a
+    # relic only keeps them out in the physics (rest_boxes). new_pos holds box centres (tools/shapes.py); the physics
+    # and the settle work on pivots.
+    t_settle = time.time()
+    R_new = rot_rows(new_rot)
+    piv_new = SH.to_pivot(new_pos, R_new, cl)
+    moved_now = (np.abs(new_pos - pos0).max(1) > 1e-6) | (np.abs(new_rot - rot0).max(1) > 1e-7) | is_clone
+    movable = present & ~in_struct & moved_now
+    items = np.flatnonzero(present)
+    at_item = np.full(n_all, -1); at_item[items] = np.arange(len(items))
+    st_ = {"moved_pieces": int(movable.sum()), "lowered": 0, "max_drop_m": 0.0, "hanging_after": 0, "hanging_groups_after": 0}
+    if not settle:                                       # build(settle=False): the pour as it is (tests of the pour)
+        st_["skipped"] = True
+    mesh_gap = np.full(n_all, np.nan); mesh_below = np.full(n_all, np.nan)    # per moved piece, by its mesh (checks below)
+    settle_drop = np.zeros(n_all)                                              # how far the settle lowered each piece
+    pos_poured, rot_poured = new_pos.copy(), new_rot.copy()                    # where the pour put them (checks below)
+    mesh_ = None
+    if settle and movable.any():
+        try:                                             # the visual meshes (tools/meshes.py)
+            MSH = MS.Meshes(g, tmpl)
+            sc0, mi0, mesh_ = MSH.scale(tmpl, half_rec), MSH.index(tmpl), MSH.meshes(g)
+        except Exception as e:                           # noqa: BLE001 (definitions it cannot read: no settle)
+            warns.append(f"settle: the pieces' meshes cannot be read ({type(e).__name__}: {e}), so the moved pieces stay "
+                         f"where the pour put them")
+    if mesh_ is not None:
+        hold_boxes, relic_boxes = rest_boxes(cbx, pz_boxes, base_boxes, float(PP["poi_pad"]), rl_boxes
+                                             + [(placed[n_q + k_], pl.R, rh) for k_, (_, _, _, pl) in enumerate(pour_relics)])
+        mv = at_item[np.flatnonzero(movable)]
+        phys = None
+        if physics and PH.available():                   # first they come to rest as rigid bodies (tools/physics.py)
+            lap("settle")
+            log(f"physics: {len(mv):,} moved pieces come to rest as rigid bodies")
+            try:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                phys = PH.settle(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell), mv,
+                                 boxes=box_arrays(hold_boxes + relic_boxes), extra=cliff_meshes, log=log,
+                                 tmp_dir=out_dir)        # (a build cut off leaves it in the work folder, removed later)
+            except Exception as e:                       # (a mesh MuJoCo can't take): the pieces are only lowered
+                warns.append(f"physics: failed ({type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}), so the "
+                             f"moved pieces were only lowered straight down onto what is under them")
+            lap("physics")
+            t_settle = time.time()                       # the settle's own time from here
+        elif physics:
+            warns.append(physics_missing_warning(PH.IMPORT_ERROR))
+        if phys is not None:
+            Pp, Rp, stats["physics"] = phys
+            sel = items[mv]
+            new_rot[sel] = PH.quat_from_rows(Rp[mv]).astype(new_rot.dtype)
+            R_new[sel] = rot_rows(new_rot[sel])
+            piv_new[sel] = Pp[mv]
+            new_pos[sel] = SH.to_centre(Pp[mv], R_new[sel], cl[sel])
+            for s_, oid_, _ in pour_safes:              # a poured safe came to rest with the scrap
+                if movable[s_]:
+                    restate(oid_, "poured with the scrap, then came to rest with it (Physics)")
+            if "single_pieces" in stats:                 # sunk where the pour put them, then moved by the physics
+                stats["single_pieces"]["before_physics"] = True
+            into = stats["physics"]["into_fixed_boxes_m"]
+            if into["max"] > CK["obstacle_fail"]:
+                warns.append(f"obstacles: a moved piece reaches {into['max']} m into the base's structure, a crane, a puzzle "
+                             f"or a relic after the physics")
+        # loose pieces the build left in place next to where a moved piece was, was poured or came to rest: where what
+        # held them up moved away (re-poured, or slid in the physics) they come down too. One that still rests on
+        # something is not moved, and keeps its shipped bytes.
+        near = np.zeros((N, N), bool)
+        for P_ in (piv0[movable & ~is_clone], SH.to_pivot(pos_poured[movable], rot_rows(rot_poured[movable]), cl[movable]),
+                   piv_new[movable]):
+            near[cell_of(P_[:, 0], P_[:, 2])] = True
+        near = binary_dilation(near, iterations=KEPT_REACH)
+        kept_near = present & budget_mask & ~moved_now & near[cell_of(piv0[:, 0], piv0[:, 2])]
+        kc = at_item[np.flatnonzero(kept_near)]
+        kf = at_item[np.flatnonzero(present & (lay == 0) & ~in_struct & ~moved_now & ~kept_near)]   # the other kept ones
+        lines = ST.Lines(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell),
+                         boxes=box_arrays(hold_boxes), extra=cliff_meshes, r=SETTLE_R)
+        if phys is not None:                             # what the physics left in the ground comes out onto it
+            up_ = lines.lift_out(mv, tol=SETTLE_TOL)
+            lifted = items[up_[:len(items)] > 0]
+            new_pos[lifted, 1] += up_[at_item[lifted]]; piv_new[lifted, 1] += up_[at_item[lifted]]
+            st_["lifted_out_of_ground"] = {"pieces": int(len(lifted)), "max_m": round(float(up_.max()), 3)}
+        dropped = lines.settle(np.r_[mv, kc], tol=SETTLE_TOL, follow=kf)    # (and what rested on what came down)
+        lowered = items[dropped[:len(items)] > 0]
+        settle_drop[lowered] = dropped[at_item[lowered]]
+        new_pos[lowered, 1] -= settle_drop[lowered]; piv_new[lowered, 1] -= settle_drop[lowered]
+        # then the poured relics come down onto what the settle left under them (what they were poured onto may have
+        # slumped), each with the pieces around it: a relic holds nothing up, so nothing above has to follow it
+        st_["relics_lowered_m"] = []
+        for k_ in range(len(pour_relics)):
+            c_, R_, h_ = relic_boxes[len(rl_boxes) + k_]
+            reach = float(np.hypot(*(np.abs(R_) @ h_)[[0, 2]])) + RELIC_REACH
+            near_ = items[np.hypot(piv_new[items, 0] - c_[0], piv_new[items, 2] - c_[2]) < reach]
+            cl_near = [(v, t) for v, t in cliff_meshes if v[:, 0].min() < c_[0] + reach and v[:, 0].max() > c_[0] - reach
+                       and v[:, 2].min() < c_[2] + reach and v[:, 2].max() > c_[2] - reach]
+            lr = ST.Lines(piv_new[near_], R_new[near_], sc0[near_], mi0[near_], mesh_, H, (ox, oz, tcell),
+                          boxes=box_arrays(hold_boxes + [(c_, R_, h_)]), extra=cl_near, r=SETTLE_R)
+            k_box = len(near_) + len(hold_boxes)
+            d_ = float(lr.settle(np.array([k_box]), tol=SETTLE_TOL)[k_box])
+            placed[n_q + k_, 1] -= d_
+            st_["relics_lowered_m"].append(round(d_, 3))
+            if d_ > 0.005:                               # it rests on what is under it now, not set into the ground
+                restate(pour_relics[k_][1], f"poured with the scrap, then lowered {d_:.2f} m onto what is under it")
+        followed = kf[dropped[kf] > 0]                   # kept further away, came down with what they rested on
+        kk = np.r_[kc, followed]
+        gap_, _ = lines.check(mv)
+        gk_, _ = lines.check(kk)
+        groups_ = lines.hanging_groups(np.r_[mv, kk], tol=SETTLE_TOL)
+        mesh_gap[items[mv]] = gap_; mesh_below[items[mv]] = lines.below_ground(mv)
+        kl = lowered[kept_near[lowered]]
+        hang_ = set(mv[gap_ > FLOAT_MESH].tolist()) | set(kk[gk_ > FLOAT_MESH].tolist())
+        in_groups = {int(p) for x in groups_ for p in x}
+        st_.update({"lowered": int(len(lowered)), "max_drop_m": round(float(dropped.max()), 3), "passes": len(lines.passes),
+                    "hanging_after": int((gap_ > FLOAT_MESH).sum()), "hanging_groups_after": len(groups_),
+                    "pieces_in_hanging_groups": len(in_groups), "lines_m": round(lines.off[-1] / 1e6, 1),
+                    "only_holding_each_other_up": len(in_groups - hang_),
+                    "kept_nearby": {"pieces": int(len(kc)), "lowered": int(len(kl)),
+                                    "max_drop_m": round(float(settle_drop[kl].max()), 3) if len(kl) else 0.0,
+                                    "followed": int(len(followed)),
+                                    "hanging_after": int((gk_ > FLOAT_MESH).sum())}})
+        if hang_ or in_groups:                           # each piece counted once: hanging, or only held up by others
+            warns.append(floating_warning(len(hang_), st_["only_holding_each_other_up"]))
+        del lines
+    for k_, (item, _, _, _) in enumerate(pour_relics):
+        g.set_world_pos(item, placed[n_q + k_])
+    st_["seconds"] = round(time.time() - t_settle, 1)
+    stats["settle"] = st_
+    near_spawn = near_spawn_of(new_pos[Q])                # where the poured scrap came to rest
+    stats["pour"]["near_spawn"] = near_spawn
+    if near_spawn:                                       # a note: the maker may want it there
+        warns.append(f"{near_spawn:,} poured scrap pieces lie within {SPAWN_CLEAR_M:g} m of the player's start; "
+                     "the player may start inside scrap")
+    log(f"settled {st_['lowered']:,} of {st_['moved_pieces']:,} moved pieces and the loose pieces next to them "
+        f"(largest drop {st_['max_drop_m']} m)")
+    lap("settle")
+
     # ---------------------------------------------------------------- write
     # back to record pos (pivot); only changed pieces are written, the others keep their shipped bytes
     changed = (new_pos != pos0).any(1) | (new_rot != rot0).any(1)
@@ -1598,6 +1795,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         lp, lR, lh, le = bpos[pq], bR[pq], half[pq], be[pq]
         corners = lp[:, None, :] + np.einsum("nij,nkj->nki", lR, SG8[None] * lh[:, None, :])
         depth = (bil(H, corners[..., 0].ravel(), corners[..., 2].ravel()).reshape(-1, 8) - corners[..., 1]).max(1)
+        depth = np.where(np.isnan(mesh_below[pq]), depth, mesh_below[pq])     # the mesh, not its box, where known
         depth[len(Q):] = 0.0                             # safes are seated into the ground on purpose (stats "seated")
         depth[:len(Q)][single[:n_q]] = 0.0               # and single pieces sunk on purpose (stats "single_pieces")
         stats["under_terrain"] = {"below_0.10": int((depth > 0.10).sum()), "max": float(depth.max())}
@@ -1609,12 +1807,14 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                                             "ground_slope_deg": round(float(np.degrees(np.arctan(np.hypot(bil(gxx, lp[k, 0], lp[k, 2]), bil(gzz, lp[k, 0], lp[k, 2]))))), 1)}
                                            for k in worst]
         if (depth > CK["under_terrain_fail"]).any():
-            warns.append(f"under terrain: {int((depth > CK['under_terrain_fail']).sum())} poured pieces have a corner more than {CK['under_terrain_fail']} m below ground")
+            warns.append(f"under terrain: {int((depth > CK['under_terrain_fail']).sum())} poured pieces reach more than {CK['under_terrain_fail']} m below ground")
         d_new = np.hypot(lp[:, 0] - pivot[0], lp[:, 2] - pivot[1])
         kbad = int(((d_new < keep_r) & ~np.concatenate([allKeep[:n_q], allKeep[n_q + nr:]])).sum())
         stats["keepout_violations"] = kbad
         if kbad: warns.append(f"keepout: {kbad} poured pieces inside the base radius")
-        outside = ~region[np.clip((lp[:, 2] - oz).astype(int), 0, region.shape[0] - 1), np.clip((lp[:, 0] - ox).astype(int), 0, region.shape[1] - 1)]
+        pp_ = pos_poured[pq]                             # where the pour put them: room in the painted area (the physics
+        outside = ~region[np.clip((pp_[:, 2] - oz).astype(int), 0, region.shape[0] - 1),   # then moves pieces on)
+                          np.clip((pp_[:, 0] - ox).astype(int), 0, region.shape[1] - 1)]
         stats["outside_region"] = int(outside.sum())
         if outside.any(): warns.append(f"region: {int(outside.sum())} poured pieces outside the painted scrap area")
         allP = np.concatenate([bpos[Q], placed[n_q:n_q + nr], bpos[pour_safe_idx]])
@@ -1622,10 +1822,16 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         gap, gapT = P.replay_gaps(np.ascontiguousarray(allP[order]), np.ascontiguousarray(allRR[order]), np.ascontiguousarray(allH[order]),
                                   allThick[order], np.maximum(T, S_kept), OLO, OHI, ox, oz, cell)
         fl_ = (gap > CK["float_gap"]) & (gapT > CK["float_gap"])
+        who_ = np.concatenate([Q, np.full(nr, -1), pour_safe_idx]).astype(int)[order]    # piece per replayed entry
+        fl_ &= (who_ < 0) | ~(mesh_gap[np.maximum(who_, 0)] <= FLOAT_MESH)               # resting by its mesh: not floating
         stats["floating_replay"] = int(fl_.sum())
         if fl_.any(): warns.append(f"floating: {int(fl_.sum())} poured pieces rest more than {CK['float_gap']} m above the replayed surface")
         nbg = int(core.size / 2.0) + 1
-        pen = P.obb_penetration(np.ascontiguousarray(lp), np.ascontiguousarray(lR), np.ascontiguousarray(lh),
+        # where the pour put them: the physics and the settle then move pieces by their meshes, which can take a piece
+        # into a part's box where the mesh is open (a porch floor under the roof), not into the part itself, or lean it
+        # on a wall with its box's corners in the wall. How far the physics took pieces into the boxes it holds solid
+        # (the base's structure, cranes, puzzles, relics): stats["physics"]["into_fixed_boxes_m"]
+        pen = P.obb_penetration(np.ascontiguousarray(pos_poured[pq]), np.ascontiguousarray(rot_rows(rot_poured[pq])), np.ascontiguousarray(lh),
                                 np.ascontiguousarray(ob_C), np.ascontiguousarray(ob_R), np.ascontiguousarray(ob_H), ox, oz, 2.0, nbg, nbg)
         stats["obstacle_overlap_max_m"] = float(pen.max()) if len(pen) else 0.0
         if (pen > CK["obstacle_fail"]).any():
@@ -1689,6 +1895,25 @@ CHECK_PTS = np.concatenate([FD.GUARD_PTS, np.vstack([np.eye(3), -np.eye(3)])])  
 # treated like scrap (some of it above the ground). At the limit the object stops there, its downhill side then stands
 # clear of the ground, and the build warns (seat_warning).
 SEAT_EMBED_MAX = 1.0 / 3.0
+
+
+def physics_missing_warning(err):
+    """The build warning when the physics cannot run (err: physics.IMPORT_ERROR, why MuJoCo did not load).
+    editor/static/js/problems.js reads it back: keep the two in step."""
+    if err is None or isinstance(err, ModuleNotFoundError):
+        return ("physics: MuJoCo is not installed, so the moved pieces were only lowered straight down onto what is under "
+                "them, and stacks and pieces on slopes may not be stable. To install it, run in the editor's folder: "
+                ".venv\\Scripts\\pip install -r requirements.txt (Windows) or .venv/bin/pip install -r requirements.txt "
+                "(Linux, Mac). MuJoCo has no ready-built package for Windows on Arm or Macs with an Intel processor")
+    return (f"physics: MuJoCo is installed but would not load ({type(err).__name__}: "
+            f"{str(err).splitlines()[0] if str(err) else ''}), so the moved pieces were only lowered straight down onto "
+            f"what is under them")
+
+
+def floating_warning(hang, more):
+    """The build warning for pieces that still hang after the settle: hang of them more than FLOAT_MESH, and more
+    that only hold each other up. editor/static/js/problems.js reads it back: keep the two in step."""
+    return f"floating: {hang} pieces still hang more than {FLOAT_MESH:g} m and {more} more only hold each other up, after settling"
 
 
 def seat_deep_warning(oid, depth, height, x, z):
@@ -1947,9 +2172,12 @@ def main(argv):
     opts = dict(a[2:].split("=", 1) for a in argv if a.startswith("--") and "=" in a)
     if len(args) != 2:
         raise SystemExit(__doc__.split("\n\n")[1])
-    r = build(args[0], args[1], data_dir=opts.get("data"), pristine_dir=opts.get("pristine"), details=True)
+    if opts.get("physics") not in (None, "on", "off"):
+        raise SystemExit("--physics takes on or off")
+    r = build(args[0], args[1], data_dir=opts.get("data"), pristine_dir=opts.get("pristine"), details=True,
+              physics={"on": True, "off": False}.get(opts.get("physics")))
     st = r["stats"]
-    for k in ("foundation", "terrain", "buildings", "scrap", "pour", "pour_corrections", "added_cranes", "grid_fidelity", "pieces", "under_terrain", "floating_replay",
+    for k in ("foundation", "terrain", "buildings", "scrap", "pour", "pour_corrections", "physics", "settle", "added_cranes", "grid_fidelity", "pieces", "under_terrain", "floating_replay",
               "obstacle_overlap_max_m", "keepout_violations", "outside_region", "ground_contact_placed_buildings", "buried_buildings", "stay_put", "unchanged", "identical_to_pristine"):
         if k in st:
             print(f"{k}: {json.dumps(st[k], default=str)}")

@@ -76,7 +76,8 @@ def built(name, edit=None):
     if edit:
         edit(ex["level"])
     worldfile.write_level(ROOT / name, ex, name)
-    r = BL.build(ROOT / name, ROOT / f"{name}-out", log=lambda *a: None, images=False)
+    # no physics: test_physics and test_floating test it
+    r = BL.build(ROOT / name, ROOT / f"{name}-out", log=lambda *a: None, images=False, physics=False)
     return r, r["stats"], r["stats"].get("buried_buildings") or []
 
 

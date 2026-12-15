@@ -137,18 +137,34 @@ info = server.build_info(name)
 check("a record without one (rule 1): made by an older version, still up to date and installable, with a note on scrap",
       info["up_to_date"] and info["installable"] and info["older_rule"] and "older version of the editor" in (info["older_note"] or "")
       and "scrap placement" in info["older_note"] and "foundation" not in info["older_note"], info)
-nothing = {**poured, "scrap": {**(stats.get("scrap") or {}), "poured": 0},
+nothing = {**poured, "scrap": {**(stats.get("scrap") or {}), "poured": 0, "riders_travelling": 0},
            "pour": {**(stats.get("pour") or {}), "relics_poured": 0, "safes_poured": 0},
            "objects": {"changed": 0, "rows": []}}
 sf.write_text(json.dumps(nothing), encoding="utf-8")
 info = server.build_info(name)
 check("rule 1, but its stats say it poured and seated nothing: no note (the rule cannot have changed it)",
       info["up_to_date"] and info["installable"] and not info["older_rule"] and info["older_note"] is None, info["older_note"])
+riders = {**nothing, "scrap": {**nothing["scrap"], "riders_travelling": 12}}
+sf.write_text(json.dumps(riders), encoding="utf-8")
+info = server.build_info(name)
+check("rule 1, poured nothing, but loose scrap travelled on a moved building: the note shows (rule 4 settles it)",
+      info["older_rule"] and "scrap placement" in (info["older_note"] or ""), info["older_note"])
 old_ground = {**nothing, "objects": {"changed": 1, "rows": [{"id": "puzzle:Puzzle_SimonSays", "placed": "ground (left its building)"}]}}
 sf.write_text(json.dumps(old_ground), encoding="utf-8")    # as editor 1.1.0 wrote a terminal moved off its building
 info = server.build_info(name)
 check("rule 1, poured nothing, but a puzzle terminal on the ground as editor 1.1.0 wrote it: the note shows",
       info["older_rule"] and "scrap placement" in (info["older_note"] or ""), info["older_note"])
+on_host = {**nothing, "objects": {"changed": 2, "rows": [{"id": "safe:352350", "placed": "on building:Hut_A"},
+                                                      {"id": "crane:Machine_Crane", "placed": "on the changed ground"}]}}
+sf.write_text(json.dumps(on_host), encoding="utf-8")       # a safe moved onto a building: rule 4 brings it to rest
+info = server.build_info(name)
+check("rule 1, poured nothing, but a safe placed on a building: the note shows (rule 4 brings it to rest)",
+      info["older_rule"] and "scrap placement" in (info["older_note"] or ""), info["older_note"])
+crane_only = {**nothing, "objects": {"changed": 1, "rows": [{"id": "crane:Machine_Crane", "placed": "on the changed ground"}]}}
+sf.write_text(json.dumps(crane_only), encoding="utf-8")
+info = server.build_info(name)
+check("rule 1, poured nothing, only a crane on changed ground: no note (the rule places no crane)",
+      not info["older_rule"] and info["older_note"] is None, info["older_note"])
 sf.write_text(json.dumps(poured), encoding="utf-8")
 _start, started = installer.start, []
 installer.start = lambda *a, **k: started.append(a) or {"state": "running"}    # stand-in: never touches a game folder

@@ -105,6 +105,11 @@ The first command makes the editor its own copy of Python in the folder `.venv`;
 plain `python`, which is why the other two lines say `.venv/bin/python` and `.venv/bin/pip`. The first two commands
 are needed only once. Afterwards, start the editor with the last command alone.
 
+**After an update of the editor** (a new release unpacked over the old folder, or `git pull`), run the `pip install`
+line once more before starting it: a new version can need another package (MuJoCo, the physics engine the builds use,
+came in that way). On Windows, `start.bat` does this by itself when `requirements.txt` has changed. Without MuJoCo
+the editor still builds, and the build report says the physics did not run.
+
 The editor opens its page in your browser. If it does not (for example over a remote connection), open the address
 the terminal shows after `The editor is ready.`: http://127.0.0.1:8765/. To keep it from opening the browser, add
 `--no-browser` to the last command. Stop the editor with Ctrl+C in its terminal.
@@ -132,8 +137,10 @@ Installed Files, Verify integrity) and press Retry.
 2. **Edit.** Use the tools on the left: landscape generator, sculpt brush, roads, the object palettes and the scrap
    pourer. The Validation panel and the status bar tell you what still needs attention. Objects you put away and
    scrap you do not pour are left out of the built level.
-3. **Build.** Click Build. The editor saves the level, builds it (from under half a minute on a fast computer to about
-   two minutes on a slow one) and shows a report with its checks.
+3. **Build.** Click Build. The editor saves the level and builds it: from under half a minute on a fast computer to
+   about two minutes on a slow one, plus the physics for the scrap the build moves, from a few seconds for a few
+   piles to 10 to 15 minutes on a 32-thread processor when the whole map is poured again (longer with fewer
+   threads). Then it shows a report with its checks.
 4. **Install.** Close the game, then click Install to game.
 5. **Start a NEW game** (a level that only adds scrap can carry on from an old save; see the manual).
    Saves made on another map do not match the new one. Back up your saves first if you want to keep them.
@@ -175,7 +182,8 @@ Letting Steam verify the game files does the same. Start a new game afterwards.
 - Restored files may lose a tag that macOS adds to the game's files. This is harmless, and letting Steam verify the
   game files puts everything back exactly.
 - A level built on a Mac is not byte for byte the same as the same level built on Linux or Windows: the poured scrap
-  can land slightly differently. Both pass the same checks.
+  can land slightly differently. The physics, too, can bring the scrap to rest a little differently on another
+  computer. The build runs the same checks on each.
 
 ## When the game updates
 
@@ -224,13 +232,16 @@ adjusting before it builds cleanly.
 
 ## Limits and quirks of custom levels
 
-- **Known issue: a build can leave some loose scrap with air under it** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
-  This happens mostly to pieces that rested on something that moved with a building when their own support did not.
-  Pieces poured beside very steep ground used to rest on the highest ground near them; since the build rests them on
-  the ground actually under them (issue #46) that case is rare. On a build of the seven-cranes example, 30 of about
-  242,000 loose pieces had more than 0.3 m of air under them (179 before that change).
-  The build report does not list them yet. Scrap can still hang in the air next to a structure on a slope (for
-  example a tall stack beside a tower on a hilltop); this release does not fix that.
+- **The scrap the build moves comes to rest as solid bodies** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
+  With the **Physics** setting on (the default), the pieces the build moves (poured scrap, scrap riding on a moved
+  building, poured safes) are dropped as solid bodies of their own shape, then lowered onto what is under them. On a
+  build of the seven-cranes example, 21 of its 241,748 loose scrap pieces had more than 5 cm of air under them,
+  measured on their meshes in 4 cm columns by `evidence/mesh_gaps.py` (1.2.0: 3,898), and 2 more than 1 m (1.2.0:
+  558). Within 30 m of the hilltop directly south of the base (x -13, z -110), where floating scrap was seen in the
+  game with an earlier version, 1 had more than 5 cm and none more than 1 m (1.2.0: 195 and 38). None of its 20 safes
+  stood off the ground (1.2.0: 3). This takes time: that build took about 15 minutes on a 32-thread processor (1.2.0:
+  44 seconds). The build also lowers loose scrap it left in place near the pieces it moved or on them; all other
+  loose scrap keeps the shipped map's placement, including any piece that has air under it there.
 - **Objects on a slope are set into the ground** ([issue #46](https://github.com/andycop/scrapscrap-explorer/issues/46)).
   A safe, relic or puzzle terminal standing on the ground goes down until no part of its underside is above the
   ground: on a slope its downhill edge touches and its uphill side is set into the ground. How deep is the editor's
@@ -238,6 +249,8 @@ adjusting before it builds cleanly.
   a safe or relic no deeper than nine tenths, so that some of it stays above the ground. On ground steeper than
   that it stops at the limit, its downhill side stands clear of the ground, and the build warns, naming the object
   (click the warning to go to it). The build report's object rows say how deep each one is set in.
+  With the **Physics** setting on, a safe the build moved then comes to rest as a solid body with the scrap, so on
+  a slope it can tip over or slide instead of standing set in.
 - **A single tipped piece is sunk into the ground.** A loose piece lying on its own on bare ground, tipped, would
   touch the ground at one corner or edge and stand clear of it elsewhere. The build sinks such a piece until no part
   of its underside is above the ground, but no deeper than half its height as it lies: that limit is the
@@ -245,8 +258,11 @@ adjusting before it builds cleanly.
   high side (the build's stats count them under "single_pieces"). Pieces in a heap, against a building or object,
   or with a piece resting on them are not sunk. Round pieces (a wheel rim, a barrel) are rested by their box, so a
   round piece lying tipped on bare ground can show about 0.1 m of air under one side.
-- **Rebuilding an older level changes its scrap a little.** A level made with an earlier version of the editor and
-  built again with this one has its loose scrap placed slightly lower, and its heaps may look slightly flatter.
+  With the **Physics** setting on, the pieces the build moved come to rest as solid bodies after that, so a tipped
+  piece lies down on the ground instead.
+- **Rebuilding an older level changes its scrap.** A level made with an earlier version of the editor and built
+  again with this one has the scrap the build moves brought to rest by the physics: heaps come out lower and wider
+  than before, stacks topple, and some pieces slide down slopes.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away (left
   out of the level), but never added. A level can hold any amount of loose scrap, less or more than the original map.
 - **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all

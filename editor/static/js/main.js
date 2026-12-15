@@ -504,7 +504,6 @@ function buildFailure(e) {
       "Try again. If it keeps happening, report it to the author with the details below.", [d.message, e.message.replace(/^builder crashed: /, "")].filter(Boolean).join("\n")];
   if (e.status === 409 && /already being built/.test(e.message)) return ["This level is already being built (perhaps from another browser tab).", "Wait for that build to finish; its result shows in the Install window.", e.message];
   if (e.status === 409 && /already running/.test(e.message)) return ["Another level is being built; only one build runs at a time.", "Wait for it to finish, then build again.", e.message];
-  if (e.timeout) return ["The editor server gave no answer for 20 minutes.", "Check the editor's terminal. Restart the editor if it hangs, then build again.", e.message];
   if (e.status) return ["The editor server reported an error.", "Build again. If it keeps happening, report it to the author with the details below.", `${e.status}: ${e.message}`];
   if (e.elapsed > 2000) return ["The editor's server stopped or restarted while building, so the build was cut off.",
     "Check that the editor runs in its terminal (start it again if not), reload this page, then build again.", e.message];
@@ -991,6 +990,15 @@ function buildReport(r) {
     }
     row("Cliffs", `${n(cl.kept)} kept, ${n(cl.moved_with_ground)} moved, ` + (cl.removed != null || cl.sunk == null ? `${n(cl.removed)} removed` : `${n(cl.sunk)} sunk out of sight`));
     if (s.added_cranes) row("Added cranes", s.added_cranes.cranes.map((nm) => (craneIndex(s).get(nm) || {}).name || nm).join(", "), (s.added_cranes.checks_failed || []).length ? "err" : "ok");
+    const ph = s.physics;
+    if (ph && ph.pieces) row("Physics", `${n(ph.pieces)} moved pieces came to rest as rigid bodies in ${n(ph.seconds)} s ` +
+      `(${n(ph.tiles)} tiles, ${n(ph.processes)} processes); half moved less than ${ph.moved_sideways_m.p50.toFixed(1)} m sideways, ` +
+      `the furthest ${ph.moved_sideways_m.max.toFixed(1)} m`);
+    const se = s.settle || {}, kn = se.kept_nearby || {};
+    const hang = (se.hanging_after || 0) + (kn.hanging_after || 0) + (se.pieces_in_hanging_groups || 0);
+    if (se.moved_pieces) row("Settled", `${n(se.lowered - (kn.lowered || 0))} of ${n(se.moved_pieces)} moved pieces lowered onto what is under them` +
+      (se.lowered ? ` (up to ${se.max_drop_m.toFixed(1)} m)` : "") +
+      (kn.lowered ? `, and ${n(kn.lowered)} left in place whose support moved away` : "") + (hang ? `, ${n(hang)} still hang` : ""), hang ? "warn" : "");
     row("Checks", `${n((s.under_terrain || {})["below_0.10"])} pieces under the ground, ${n(s.floating_replay)} floating, largest overlap ${(s.obstacle_overlap_max_m ?? 0).toFixed(2)} m`);
   }
   row("Time", `${n(s.seconds)} s`);

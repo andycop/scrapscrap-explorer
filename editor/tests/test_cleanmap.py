@@ -295,7 +295,8 @@ def build(name, doc, pour, sculpt=None, **switches):
         (lv / "level.json").write_text(json.dumps(doc), encoding="utf-8")
         (lv / "sculpt.f32").write_bytes((sculpt if sculpt is not None else sculpt0).astype("<f4").tobytes())
         (lv / "pour.f32").write_bytes(pour.astype("<f4").tobytes())
-        r_ = BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False)
+        # no physics: test_physics and test_floating test it
+        r_ = BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False, physics=False)
         try:                                             # the server sends the whole result as JSON
             json.dumps(r_); json.dumps(server.build_summary(r_.get("stats") or {}))
             js_ok = True

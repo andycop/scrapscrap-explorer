@@ -504,8 +504,27 @@ limits how high a pile may grow.
 
 **Pile heights are estimates.** In game the scrap settles, so the real piles differ somewhat.
 
-**In game.** Some poured stacks hang in the air until you get close, then come down. It is one of the yard's
-atmospheric phenomena.
+**In game.** The pour stacks pieces cell by cell, which on its own leaves towers, walls and pieces balanced on a
+corner. So the build then lets every piece it moved come to rest as a solid body (the **Physics** level setting, on
+by default): the pieces are dropped in waves, lowest first, from where the pour put them, so piles slump into
+heaps, stacks topple, and safes and other pieces on slopes tip over or slide down. A piece whose support slides
+away later comes down with it. Piles come out a little lower and wider than painted, and pieces on a slope can slide
+a long way down it (the build report's Physics row says how far the pieces moved sideways). Last, every moved piece
+is lowered by its own shape onto whatever is under it (the ground, other scrap, a building). So is loose scrap the
+build left in place within 2 m of where a piece was moved from, poured or came to rest, where it has air under it,
+and loose scrap left in place anywhere that rested on a piece that came down. The build then checks all these pieces
+by their shapes and warns if any still hang more than 5 cm, or only hold each other up. Scrap rests on a puzzle
+terminal's colliders, not on the space the pour keeps clear around it. A relic has no collider in the game's files
+(register F-079), so the editor lets nothing rest on it: the physics keeps scrap out of a box around a relic, and
+scrap the physics left on top of that box is then lowered onto what is under it, which can bring it into that box.
+
+Physics needs the MuJoCo physics engine, which `pip install -r requirements.txt` installs on Windows x64, Macs with
+Apple silicon and Linux on x86-64 or 64-bit ARM (MuJoCo has no ready-built package for other computers, such as
+Windows on Arm and Macs with an Intel processor; there, switch Physics off). It takes about half a minute of
+processor time per 1,000 moved pieces, spread over half the processor's threads (at most 16): a few seconds for a
+level with a few piles, and 10 to 15 minutes on a 32-thread processor when the whole map is poured again (the
+seven-cranes example: about 13 minutes), longer with fewer threads. Without MuJoCo the build says so and only lowers
+the pieces.
 
 ## Measure
 
@@ -586,6 +605,9 @@ touch the ground, or building pieces that end up under the ground.
 
 - **Notes**: free text, shown in the Open list.
 - **Foundation**: original, surface or conform, see [Buildings and foundations](#buildings-and-foundations).
+- **Physics**: on (default) lets the moved scrap come to rest as solid bodies, off only lowers it onto what is
+  under it; see [In game](#scrap-pourer) under Scrap pourer. The setting stays on this computer: shared world files
+  leave it out.
 - **Economy**: the numbers of the status bar in full, with what each currency buys:
   - **Power cells** buy player upgrades and unlock cranes. They come from the scrap: about 8,600 on the shipped map.
   - **RAM** buys PC levels, which raise the cap on upgrades, and unlocks cranes. The shipped map has 28, 2 from each
@@ -604,8 +626,8 @@ touch the ground, or building pieces that end up under the ground.
 ## Build
 
 Click **Build**. The editor saves the level and builds the two game data files for it into the level's `build`
-folder. A build takes from under half a minute on a fast computer to about two minutes on a slow one, and needs
-about 0.9 GB of disk space per
+folder. A build takes from under half a minute on a fast computer to about two minutes on a slow one, plus the
+physics for the scrap it moved (see [Scrap pourer](#scrap-pourer)), and needs about 0.9 GB of disk space per
 level. Only one build runs at a time; you can keep editing meanwhile.
 
 **Before building**, if Validation has errors, Build first lists them: for example "2 problems will make this build
@@ -636,7 +658,9 @@ if you report a problem. Then come the details:
 | This level has, Buying everything | The same numbers as the status bar, for the built level |
 | Cliffs | Cliff faces kept, moved with the ground, or removed where the ground changed under them |
 | Added cranes | The cranes you added |
-| Checks | Pieces under the ground, pieces floating, the largest overlap with buildings |
+| Physics | How many moved pieces came to rest as solid bodies, how long it took, and how far they moved sideways |
+| Settled | How many of the pieces the build moved it lowered onto what is under them, how many loose pieces it left in place it lowered as well, and any that still hang |
+| Checks | Pieces under the ground, pieces floating, the largest overlap with buildings (where the pour placed the pieces, before they came to rest) |
 
 Then the **crane table**, one row per crane: how much higher or lower the drop-off pad is than the crane (red when
 more than 7 m higher), the pad distance (amber when farther than the pad distance rule allows), and how far the load
@@ -924,19 +948,21 @@ the cliff stays.
 
 ## Limits and quirks of custom levels
 
-- **Known issue: a build can leave some loose scrap with air under it** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
-  This happens mostly to pieces that rested on something that moved with a building when their own support did not.
-  Pieces poured beside very steep ground used to rest on the highest ground near them; since the build rests them on
-  the ground actually under them (issue #46) that case is rare. On a build of the seven-cranes example, 30 of about
-  242,000 loose pieces had more than 0.3 m of air under them (179 before that change).
-  The build report does not list them yet.
+- **Hanging scrap.** The build lets the scrap it moves come to rest, and lowers loose scrap it left in place near
+  it or on it (see [In game](#scrap-pourer) under Scrap pourer). All other loose scrap keeps the shipped map's
+  placement exactly, including any piece that has air under it there. A building moves as a whole and its parts are
+  never moved on their own, so a part that rested on loose scrap or on another structure (a ladder's foot, a beam's
+  end) can hang a little where the building now stands.
 - **Objects on a slope are set into the ground** ([issue #46](https://github.com/andycop/scrapscrap-explorer/issues/46)).
   A safe, relic or puzzle terminal standing on the ground goes down until no part of its underside is above the
   ground: on a slope its downhill edge touches and its uphill side is set into the ground. How deep is the editor's
   own limit: a puzzle terminal no deeper than a third of its height, so that two thirds of it stay above the ground;
   a safe or relic no deeper than nine tenths, so that some of it stays above the ground. On ground steeper than
   that it stops at the limit, its downhill side stands clear of the ground, and the build warns, naming the object
-  (click the warning to go to it). The build report's object rows say how deep each one is set in.
+  (click the warning to go to it). The build report's object rows say how deep each one is set in; with the
+  **Physics** setting on, the row of a safe the build moved says it came to rest with the scrap instead.
+  With the **Physics** setting on, a safe the build moved then comes to rest as a solid body with the scrap (see
+  [In game](#scrap-pourer) under Scrap pourer), so on a slope it can tip over or slide instead of standing set in.
 - **A single tipped piece is sunk into the ground.** A loose piece lying on its own on bare ground, tipped, would
   touch the ground at one corner or edge and stand clear of it elsewhere. The build sinks such a piece until no part
   of its underside is above the ground, but no deeper than half its height as it lies: that limit is the
@@ -944,6 +970,8 @@ the cliff stays.
   high side (the build's stats count them under "single_pieces"). Pieces in a heap, against a building or object,
   or with a piece resting on them are not sunk. Round pieces (a wheel rim, a barrel) are rested by their box, so
   their rim can show a little more air than the box.
+  With the **Physics** setting on, the pieces the build moved come to rest as solid bodies after that, so a tipped
+  piece lies down on the ground instead.
 - **Only cranes can be added.** Buildings, puzzle terminals, relics and safes can be moved, turned or put away
   (left out of the level), but there are never more of them than the shipped map has. Added cranes work in game
   like the shipped ones: they unlock, automate and pass scrap on to each other.

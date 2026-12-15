@@ -33,6 +33,10 @@ and "small" (the full map with a thin pour of added pieces on empty ground). Che
      bottom by more than 10 cm rest by the true box as the identity build's pieces rest by their record box (lower
      half medians within 3 cm), where the identity build leaves their true box more than 5 cm further off
 
+Every build here leaves the pieces where the pour put them (build_level.build(settle=False)): the settle that follows
+the pour (tools/physics.py, tools/settle.py) moves pieces by their visual meshes, and these invariants are about the
+pour's boxes. test_floating and test_physics cover the settle.
+
 Builds the full map eight times into a temporary folder (about 1 GB each, one at a time). About six minutes.
 
 Run: python -I editor/tests/test_shapes.py
@@ -143,10 +147,10 @@ def build(name, doc, pour, shapes=None, real=False):
     out = ROOT / f"{name}-out"
     BL.TRACE = {}
     if real:
-        r = BL.build(lv, out, log=lambda *a: None, images=False)
+        r = BL.build(lv, out, log=lambda *a: None, images=False, settle=False)
     else:
         with SH.use_override(SH.Shapes.identity() if shapes is None else shapes):
-            r = BL.build(lv, out, log=lambda *a: None, images=False)
+            r = BL.build(lv, out, log=lambda *a: None, images=False, settle=False)
     T, BL.TRACE = BL.TRACE, None
     F = read_files(out) if r.get("ok") and not r.get("crashed") else None
     shutil.rmtree(out, ignore_errors=True)
