@@ -20,9 +20,10 @@ export function pairing(refresh) {
   function draw() {
     if (!st) return box;
     const line = said ? el("p", { class: said.cls, role: said.cls === "err" ? "alert" : null }, said.text) : null;
+    const notice = view.notice ? el("p", { class: "warn" }, view.notice) : null;   // the editor's server has news for the window
     if (st.paired) {
       const unpair = el("button", { class: "btn", disabled: busy, onclick: () => runUnpair() }, busy ? "Unpairing..." : "Unpair");
-      box.replaceChildren(...[line, el("div", { class: "site-actions" }, unpair)].filter(Boolean));
+      box.replaceChildren(...[notice, line, el("div", { class: "site-actions" }, unpair)].filter(Boolean));
       return box;
     }
     if (view.state === "waiting") {
@@ -33,15 +34,15 @@ export function pairing(refresh) {
         el("p", { class: "site-code" }, view.user_code),
         el("p", { class: "hint" }, `${left(view.seconds_left || 0)} left. This window shows the outcome when you have allowed the editor on the site.`),
         view.note ? el("p", { class: "warn" }, view.note) : null,
-        line,
+        notice, line,
         el("div", { class: "site-actions" }, open, el("button", { class: "btn", onclick: () => runCancel() }, "Stop pairing")),
       ].filter(Boolean));
       return box;
     }
     const again = view.state === "expired" ? "Get a new code" : "Pair with the site";
     const pair = el("button", { class: "btn", disabled: busy || !st.site_actions, onclick: () => runStart() }, busy ? "Asking the site..." : again);
-    box.replaceChildren(...[line, el("div", { class: "site-actions" }, pair),
-      line ? null : el("p", { class: "hint" }, "Pairing lets this editor share levels as you. You allow it on the site, signed in with your account.")].filter(Boolean));
+    box.replaceChildren(...[notice, line, el("div", { class: "site-actions" }, pair),
+      line || notice ? null : el("p", { class: "hint" }, "Pairing lets this editor share levels as you. You allow it on the site, signed in with your account.")].filter(Boolean));
     return box;
   }
 
@@ -92,8 +93,9 @@ export function pairing(refresh) {
     // The part of the window for this status (the window calls it each time it draws).
     node(status) { st = status; return draw(); },
     // At open: a pairing that is still waiting (started before) is shown again.
-    async load() { try { view = await api.sitePair(); if (view.state === "waiting") timer = setInterval(tick, 1000); else view = { state: "idle" }; } catch (_) { view = { state: "idle" }; } },
-    // The window is closing: stop asking, and cancel a pairing that is still waiting for the site.
-    close() { stopTimer(); if (view.state === "waiting") api.sitePairCancel().catch(() => {}); },
+    async load() { try { view = await api.sitePair(); if (view.state === "waiting") timer = setInterval(tick, 1000); else view = { state: "idle", notice: view.notice }; } catch (_) { view = { state: "idle" }; } },
+    // The window is closing: stop asking, and always cancel, so a pairing that is waiting for the site, or a start
+    // still asking it for a code, does not go on after the window has gone.
+    close() { stopTimer(); api.sitePairCancel().catch(() => {}); },
   };
 }

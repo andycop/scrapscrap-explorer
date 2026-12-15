@@ -14,8 +14,10 @@ pairing works like the device code flow of RFC 8628:
    left, and the member's name once paired.
 
 One pairing runs at a time. Closing the site window cancels it (cancel()); so does unpair(), a new start() after the
-last one ended, and stop_all() when the server stops. A cancelled thread ends at its next wait at once, or after the
-call it is making returns.
+last one ended, and stop_all() when the server stops. A cancel that arrives while start() is still waiting for the
+site's answer stops that pairing as soon as the answer comes (_cur["gen"]). A waiting pairing whose window has not
+asked for its view for UNWATCHED seconds (the tab was closed or reloaded) ends by itself. A cancelled thread ends at its
+next wait at once, or after the call it is making returns.
 
 The race between a poll that is finishing and a cancel or an unpair is settled under the pairing store's lock: a
 cancel sets its flag holding that lock, and the thread decides holding the same lock, after its token was saved,
@@ -33,6 +35,7 @@ MAX_INTERVAL = 60         # the editor's choice: an interval the site asks for i
 MAX_EXPIRES = 3600        # the editor's choice: a code is polled for at most this long, whatever the site says
 SCALE = 1.0               # every wait and the expiry are multiplied by this (tests make it small)
 JOIN = 5.0                # seconds stop_all() waits for a thread to end
+UNWATCHED = 30.0          # the editor's choice: a waiting pairing nobody has looked at for this long is cancelled
 
 WAITING, PAIRED, REFUSED, EXPIRED, ERROR, CANCELLED = "waiting", "paired", "refused", "expired", "error", "cancelled"
 MSG = {
@@ -43,11 +46,14 @@ MSG = {
     "already": "This editor is already paired. Unpair it first to pair with another account.",
     "stopping": "The editor is stopping.",
     "busy": "The site is not answering right now. The editor keeps trying until the code expires.",
+    "starting": "The editor is already asking the site for a code. Wait a moment and try again.",
+    "untold": "The pairing was stopped after the site had allowed it. The site could not be told, so the pairing may "
+              "still be listed on the site until you revoke it there.",
 }
 
 _lock = threading.Lock()          # _cur and every session's fields
 _start_lock = threading.Lock()    # one start at a time
-_cur = {"s": None, "stopping": False}
+_cur = {"s": None, "stopping": False, "gen": 0, "notice": ""}   # gen: counts cancels; notice: shown by the window
 
 
 def clock():
@@ -83,6 +89,7 @@ class Session:
         self.cancel = threading.Event()
         self.saved_token = None
         self.thread = None
+        self.seen = clock()                              # the last time the window asked for view()
 
     def end(self, state, message="", display_name=""):
         with _lock:
@@ -144,55 +151,103 @@ def _store_lock(base):
 # ---------------------------------------------------------------- what the routes call
 
 def view():
-    """What the page may see of the pairing in progress (GET /api/site/pair)."""
+    """What the page may see of the pairing in progress (GET /api/site/pair), with "notice" when there is something
+    the window should say whatever the state (the window asks for this every second while it shows a code)."""
     with _lock:
         s = _cur["s"]
-    return s.view() if s is not None else {"ok": True, "state": "idle"}
+        if s is not None:
+            s.seen = clock()
+        notice = _cur["notice"]
+    v = s.view() if s is not None else {"ok": True, "state": "idle"}
+    if notice:
+        v["notice"] = notice
+    return v
 
 
 def start():
     """Start pairing (POST /api/site/pair). A pairing still waiting is given again (one at a time). Returns view(), or
-    {"ok": True, "state": "error", "message": ...} when it could not start."""
-    with _start_lock:
-        with _lock:
-            s = _cur["s"]
-            stopping = _cur["stopping"]
-        if stopping:
-            return {"ok": True, "state": ERROR, "message": MSG["stopping"]}
-        if s is not None and s.state == WAITING and not s.cancel.is_set():
-            return s.view()
-        base = sitelink.client()
-        if not base.origin:
-            return {"ok": True, "state": ERROR, "message": base.bad_site_url}
-        if base.too_old:
-            return {"ok": True, "state": ERROR,
-                    "message": "This editor is too old for the site. Update it to pair with the site."}
-        if base.pairing() is not None:
-            return {"ok": True, "state": ERROR, "message": MSG["already"]}
-        r = base.pair_start()
-        if not r.ok:
-            return {"ok": True, "state": ERROR, "message": r.message}
-        d = _check_start(r.data)
-        if d is None:
-            return {"ok": True, "state": ERROR, "message": MSG["bad_start"]}
-        s = Session(d, base.origin)
-        with _lock:
-            if _cur["stopping"]:
-                return {"ok": True, "state": ERROR, "message": MSG["stopping"]}
-            old = _cur["s"]
-            _cur["s"] = s
-        if old is not None:
-            _cancel(old, base)
-        c = _client_for(s, base)
-        s.thread = threading.Thread(target=_run, args=(s, c, base), daemon=True, name="site-pairing")
-        s.thread.start()
+    {"ok": True, "state": "error", "message": ...} when it could not start. A start while another one is still asking
+    the site is refused at once (it does not wait behind it)."""
+    if not _start_lock.acquire(blocking=False):
+        return {"ok": True, "state": ERROR, "message": MSG["starting"]}
+    try:
+        return _start()
+    finally:
+        _start_lock.release()
+
+
+def _start():
+    with _lock:
+        s = _cur["s"]
+        stopping = _cur["stopping"]
+        gen = _cur["gen"]
+        _cur["notice"] = ""
+    if stopping:
+        return {"ok": True, "state": ERROR, "message": MSG["stopping"]}
+    if s is not None and s.state == WAITING and not s.cancel.is_set():
         return s.view()
+    base = sitelink.client()
+    if not base.origin:
+        return {"ok": True, "state": ERROR, "message": base.bad_site_url}
+    if base.too_old:
+        return {"ok": True, "state": ERROR,
+                "message": "This editor is too old for the site. Update it to pair with the site."}
+    if base.pairing() is not None:
+        return {"ok": True, "state": ERROR, "message": MSG["already"]}
+    other = _other_site(base)
+    if other:
+        return {"ok": True, "state": ERROR, "message": other}
+    r = base.pair_start()
+    if not r.ok:
+        return {"ok": True, "state": ERROR, "message": r.message}
+    d = _check_start(r.data)
+    if d is None:
+        return {"ok": True, "state": ERROR, "message": MSG["bad_start"]}
+    s = Session(d, base.origin)
+    c = _client_for(s, base)
+    s.thread = threading.Thread(target=_run, args=(s, c, base), daemon=True, name="site-pairing")
+    with _lock:
+        if _cur["stopping"]:
+            return {"ok": True, "state": ERROR, "message": MSG["stopping"]}
+        if _cur["gen"] != gen:                           # cancelled (the window closed) while the site answered
+            return {"ok": True, "state": CANCELLED, "message": ""}
+        old = _cur["s"]
+        _cur["s"] = s
+        s.thread.start()                                 # under the lock: a cancel from now on finds this session
+    if old is not None:
+        _cancel(old, base)
+    return view()
+
+
+def _other_site(base):
+    """A pairing stored for another site address is revoked there and removed before pairing with this one, so its
+    token is not left behind. Returns a message for the window when that could not be done, else ""."""
+    import sitetoken
+    try:
+        old = base.store.load()
+    except Exception:                                    # noqa: BLE001 (a store that cannot be read: save says why)
+        return ""
+    if old is None or old.site_url == base.origin:
+        return ""
+    told = base.revoke(old).ok
+    try:
+        base.store.delete_if(old.token)
+    except sitetoken.StoreError as e:
+        return str(e)
+    if not told:
+        with _lock:
+            _cur["notice"] = (f"The editor was paired with another site address ({old.site_url}). That pairing was "
+                              "removed here, but that site could not be told, so it may still be listed there until "
+                              "you revoke it there.")
+    return ""
 
 
 def cancel():
-    """Cancel the pairing in progress, if any (the site window was closed). Returns view()."""
+    """Cancel the pairing in progress, if any, and a start still waiting for the site (the site window was closed).
+    Returns view()."""
     with _lock:
         s = _cur["s"]
+        _cur["gen"] += 1
     if s is not None:
         _cancel(s, sitelink.client())
     return view()
@@ -206,6 +261,7 @@ def unpair():
     with _lock:
         s = _cur["s"]
         _cur["s"] = None
+        _cur["gen"] += 1
     if s is not None:
         _cancel(s, base)
     r = base.unpair()
@@ -218,6 +274,7 @@ def stop_all(timeout=JOIN):
     seconds; its thread is a daemon, so it never keeps the editor's process alive)."""
     with _lock:
         _cur["stopping"] = True
+        _cur["gen"] += 1
         s = _cur["s"]
     if s is not None:
         try:
@@ -234,6 +291,7 @@ def reset():
     with _lock:
         _cur["s"] = None
         _cur["stopping"] = False
+        _cur["notice"] = ""
 
 
 def _cancel(s, base):
@@ -257,12 +315,23 @@ def _loop(s, c, base):
     wait = s.interval
     streak = 0                                           # not-answering replies in a row
     while True:
-        left = s.expires_at - clock()
-        if left <= 0:
-            s.end(EXPIRED, MSG[EXPIRED])
-            return
-        if s.cancel.wait(min(wait * SCALE, left)):
-            return
+        due = clock() + wait * SCALE
+        while True:                                      # wait for the next poll, watching the window and the expiry
+            now = clock()
+            left = s.expires_at - now
+            if left <= 0:
+                s.end(EXPIRED, MSG[EXPIRED])
+                return
+            with _lock:
+                idle = s.seen + UNWATCHED - now
+            if idle <= 0:                                # the window was closed or reloaded without cancelling
+                _cancel(s, base)
+                return
+            step = min(due - now, left, idle)
+            if step <= 0:
+                break
+            if s.cancel.wait(step):
+                return
         if clock() >= s.expires_at:
             s.end(EXPIRED, MSG[EXPIRED])
             return
@@ -312,8 +381,10 @@ def _num(v):
 
 
 def _finish_paired(s, c, r):
-    """The token is saved. Under the store's lock: if the pairing was cancelled meanwhile, take it back (here and on
-    the site); else it is the editor's pairing."""
+    """The token is saved. Under the store's lock: if the pairing was cancelled meanwhile, take it back here; else it
+    is the editor's pairing. Then, outside the lock (so cancel, unpair, start and stopping never wait on the site),
+    one DELETE token tells the site; if it cannot be told, the window says so."""
+    import sitetoken
     with _store_lock(c):
         if not s.cancel.is_set():
             s.end(PAIRED, display_name=r.data.get("display_name", ""))
@@ -321,4 +392,11 @@ def _finish_paired(s, c, r):
         cur = c.store.load()
         if s.saved_token is None or cur is None or cur.token != s.saved_token:
             return                                       # already removed (an unpair took it), or replaced
-        c.unpair()                                       # DELETE token with this token, then delete the file
+        try:
+            c.store.delete_if(cur.token)                 # the store's lock is reentrant
+        except sitetoken.StoreError as e:
+            with _lock:
+                _cur["notice"] = str(e)
+    if not c.revoke(cur).ok:
+        with _lock:
+            _cur["notice"] = MSG["untold"]
