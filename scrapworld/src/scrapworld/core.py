@@ -53,6 +53,8 @@ MEMBER_SETS = (MEMBERS, MEMBERS_ABS)
 MEMBERS_TEXT = "world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
 EXACT_SIZE = {"sculpt.f32": N * N * 4, "pour_delta.f64": N * N * 8, "pour.f64": N * N * 8}
 SCRAP_MEMBERS = ("pour_delta.f64", "pour.f64")
+DIRECTORY_MAX = 8 << 10                                # the zip's central directory (the editor's choice: five entries
+                                                       # as the editor writes them take about 300 bytes)
 PREVIEW_MAX_PX = 1024
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -558,6 +560,17 @@ def scrap_full(full):
     if not np.array_equal(pour.astype(np.float64), full):
         raise WorldError("scrap grid difference is not exact (damaged file)")
     return pour
+
+
+def check_stated_pieces(raw, counts):
+    """A cleared level (pour.f64, the grid itself) that states a piece count must state the grid's total. A file with
+    no stated counts, and a scrap grid given as a difference (pour_delta.f64), are not checked here: the grid then
+    needs the map. Raises WorldError."""
+    if counts is None or "pour.f64" not in raw:
+        return
+    total = int(round(float(np.frombuffer(raw["pour.f64"], "<f8").sum())))
+    if total != counts.get("pieces"):
+        raise WorldError("counts pieces does not match the scrap grid's total")
 
 
 def check_sculpt(sculpt):

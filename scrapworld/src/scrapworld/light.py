@@ -17,7 +17,7 @@ import numpy as np
 from .container import read_members
 from .contenthash import content_hash_members, file_sha256
 from .core import (CAPS, CTRL_RE, MAX_FILE, N, PREVIEW_MAX_PX, WorldError, _json, check_level, check_sculpt,
-                   check_world, scrap_full, scrap_grid, scrap_member, size_text)
+                   check_stated_pieces, check_world, scrap_full, scrap_grid, scrap_member, size_text)
 from .preview import check_preview
 
 MAX_JSON_DEPTH = 256
@@ -117,6 +117,7 @@ def light_check(source, limits=None):
         scrap = scrap_grid(raw)
         if scrap_member(raw) == "pour.f64":                 # the grid itself: its range can be checked
             scrap_full(scrap)
+            check_stated_pieces(raw, wj["counts"])
         check_sculpt(np.frombuffer(raw["sculpt.f32"], "<f4").reshape(N, N))
         preview = check_preview(raw["preview.png"], lim.preview_max_px, lim.strict_preview)
         chash = content_hash_members(raw)

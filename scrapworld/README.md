@@ -57,8 +57,19 @@ the format's own caps. With the site's 4 MB cap the largest allocations are the 
 JSON, two grids of 1.44 and 2.88 MB, a 4 MB preview decoded to at most 1024 x 1024 pixels).
 
 What it cannot check without the map: object ids the game build lacks, positions off this map's ground, where the base
-may stand, the scrap grid of a `pour_delta.f64` file beyond being finite, the stated counts, and whether the preview
-shows the level. The editor checks these on import.
+may stand, the scrap grid of a `pour_delta.f64` file beyond being finite, the stated counts (except a cleared level's
+pieces, below), and whether the preview shows the level. The editor checks these on import.
+
+Rules for files from strangers, applied by the light check and by the editor's import alike (they refuse only files
+no editor writes):
+
+- the zip has no zip64 records (a world file never needs them);
+- its central directory is at most 8 KB (`DIRECTORY_MAX`, the editor's limit; five entries take about 300 bytes) and
+  ends exactly where the end record starts, on one disk, with the same entry count on this disk as in all;
+- no member name holds a NUL byte (zipfile cuts a name at the NUL, so `world.json<NUL>x` would read as `world.json`);
+- a cleared level (`pour.f64`, the grid itself) that states counts states `pieces` equal to the grid's total, rounded
+  to a whole piece (`check_stated_pieces`). A `pour_delta.f64` file's count needs the map and is left to the editor's
+  own summary.
 
 Where it is stricter than the editor's import (on files no editor writes): JSON nested deeper than `max_json_depth`,
 and with `strict_preview` a preview holding PNG chunks other than the picture and fixed-size colour notes (text,

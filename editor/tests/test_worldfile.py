@@ -319,5 +319,19 @@ rejected("pour.f64 in a format 1 file", edit_json(cdata, "world.json", lambda w:
 rejected("both scrap grid members", zbytes(members_of(cdata) + [("pour_delta.f64", bytes(600 * 600 * 8))]), "exactly")
 rejected("negative absolute scrap", replace(cdata, "pour.f64", np.full(600 * 600, -1.0, "<f8").tobytes()), "out of range")
 
+print("a cleared level's stated piece count must fit its grid")
+MISMATCH = "counts pieces does not match the scrap grid's total"
+lying = edit_json(cdata, "world.json", lambda w: w["counts"].update(pieces=201))
+rejected("cleared level stating 201 pieces for a grid of 200", lying, MISMATCH)
+rejected("cleared level stating no pieces count", edit_json(cdata, "world.json", lambda w: w["counts"].pop("pieces")), MISMATCH)
+accepted("cleared level stating no counts at all", edit_json(cdata, "world.json", lambda w: w.pop("counts")))
+for route in ("inspect", "import"):
+    r = client.post(f"/api/world/{route}?name=lying", data=lying, content_type="application/octet-stream")
+    check(f"{route} answers 400 with the reason for the import window", r.status_code == 400 and MISMATCH in r.get_data(as_text=True),
+          (r.status_code, r.get_data(as_text=True)[:200]))
+check("the refused file wrote no level", not (LEVELS / "lying").exists())
+for f in sorted(EXAMPLES.glob("*.scrapworld")):
+    accepted(f"shipped example {f.name}", f.read_bytes())
+
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)
