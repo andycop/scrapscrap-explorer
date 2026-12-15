@@ -45,7 +45,7 @@ def check(name, cond, detail=""):
 
 
 cfg = json.loads(config_file().read_text(encoding="utf-8-sig"))
-cfg.update(levels_dir=str(ROOT / "levels"), pristine_dir=str(paths.pristine_dir()), base_cache_dir=str(EDITOR / "data" / "base-{build}"),
+cfg.update(levels_dir=str(ROOT / "levels"), pristine_dir=str(paths.pristine_dir()), base_cache_dir=str(paths.base_dir()),
            game_data_dir=str(paths.game_data_dir()))
 (ROOT / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
 paths.CONFIG_FILE, paths._cfg = ROOT / "config.json", None
