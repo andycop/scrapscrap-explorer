@@ -737,14 +737,17 @@ def _job(job):
         top_speed=float(v.max()) if len(v) else 0.0), kept, {p: (set(t), supp[p]) for p, t in dep.items()}
 
 
-def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, tmp_dir=None, **opt):
+def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
+           **opt):
     """Pivots and rotation matrices of every piece after the movable ones (indices into P) came to rest. P pivots (n, 3),
     R rotation matrices (n, 3, 3), SC scales, mi mesh indices into mesh = (V, T, vo, to) (meshes.Meshes.meshes); H the
     height grid at geo = (ox, oz, cell); boxes = (centres, rotations, half sizes) of fixed boxes; extra = [(V, T)]
     world meshes that stay (cliffs). Returns (P, R, info).
-    tmp_dir: where the world's arrays go for the worker processes (a folder of its own is made there and removed
-    afterwards; the builder gives its work folder, which the editor removes if a build is cut off), the system's
-    temporary folder by default."""
+    progress, optional: called as progress("physics", tiles done, tiles in all four passes, moved pieces, moved pieces
+    of the tiles done) before the first tile starts and after each tile, for a display of how far the simulation is
+    (it can never stop it). tmp_dir: where the world's arrays go for the worker processes (a folder of its own is made
+    there and removed afterwards; the builder gives its work folder, which the editor removes if a build is cut off),
+    the system's temporary folder by default."""
     import multiprocessing as mp
     o = dict(DEFAULTS, **opt)
     if not 0 <= float(o["margin"]) <= float(o["tile"]) / 2:
@@ -775,6 +778,15 @@ def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=No
     static = ~is_mv                                          # the pieces that stay, and each pass's pieces once at rest
     workers = max(1, min(int(workers or min(16, max(1, (os.cpu_count() or 2) // 2))), len(tiles) or 1))
     stats = []
+    n_done = [0, 0]                                          # tiles done, their pieces
+
+    def tick():                                              # how far the simulation is, for the caller's display
+        if progress is not None:
+            try:
+                progress("physics", n_done[0], len(tiles), len(mv), n_done[1])
+            except Exception:                                # noqa: BLE001 (a display never stops the simulation)
+                pass
+    tick()
     # The worker processes start from a fresh interpreter (forkserver, spawn on Windows), not a fork of this one: the
     # editor builds in a thread of its server. They memory-map the world from a temporary folder. Spawn needs no
     # socket, so it also serves where the forkserver's would not fit (_forkserver_fits).
@@ -831,6 +843,9 @@ def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=No
                 for fut in as_completed(futs):                        # in the order they finish
                     ids, P2, R2, lf, sh, s, kept, dep = fut.result()
                     newP[ids] = P2; newR[ids] = R2; lifts[ids] += lf; shifts[ids] += sh; stats.append(s); got.append(ids)
+                    n_done[0] += 1
+                    n_done[1] += len(ids)
+                    tick()
                     kept = {q: pending[q] for q in kept if q in pending}   # still on what held them up before
                     for q in ids.tolist():
                         pending.pop(q, None)

@@ -6,7 +6,7 @@ Folders come from editor/config.json (see paths.py). Binds to 127.0.0.1 only, an
 127.0.0.1 or localhost with its port that the editor's own page sends (local_guard). The game install and the pristine
 backup are only written by installer.py, on an explicit install or restore from the UI.
 """
-import argparse, datetime, hashlib, json, os, re, shutil, sys, threading, traceback
+import argparse, datetime, hashlib, json, os, re, shutil, sys, threading, time, traceback
 from pathlib import Path
 
 import numpy as np
@@ -772,6 +772,270 @@ def compose_live():
     return Response(body, mimetype="application/octet-stream", headers={"Cache-Control": "no-store"})
 
 
+# ---------------------------------------------------------------- build progress
+# How far the running build is and how long it has left, for the Build window (GET /api/build/progress). The builder
+# reports each stage it finishes (stats.json "timings"), how many pieces it moves once it knows, and each physics tile
+# (build_level.build progress=...). The estimate starts from the level's previous build (its timings), else from the
+# number of pieces the level pours; it is made again for the pieces the build moves (replan), and follows the physics
+# as its tiles finish.
+
+progress_lock = threading.Lock()
+PROGRESS = {}                                           # the running build's record; empty when no build runs
+POST_STAGES = ("writing_files", "read_back_and_checks", "preview_image")
+ORDER = ("reading_originals", "terrain_and_foundations", "buildings", "objects", "scrap_matching", "scrap_pour",
+         "the_rest", "settle", "physics", "writing_files", "read_back_and_checks", "preview_image")
+EARLY = "Reading the game files and shaping the ground"  # (they take turns until the buildings are placed)
+STEP_AFTER = {                                          # what the build does next, once a stage has ended
+    None: EARLY,
+    "reading_originals": EARLY,
+    "terrain_and_foundations": EARLY,
+    "buildings": "Placing puzzle terminals, relics, safes and cranes",
+    "objects": "Matching the scrap to the map",
+    "scrap_matching": "Pouring the scrap",
+    "scrap_pour": "Moving decorations and cliffs with the ground",
+    "the_rest": "Letting the scrap come to rest",
+    "settle": "Writing the game files",
+    "physics": "Lowering the scrap onto what is under it",
+    "writing_files": "Checking the build",
+    "read_back_and_checks": "Drawing the preview",
+    "preview_image": "Finishing",
+}
+# Without a previous build to go by (measured on two builds on 16 processes: a whole-map pour of 225,100 pieces and a
+# small one of 200): reading the game files and shaping the ground take about 10 s, matching and pouring the scrap
+# 0.15 ms a piece; the physics about 2 s to start, then about 31 ms of processor time per moved piece, keeping its
+# processes about 70 % busy; the settle after it about 2 s and 0.17 ms a piece; writing the files, the checks and the
+# preview about 5 s.
+PRE_FIXED, PRE_PER_PIECE = 10.0, 0.00015
+PHYS_FIXED, PHYS_CPU_PER_PIECE, PHYS_BUSY = 2.0, 0.031, 0.7
+SETTLE_FIXED, SETTLE_PER_PIECE = 2.0, 0.00017
+AFTER_DEFAULT = (("writing_files", 1.0), ("read_back_and_checks", 4.0), ("preview_image", 0.5))
+
+
+def physics_workers():
+    """The number of processes the physics uses (tools/physics.py settle picks the same)."""
+    return min(16, max(1, (os.cpu_count() or 2) // 2))
+
+
+def build_plan(prior, pour_pieces, physics_on=True, workers=None):
+    """Expected seconds of a build before the physics ("pre"), in it ("physics") and after it ("post", in the order
+    they come: "post_parts", [(stage, seconds)] for the settle, writing the files, the checks and the preview), the
+    physics' seconds to start and per moved piece ("phys_fixed", "rate"), and what this is based on ("basis": "last
+    build" or "pieces"). prior: stats.json of the level's previous build, or None; pour_pieces: the pieces the level's
+    pour grid holds now; physics_on: whether the physics will run (the level's Physics setting, MuJoCo installed).
+    The previous build's times count when its pour grid held about as many pieces (half to twice), scaled to them;
+    otherwise they come from the pieces. The physics' speed per moved piece is the previous build's when it moved
+    enough pieces to measure it (10,000; a small run is mostly starting up, and a level made from the game's map pours
+    the whole map's scrap but moves only what its changes reach), else the speed measured above."""
+    n = max(float(pour_pieces or 0.0), 0.0)
+    pr = prior if isinstance(prior, dict) else {}
+
+    def num(x):                                          # a time or count stats.json holds; 0 for anything else
+        try:
+            v = float(x or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+        return v if 0.0 < v < 1e7 else 0.0
+
+    def sub(k):
+        v = pr.get(k)
+        return v if isinstance(v, dict) else {}
+    tm, ph, sc = sub("timings"), sub("physics"), sub("scrap")
+    f = lambda k: num(tm.get(k))                         # noqa: E731
+    then = num(sc.get("grid_total")) or num(ph.get("pieces")) or num(sc.get("poured"))
+    k = n / then if then else -1.0
+    like = bool(f("total")) and 0.5 <= k <= 2.0          # a previous build with about as many pieces
+    fixed, rate = PHYS_FIXED, PHYS_CPU_PER_PIECE / (workers or physics_workers()) / PHYS_BUSY
+    if f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000:
+        rate = max(num(ph.get("seconds")) - PHYS_FIXED, 0.0) / num(ph.get("pieces"))
+    after = [(s, f(s)) for s in POST_STAGES] if f("total") else list(AFTER_DEFAULT)
+    if like:
+        pre = max(f("total") - f("physics") - f("settle") - sum(x for _, x in after), 0.0)
+    else:
+        pre = PRE_FIXED + n * PRE_PER_PIECE
+    physics = f("physics") * k if like and f("physics") else (fixed + n * rate if n else 0.0)
+    settle = f("settle") * k if like else (SETTLE_FIXED + n * SETTLE_PER_PIECE if n else 0.5)
+    moved_then = num(sub("settle").get("moved_pieces"))
+    settle_rate = f("settle") / moved_then if f("total") and f("settle") and moved_then >= 10000 else SETTLE_PER_PIECE
+    parts = [("settle", settle)] + after
+    return dict(pre=pre, physics=physics if physics_on else 0.0, post=sum(x for _, x in parts), post_parts=parts,
+                phys_fixed=fixed, rate=rate, settle_rate=settle_rate, physics_on=bool(physics_on),
+                basis="last build" if f("total") else "pieces")
+
+
+def replan(plan, moved):
+    """The plan (build_plan) once the builder knows how many pieces it moves: the physics and the settle for those
+    pieces, not for the pieces in the pour grid (a level made from the game's map pours the whole map's scrap, of which
+    a build moves only what its changes reach). No physics when nothing moves."""
+    moved = max(int(moved), 0)
+    physics = plan["phys_fixed"] + moved * plan["rate"] if plan.get("physics_on") and moved else 0.0
+    settle = SETTLE_FIXED + moved * plan.get("settle_rate", SETTLE_PER_PIECE) if moved else 0.5
+    parts = [("settle", settle)] + [x for x in plan["post_parts"] if x[0] != "settle"]
+    return dict(plan, physics=physics, post=sum(x for _, x in parts), post_parts=parts, moved=moved,
+                basis="last build" if plan.get("basis") == "last build" else "moved")
+
+
+def progress_view(rec, t):
+    """The Build window's figures for a progress record at time t (time.time()): elapsed seconds, the estimate of the
+    whole build and the time left (seconds), the share done (0..1, for a bar), what the build does now, what the
+    estimate is based on, and the estimate made at the start ("planned"). rec: started (time.time()), plan
+    (build_plan, None while the level is read), stages [(stage that ended, time)], phys (None, or t0, done, total,
+    pieces and est, the physics' expected seconds for its moved pieces)."""
+    el = max(t - rec["started"], 0.0)
+    out = dict(elapsed=round(el, 1), estimate=None, remaining=None, fraction=None, basis=None, planned=None,
+               step="Reading the level")
+    plan = rec.get("plan")
+    if not plan:
+        return out
+    stages = rec.get("stages") or []
+    ph = rec.get("phys")
+
+    def first(names, after=-1.0):
+        return next((ts for st, ts in stages if st in names and ts >= after), None)
+    t_phys_end = first(("physics",))
+    t_post = t_phys_end                                  # after the physics: the settle, writing, checks, preview
+    if t_post is None:
+        t_post = first(POST_STAGES)                      # writing the files: no physics ran (or it stopped)
+    if t_post is None and ph is None and not plan["physics"]:
+        t_post = first(("settle",))                      # no physics planned: the settle came straight after the pour
+    if t_post is not None:                               # the stages after it in turn, each as long as planned
+        t_from = -1.0 if t_phys_end is None else t_phys_end  # (the settle also ends once just before the physics)
+        done = {st for st, ts in stages if ts >= t_from}
+        pending = [x for st, x in plan["post_parts"] if st not in done]
+        rem = max(pending[0] - (t - stages[-1][1]), 0.0) + sum(pending[1:]) if pending else 0.0
+        rem = max(rem, 2.0)                              # until the build says it is done
+    elif ph is not None:
+        t_in = max(t - ph["t0"], 0.0)
+        est = ph["est"]
+        # the share done by pieces (tiles differ a lot in size), as of the last tile that finished: between two tiles
+        # the time left counts down instead of growing with the time since then
+        if ph.get("pieces") and ph.get("pieces_done") is not None:
+            f = min(ph["pieces_done"] / ph["pieces"], 1.0)
+        else:
+            f = ph["done"] / ph["total"] if ph["total"] else 0.0
+        t_last = max(ph.get("t_last", ph["t0"]) - ph["t0"], 0.0)
+        if f >= 0.05 and t_last > 0:                     # going by how fast its tiles finish, more so as more finish
+            w = min(1.0, f / 0.3)
+            est = w * (t_last / f) + (1.0 - w) * est
+        rem = max(est - t_in, 0.0) + plan["post"]
+    else:
+        rem = max(plan["pre"] - el, 1.0) + plan["physics"] + plan["post"]
+    # what it does now: after the furthest stage reached (some stages end more than once, and every build ends with
+    # "the_rest"); the settle after the physics ends before the files are written
+    reached = max((ORDER.index(st) for st, _ in stages if st in ORDER), default=-1)
+    last = ORDER[reached] if reached >= 0 else None
+    if ph is not None and t_phys_end is None:
+        step = f"Physics: scrap coming to rest ({ph['done']:,} of {ph['total']:,} areas)"
+    elif last == "physics" and first(("settle",), t_phys_end) is not None:
+        step = "Writing the game files"
+    elif last == "settle" and ph is None and plan["physics"] and t_post is None:
+        step = "Letting the scrap come to rest"          # the physics starts next
+    else:
+        step = STEP_AFTER.get(last, "Building")
+    out.update(estimate=round(el + rem, 1), remaining=round(rem, 1),
+               fraction=round(el / (el + rem), 3) if el + rem > 0 else 0.0, basis=plan["basis"],
+               planned=round(plan["pre"] + plan["physics"] + plan["post"], 1), step=step)
+    return out
+
+
+def progress_begin(name):
+    with progress_lock:
+        PROGRESS.clear()
+        PROGRESS.update(level=name, started=time.time(), plan=None, stages=[], phys=None, line="")
+
+
+def progress_plan(plan):
+    with progress_lock:
+        if PROGRESS:
+            PROGRESS["plan"] = plan
+
+
+def progress_end():
+    with progress_lock:
+        PROGRESS.clear()
+
+
+def progress_event(kind, *a):
+    """The builder's progress (build_level.build progress=...), into the running build's record."""
+    t = time.time()
+    with progress_lock:
+        if not PROGRESS:
+            return
+        if kind == "stage" and a:
+            PROGRESS["stages"].append((str(a[0]), t))
+        elif kind == "moved" and a:                     # the pieces the build moves (before the physics and settle)
+            try:
+                moved = int(a[0])
+            except (TypeError, ValueError):
+                return
+            if PROGRESS.get("plan"):
+                PROGRESS["plan"] = replan(PROGRESS["plan"], moved)
+        elif kind == "physics" and len(a) >= 3:
+            try:
+                done, total, pieces = (int(x) for x in a[:3])
+                pieces_done = int(a[3]) if len(a) >= 4 else None
+            except (TypeError, ValueError):
+                return
+            ph = PROGRESS.get("phys")
+            if ph is None:
+                plan = PROGRESS.get("plan") or {}
+                est = float(plan.get("phys_fixed") or 0.0) + pieces * float(plan.get("rate") or 0.0)
+                PROGRESS["phys"] = ph = dict(t0=t, done=0, total=total, pieces=pieces, est=est, t_last=t,
+                                             pieces_done=pieces_done)
+            if done > ph["done"]:
+                ph["t_last"] = t                         # when the last tile finished
+            ph["done"], ph["total"], ph["pieces_done"] = done, total, pieces_done
+
+
+def progress_line(m):
+    """The builder's last log line, for the Build window."""
+    try:
+        text = str(m)
+        text = text.splitlines()[0][:200] if text else ""
+    except Exception:                                   # noqa: BLE001 (a display never stops the build)
+        return
+    with progress_lock:
+        if PROGRESS:
+            PROGRESS["line"] = text
+
+
+def physics_runs(doc):
+    """Whether a build of this level document will run the physics: its Physics setting, and MuJoCo installed."""
+    if (doc.get("settings") or {}).get("physics") is False:
+        return False
+    try:
+        paths.tools_on_path()
+        import physics as PH
+        return bool(PH.available())
+    except Exception:                                   # noqa: BLE001 (then the builder cannot run it either)
+        return False
+
+
+def prior_stats(d):
+    """stats.json of the level's previous build (read before the builder replaces it), or None."""
+    try:
+        st = read_json(d / "build" / "stats.json")
+        return st if isinstance(st, dict) else None
+    except Exception:                                   # noqa: BLE001 (no build yet, or one the estimate cannot read)
+        return None
+
+
+@app.get("/api/build/progress")
+def build_progress():
+    """How far the running build is (progress_view), or running false when no build runs. Reads only."""
+    with progress_lock:
+        rec = None
+        if PROGRESS:
+            rec = dict(PROGRESS, stages=list(PROGRESS["stages"]),
+                       phys=dict(PROGRESS["phys"]) if PROGRESS.get("phys") else None)
+    if rec is None:
+        r = jsonify(running=False, level=None, elapsed=0.0, estimate=None, remaining=None, fraction=None, basis=None,
+                    planned=None, step="", line="")
+    else:
+        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), **progress_view(rec, time.time()))
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
 @app.post("/api/levels/<name>/build")
 def level_build(name):
     """Build the level into levels/<name>/build/ with tools/build_level.py, in this process. Also writes the builder's
@@ -784,9 +1048,11 @@ def level_build(name):
     if not build_lock.acquire(blocking=False):
         abort(409, f"this level is already being built" if building_level == name else f"a build is already running (level {building_level})")
     building_level = name
+    progress_begin(name)
     try:
         return run_build(name, d)
     finally:
+        progress_end()
         building_level = None
         build_lock.release()
 
@@ -794,6 +1060,10 @@ def level_build(name):
 def run_build(name, d):
     b = base()
     doc, sculpt, pour = compose.load_level(d)
+    try:                                                # the Build window's estimate (GET /api/build/progress)
+        progress_plan(build_plan(prior_stats(d), float(pour.sum()) if pour is not None else 0.0, physics_runs(doc)))
+    except Exception:                                   # noqa: BLE001 (an estimate never stops a build)
+        pass
     if compose.base_problem(doc, b):                    # the builder refuses it with the reason; nothing to compose
         bp = None
         H, st = b.H0.astype(np.float32), {"pads": {}}
@@ -835,8 +1105,11 @@ def run_build(name, d):
     try:
         paths.tools_on_path()
         import build_level
+        def log(m):
+            print(f"[build {name}] {m}", flush=True)
+            progress_line(m)
         r = build_level.build(d, build_dir, data_dir=paths.game_data_dir(), pristine_dir=paths.pristine_dir(),
-                              log=lambda m: print(f"[build {name}] {m}", flush=True))
+                              log=log, progress=progress_event)
     except Exception as ex:                             # noqa: BLE001 (the builder returns its own crashes; this is a fault around it)
         traceback.print_exc()
         r = dict(ok=False, crashed=True, error=f"{type(ex).__name__}: {ex}", warnings=[], stats={},
@@ -1589,15 +1862,15 @@ def main():
         srv.server_close()
 
 
-POLL_LINE = re.compile(r'"GET /api/(setup|[\w/.-]*/job|site/pair)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
+POLL_LINE = re.compile(r'"GET /api/(setup|build/progress|[\w/.-]*/job|site/pair)(\?[^ "]*)? HTTP/[\d.]+" 200 ')
 
 
 def quiet_server_banner():
     """Drop Flask's and Werkzeug's start-up lines (the development server warning, "Running on", "Press CTRL+C"): the
     editor serves only this computer (127.0.0.1) and prints its own line. Also drop the answered progress polls (GET
-    /api/setup and the .../job routes, about one a second while a page waits), which would bury the first start's
-    own lines, and the site window's pairing poll (GET /api/site/pair). Other requests and errors are logged as
-    before."""
+    /api/setup, /api/build/progress and the .../job routes, about one a second while a page waits), which would bury
+    the first start's and the build's own lines, and the site window's pairing poll (GET /api/site/pair). Other
+    requests and errors are logged as before."""
     import logging
     import flask.cli
 

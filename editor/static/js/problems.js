@@ -81,16 +81,19 @@ export function goTo(x) {
 
 // One problem as a clickable row: what (bold), why and what to do, and the fix button.
 // opts.before(): called before going to the problem or fixing it (a dialog closes itself there).
+// opts.goButton: the row itself is not a link, so a click on its text does nothing; a "Show on map" button goes there.
 export function issueRow(x, opts = {}) {
   const fix = x.fix && FIXES[x.fix];
   const go = () => { opts.before && opts.before(); goTo(x); };
   const canGo = x.id || x.x !== undefined || x.tool;
-  const row = el("div", { class: `issue ${x.level}` + (canGo ? "" : " static"), onclick: canGo ? go : null },
+  const rowGo = canGo && !opts.goButton;
+  const row = el("div", { class: `issue ${x.level}` + (rowGo ? "" : " static"), onclick: rowGo ? go : null },
     el("span", { class: "ic" }),
     el("div", { class: "txt" }, el("div", { class: "what" }, x.what),
       x.why ? el("div", { class: "why" }, x.why) : null,
       x.todo ? el("div", { class: "todo" }, x.todo) : null,
-      x.detail ? el("div", { class: "detail" }, `Technical detail: ${x.detail}`) : null),
+      x.detail ? el("div", { class: "detail" }, `Technical detail: ${x.detail}`) : null,
+      canGo && opts.goButton ? el("button", { class: "btn go", onclick: (e) => { e.stopPropagation(); go(); } }, "Show on map") : null),
     fix ? el("button", { class: "btn", title: fix.title, onclick: async (e) => {
       e.stopPropagation(); opts.before && opts.before();
       if (x.id && S.base.objById.has(x.id)) goTo(x);

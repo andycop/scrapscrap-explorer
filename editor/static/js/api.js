@@ -30,8 +30,14 @@ export const api = {
   putLevel(name, doc) { return this.json(`/api/levels/${enc(name)}`, { method: "PUT", body: JSON.stringify(doc), headers: { "Content-Type": "application/json" } }); },
   copy(name, to) { return this.json(`/api/levels/${enc(name)}/copy`, post({ to })); },
   generate(params) { return this.f32("/api/terrain/generate", post(params)); },
-  // A build can take many minutes (the physics of the scrap it moves), so there is no time limit.
-  build(name) { return this.json(`/api/levels/${enc(name)}/build`, post({})); },
+  // A build can take many minutes (the physics): the Build window follows it (buildProgress) and stops waiting
+  // through signal only when the server no longer builds it or the user chooses to (the error then has aborted: true).
+  async build(name, signal) {
+    try { return await this.json(`/api/levels/${enc(name)}/build`, Object.assign(post({}), signal ? { signal } : {})); }
+    catch (e) { if (e.name === "AbortError") throw Object.assign(new Error("stopped waiting for the build"), { aborted: true }); throw e; }
+  },
+  // The running build: step, estimate and time left (running: false when none runs).
+  buildProgress(signal) { return this.json(`/api/build/progress?t=${Date.now()}`, signal ? { signal } : undefined); },
   composed(name) { return this.f32(`/api/levels/${enc(name)}/composed.f32`); },
   composeExact(sculpt, level) {          // the exact ground, then how much it follows the sculpting (2 x N x N)
     return this.f32("/api/compose?follow=1", { method: "POST", body: new Blob([sculpt.buffer.slice(0), JSON.stringify(level)]), headers: { "Content-Type": "application/octet-stream" } });

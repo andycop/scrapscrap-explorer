@@ -9,7 +9,7 @@ import { View } from "./render.js";
 import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
 import { metres } from "./issues.js";
 import { issue } from "./issues.js";
-import { el, toast, modal, prompt } from "./ui.js";
+import { el, toast, modal, prompt, closeModal } from "./ui.js";
 import { siteWindow } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
@@ -253,6 +253,7 @@ async function checkLevelGame(name) {
 }
 
 async function loadLevel(name) {
+  hideReportBar();
   emit("busy", `Loading ${name}`);
   const [doc, sculpt, pour] = await Promise.all([api.level(name), api.grid(name, "sculpt").catch(() => new Float32Array(N * N)), api.grid(name, "pour")]);
   S.name = name; S.level = normalize(doc); S.sculpt = sculpt; S.pour = pour;
@@ -445,6 +446,7 @@ const commands = {
     const exists = (await api.levels()).some((l) => l.name === name);
     if (exists && !(await modal("Overwrite?", el("div", {}, `A level named ${name} exists. Replace it?`), [["Cancel", null], ["Replace", "ok", true]]))) return;
     await save(true, name);
+    hideReportBar();                                     // its report is of the build under the old name
   },
   undo() { doUndo("undo"); },
   redo() { doUndo("redo"); },
@@ -453,12 +455,16 @@ const commands = {
     if (gameUpdated("Build")) return;
     if (!(await preflight())) return;
     const r = await runBuild();
-    if (r) await this.showReport(r);
+    if (r) await afterBuild(() => this.showReport(r));
   },
   async showReport(r) {
+    hideReportBar();
+    let toMap = false;                                   // Show on map (or a fix) closed it: a bar brings it back
     const buttons = [["Close", null, !r.built], ["Restore original", "restore"]];
     if (r.built) buttons.push(["Install to game", "install", true]);
-    const v = await modal("Build", buildReport(r), buttons);
+    const name = builtLevel(r);
+    const v = await modal(r.built ? `Build finished: ${name}` : `Build finished, with problems: ${name}`, buildReport(r, () => { toMap = true; }), buttons, { locked: true });
+    if (toMap) return reportBar(r);
     if (v === "install") await installFlow();
     if (v === "restore") await restoreFlow();
   },
@@ -492,6 +498,7 @@ async function preflight() {
 }
 
 let building = false;
+let buildWin = null;                                   // the build window while it shows (buildWindow)
 // Levels whose last build attempt did not finish in this session: Install is not offered for them until a build
 // succeeds (the server's record says the same; this also covers a server that did not answer).
 const failedBuilds = new Set();
@@ -504,41 +511,192 @@ function buildFailure(e) {
       "Try again. If it keeps happening, report it to the author with the details below.", [d.message, e.message.replace(/^builder crashed: /, "")].filter(Boolean).join("\n")];
   if (e.status === 409 && /already being built/.test(e.message)) return ["This level is already being built (perhaps from another browser tab).", "Wait for that build to finish; its result shows in the Install window.", e.message];
   if (e.status === 409 && /already running/.test(e.message)) return ["Another level is being built; only one build runs at a time.", "Wait for it to finish, then build again.", e.message];
+  if (e.gaveUp === "lost") return ["The editor's server is no longer building this level, but it never sent the result (it may have been restarted).",
+    "Check that the editor still runs in its terminal (start it again if not), reload this page, then build again.", e.message];
+  if (e.gaveUp === "stopped") return ["You stopped waiting for the build.",
+    "If the editor's server is still building, the build goes on there, and the Install window shows it once it has finished. If the editor's terminal shows nothing happening, restart the editor, then build again.", e.message];
   if (e.status) return ["The editor server reported an error.", "Build again. If it keeps happening, report it to the author with the details below.", `${e.status}: ${e.message}`];
   if (e.elapsed > 2000) return ["The editor's server stopped or restarted while building, so the build was cut off.",
     "Check that the editor runs in its terminal (start it again if not), reload this page, then build again.", e.message];
   return ["The editor server could not be reached; it may have stopped.", "Check that the editor still runs in its terminal (start it again if not), reload this page, then build again.", e.message];
 }
 
+// A duration in round figures: "a few seconds", "about 40 s", "about 9 min 30 s", "about 12 min".
+function aboutDuration(s) {
+  if (!(s >= 0)) return "...";
+  if (s < 10) return "a few seconds";
+  if (s < 60) return `about ${Math.round(s / 5) * 5} s`;
+  if (s < 600) { const t = Math.round(s / 10) * 10, mi = Math.floor(t / 60), se = t % 60; return `about ${mi} min${se ? ` ${se} s` : ""}`; }
+  return `about ${Math.round(s / 60)} min`;
+}
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+// The build window: it opens when a build starts and stays until the build's report (or the install, or the reason it
+// failed) replaces it. It cannot be closed meanwhile: there is nothing to press, and a click outside it shakes it. It
+// shows the estimate, the time left and what the build is doing, as the server reports them (api.buildProgress).
+// There is no time limit (a build's physics can take many minutes). ctl stops the wait for the build request when the
+// server says it no longer builds this level, or when the user presses Stop waiting, which shows only when the server
+// has not answered for a minute, saving the level first has taken a minute, or the build runs far past its estimate.
+function buildWindow(name, ctl) {
+  const left = el("span", { class: "left" }, "working it out"), est = el("span", {}, "worked out when the build starts");
+  const stopRow = el("p", { class: "hint" });
+  const took = el("span", {}, "0:00"), step = el("span", {}, "Saving the level");
+  const fill = el("div"), bar = el("div", { class: "bar busy" }, fill);
+  const body = el("div", { class: "install-box build-progress" },
+    el("p", {}, `The editor is building ${name}. This window stays open until the build has finished, and the editor cannot be used meanwhile.`),
+    bar,
+    el("div", { class: "kv" }, el("span", {}, "Time left"), left, el("span", {}, "Estimated in all"), est,
+      el("span", {}, "Running for"), took, el("span", {}, "Now"), step),
+    el("p", { class: "hint" }, "Most of a large build is the physics: the poured scrap comes to rest on several processor cores at once, so the computer's fans may speed up."),
+    stopRow);
+  stopRow.hidden = true;
+  modal(`Building ${name}`, body, [], { locked: true });
+  const t0 = performance.now();
+  let rem = null, at = 0, shown = 0, misses = 0, over = false, planned = null, polling = false;
+  let seen = false, gone = 0, sentAt = null, failSince = null, reason = null;
+  const offerStop = (why) => {
+    if (over || !stopRow.hidden) return;
+    stopRow.replaceChildren(why, " ", el("button", { class: "btn", onclick: () => { reason = "stopped"; ctl.abort(); } }, "Stop waiting"));
+    stopRow.hidden = false;
+  };
+  const show = () => {
+    const now = performance.now(), t = (now - t0) / 1000;
+    took.textContent = clock(t);
+    if (failSince != null && now - failSince > 60000) offerStop("The editor's server has not answered for a minute.");
+    if (sentAt == null && t > 60) offerStop("Saving the level has taken over a minute.");
+    if (planned != null && t > Math.max(2 * planned, planned + 600)) offerStop("The build is taking much longer than estimated.");
+    if (rem == null) { if (misses > 2) left.textContent = "not known (the editor's server does not say)"; return; }
+    const r = Math.max(0, rem - (performance.now() - at) / 1000);
+    left.textContent = r < 1 ? "finishing" : aboutDuration(r);
+    shown = Math.max(shown, t / (t + r));                // the bar never goes back when the estimate grows
+    bar.classList.remove("busy");
+    fill.style.width = `${(100 * Math.min(shown, 0.995)).toFixed(1)}%`;
+  };
+  const poll = async () => {
+    if (polling || over) return;                        // one request at a time, each given up after 10 s
+    polling = true;
+    const pc = new AbortController(), tm = setTimeout(() => pc.abort(), 10000);
+    try {
+      const p = await api.buildProgress(pc.signal);
+      misses = 0; failSince = null;
+      if (over) return;
+      if (!p.running || p.level !== name) {             // the server builds nothing, or another level: after it was
+        // seen building this one, or a minute after the request went out, four answers in a row end the wait
+        if ((seen || (sentAt != null && performance.now() - sentAt > 60000)) && ++gone >= 4) { reason = "lost"; ctl.abort(); }
+        return;
+      }
+      seen = true; gone = 0;
+      if (p.step) step.textContent = p.step;
+      if (p.planned != null) planned = p.planned;        // the plan (made again once the build knows what it moves)
+      if (p.estimate != null) {                          // the plan, followed as the build goes
+        est.textContent = aboutDuration(p.estimate) + ({ "last build": " (from this level's last build)", moved: " (from the scrap this build moves)",
+          pieces: " (a first guess, from the scrap to pour)" }[p.basis] || "");
+      }
+      if (p.remaining != null) {                         // a small rise is left out: the count goes on down
+        const now = performance.now(), cur = rem == null ? null : rem - (now - at) / 1000;
+        if (cur == null || p.remaining <= cur || cur < 3 || p.remaining > cur + Math.max(15, 0.15 * cur)) { rem = p.remaining; at = now; }
+      }
+    } catch (_) { misses++; if (failSince == null) failSince = performance.now(); }
+    finally { clearTimeout(tm); polling = false; }
+  };
+  const ticker = setInterval(show, 250), poller = setInterval(poll, 1500);
+  poll();
+  const win = {
+    body,
+    get reason() { return reason; },                     // why the wait was stopped: "lost", "stopped" or null
+    started() { if (!over) { step.textContent = "Starting the build"; sentAt = performance.now(); } },
+    stop(ok) {
+      if (over) return;
+      over = true;
+      stopRow.hidden = true;
+      clearInterval(ticker); clearInterval(poller);
+      if (ok) { show(); step.textContent = "Finished"; left.textContent = "none"; bar.classList.remove("busy"); fill.style.width = "100%"; }
+    },
+  };
+  buildWin = win;
+  return win;
+}
+// After a build that went on to the install: close the build window if nothing replaced it (the install stopped
+// before it showed anything).
+function dropBuildWindow(win) {
+  const m = document.getElementById("modal");
+  if (win && !m.classList.contains("hidden") && document.getElementById("modal-body").contains(win.body)) closeModal();
+}
+// What follows a build (the report, the install) replaces the build window. If it fails before it shows anything,
+// the window closes and a message says so, instead of staying open with nothing to press.
+async function afterBuild(next) {
+  const win = buildWin;                                  // the window of the build that has just ended
+  try { await next(); }
+  catch (e) { dropBuildWindow(win); toast(`Something went wrong after the build: ${e.message}`, true, 8000); }
+  finally { dropBuildWindow(win); }
+}
+// The level a build result is of (the open level can differ by then).
+const builtLevel = (r) => (r && r.report && r.report.level) || S.name;
+
+// After Show on map in a build report: a bar over the map brings the same report back. It goes when it is closed,
+// when the report opens again, when another build starts, when another level is opened or when the level is saved
+// under another name.
+let reportBarEl = null;
+function hideReportBar() {
+  if (reportBarEl) { reportBarEl.remove(); reportBarEl = null; }
+}
+function reportBar(r) {
+  hideReportBar();
+  const name = builtLevel(r), banner = document.getElementById("game-banner");
+  reportBarEl = el("div", { class: "report-bar" },
+    el("span", {}, r.built ? `Build of ${name} finished` : `Build of ${name} finished, with problems`),
+    el("button", { class: "btn primary", onclick: () => {
+      hideReportBar();
+      if (S.name === name) commands.showReport(r);
+      else toast(`That report is of the build of ${name}; the open level is ${S.name}.`, true, 6000);
+    } }, "Back to the build report"),
+    el("button", { class: "btn", title: "Close this bar", onclick: hideReportBar }, "\u00d7"));
+  if (banner && !banner.hidden) reportBarEl.style.top = `${banner.offsetTop + banner.offsetHeight + 8}px`;   // under the game banner
+  document.getElementById("viewport").append(reportBarEl);
+}
+
 async function runBuild() {
   if (building) { toast("A build is already running", true); return null; }
   building = true;
-  const name = S.name;
+  hideReportBar();
+  const name = S.name, ctl = new AbortController();
+  const win = buildWindow(name, ctl);
   try {
     failedBuilds.add(name);                              // until this build is known to have finished
-    try { await save(); } catch (e) { Object.assign(e, { saveFailed: true }); throw e; }
-    toast("Building game files (about a minute)...", false, 120000);
+    // the level is saved first; Stop waiting also ends that wait (the build is then not started)
+    const stop = new Promise((_, no) => ctl.signal.addEventListener("abort", () => no(Object.assign(new Error("stopped waiting while the level was being saved"), { aborted: true })), { once: true }));
+    try { await Promise.race([save(), stop]); }
+    catch (e) {
+      if (!e.aborted) throw Object.assign(e, { saveFailed: true });
+      S.dirty = true; updateSaveState();                 // that save may not have reached the server
+      throw Object.assign(e, { gaveUp: win.reason, notStarted: true });
+    }
+    win.started();
     const t0 = performance.now();
-    const r = await api.build(name).catch((e) => { throw Object.assign(e, { elapsed: performance.now() - t0 }); });
+    const r = await api.build(name, ctl.signal).catch((e) => { throw Object.assign(e, { elapsed: performance.now() - t0, gaveUp: e.aborted ? win.reason : null }); });
     if (!r || r.ok === false) throw Object.assign(new Error((r && (r.error || r.message)) || "the build gave no result"), { data: r || {} });
     failedBuilds.delete(name);
+    win.stop(true);
     loadCliffBuild(name, app.view).then(() => app.renderLayers());
-    toast(r.built ? "Build finished" : "Build finished, with problems to fix", !r.built, 3000);
-    return r;
+    return r;                                            // the window stays until the report or the install replaces it
   } catch (e) {
-    toast("The build did not finish", true, 3000);
+    win.stop(false);
+    const stopped = e.gaveUp === "stopped", notStarted = !!e.notStarted;
+    if (stopped) failedBuilds.delete(name);              // the server's record says whether it finished (or was not started)
     const [reason, todo, detail] = e.saveFailed
       ? ["The level could not be saved, so it was not built.", "Check that the editor still runs in its terminal, press Save, then build again.", e.message]
+      : notStarted ? ["You stopped waiting while the level was being saved, so the build was not started.",
+        "Check that the editor still runs in its terminal (start it again if not), then build again. Your changes are still in the editor, marked as unsaved.", e.message]
       : buildFailure(e);
-    await modal("The build did not finish", el("div", { class: "install-box build-failed" },
-      el("p", { class: "err" }, el("b", {}, "The build did not finish. Nothing was changed in the game.")),
+    await modal(notStarted ? "The build was not started" : stopped ? "Stopped waiting for the build" : "The build did not finish", el("div", { class: "install-box build-failed" },
+      el("p", { class: "err" }, el("b", {}, notStarted ? "The build was not started. Nothing was changed in the game." : stopped ? "The editor stopped waiting for the build. Nothing was changed in the game." : "The build did not finish. Nothing was changed in the game.")),
       el("p", {}, el("b", {}, "Reason: "), reason),
       el("p", {}, el("b", {}, "What to do: "), todo),
-      el("p", { class: "hint" }, "Install is not offered for this level until a build finishes."),
-      detail ? el("details", {}, el("summary", {}, "Details"), el("pre", {}, detail)) : null), [["Close", null, true]]);
+      el("p", { class: "hint" }, notStarted ? "The level's last build, if it has one, is unchanged." : stopped ? "The Install window shows whether the build finished." : "Install is not offered for this level until a build finishes."),
+      detail ? el("details", {}, el("summary", {}, "Details"), el("pre", {}, detail)) : null), [["Close", null, true]], { locked: true });
     return null;
   }
-  finally { building = false; refreshGameState(); }
+  finally { win.stop(false); building = false; refreshGameState(); }
 }
 
 const kv = (...rows) => el("div", { class: "kv" }, ...rows.flatMap(([k, v, cls]) => [el("span", {}, k), el("span", cls ? { class: cls } : {}, v)]));
@@ -590,8 +748,8 @@ async function installDialog() {
   if (v === "build") {
     if (!(await preflight())) return;
     const r = await runBuild();
-    if (r && r.built) return installFlow();
-    if (r) return commands.showReport(r);               // problems: the report lists them, nothing to install
+    if (r && r.built) return afterBuild(installFlow);
+    if (r) return afterBuild(() => commands.showReport(r));   // problems: the report lists them, nothing to install
   }
 }
 
@@ -921,6 +1079,7 @@ window.addEventListener("drop", (e) => {
   if (!f) return;
   e.preventDefault();
   if (!S.level) return;                                 // no level yet: the welcome window has its own import button
+  if (!document.getElementById("modal").classList.contains("hidden")) { toast("Close the open window first, then drop the file again", true); return; }
   if (!/\.scrapworld$/i.test(f.name)) { toast("Drop a .scrapworld file to import it", true); return; }
   importWorld(f);
 });
@@ -942,7 +1101,7 @@ function craneTable(rows, summary) {
   return el("div", {}, el("p", {}, el("b", {}, "Cranes"), el("span", { class: "hint", style: "margin-left:8px" }, `a pad may be at most ${PAD_HI} m higher than its crane; lower is fine`)), t);
 }
 
-function buildReport(r) {
+function buildReport(r, onLeave) {
   const s = r.summary || {}, n = (v) => (v === undefined || v === null ? "-" : Number(v).toLocaleString("en-US"));
   const pct = (v) => (v === undefined ? "-" : `${(100 * v).toFixed(1)}%`);
   const kv = [];
@@ -1003,15 +1162,17 @@ function buildReport(r) {
   }
   row("Time", `${n(s.seconds)} s`);
   // problems first, then the details
-  const body = el("div", {}), ex = explainBuild(r), close = () => document.getElementById("modal").done(null);
+  const body = el("div", {}), ex = explainBuild(r), close = () => { if (onLeave) onLeave(); document.getElementById("modal").done(null); };
+  // a click on a problem's text does nothing here (the window stays); its Show on map button goes to it, and a bar
+  // over the map then brings the report back (reportBar)
   if (ex.fails.length) body.append(el("p", {}, el("b", { class: "err" }, ex.fails.length === 1 ? "Problem" : `${ex.fails.length} problems`),
-    el("span", { class: "hint", style: "margin-left:8px" }, "fix these and build again; click one to go to it")), issueList(ex.fails, { before: close }));
+    el("span", { class: "hint", style: "margin-left:8px" }, "fix these and build again")), issueList(ex.fails, { before: close, goButton: true }));
   if (ex.warnings.length) body.append(el("p", {}, el("b", { class: "warn" }, "Worth a look"),
-    el("span", { class: "hint", style: "margin-left:8px" }, "the build works, but check these")), issueList(ex.warnings, { before: close }));
-  if (ex.notes.length) body.append(el("p", {}, el("b", { class: "info" }, ex.notes.length === 1 ? "Note" : "Notes")), issueList(ex.notes, { before: close }));
+    el("span", { class: "hint", style: "margin-left:8px" }, "the build works, but check these")), issueList(ex.warnings, { before: close, goButton: true }));
+  if (ex.notes.length) body.append(el("p", {}, el("b", { class: "info" }, ex.notes.length === 1 ? "Note" : "Notes")), issueList(ex.notes, { before: close, goButton: true }));
   body.append(el("div", { class: "kv" }, ...kv));
   if ((s.cranes || []).length) body.append(craneTable(s.cranes, s));
-  if (r.preview) body.append(el("img", { src: `/api/levels/${encodeURIComponent(S.name)}/build/preview.png?t=${Date.now()}`, style: "width:100%;margin-top:8px" }));
+  if (r.preview) body.append(el("img", { src: `/api/levels/${encodeURIComponent(builtLevel(r))}/build/preview.png?t=${Date.now()}`, style: "width:100%;margin-top:8px" }));
   body.append(el("div", { class: "hint" }, r.built ? "To play it: close the game, click Install to game, then start a new game. Restore original puts the shipped map back."
     : "A build with problems cannot be installed. Fix them, then build again."));
   return body;

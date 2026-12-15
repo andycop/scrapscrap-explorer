@@ -628,7 +628,15 @@ touch the ground, or building pieces that end up under the ground.
 Click **Build**. The editor saves the level and builds the two game data files for it into the level's `build`
 folder. A build takes from under half a minute on a fast computer to about two minutes on a slow one, plus the
 physics for the scrap it moved (see [Scrap pourer](#scrap-pourer)), and needs about 0.9 GB of disk space per
-level. Only one build runs at a time; you can keep editing meanwhile.
+level. Only one build runs at a time.
+
+While it runs, a window shows the estimate, the time left, how long the build has run and what it is doing. It stays
+open until the build has finished, and the editor cannot be used meanwhile. The estimate comes from the level's last
+build, else from the amount of scrap to pour, and is worked out again once the build knows how many pieces it moves;
+during the physics it follows how fast the pieces come to rest. If the editor's server has not answered for a minute,
+saving the level first has taken a minute, or the build runs far past its estimate, the window offers **Stop
+waiting**: a build still running on the server goes on, and the Install window shows it once it has finished. Stopped
+while the level is being saved, the build is not started.
 
 **Before building**, if Validation has errors, Build first lists them: for example "2 problems will make this build
 fail". Click an entry (or **Go to first problem**) to fix it, or **Build anyway**.
@@ -637,10 +645,13 @@ fail". Click an entry (or **Go to first problem**) to fix it, or **Build anyway*
 
 ![Build report](img/build-report.png)
 
-The build window lists first the **problems** (the build ran, but something in it will not work in the game) and
-the points **worth a look** (the build works, but check these). They read like Validation entries: what is wrong,
-why it matters and what to do, and clicking one goes to the object. Some have a **Technical detail** line; quote it
-if you report a problem. Then come the details:
+When the build has finished, the report opens in the same window. It lists first the **problems** (the build ran, but
+something in it will not work in the game) and the points **worth a look** (the build works, but check these). They
+read like Validation entries: what is wrong, why it matters and what to do, and **Show on map** goes to the object.
+Some have a **Technical detail** line; quote it if you report a problem. The report closes only through its buttons.
+After Show on map, a bar over the map, **Back to the build report**, opens it again; the bar goes when it is closed,
+when another build starts, when another level is opened or when the level is saved under another name. Then come the
+details:
 
 | Row | Meaning |
 |---|---|

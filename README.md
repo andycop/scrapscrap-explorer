@@ -140,7 +140,7 @@ Installed Files, Verify integrity) and press Retry.
 3. **Build.** Click Build. The editor saves the level and builds it: from under half a minute on a fast computer to
    about two minutes on a slow one, plus the physics for the scrap the build moves, from a few seconds for a few
    piles to 10 to 15 minutes on a 32-thread processor when the whole map is poured again (longer with fewer
-   threads). Then it shows a report with its checks.
+   threads). A window shows the time left, then the report with the build's checks.
 4. **Install.** Close the game, then click Install to game.
 5. **Start a NEW game** (a level that only adds scrap can carry on from an old save; see the manual).
    Saves made on another map do not match the new one. Back up your saves first if you want to keep them.

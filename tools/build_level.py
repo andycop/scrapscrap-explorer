@@ -234,10 +234,13 @@ def box_arrays(boxes):
 
 
 def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False, physics=None,
-          settle=True):
+          settle=True, progress=None):
     """Build game files for an editor level, atomically. Returns dict(ok, fails, warnings, stats, out[, crashed,
     error, traceback]). settle=False leaves every piece where the pour put it (no physics, no vertical settle), for
-    tests of the pour itself.
+    tests of the pour itself. progress, optional, is told how far the build is, for a display (the editor's Build
+    window): progress("stage", name) when a stage of stats.json "timings" ends, progress("moved", pieces) once it knows
+    how many pieces the physics and the settle take, and progress("physics", tiles done, tiles, moved pieces, pieces
+    of the tiles done) from the physics (tools/physics.py settle). It can never stop the build.
 
     Everything is written into a sibling work folder (<out_dir>.partial); only when the whole build has finished
     (checks, stats, preview, then finish(work_dir, result) for the caller's own records) is it swapped into out_dir.
@@ -252,7 +255,7 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     shutil.rmtree(work, ignore_errors=True)
     try:
         r = _build(level_dir, work, data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details,
-                   physics=physics, settle=settle)
+                   physics=physics, settle=settle, progress=progress)
         r["out"] = str(out_dir)
         if finish:
             finish(work, r)
@@ -290,7 +293,7 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
 
 
 def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, details=False, physics=None,
-           settle=True):
+           settle=True, progress=None):
     """The build itself (see build()). Writes into out_dir:
     level2, sharedassets2.assets, stats.json, level_used.json and (images=True) preview.png."""
     t_start = time.time()
@@ -302,10 +305,15 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     timings, t_lap = {}, [time.perf_counter()]
 
     def lap(stage):
-        """Add the time since the last lap to a stage (stats.json "timings", seconds)."""
+        """Add the time since the last lap to a stage (stats.json "timings", seconds), and tell progress it ended."""
         t = time.perf_counter()
         timings[stage] = timings.get(stage, 0.0) + t - t_lap[0]
         t_lap[0] = t
+        if progress is not None:
+            try:
+                progress("stage", stage)
+            except Exception:                            # noqa: BLE001 (a display never stops the build)
+                pass
 
     def done(ok):
         stats["fails"], stats["warnings"] = fails, warns
@@ -1395,6 +1403,11 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     piv_new = SH.to_pivot(new_pos, R_new, cl)
     moved_now = (np.abs(new_pos - pos0).max(1) > 1e-6) | (np.abs(new_rot - rot0).max(1) > 1e-7) | is_clone
     movable = present & ~in_struct & moved_now
+    if progress is not None:                             # the Build window plans the physics and settle for these
+        try:
+            progress("moved", int(movable.sum()))
+        except Exception:                                # noqa: BLE001 (a display never stops the build)
+            pass
     items = np.flatnonzero(present)
     at_item = np.full(n_all, -1); at_item[items] = np.arange(len(items))
     st_ = {"moved_pieces": int(movable.sum()), "lowered": 0, "max_drop_m": 0.0, "hanging_after": 0, "hanging_groups_after": 0}
@@ -1422,7 +1435,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             try:
                 out_dir.mkdir(parents=True, exist_ok=True)
                 phys = PH.settle(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell), mv,
-                                 boxes=box_arrays(hold_boxes + relic_boxes), extra=cliff_meshes, log=log,
+                                 boxes=box_arrays(hold_boxes + relic_boxes), extra=cliff_meshes, log=log, progress=progress,
                                  tmp_dir=out_dir)        # (a build cut off leaves it in the work folder, removed later)
             except Exception as e:                       # (a mesh MuJoCo can't take): the pieces are only lowered
                 warns.append(f"physics: failed ({type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}), so the "
