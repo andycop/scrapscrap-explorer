@@ -384,14 +384,14 @@ check("unpair of a pairing for another site: deleted locally, nothing sent", r.o
 # ================================================================ downloads (2.3)
 e = site()
 c = client(e)
-FILEB = b"PK" + os.urandom(5000)
+FILEB = b"PK" + bytes(i % 251 for i in range(5000))   # fixed bytes: a random tail could end in the "wrong" byte
 meta = dict(fakesite.example("level-version.response"), file_url="/scrapworld-api/v1/levels/seven-cranes/versions/2/file",
             file_sha256=hashlib.sha256(FILEB).hexdigest(), size_bytes=len(FILEB))
 e.put_file(meta["file_url"], FILEB)
 r = run(c.download(meta))
 check("download: the bytes, hash checked", r.ok and r.data == FILEB, repr(r))
 check("  no token on a download, even when paired", "authorization" not in e.requests[-1].headers)
-e.push("GET", meta["file_url"], Reply(200, FILEB[:-1] + b"X", ctype="application/zip"))
+e.push("GET", meta["file_url"], Reply(200, FILEB[:-1] + bytes([FILEB[-1] ^ 1]), ctype="application/zip"))
 r = run(c.download(meta))
 check("wrong hash: not answering (hash_mismatch)", isinstance(r, sc.NotAnswering) and r.reason == "hash_mismatch", repr(r))
 e.push("GET", meta["file_url"], edge(200), edge(200), edge(200))
