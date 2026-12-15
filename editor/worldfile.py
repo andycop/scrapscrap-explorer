@@ -277,10 +277,19 @@ def shared_doc(clean, base):
     (sparse_objects), and without what marks the computer or the way the level was made:
       - created and modified are left out
       - game keeps steam_build and migrated_from (Steam build numbers), not platform (no reader uses it)
+      - road ids (made from the time a road was started) become road-1, road-2 ... in order; nothing refers to a
+        road by its id (the page and the build go by its place in the list)
     Returns a new document."""
     out = {k: v for k, v in clean.items() if k not in ("created", "modified")}
     if isinstance(out.get("game"), dict):
         out["game"] = {k: v for k, v in out["game"].items() if k in GAME_KEYS_SHARED}
+    roads = []
+    for n, r in enumerate(out.get("roads") or []):
+        r = dict(r)
+        if "id" in r:
+            r["id"] = f"road-{n + 1}"
+        roads.append(r)
+    out["roads"] = roads
     out["objects"] = sparse_objects(clean["objects"], base)
     return out
 
