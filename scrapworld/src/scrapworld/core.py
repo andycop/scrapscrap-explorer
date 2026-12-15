@@ -181,17 +181,29 @@ def _no_constants(c):
     raise WorldError(f"{c} is not allowed in a world file")
 
 
-_JSON_STRING = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"', re.S)
-
-
 def json_depth(data):
-    """How deeply arrays and objects nest in JSON bytes, counted without parsing (brackets inside strings are not
-    counted; for malformed text the answer may be too high, never too low for a well formed document)."""
-    a = np.frombuffer(_JSON_STRING.sub(b"", bytes(data)), np.uint8)
+    """How deeply arrays and objects nest in JSON bytes, counted without parsing, in one linear pass (no regular
+    expression: the text may come from a stranger). Brackets inside strings are not counted. A quote opens or closes
+    a string unless an odd number of backslashes stands right before it. An unterminated string runs to the end of
+    the text, so brackets after its opening quote are not counted (json.loads refuses such text anyway). For a well
+    formed document the answer is exact, so never too low; for malformed text it may be too high or too low, and
+    json.loads refuses that text whatever the answer."""
+    a = np.frombuffer(bytes(data), np.uint8)
     if a.size == 0:
         return 0
-    step = (a == 0x5B).astype(np.int32) + (a == 0x7B) - (a == 0x5D) - (a == 0x7D)
-    return int(np.cumsum(step).max(initial=0))
+    # backslash runs: [starts, ends); the byte right after a run of odd length is escaped
+    edges = np.diff((a == 0x5C).view(np.int8), prepend=np.int8(0), append=np.int8(0))
+    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+    quote = a == 0x22
+    escaped = ends[((ends - starts) & 1).astype(bool) & (ends < a.size)]
+    quote[escaped] = False
+    inside = np.logical_xor.accumulate(quote)            # True from an opening quote up to (not with) its closing one
+    opens = (a == 0x5B) | (a == 0x7B)
+    at = np.flatnonzero((opens | (a == 0x5D) | (a == 0x7D)) & ~inside)
+    if at.size == 0:
+        return 0
+    step = np.where(opens[at], np.int32(1), np.int32(-1))
+    return int(max(0, np.cumsum(step).max()))
 
 
 def _json(data, what, max_depth=None):
