@@ -272,7 +272,9 @@ def local_guard():
     port). A request that changes something (POST, PUT, PATCH, DELETE) must also come from the editor's own page
     (Origin, else Referer, equal to that address; Sec-Fetch-Site same-origin when the browser sends it) and carry the
     route's body type (application/json, or application/octet-stream on the routes in BYTES_BODY). API reads that a
-    browser marks as sent from another site are refused too."""
+    browser marks as sent from another site are refused too.
+    By design this stops web pages, not other programs on this computer: a local program can send any Origin and
+    Host it likes, and is trusted as much as the person running it."""
     host = request.headers.get("Host", "").strip().lower()
     if host not in allowed_hosts():
         return _refuse(421, "the address is not this editor's own (open it at 127.0.0.1 or localhost with its port, "
@@ -1323,6 +1325,14 @@ def site_refusal(e):
     return jsonify(ok=False, error=e.message), e.status
 
 
+def site_body():
+    """The JSON body of a site route as an object (none is an empty one); an array or a string is a 400."""
+    body = request.get_json(silent=True)
+    if body is not None and not isinstance(body, dict):
+        abort(400, "The request body must be a JSON object.")
+    return body or {}
+
+
 @app.get("/site/open")
 def site_open_page():
     """The target of a level page's Open in editor link (contract 5.1): the editor's page, which checks slug and
@@ -1335,7 +1345,7 @@ def site_open():
     """{"link": "<pasted level link>"} or {"slug", "version"}: fetch the version from the site and check it in full
     (siteopen.fetch). Replies the import window's fields, "site" (title, maker, ... as plain text) and "id" for
     /api/site/import. Writes nothing."""
-    body = request.get_json(silent=True) or {}
+    body = site_body()
     try:
         if "link" in body:
             slug, version = siteopen.parse_link(body.get("link"), sitelink.client().origin)
@@ -1351,7 +1361,7 @@ def site_open():
 @app.post("/api/site/import")
 def site_import():
     """{"id", "name"}: Import in the import window of a fetched level. Writes the level and its source.json."""
-    body = request.get_json(silent=True) or {}
+    body = site_body()
     name = body.get("name")
     try:
         name, warnings, source = siteopen.import_fetched(site_host(), body.get("id"), name if isinstance(name, str) else "")
@@ -1372,7 +1382,7 @@ def site_source(name):
 @app.post("/api/site/lookup")
 def site_lookup():
     """{"level": name}: Look this level up on the site (GET versions/by-hash); writes source.json on a match."""
-    name = (request.get_json(silent=True) or {}).get("level")
+    name = site_body().get("level")
     try:
         r = siteopen.lookup(site_host(), name if isinstance(name, str) else "")
     except siteopen.Refusal as e:
@@ -1399,7 +1409,7 @@ def site_check():
     """The version check (GET info on the site). {"force": true} asks the site now (the window's Check now button);
     without it, an answer less than 24 hours old is given again without a call. Replies the status, with "check": the
     attempt (result, message, cached)."""
-    body = request.get_json(silent=True) or {}
+    body = site_body()
     result, _ = sitelink.check(force=body.get("force") is True)
     return jsonify(dict(sitelink.status(editor_address()), check=result))
 
@@ -1407,7 +1417,7 @@ def site_check():
 @app.post("/api/site/settings")
 def site_settings():
     """{"check_for_updates": true or false}: store the setting (no site call). Replies the status."""
-    body = request.get_json(silent=True) or {}
+    body = site_body()
     on = body.get("check_for_updates")
     if not isinstance(on, bool):
         abort(400, "check_for_updates must be true or false.")
@@ -1430,7 +1440,7 @@ def site_pair_status():
 def site_pair():
     """{} starts pairing (POST device/start on the site; the editor then polls the site itself); {"cancel": true}
     cancels it (the site window was closed). Replies what GET /api/site/pair replies."""
-    body = request.get_json(silent=True) or {}
+    body = site_body()
     return jsonify(sitepair.cancel() if body.get("cancel") is True else sitepair.start())
 
 

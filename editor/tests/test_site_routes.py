@@ -205,6 +205,15 @@ try:
     restart()
     check("switched off again: no call at start even days later", sitelink.at_start() is None and len(calls()) == m)
 
+    print("a body that is not a JSON object")
+    for path in ("/api/site/open", "/api/site/import", "/api/site/lookup", "/api/site/check", "/api/site/settings",
+                 "/api/site/pair"):
+        for body in ([1, 2], "text", 3):
+            code, r = post(path, body)
+            check(f"POST {path} with {json.dumps(body)}: 400 with a message", code == 400 and r["ok"] is False
+                  and "JSON object" in r["error"], (code, r))
+    check("  none of them called the site", len(calls()) == m, calls()[m:])
+
     print("local guard")
     said = io.StringIO()
     with contextlib.redirect_stderr(said):              # the server logs each refusal on stderr
