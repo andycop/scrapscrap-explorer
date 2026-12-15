@@ -53,6 +53,8 @@ MEMBER_SETS = (MEMBERS, MEMBERS_ABS)
 MEMBERS_TEXT = "world.json, level.json, sculpt.f32, pour_delta.f64 or pour.f64, preview.png"
 EXACT_SIZE = {"sculpt.f32": N * N * 4, "pour_delta.f64": N * N * 8, "pour.f64": N * N * 8}
 SCRAP_MEMBERS = ("pour_delta.f64", "pour.f64")
+DIRECTORY_MAX = 8 << 10                                # the zip's central directory (the editor's choice: five entries
+                                                       # as the editor writes them take about 300 bytes)
 PREVIEW_MAX_PX = 1024
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -179,17 +181,29 @@ def _no_constants(c):
     raise WorldError(f"{c} is not allowed in a world file")
 
 
-_JSON_STRING = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"', re.S)
-
-
 def json_depth(data):
-    """How deeply arrays and objects nest in JSON bytes, counted without parsing (brackets inside strings are not
-    counted; for malformed text the answer may be too high, never too low for a well formed document)."""
-    a = np.frombuffer(_JSON_STRING.sub(b"", bytes(data)), np.uint8)
+    """How deeply arrays and objects nest in JSON bytes, counted without parsing, in one linear pass (no regular
+    expression: the text may come from a stranger). Brackets inside strings are not counted. A quote opens or closes
+    a string unless an odd number of backslashes stands right before it. An unterminated string runs to the end of
+    the text, so brackets after its opening quote are not counted (json.loads refuses such text anyway). For a well
+    formed document the answer is exact, so never too low; for malformed text it may be too high or too low, and
+    json.loads refuses that text whatever the answer."""
+    a = np.frombuffer(bytes(data), np.uint8)
     if a.size == 0:
         return 0
-    step = (a == 0x5B).astype(np.int32) + (a == 0x7B) - (a == 0x5D) - (a == 0x7D)
-    return int(np.cumsum(step).max(initial=0))
+    # backslash runs: [starts, ends); the byte right after a run of odd length is escaped
+    edges = np.diff((a == 0x5C).view(np.int8), prepend=np.int8(0), append=np.int8(0))
+    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+    quote = a == 0x22
+    escaped = ends[((ends - starts) & 1).astype(bool) & (ends < a.size)]
+    quote[escaped] = False
+    inside = np.logical_xor.accumulate(quote)            # True from an opening quote up to (not with) its closing one
+    opens = (a == 0x5B) | (a == 0x7B)
+    at = np.flatnonzero((opens | (a == 0x5D) | (a == 0x7D)) & ~inside)
+    if at.size == 0:
+        return 0
+    step = np.where(opens[at], np.int32(1), np.int32(-1))
+    return int(max(0, np.cumsum(step).max()))
 
 
 def _json(data, what, max_depth=None):
@@ -558,6 +572,17 @@ def scrap_full(full):
     if not np.array_equal(pour.astype(np.float64), full):
         raise WorldError("scrap grid difference is not exact (damaged file)")
     return pour
+
+
+def check_stated_pieces(raw, counts):
+    """A cleared level (pour.f64, the grid itself) that states a piece count must state the grid's total. A file with
+    no stated counts, and a scrap grid given as a difference (pour_delta.f64), are not checked here: the grid then
+    needs the map. Raises WorldError."""
+    if counts is None or "pour.f64" not in raw:
+        return
+    total = int(round(float(np.frombuffer(raw["pour.f64"], "<f8").sum())))
+    if total != counts.get("pieces"):
+        raise WorldError("counts pieces does not match the scrap grid's total")
 
 
 def check_sculpt(sculpt):

@@ -186,6 +186,59 @@ def added_cranes(k):
             for i in range(k)}
 
 
+def nul_named(mem, name, tail="\0x"):
+    """A zip whose member `name` is stored as name + NUL + tail (zipfile cuts such a name at the NUL when reading)."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n, data in mem:
+            zi = zipfile.ZipInfo(n, date_time=STAMP)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            if n == name:
+                zi.filename = n + tail
+            z.writestr(zi, data)
+    return buf.getvalue()
+
+
+def eocd_at(b):
+    return b.rindex(b"PK\x05\x06")
+
+
+def with_zip64_records(b):
+    """The file with a zip64 end record and locator before the end record, which still says five entries."""
+    i = eocd_at(b)
+    dsize, doff = struct.unpack_from("<LL", b, i + 12)
+    rec = struct.pack("<4sQHHLLQQQQ", b"PK\x06\x06", 44, 45, 45, 0, 0, 5, 5, dsize, doff)
+    loc = struct.pack("<4sLQL", b"PK\x06\x07", 0, i, 1)
+    return b[:i] + rec + loc + b[i:]
+
+
+def with_big_directory(mem, extra=2000):
+    """Five members, each with an unknown extra field of `extra` bytes: a central directory of about 10 KB."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in mem:
+            zi = zipfile.ZipInfo(name, date_time=STAMP)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            zi.extra = struct.pack("<HH", 0xCAFE, extra - 4) + bytes(extra - 4)
+            z.writestr(zi, data)
+    return buf.getvalue()
+
+
+def with_gap_before_end(b, gap=10):
+    """Bytes between the central directory and the end record."""
+    i = eocd_at(b)
+    return b[:i] + bytes(gap) + b[i:]
+
+
+def with_signature_in_end_fields(b):
+    """The end record's two disk number fields hold the end record signature (PK 5 6), so a search for the last
+    signature lands inside the record zipfile uses, four bytes from the end of the file's room for one."""
+    i = eocd_at(b)
+    return b[:i + 4] + b"PK\x05\x06" + b[i + 8:]
+
+
 def samples():
     """[(file name, bytes, ok, expect, editor)]"""
     C, D, M = cleared_level(), delta_level(), minimal_level()
@@ -260,6 +313,15 @@ def samples():
         ("broken-preview-truncated", zbytes(with_member(C, "preview.png", png()[:60])), False, "preview picture cannot be read", "same"),
         ("broken-preview-ztxt-bomb", zbytes(with_member(C, "preview.png", png(extra_chunks=[
             (b"zTXt", b"Comment\x00\x00" + zlib.compress(bytes(1 << 19), 9))] * 3))), False, "not allowed", "accepted"),
+        # a stranger's zip and counts (added with the site link work)
+        ("broken-zip-member-name-nul", nul_named(C, "world.json"), False, "member names must be plain", "same"),
+        ("broken-zip64-records", with_zip64_records(c), False, "zip64", "same"),
+        ("broken-zip-directory-large", with_big_directory(C), False, "larger than 8 KB", "same"),
+        ("broken-zip-directory-gap", with_gap_before_end(c), False, "zip directory is not one the editor writes", "same"),
+        ("broken-zip-end-signature-in-fields", with_signature_in_end_fields(with_big_directory(C)), False,
+         "zip directory is not one the editor writes", "same"),
+        ("broken-world-counts-pieces-mismatch", zbytes(edit_json(C, "world.json", lambda w: w["counts"].update(pieces=201))),
+         False, "counts pieces does not match", "same"),
     ]
     return out
 
