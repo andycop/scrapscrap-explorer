@@ -312,7 +312,7 @@ def samples():
         ("broken-zip-directory-large", with_big_directory(C), False, "larger than 8 KB", "same"),
         ("broken-zip-directory-gap", with_gap_before_end(c), False, "zip directory is not one the editor writes", "same"),
         ("broken-world-counts-pieces-mismatch", zbytes(edit_json(C, "world.json", lambda w: w["counts"].update(pieces=201))),
-         False, "counts pieces does not match", "accepted"),
+         False, "counts pieces does not match", "same"),
     ]
     return out
 
