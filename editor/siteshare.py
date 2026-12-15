@@ -307,15 +307,16 @@ def delete_record(level):
         pass                                             # a stale record is checked again before it is used
 
 
-def record_view(rec):
-    """What the page may see of a pending record (no bytes, no key)."""
+def record_view(rec, sending=None):
+    """What the page may see of a pending record (no bytes, no key). sending: False for the reply of the send itself
+    (its level is still marked until the reply is made); None: whether a send of the level is under way."""
     req = rec["request"]
     rmx = req.get("remix_of")
     return {"level": rec["level"], "started": rec.get("time", ""), "sent": rec.get("share_id") is not None,
             "size_bytes": len(rec["data"]), "content_hash": rec.get("content_hash", ""),
             "update_of": req.get("update_of"), "update_title": rec.get("update_title", ""),
             "remix_line": rec.get("remix_line", "") if rmx else "", "categories": list(req.get("categories") or []),
-            "site_url": rec["site_url"], "sending": rec["level"] in SENDING,
+            "site_url": rec["site_url"], "sending": rec["level"] in SENDING if sending is None else sending,
             "name": rec["shown"]["name"], "notes": rec["shown"]["notes"], "counts": dict(rec["shown"]["counts"]),
             "preview": rec["shown"]["preview"], "format": rec["shown"]["format"]}
 
@@ -662,11 +663,12 @@ def _send(c, rec, keep_draft=None, draft_id=None, marked=False):
         if r.ok:
             return _take_share(c, rec, r.data, sent=True)
         if isinstance(r, sc.NotAnswering):               # the answer never came: keep the record, resend on Try again
-            return {"ok": True, "state": "not_answering", "message": r.message, "pending": record_view(rec)}
+            return {"ok": True, "state": "not_answering", "message": r.message,
+                    "pending": record_view(rec, sending=False)}
         definite = isinstance(r, (sc.SiteError, sc.Refused)) and not before and not r.unclear_before
         if not definite:                                 # an upload may have arrived: keep the record and key
             e = _refusal(c, r)
-            e.extra["pending"] = record_view(rec)
+            e.extra["pending"] = record_view(rec, sending=False)
             raise e
         with _lock:                                      # the site (or this editor) refused: nothing was made
             _forget(rec)
@@ -729,7 +731,8 @@ def _take_share(c, rec, d, sent):
     state = d.get("state") if isinstance(d, dict) else None
     if not (isinstance(sid, str) and SHARE_ID_RE.match(sid) and isinstance(state, str)
             and re.fullmatch(r"[a-z][a-z_]{1,31}", state)) or (rec.get("share_id") and sid != rec["share_id"]):
-        return {"ok": True, "state": "not_answering", "message": STRANGE, "pending": record_view(rec)}
+        return {"ok": True, "state": "not_answering", "message": STRANGE,
+                "pending": record_view(rec, sending=False if sent else None)}
     msg = _plain(d.get("message"))
     out = {"ok": True, "state": state, "message": msg, "share_id": sid,
            "already_shared": d.get("already_shared") is True}
@@ -762,7 +765,8 @@ def _take_share(c, rec, d, sent):
         pa = d.get("poll_after")
         qp = d.get("queue_position")
         out.update(poll_after=pa if _int(pa) and 2 <= pa <= 60 else POLL_DEFAULT,
-                   queue_position=qp if _int(qp) and qp >= 0 else None, pending=record_view(rec))
+                   queue_position=qp if _int(qp) and qp >= 0 else None,
+                   pending=record_view(rec, sending=False if sent else None))
         out["message"] = msg or "The site is checking your level."
     return out
 

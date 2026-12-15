@@ -290,6 +290,8 @@ try:
     check("the site did not answer (an HTML 503): said in the window, the record kept",
           code == 200 and r["state"] == "not_answering" and r["message"] == sc.NOT_ANSWERING
           and r["pending"]["sent"] is False and record() is not None, (code, r))
+    check("  the reply does not call its own send still under way (the window offers Send it again)",
+          r["pending"]["sending"] is False and not siteshare.SENDING, r["pending"])
     posts = shares_posts()
     keys = {p.headers.get("idempotency-key") for p in posts}
     check("  the tries after the edge page used the same key", len(posts) == 3 and keys == {record()["key"]}, keys)
@@ -472,7 +474,8 @@ try:
               code == 409 and r["ok"] is False and len(shares_posts()) == 2 and keys == {rec1.get("key")}
               and rec1.get("may_exist") is True and rec1.get("share_id", 1) is None, (code, r, rec1.get("may_exist")))
         check("  the window offers Send it again and Discard (the reply carries the unsent share)",
-              r.get("pending", {}).get("sent") is False and r["pending"].get("level") == "mine"
+              r.get("pending", {}).get("sent") is False and r["pending"].get("sending") is False
+              and r["pending"].get("level") == "mine"
               and not r["pending"].get("other_level") and did not in siteshare.DRAFTS, r)
         code, r = confirm(did, ["big-builds"])
         check("  Confirm again cannot start a new key", code in (409, 410) and len(shares_posts()) == 2, (code, r))
