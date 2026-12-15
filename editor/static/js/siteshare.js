@@ -71,7 +71,7 @@ export async function shareWindow(level, beforeShare) {
       d.categories.length ? el("p", {}, el("b", {}, "Categories"), ` (up to ${d.max_categories}, optional: you can also pick them on the site)`) : null,
       ...boxes.map(([, l]) => l),
       el("p", {}, `Licence: CC BY 4.0${d.licence.name && d.licence.name !== "CC BY 4.0" ? ` (${d.licence.name})` : ""}.`, d.licence.statement ? ` ${d.licence.statement}` : ""),
-      el("p", { class: "hint" }, "The level goes on the site as a draft. Only you see it until you publish it there."),
+      el("p", { class: "hint" }, "A new level goes on the site as a draft, which you publish there."),
       actions(send),
     ].filter(Boolean));
     showRemix();
@@ -154,7 +154,6 @@ export async function shareWindow(level, beforeShare) {
       if (r.already_shared) parts.push(el("p", { class: "hint" }, "You had already shared exactly this level, so nothing new was made."));
       if (r.page_url) parts.push(actions(el("a", { href: r.page_url, target: "_blank", rel: "noopener noreferrer", class: "btn primary" }, r.draft ? "Open the draft on the site" : "Open it on the site")));
       for (const w of r.warnings || []) parts.push(el("p", { class: "warn" }, w));
-      if (r.draft) parts.push(el("p", { class: "hint" }, "Check the title and notes there, then publish it."));
       main.replaceChildren(...parts);
       return;
     }
