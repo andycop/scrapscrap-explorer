@@ -255,6 +255,8 @@ def render_preview(doc, sculpt, pour, base, size=480):
 # made with, and the same saved level always gives the same bytes (the editor's choice for every export: Export world,
 # Share and the shipped examples). The saved level keeps all of it; only the exported copy changes.
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)        # every zip entry's date: the earliest a zip can hold
+ZIP_SYSTEM = 3                          # every zip entry's "made on" system: 3 (Unix) on every computer
+GAME_KEYS_SHARED = ("steam_build", "migrated_from")   # level.json game: not the platform
 
 
 def shared_build(game_build):
@@ -274,15 +276,18 @@ def shared_doc(clean, base):
     """The level document as an exported file holds it, from a checked one (check_level): only changed objects
     (sparse_objects), and without what marks the computer or the way the level was made:
       - created and modified are left out
+      - game keeps steam_build and migrated_from (Steam build numbers), not platform (no reader uses it)
     Returns a new document."""
     out = {k: v for k, v in clean.items() if k not in ("created", "modified")}
+    if isinstance(out.get("game"), dict):
+        out["game"] = {k: v for k, v in out["game"].items() if k in GAME_KEYS_SHARED}
     out["objects"] = sparse_objects(clean["objects"], base)
     return out
 
 
 def export_world(doc, sculpt, pour, base, author="", game_build=None):
     """The bytes of a world file for a level (document, sculpt and pour grids as saved). The same arguments give the
-    same bytes at any time (see shared_doc, shared_build and ZIP_DATE)."""
+    same bytes at any time (see shared_doc, shared_build, ZIP_DATE and ZIP_SYSTEM)."""
     sculpt = np.asarray(sculpt if sculpt is not None else np.zeros((N, N)), "<f4").reshape(N, N)
     pour = np.asarray(pour, "<f4").reshape(N, N)
     fmt = needs_format(doc, base)
@@ -316,6 +321,7 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name in (MEMBERS_ABS if absolute else MEMBERS):
             zi = zipfile.ZipInfo(name, date_time=ZIP_DATE)
+            zi.create_system = ZIP_SYSTEM                     # Python writes 0 on Windows, 3 elsewhere
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
             z.writestr(zi, members[name])
