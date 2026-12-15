@@ -7,7 +7,9 @@
      the editor exports from them; the package's sample files get the answer samples.json says from the editor's
      import (the same message where it says "same")
   4. the content hash: the contract's test vectors on the examples, and the same after import, write, load and export
-     (another name and author), while the file hash changes
+     (another name and author), while the file hash changes; each shipped example is what this editor exports of it
+     (same members, contents, zip entry fields, preview pixels and content hash; identical bytes only within one run,
+     since the deflate output depends on the zlib build)
   5. the 1.2.0 reader (git archive of the tag v1.2.0, when git and the tag are at hand) passes the files this editor
      exports, and this editor imports the examples as 1.2.0 shipped them
 
@@ -24,6 +26,8 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
+
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
@@ -139,11 +143,28 @@ for name, chash in VECTORS.items():
     check(f"{name}: and change the file hash", hashlib.sha256(again).hexdigest() != hashlib.sha256(data).hexdigest())
     check(f"{name}: re-exported file names this release", r2["world"]["editor_version"] == W.EDITOR_VERSION)
     mine = W.export_world(dict(doc, name=name), sculpt, pour, base, author=got["world"]["author"], game_build=got["world"]["game_build"])
+    # Identical bytes are promised only on the same install: the deflate streams (Python's zlib for the zip, Pillow's
+    # for the PNG) differ between zlib builds. Across machines the test compares what is promised.
     za, zb = zipfile.ZipFile(io.BytesIO(mine)), zipfile.ZipFile(io.BytesIO(data))
     wa, wb = (json.loads(z.read("world.json")) for z in (za, zb))
-    check(f"{name}: the shipped example is what this editor exports of it (build marks aside: they need the build known)",
-          all(za.read(n) == zb.read(n) for n in zb.namelist() if n != "world.json") and za.namelist() == zb.namelist()
-          and dict(wa, game_build=None) == dict(wb, game_build=None) and (mine == data or wa["game_build"] == {}))
+    check(f"{name}: same member names in the same order as the shipped example", za.namelist() == zb.namelist(),
+          (za.namelist(), zb.namelist()))
+    check(f"{name}: same member contents after inflating (preview aside: its PNG encoding is checked by its pixels)",
+          all(za.read(n) == zb.read(n) for n in zb.namelist() if n not in ("world.json", "preview.png")))
+    check(f"{name}: same world.json (build marks aside when this machine does not know the build)",
+          dict(wa, game_build=None) == dict(wb, game_build=None) and wa["game_build"] in ({}, wb["game_build"]),
+          (wa.get("game_build"), wb.get("game_build")))
+    meta = lambda z: [(i.filename, i.date_time, i.create_system, i.external_attr, i.compress_type)  # noqa: E731
+                      for i in z.infolist()]
+    check(f"{name}: same zip entry dates, made-on system, permissions and compression", meta(za) == meta(zb),
+          (meta(za), meta(zb)))
+    pa, pb = (Image.open(io.BytesIO(z.read("preview.png"))) for z in (za, zb))
+    check(f"{name}: same preview picture, pixel for pixel", pa.size == pb.size
+          and pa.convert("RGBA").tobytes() == pb.convert("RGBA").tobytes(), (pa.size, pb.size))
+    check(f"{name}: same content hash as the shipped example", W.content_hash(mine) == W.content_hash(data) == chash)
+    check(f"{name}: exported twice in one run, the same bytes", W.export_world(
+        dict(doc, name=name), sculpt, pour, base, author=got["world"]["author"], game_build=got["world"]["game_build"])
+          == mine)
     EXPORTED[name] = again
 
 print("the package's sample files through the editor's import")
