@@ -23,7 +23,7 @@ if _PKG.is_dir() and str(_PKG) not in sys.path:
     sys.path.insert(0, str(_PKG))
 
 import scrapworld.core as F                                            # noqa: E402
-from scrapworld.container import _eocd_entries, read_members           # noqa: E402,F401
+from scrapworld.container import read_members                          # noqa: E402,F401
 from scrapworld.contenthash import canonical_level, content_hash, content_hash_members, file_sha256  # noqa: E402,F401
 from scrapworld.core import (                                          # noqa: E402,F401
     ADDED_RE, CAPS, CRANE_COST_MAX, CTRL_RE, EXACT_SIZE, EXT, FORMAT, FORMATS, FOUNDATIONS, GAME_FILES, HEIGHT_HI,
