@@ -180,6 +180,19 @@ class StrangersZip(unittest.TestCase):
             data = zbytes([(n, json.dumps(w).encode() if n == "world.json" else b) for n, b in mem])
             self.assertEqual(S.light_check(data, SITE)["ok"], ok, w.get("counts"))
 
+    def test_check_stated_pieces_alone(self):
+        """The function the editor's import calls: the grid's total rounded to a whole piece, no counts left alone."""
+        import numpy as np
+        g = np.zeros(core.N * core.N, "<f8")
+        g[0], g[1] = 120.25, 79.5                          # 199.75 rounds to 200
+        raw = {"pour.f64": g.tobytes()}
+        S.check_stated_pieces(raw, {"pieces": 200})
+        S.check_stated_pieces(raw, None)
+        S.check_stated_pieces({"pour_delta.f64": g.tobytes()}, {"pieces": 1})
+        for stated in ({"pieces": 199}, {"pieces": 201}, {}):
+            with self.assertRaises(S.WorldError, msg=stated):
+                S.check_stated_pieces(raw, stated)
+
     def test_delta_grid_count_is_not_checked(self):
         data = sample("valid-delta-format1.scrapworld")
         mem = members(data)
