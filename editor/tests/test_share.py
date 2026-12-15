@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import zipfile
 from pathlib import Path
 
@@ -168,13 +169,22 @@ def fake_host():
         if not (LEVELS / name / "level.json").exists():
             raise siteshare.Refusal(f"There is no saved level called {name}.", 404)
         return WORLD
-    return siteshare.Host(export=export, level_dir=server.level_dir)
+    return siteshare.Host(export=export, level_dir=server.level_dir,
+                          fingerprint=lambda n: server.source_fingerprint(server.level_dir(n)))
 
 
 real_host = server.share_host
 server.share_host = fake_host
+MINE_JSON = '{"created": "2026-12-01T10:00:00Z"}'
 (LEVELS / "mine").mkdir()
-(LEVELS / "mine" / "level.json").write_text("{}", encoding="utf-8")
+(LEVELS / "mine" / "level.json").write_text(MINE_JSON, encoding="utf-8")
+
+
+def slow():
+    """Send it again from another tab, in a thread; the answer in got["r"] (got is set by the part that uses it)."""
+    with contextlib.redirect_stderr(io.StringIO()):
+        got["r"] = server.app.test_client().post("/api/site/share/check", base_url=OWN, headers={
+            "Origin": OWN, "Content-Type": "application/json"}, data=json.dumps({"level": "mine", "resend": True}))
 
 
 def prepare(level="mine"):
@@ -343,6 +353,7 @@ try:
     check("ready: the draft link on the site, the record gone", code == 200 and r["state"] == "ready"
           and r["page_url"] == f"{O}/levels/four-piles/versions/1" and r["draft"] is True
           and r["warnings"] == ["<i>w</i>"] and record() is None, r)
+    check("  and its share id no longer kept in memory", key not in siteshare.SENT_IDS, siteshare.SENT_IDS)
     code, r = post("/api/site/share/check", {"level": "mine"})
     check("  nothing left to resume", r["state"] == "none", r)
 
@@ -410,24 +421,22 @@ try:
         check("  Share again offers Send it again for the same share", code == 200 and r.get("pending", {}).get("sent")
               is False, r)
     pair()
-    FS.clear()
-    FS.push("POST", "shares", error(400, "bad_request", "The meta part is not JSON."))
-    code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
-    check("Send it again answered 400 (the same request is refused for what is in it): the record gone",
-          r["ok"] is False and record() is None, (code, r))
+    for name, rep in (("400", error(400, "bad_request", "The meta part is not JSON.")),
+                      ("422 hash_mismatch", error(422, "hash_mismatch", "The file is not the one described."))):
+        FS.clear()
+        FS.push("POST", "shares", rep)
+        code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check(f"Send it again answered {name} after an earlier answer was lost: no proof, the record and key kept",
+              r["ok"] is False and record() is not None and record()["key"] == key
+              and r.get("pending", {}).get("sent") is False, (code, r))
+    post("/api/site/share/discard", {"level": "mine"})
     code, r = prepare()
     did = r["draft"]["id"]
     FS.push("POST", "shares", edge(503), edge(503), edge(503))
     confirm(did, ["big-builds"])
     FS.clear()
-    import threading
     FS.push("POST", "shares", Reply(202, fakesite.example("share.checking.response"), delay=1.5))
     got = {}
-
-    def slow():
-        with contextlib.redirect_stderr(io.StringIO()):
-            got["r"] = server.app.test_client().post("/api/site/share/check", base_url=OWN, headers={
-                "Origin": OWN, "Content-Type": "application/json"}, data=json.dumps({"level": "mine", "resend": True}))
     t = threading.Thread(target=slow)
     t.start()
     for _ in range(100):
@@ -444,6 +453,91 @@ try:
           and record()["share_id"] == "sh_5n8q2w7e", got["r"].get_json())
     code, r = post("/api/site/share/discard", {"level": "mine"})
     check("Discard forgets it", code == 200 and record() is None, (code, r))
+    check("  and its share id kept in memory", siteshare.SENT_IDS == {}, siteshare.SENT_IDS)
+
+    print("an edge answer on the first Confirm, then a refusal of the client's own retry")
+    for name, rep in (("429", error(429, "rate_limited", "Too many uploads this hour.", retry_after=60)),
+                      ("503 site_busy", Reply(503, fakesite.example("site-busy.error"))),
+                      ("401", error(401, "token_invalid", "Pair again.")),
+                      ("409", error(409, "already_shared_by_other", "Another member's level has this content."))):
+        pair()
+        restart()
+        code, r = prepare()
+        did = r["draft"]["id"]
+        FS.push("POST", "shares", edge(504), rep)
+        code, r = confirm(did, ["big-builds"])
+        rec1 = record() or {}
+        keys = {p.headers.get("idempotency-key") for p in shares_posts()}
+        check(f"edge 504, then {name}: the message, the record and its key kept, marked as it may have arrived",
+              code == 409 and r["ok"] is False and len(shares_posts()) == 2 and keys == {rec1.get("key")}
+              and rec1.get("may_exist") is True and rec1.get("share_id", 1) is None, (code, r, rec1.get("may_exist")))
+        check("  the window offers Send it again and Discard (the reply carries the unsent share)",
+              r.get("pending", {}).get("sent") is False and r["pending"].get("level") == "mine"
+              and not r["pending"].get("other_level") and did not in siteshare.DRAFTS, r)
+        code, r = confirm(did, ["big-builds"])
+        check("  Confirm again cannot start a new key", code in (409, 410) and len(shares_posts()) == 2, (code, r))
+        code, r = prepare()
+        check("  Share again resumes it", r.get("pending", {}).get("sent") is False, r)
+        pair()
+        FS.clear()
+        code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check("  a later Send it again succeeds with the same key", code == 200 and r["state"] == "checking"
+              and [p.headers["idempotency-key"] for p in shares_posts()] == [rec1.get("key")], (code, r))
+        post("/api/site/share/discard", {"level": "mine"})
+    pair()
+
+    print("Discard while a send is under way")
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(r["draft"]["id"], ["big-builds"])
+    FS.clear()
+    FS.push("POST", "shares", Reply(202, fakesite.example("share.checking.response"), delay=1.5))
+    got = {}
+    t = threading.Thread(target=slow)
+    t.start()
+    for _ in range(100):
+        if siteshare.SENDING:
+            break
+        __import__("time").sleep(0.02)
+    code, r = post("/api/site/share/discard", {"level": "mine"})
+    check("Discard while Send it again is under way: still being sent, the record kept", code == 409
+          and r["error"] == siteshare.SENDING_NOW and record() is not None, (code, r))
+    code, r = prepare()
+    check("  Share meanwhile shows it as being sent, no new share", "draft" not in r
+          and r.get("pending", {}).get("sending") is True, r)
+    t.join()
+    check("  the send's answer is kept in its record", got["r"].get_json()["state"] == "checking"
+          and record()["share_id"] == "sh_5n8q2w7e", got["r"].get_json())
+    keyA = record()["key"]
+    FS.clear()
+    FS.push("GET", "shares/sh_5n8q2w7e", Reply(200, fakesite.example("share.ready.response"), delay=1.5))
+
+    def slow_look():
+        with contextlib.redirect_stderr(io.StringIO()):
+            got["look"] = server.app.test_client().post("/api/site/share/check", base_url=OWN, headers={
+                "Origin": OWN, "Content-Type": "application/json"}, data=json.dumps({"level": "mine"}))
+    t = threading.Thread(target=slow_look)
+    t.start()
+    for _ in range(100):
+        if calls("GET", "shares/"):
+            break
+        __import__("time").sleep(0.02)
+    post("/api/site/share/discard", {"level": "mine"})
+    code, r = prepare()
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    code, r = confirm(r["draft"]["id"], ["big-builds"])
+    keyB = record()["key"]
+    t.join()
+    check("a look that finishes after Discard and a new share: the new share's record untouched",
+          got["look"].get_json()["state"] == "ready" and record() is not None and record()["key"] == keyB
+          and keyB != keyA and record()["share_id"] is None, (got["look"].get_json(), record() and record()["key"]))
+    check("  and no share id kept for the discarded one", siteshare.SENT_IDS == {}, siteshare.SENT_IDS)
+    stale = dict(siteshare.load_record("mine"), key=keyA)       # a send of the discarded share, answered late
+    siteshare._take_share(sitelink.client(), stale, fakesite.example("share.checking.response"), sent=True)
+    check("  a checking answer for an old key is not written into the new record", record()["key"] == keyB
+          and record()["share_id"] is None and keyA not in siteshare.SENT_IDS, record() and record()["share_id"])
+    post("/api/site/share/discard", {"level": "mine"})
 
     print("the share's progress cannot be saved")
     restart()
@@ -482,10 +576,14 @@ try:
     check("Share again shows what would be sent: preview, name, counts, notes and format as shown before",
           all(p.get(k) == shown[k] for k in ("name", "preview", "counts", "notes", "format"))
           and not p.get("other_level"), sorted(p))
+    check("  the record knows the level's created stamp and content", record()["identity"] == {
+        "created": "2026-12-01T10:00:00Z", "content": server.source_fingerprint(LEVELS / "mine")}, record()["identity"])
     lj = LEVELS / "mine" / "level.json"
     for how, change, undo in (
             ("made again under the same name", lambda: lj.write_text('{"created": "2026-12-15T12:00:00Z"}', encoding="utf-8"),
-             lambda: lj.write_text("{}", encoding="utf-8")),
+             lambda: lj.write_text(MINE_JSON, encoding="utf-8")),
+            ("without a created stamp now", lambda: lj.write_text("{}", encoding="utf-8"),
+             lambda: lj.write_text(MINE_JSON, encoding="utf-8")),
             ("deleted", lambda: (LEVELS / "mine").rename(LEVELS / "mine-away"),
              lambda: (LEVELS / "mine-away").rename(LEVELS / "mine"))):
         change()
@@ -500,10 +598,61 @@ try:
                   and r["pending"].get("other_level") is True and calls() == [], (code, r, calls()))
         finally:
             undo()
+    lj.write_text('{"created": "2026-12-01T10:00:00Z", "notes": "changed since"}', encoding="utf-8")
+    try:
+        FS.clear()
+        code, r = prepare()
+        p = r.get("pending") or {}
+        check("the same level (same stamp), changed since: said, the stored details shown, not another level",
+              p.get("changed") is True and not p.get("other_level") and p.get("message") == siteshare.CHANGED
+              and p.get("name") == shown["name"] and p.get("preview") == shown["preview"], r)
+        key = record()["key"]
+        code, r = post("/api/site/share/check", {"level": "mine", "resend": True})
+        check("  Send it again sends it as it was then, with the same key", code == 200 and r["state"] == "checking"
+              and [c.headers["idempotency-key"] for c in shares_posts()] == [key]
+              and fakesite.parse_multipart(shares_posts()[0].body, shares_posts()[0].headers["content-type"])[1]["data"]
+              == WORLD, (code, r))
+    finally:
+        lj.write_text(MINE_JSON, encoding="utf-8")
+    post("/api/site/share/discard", {"level": "mine"})
+    lj.write_text("{}", encoding="utf-8")
+    try:
+        restart()
+        code, r = prepare()
+        FS.push("POST", "shares", edge(503), edge(503), edge(503))
+        confirm(r["draft"]["id"], ["big-builds"])
+        code, r = prepare()
+        check("a level without a created stamp on both sides: only Discard (no stamp is no identity)",
+              r.get("pending", {}).get("other_level") is True, r)
+        post("/api/site/share/discard", {"level": "mine"})
+    finally:
+        lj.write_text(MINE_JSON, encoding="utf-8")
+
+    print("records kept by age only while nothing can exist on the site")
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", edge(503), edge(503), edge(503))
+    confirm(r["draft"]["id"], ["big-builds"])
     old = __import__("time").time() - 8 * 86400
     os.utime(siteshare.record_file("mine"), (old, old))
     code, r = prepare()
-    check(f"a record older than {siteshare.RECORD_KEEP_DAYS} days is removed", "draft" in r and record() is None, r)
+    check(f"a record older than {siteshare.RECORD_KEEP_DAYS} days whose upload may have arrived: kept",
+          "pending" in r and record() is not None and record()["may_exist"] is True, r)
+    d = record()
+    d["share_id"], d["may_exist"] = "sh_5n8q2w7e", True
+    siteshare.record_file("mine").write_text(json.dumps(d), encoding="utf-8")
+    os.utime(siteshare.record_file("mine"), (old, old))
+    code, r = prepare()
+    check("  one with a share id: kept", r.get("pending", {}).get("sent") is True and record() is not None, r)
+    d["share_id"], d["may_exist"] = None, False
+    siteshare.record_file("mine").write_text(json.dumps(d), encoding="utf-8")
+    os.utime(siteshare.record_file("mine"), (old, old))
+    tmp = siteshare.record_dir() / ".left-over.tmp"
+    tmp.write_bytes(b"x")
+    os.utime(tmp, (old, old))
+    code, r = prepare()
+    check("  one never sent: removed, and so is an old temporary file", "draft" in r and record() is None
+          and not tmp.exists(), r)
 
     print("a record that cannot be read")
     restart()
@@ -522,7 +671,16 @@ try:
                 "categories that are not slugs": lambda d: d["request"].update(categories=[{"a": 1}]),
                 "a request hash that is not the file's": lambda d: d["request"].update(content_hash="0" * 64),
                 "an unknown field": lambda d: d.update(token="x"),
-                "bytes that do not match": lambda d: d.update(file=__import__("base64").b64encode(b"other").decode())}
+                "bytes that do not match": lambda d: d.update(file=__import__("base64").b64encode(b"other").decode()),
+                "a remix sent that the window does not name": lambda d: (
+                    d["request"].update(remix_of={"slug": "someone-elses-level", "number": 3}), d.update(remix_line="")),
+                "a remix line for another version": lambda d: (
+                    d["request"].update(remix_of={"slug": "someone-elses-level", "number": 3}),
+                    d.update(remix_line="Remix of Something (version 2)")),
+                "an update the window does not name": lambda d: d["request"].update(update_of="someone-elses-level"),
+                "a shown name that is not the file's": lambda d: d["shown"].update(name="A different level"),
+                "shown notes that are not the file's": lambda d: d["shown"].update(notes="not in the file"),
+                "a may_exist that is not true or false": lambda d: d.update(may_exist="yes")}
     for name, spoil in bad_ones.items():
         d = json.loads(json.dumps(good))
         spoil(d)
