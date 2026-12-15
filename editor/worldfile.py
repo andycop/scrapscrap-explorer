@@ -257,6 +257,19 @@ def render_preview(doc, sculpt, pour, base, size=480):
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)        # every zip entry's date: the earliest a zip can hold
 
 
+def shared_build(game_build):
+    """The game build marks an exported file carries (world.json game_build): the two hashes when they are the shipped
+    files of a game version the editor knows (paths.identify; an original_sha256 set in the settings does not count),
+    else none. Unknown hashes would only mark the computer's own game files."""
+    gb = {f: str(v).lower() for f, v in (game_build or {}).items() if f in GAME_FILES and isinstance(v, str)}
+    if len(gb) != len(GAME_FILES) or not all(HEX64_RE.match(v) for v in gb.values()):
+        return {}
+    key = paths.identify(gb)
+    if key is None or key not in paths.KNOWN_BUILDS:
+        return {}
+    return {f: gb[f] for f in GAME_FILES}
+
+
 def shared_doc(clean, base):
     """The level document as an exported file holds it, from a checked one (check_level): only changed objects
     (sparse_objects), and without what marks the computer or the way the level was made:
@@ -269,7 +282,7 @@ def shared_doc(clean, base):
 
 def export_world(doc, sculpt, pour, base, author="", game_build=None):
     """The bytes of a world file for a level (document, sculpt and pour grids as saved). The same arguments give the
-    same bytes at any time (see shared_doc and ZIP_DATE)."""
+    same bytes at any time (see shared_doc, shared_build and ZIP_DATE)."""
     sculpt = np.asarray(sculpt if sculpt is not None else np.zeros((N, N)), "<f4").reshape(N, N)
     pour = np.asarray(pour, "<f4").reshape(N, N)
     fmt = needs_format(doc, base)
@@ -289,7 +302,7 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None):
         "author": clean_text((author or "").strip(), TEXT_MAX["author"], "author"),
         "notes": clean["settings"].get("notes", ""),
         "editor_version": EDITOR_VERSION,
-        "game_build": dict(game_build or {}),
+        "game_build": shared_build(game_build),
         "counts": counts(clean, pour, base, fmt),
     }
     members = {
