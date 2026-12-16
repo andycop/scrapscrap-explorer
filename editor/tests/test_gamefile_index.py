@@ -114,6 +114,29 @@ probs = GI.verify(ix, src, tmp / "c", sf, (3, len(small), 0), bw.byte_start + bw
 check("the streamed comparison passes it", probs == [], probs)
 mm.close()
 
+print("where mapped pages cannot be let go (macOS, Windows): the unchanged bytes come from the original file")
+was = GI.RELEASES
+GI.RELEASES = False
+for label, change in (("grown", True), ("in place", False)):
+    mm = GI.open_copy(src)
+    if change:
+        out_m, _ = U.store_object(mm, sf, bw, new, defer=True)
+        want_b = bytes(whole)
+    else:
+        U.store_object(mm, sf, bw, small)
+        t = ix["terrain"]["heights"][0]
+        mm[t:t + 4] = b"\x01\x02\x03\x04"
+        hm = ix["named"]["TerrainHeightmap"][1]
+        struct.pack_into("<2f", mm, hm + 68, 1.5, 2.5)
+        out_m, want_b = mm, bytes(ba)
+    keep = [(0, ix["data_offset"])] + GI.windows(ix) + [(bw.byte_start, bw.byte_start + bw.byte_size)]
+    GI.write_file(tmp / "e", out_m, keep=keep, src_path=src)
+    check(f"{label}: the same bytes, written from the file and the mapping", (tmp / "e").read_bytes() == want_b)
+    mm.close()
+check("the pieces of a range split at the keep edges", GI._pieces(0, 100, [(10, 20), (50, 60)]) ==
+      [(0, 10, False), (10, 20, True), (20, 50, False), (50, 60, True), (60, 100, False)])
+GI.RELEASES = was
+
 print("what the streamed comparison finds")
 bad = bytearray(ba)
 bad[sf.objects[4].byte_start + 5] ^= 0xFF              # outside every change range
