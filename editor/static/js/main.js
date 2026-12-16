@@ -1017,10 +1017,11 @@ async function start() {
   S.base = { meta, H0: Float64Array.from(h0), scrap0, objById: new Map(meta.objects.map((o) => [o.id, o])), x0: meta.grid.x0, z0: meta.grid.z0, riders };
   buildToolbar();
   app.renderLayers();
-  const siteReq = siteOpenRequest();                  // /site/open: ask before fetching; load no level before Import
-  let name = siteReq ? await siteOpenPage(siteReq, importWindow) : null;
-  if (siteReq && !name) return;                        // nothing imported: the page reopens as the editor
-  if (name) setTimeout(() => toast(`Imported as ${name}`, false, 4000), 500);
+  const siteReq = siteOpenRequest();                  // /site/open: ask before fetching; load no level before it is imported
+  const opened = siteReq ? await siteOpenPage(siteReq, importWindow) : null;
+  if (siteReq && !opened) return;                      // nothing imported: the page reopens as the editor
+  let name = opened ? opened.name : null;
+  if (opened) setTimeout(() => toast(opened.note || `Imported as ${name}`, false, opened.note ? 9000 : 4000), 500);
   if (!name) {
     const levels = await api.levels();
     const want = new URLSearchParams(location.search).get("level") || localStorage.getItem("scrapedit.level");

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Open a level from the site: the "From the level site" part of the Open window (Open from link, Visit the site, Look
 // this level up on the site), the site's lines in the import window, and the /site/open page (an Open in editor link
-// on the site), which asks before fetching anything.
+// on the site), which asks before fetching anything and opens a level that needs no attention in one press.
 // Everything the site sends (title, maker, notes, messages) is set as text, never as HTML.
 import { api } from "./api.js";
 import { el, modal } from "./ui.js";
@@ -114,11 +114,15 @@ export function siteOpenRequest() {
   return { slug, version: v === "current" ? "current" : Number(v) };
 }
 
-// Ask, then fetch, then the import window (importWindow(info, send, open, site, keys) from main.js). Returns the imported
-// level's name, or null (nothing imported). Nothing is fetched before Fetch it, nothing written before Import.
+// Ask, then fetch, then open. Returns {name, note} for the imported level (note: the line to show once it is open), or
+// null (nothing imported). Nothing is fetched before Fetch and open. After the press, a level the server says needs no
+// attention (got.attention empty: no warning of any kind, see siteopen.attention) is imported at once under the site's
+// title (got.site_name) with its source record; any other level goes to the import window (importWindow(info, send,
+// open, site, keys) from main.js) as before, and nothing is written before Import there.
 // Any web page can open /site/open, so key presses alone never fetch or import: the question has no primary button
-// and ignores Enter (the player clicks Fetch it), and the import window ignores Enter for a moment after it opens and
-// a key held down from before. Cancel and Escape leave the question while the site is being asked.
+// and ignores Enter (the player clicks Fetch and open), and the import window ignores Enter for a moment after it
+// opens and a key held down from before. Cancel and Escape leave the question while the site is being asked; a
+// failure stays in the question, and pressing Fetch and open again fetches again.
 export async function siteOpenPage(req, importWindow) {
   history.replaceState(null, "", "/");                 // a reload opens the editor, not this question again
   if (req.bad) { await finish(BAD_LINK); return null; }
@@ -126,22 +130,43 @@ export async function siteOpenPage(req, importWindow) {
   try { st = await api.siteStatus(); } catch (_) { /* the fetch says why */ }
   const host = siteHost(st && st.site_url);
   const body = el("div", { class: "install-box" },
-    el("p", {}, `Import this level from ${host}?`),
+    el("p", {}, `Fetch and open this level from ${host}?`),
     el("div", { class: "kv" }, el("span", {}, "Level"), el("span", {}, req.slug), el("span", {}, "Version"), el("span", {}, String(req.version))),
-    el("p", {}, "The editor will fetch it from the site and show its title, maker and preview before anything is imported."));
+    el("p", {}, `The editor will download it from ${host}, check it and open it as a new level. Your other levels are not changed. If the check finds anything that needs your attention, the editor shows the level first and lets you decide.`));
   const asking = el("p", { class: "hint", hidden: true }, "Asking the site. This can take a little while; Cancel stops waiting.");
   body.append(asking);
-  let got = null;
-  const v = await modal("Open a level from the site", body, [["Cancel", null], ["Fetch it", "fetch"]], { noEnter: true, leaveWhileBusy: true, check: async () => {
+  let got = null, left = false, importing = null;
+  const v = await modal("Open a level from the site", body, [["Cancel", null], ["Fetch and open", "fetch"]], { noEnter: true, leaveWhileBusy: true, check: async () => {
     asking.hidden = false;
-    try { got = await api.siteOpen({ slug: req.slug, version: req.version }); } catch (e) { return e.message; }
+    got = null;                                        // each press fetches again (a fetched id imports once)
+    try {
+      const r = await api.siteOpen({ slug: req.slug, version: req.version });
+      if (left) return null;                           // Cancel while the site was asked: nothing is imported
+      got = r;
+      if ((got.attention || ["unknown"]).length) return null;    // the import window decides
+      importing = api.siteImport(got.id, got.site_name);
+      got.imported = await importing;
+    } catch (e) { got = null; return e.message; }
     finally { asking.hidden = true; }
     return null;
   } });
-  if (v !== "fetch" || !got) { await finish("Nothing was imported."); return null; }
+  left = true;
+  if (v !== "fetch" && importing) {                    // Cancel while the level was being written: say what happened
+    try { got.imported = await importing; } catch (_) { got = null; }
+  } else if (v !== "fetch") got = null;
+  if (!got) { await finish("Nothing was imported."); return null; }
+  if (got.imported) return { name: got.imported.name, note: openedNote(got.site, got.imported, host) };
   const name = await importWindow(got, (n) => api.siteImport(got.id, n), false, got.site, { enterAfter: 1500 });
   if (!name) { await finish("Nothing was imported."); return null; }
-  return name;
+  return { name, note: null };
+}
+
+// The note shown once a level from Fetch and open is open: which level, from whom, under which name, and anything the
+// import itself said (the source record not written).
+function openedNote(site, r, host) {
+  const by = site.maker ? ` by ${site.maker}` : "";
+  const more = (r.warnings || []).length ? ` ${r.warnings.join(" ")}` : "";
+  return `Opened "${site.title}"${by}, version ${site.number}, from ${host} as the new level ${r.name}.${more}`;
 }
 
 async function finish(msg) {

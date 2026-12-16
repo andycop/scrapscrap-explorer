@@ -363,7 +363,7 @@ try:
     mainjs = (EDITOR / "static" / "js" / "main.js").read_text(encoding="utf-8")
     ask = re.search(r'modal\("Open a level from the site", body, (\[\[.*?\]\]), \{([^}]*?)check:', js)
     check("the question on arrival has no primary button", ask is not None
-          and ask.group(1) == '[["Cancel", null], ["Fetch it", "fetch"]]', ask and ask.group(1))
+          and ask.group(1) == '[["Cancel", null], ["Fetch and open", "fetch"]]', ask and ask.group(1))
     check("  ignores Enter and can be left while the site is asked", ask is not None
           and "noEnter: true" in ask.group(2) and "leaveWhileBusy: true" in ask.group(2), ask and ask.group(2))
     check("  the import window it leads to ignores Enter for a moment and held keys",
@@ -371,6 +371,56 @@ try:
           and "{ ...keys, input: nameIn" in mainjs)
     check("ui.js: noEnter and enterAfter stop the primary, e.repeat counted",
           "if (opts.noEnter || (opts.enterAfter && (e.repeat || performance.now() - opened < opts.enterAfter))) return;" in ui)
+    check("  the question says what will happen: downloaded from the site's host, checked, opened as a new level",
+          "`Fetch and open this level from ${host}?`" in js
+          and "`The editor will download it from ${host}, check it and open it as a new level." in js)
+    page = js[js.index("export async function siteOpenPage"):js.index("async function finish(msg)")]
+    check("  the fetch happens only inside the button's check (after the press)",
+          page.count("api.siteOpen(") == 1 and page.index("check: async") < page.index("api.siteOpen("))
+    check("  it imports at once only when the server names no reason for attention, under the site's title",
+          'if ((got.attention || ["unknown"]).length) return null;' in page
+          and "importing = api.siteImport(got.id, got.site_name);" in page
+          and page.index("got.attention") < page.index("api.siteImport(got.id, got.site_name)"))
+    check("  any other level goes to the import window, which imports only on Import",
+          "importWindow(got, (n) => api.siteImport(got.id, n), false, got.site, { enterAfter: 1500 })" in page)
+    check("  a failure stays in the question (the check returns the message) and the next press fetches again",
+          "catch (e) { got = null; return e.message; }" in page and "got = null;" in page.split("api.siteOpen(")[0])
+    check("  Cancel while the site is asked imports nothing", "if (left) return null;" in page)
+    check("  the note names the level, its maker, the site and the new name",
+          'return `Opened "${site.title}"${by}, version ${site.number}, from ${host} as the new level ${r.name}.${more}`;' in js)
+    check("main.js shows the note without blocking (a toast) and opens the level",
+          "toast(opened.note ||" in mainjs and "if (name) await loadLevel(name);" in mainjs)
+    check("the paste route still shows the import window every time",
+          "if (r && fetched) await importWindow(fetched, (n) => api.siteImport(fetched.id, n), true, fetched.site);" in mainjs
+          and "attention" not in js[js.index("export function siteSection"):js.index("async function lookupPart")])
+
+    print("what Fetch and open imports at once (siteopen.attention)")
+    plain = {"warnings": [], "counts": {"pieces": 200, "added_cranes": 0, "moved_objects": 0, "roads": 0,
+                                         "unplaced_objects": 138}}
+    st = {"number": 2, "current_number": 2, "title": "Four piles",
+          "stated_counts": {"pieces": 200, "added_cranes": 0, "unplaced_objects": 138}}
+    check("a level with no warning, stated counts that match, the newest version and a usable title: at once",
+          siteopen.attention(st, plain) == [], siteopen.attention(st, plain))
+    check("  counts of 0 are not stated (the site gives 0 for an unstated count)",
+          siteopen.attention(dict(st, stated_counts={"pieces": 0, "roads": 0}), plain) == [])
+    check("  no current_number given: at once", siteopen.attention(dict(st, current_number=None), plain) == [])
+    for label, s2, r2, want in (
+            ("a warning of the file", st, dict(plain, warnings=["The world file does not say which game build it was made for."]), ["warnings"]),
+            ("a different game build", st, dict(plain, warnings=["This world was made for a different build of the game than the one installed here."]), ["warnings"]),
+            ("stated pieces not the file's", dict(st, stated_counts={"pieces": 199}), plain, ["stated_counts"]),
+            ("stated roads the file does not have", dict(st, stated_counts={"roads": 3}), plain, ["stated_counts"]),
+            ("stated unplaced objects, a format 1 file", dict(st, stated_counts={"unplaced_objects": 5}),
+             dict(plain, counts={k: v for k, v in plain["counts"].items() if k != "unplaced_objects"}), ["stated_counts"]),
+            ("a newer version on the site", dict(st, current_number=3), plain, ["newer_version"]),
+            ("a title that gives no level name", dict(st, title="\u00e9\u00e9\u00e9"), plain, ["title_not_a_name"]),
+            ("all of them", dict(st, current_number=5, stated_counts={"pieces": 1}, title="!!!"),
+             dict(plain, warnings=["x"]), ["warnings", "stated_counts", "newer_version", "title_not_a_name"])):
+        got_why = siteopen.attention(s2, r2)
+        check(f"  {label}: the import window ({want})", got_why == want, got_why)
+    taken = {"Four-piles", "Four-piles-2"}
+    check("site_name: the title as a free level name, numbered like the import window's",
+          siteopen.site_name({"title": "Four piles"}, lambda n: n in taken) == "Four-piles-3"
+          and siteopen.site_name({"title": "<b>A</b> b"}, lambda n: False) == "b-A-b-b")
 
     print("too old")
     FS.clear()
@@ -475,6 +525,43 @@ try:
         code, r2 = post("/api/site/import", {"id": r["id"], "name": "from-site"})
         check("a second import of the same name gets a free name, never replaces", code == 200
               and r2["name"] == "from-site-2" and json.loads((d / "source.json").read_text()) == sj, r2)
+
+        print("Fetch and open: the page's two calls (fetch, then import under site_name)")
+        gb = json.loads(__import__("zipfile").ZipFile(io.BytesIO(WORLD)).read("world.json"))["game_build"]
+        real_lb = server.local_build
+        server.local_build = lambda: dict(gb)            # the installed game is the file's: no build warning
+        try:
+            FS.clear()
+            fits = {"pieces": 200, "unplaced_objects": 138}             # the file's own counts
+            calm = serve("calm", 1, WORLD, meta=describe("calm", 1, WORLD, title="Four Piles Calm", stated_counts=fits))
+            code, r = post("/api/site/open", {"slug": "calm", "version": 1})
+            check("a clean level: no reason for attention, imported under the site's title", code == 200
+                  and r["warnings"] == [] and r["attention"] == [] and r["site_name"] == "Four-Piles-Calm", (code, r.get("attention"), r.get("warnings")))
+            check("  nothing written by the fetch", not (LEVELS / "Four-Piles-Calm").exists())
+            code, r2 = post("/api/site/import", {"id": r["id"], "name": r["site_name"]})
+            d2 = LEVELS / "Four-Piles-Calm"
+            sj2 = json.loads((d2 / "source.json").read_text(encoding="utf-8")) if (d2 / "source.json").exists() else None
+            check("  the import writes it with its source record", code == 200 and r2["name"] == "Four-Piles-Calm"
+                  and r2["warnings"] == [] and sj2 == r2["source"] and sj2["slug"] == "calm" and sj2["number"] == 1
+                  and sj2["content_hash"] == calm["content_hash"] and sj2["site_url"] == FS.origin, (code, r2, sj2))
+            FS.clear()
+            serve("calm", 1, WORLD, meta=describe("calm", 1, WORLD, title="Four Piles Calm", stated_counts=fits))
+            code, r = post("/api/site/open", {"slug": "calm", "version": 1})
+            check("  the same title again: a free name, as the import window's suggestion", r["site_name"] == "Four-Piles-Calm-2"
+                  and r["attention"] == [], r.get("site_name"))
+            for label, over, lb, want in (
+                    ("stated counts that differ from the file", {"stated_counts": {"pieces": 201}}, gb, ["stated_counts"]),
+                    ("a newer version on the site", {"current_number": 4}, gb, ["newer_version"]),
+                    ("a different game build", {}, {k: "0" * 64 for k in gb}, ["warnings"]),
+                    ("the local game build unknown", {}, {}, ["warnings"])):
+                server.local_build = lambda lb=lb: dict(lb)
+                FS.clear()
+                serve("busy", 1, WORLD, meta=describe("busy", 1, WORLD, **dict({"stated_counts": fits}, **over)))
+                code, r = post("/api/site/open", {"slug": "busy", "version": 1})
+                check(f"{label}: the import window (attention {want})", code == 200 and r["attention"] == want, (code, r.get("attention")))
+            check("  none of these fetches wrote a level", not (LEVELS / "busy").exists() and not (LEVELS / "Four-Piles-Calm-2").exists())
+        finally:
+            server.local_build = real_lb
 
         print("import: the record failing, and one import per fetched id")
         FS.clear()
