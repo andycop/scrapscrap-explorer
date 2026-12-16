@@ -114,8 +114,10 @@ check("backoff schedule 5, 10, 20, 40, 60, 60", [sc.backoff_delay(i) for i in ra
 r = run(c.info(platform="linux"))
 check("info: Ok with the Info object", r.ok and r.data["editor"]["status"] == "update_available", repr(r))
 q = fs.requests[-1]
-check("info: exactly Host, User-Agent and the two contract headers",
-      hdr_names(q) == ["host", "scrapworld-contract", "scrapworld-editor", "user-agent"], hdr_names(q))
+check("info: exactly Host, Accept-Encoding, User-Agent and the two contract headers",
+      hdr_names(q) == ["accept-encoding", "host", "scrapworld-contract", "scrapworld-editor", "user-agent"], hdr_names(q))
+check("info: Accept-Encoding is identity (a request without the header gets the front end's challenge page)",
+      q.headers.get("accept-encoding") == "identity", q.headers)
 check("info: header values", q.headers["user-agent"] == "scrapedit" and q.headers["scrapworld-contract"] == "1.3"
       and q.headers["scrapworld-editor"] == release.RELEASE, q.headers)
 check("info: platform query only", q.query == {"platform": ["linux"]}, q.query)
