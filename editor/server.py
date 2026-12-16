@@ -802,11 +802,15 @@ STEP_AFTER = {                                          # what the build does ne
 }
 # Without a previous build to go by (measured on two builds on 16 processes: a whole-map pour of 225,100 pieces and a
 # small one of 200): reading the game files and shaping the ground take about 10 s, matching and pouring the scrap
-# 0.15 ms a piece; the physics about 2 s to start, then about 31 ms of processor time per moved piece, keeping its
-# processes about 70 % busy; the settle after it about 2 s and 0.17 ms a piece; writing the files, the checks and the
-# preview about 5 s.
+# 0.15 ms a piece; the physics about 2 s to start, then processor time per moved piece by its engine (PHYS_ENGINES);
+# the settle after it about 2 s and 0.17 ms a piece; writing the files, the checks and the preview about 5 s.
 PRE_FIXED, PRE_PER_PIECE = 10.0, 0.00015
-PHYS_FIXED, PHYS_CPU_PER_PIECE, PHYS_BUSY = 2.0, 0.031, 0.7
+PHYS_FIXED = 2.0
+# The physics' processor seconds per moved piece and how busy it keeps its processes, per engine (engine_key), from
+# builds of the seven-cranes example with the same builder code (241,749 moved pieces, 16 processes): MuJoCo 7,478 s
+# of processor time in 898 s, the game's Box3D 0.1.0 3,308 s in 469 s, a Box3D 0.2 built from its source 2,343 s in
+# 306 s.
+PHYS_ENGINES = {"MuJoCo": (0.031, 0.52), "Box3D 0.1": (0.0137, 0.44), "Box3D 0.2": (0.0097, 0.48)}
 SETTLE_FIXED, SETTLE_PER_PIECE = 2.0, 0.00017
 AFTER_DEFAULT = (("writing_files", 1.0), ("read_back_and_checks", 4.0), ("preview_image", 0.5))
 
@@ -816,16 +820,36 @@ def physics_workers():
     return min(16, max(1, (os.cpu_count() or 2) // 2))
 
 
-def build_plan(prior, pour_pieces, physics_on=True, workers=None):
+def engine_key(engine):
+    """A physics engine as the estimate tells them apart, from its name as stats.json "physics" "engine" gives it:
+    "Box3D 0.1" for Box3D 0.1.x ("Box3D 0.1.0"), "MuJoCo" for MuJoCo of any version and for a build made before the
+    builder named its engine (those ran on MuJoCo)."""
+    s = engine.strip() if isinstance(engine, str) else ""
+    m = re.match(r"Box3D (\d+)\.(\d+)", s)
+    if m:
+        return f"Box3D {int(m[1])}.{int(m[2])}"
+    return "Box3D" if s.startswith("Box3D") else "MuJoCo" if not s or s.startswith("MuJoCo") else s
+
+
+def physics_speed(engine):
+    """(processor seconds per moved piece, how busy the physics keeps its processes) on the engine (PHYS_ENGINES): a
+    Box3D version not measured goes by the game's 0.1, anything else by MuJoCo."""
+    k = engine_key(engine)
+    return PHYS_ENGINES.get(k) or PHYS_ENGINES["Box3D 0.1" if k.startswith("Box3D") else "MuJoCo"]
+
+
+def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None):
     """Expected seconds of a build before the physics ("pre"), in it ("physics") and after it ("post", in the order
     they come: "post_parts", [(stage, seconds)] for the settle, writing the files, the checks and the preview), the
     physics' seconds to start and per moved piece ("phys_fixed", "rate"), and what this is based on ("basis": "last
     build" or "pieces"). prior: stats.json of the level's previous build, or None; pour_pieces: the pieces the level's
-    pour grid holds now; physics_on: whether the physics will run (the level's Physics setting, MuJoCo installed).
+    pour grid holds now; physics_on: whether the physics will run (the level's Physics setting, and an engine to run
+    it); engine: the engine it will run on (physics_engine: "Box3D 0.1.0", "MuJoCo"; None: MuJoCo).
     The previous build's times count when its pour grid held about as many pieces (half to twice), scaled to them;
-    otherwise they come from the pieces. The physics' speed per moved piece is the previous build's when it moved
+    otherwise they come from the pieces. Its physics' time counts only when its physics ran on the same engine
+    (engine_key). The physics' speed per moved piece is the previous build's when it ran on the same engine and moved
     enough pieces to measure it (10,000; a small run is mostly starting up, and a level made from the game's map pours
-    the whole map's scrap but moves only what its changes reach), else the speed measured above."""
+    the whole map's scrap but moves only what its changes reach), else the engine's speed measured above."""
     n = max(float(pour_pieces or 0.0), 0.0)
     pr = prior if isinstance(prior, dict) else {}
 
@@ -844,15 +868,20 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None):
     then = num(sc.get("grid_total")) or num(ph.get("pieces")) or num(sc.get("poured"))
     k = n / then if then else -1.0
     like = bool(f("total")) and 0.5 <= k <= 2.0          # a previous build with about as many pieces
-    fixed, rate = PHYS_FIXED, PHYS_CPU_PER_PIECE / (workers or physics_workers()) / PHYS_BUSY
-    if f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000:
+    # a previous build whose physics ran on the engine this one will use (not one Box3D failed mid-build: its physics
+    # time holds both runs)
+    same = (engine_key(ph.get("engine")) == engine_key(engine)
+            and not str(ph.get("engine_note") or "").startswith("Box3D failed"))
+    cpu, busy = physics_speed(engine)
+    fixed, rate = PHYS_FIXED, cpu / (workers or physics_workers()) / busy
+    if same and f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000:
         rate = max(num(ph.get("seconds")) - PHYS_FIXED, 0.0) / num(ph.get("pieces"))
     after = [(s, f(s)) for s in POST_STAGES] if f("total") else list(AFTER_DEFAULT)
     if like:
         pre = max(f("total") - f("physics") - f("settle") - sum(x for _, x in after), 0.0)
     else:
         pre = PRE_FIXED + n * PRE_PER_PIECE
-    physics = f("physics") * k if like and f("physics") else (fixed + n * rate if n else 0.0)
+    physics = f("physics") * k if like and same and f("physics") else (fixed + n * rate if n else 0.0)
     settle = f("settle") * k if like else (SETTLE_FIXED + n * SETTLE_PER_PIECE if n else 0.5)
     moved_then = num(sub("settle").get("moved_pieces"))
     settle_rate = f("settle") / moved_then if f("total") and f("settle") and moved_then >= 10000 else SETTLE_PER_PIECE
@@ -969,6 +998,12 @@ def progress_event(kind, *a):
                 return
             if PROGRESS.get("plan"):
                 PROGRESS["plan"] = replan(PROGRESS["plan"], moved)
+        elif kind == "physics_again":                  # Box3D failed mid-build: the physics starts again, on MuJoCo
+            plan = PROGRESS.get("plan")
+            if plan:
+                cpu, busy = physics_speed(a[0] if a else "MuJoCo")
+                PROGRESS["plan"] = dict(plan, rate=cpu / physics_workers() / busy)
+            PROGRESS["phys"] = None                     # its next tick starts the count and the clock again
         elif kind == "physics" and len(a) >= 3:
             try:
                 done, total, pieces = (int(x) for x in a[:3])
@@ -998,16 +1033,27 @@ def progress_line(m):
             PROGRESS["line"] = text
 
 
-def physics_runs(doc):
-    """Whether a build of this level document will run the physics: its Physics setting, and MuJoCo installed."""
+def physics_engine(doc):
+    """The engine a build of this level document will run the physics on, named as the build's stats.json names it
+    ("Box3D 0.1.0", "MuJoCo"), or None when it won't run the physics: its Physics setting is off, or neither Box3D
+    (tools/box3d.py usable, for the game folder the build reads) nor MuJoCo can be used. Box3D's check failing counts
+    as no Box3D here: the estimate then goes by MuJoCo."""
     if (doc.get("settings") or {}).get("physics") is False:
-        return False
+        return None
+    try:
+        paths.tools_on_path()
+        import box3d
+        lib, version, _ = box3d.usable(paths.game_data_dir())
+        if lib:
+            return box3d.name(version)
+    except Exception:                                   # noqa: BLE001 (an estimate never stops a build)
+        pass
     try:
         paths.tools_on_path()
         import physics as PH
-        return bool(PH.available())
+        return "MuJoCo" if PH.available() else None
     except Exception:                                   # noqa: BLE001 (then the builder cannot run it either)
-        return False
+        return None
 
 
 def prior_stats(d):
@@ -1061,7 +1107,9 @@ def run_build(name, d):
     b = base()
     doc, sculpt, pour = compose.load_level(d)
     try:                                                # the Build window's estimate (GET /api/build/progress)
-        progress_plan(build_plan(prior_stats(d), float(pour.sum()) if pour is not None else 0.0, physics_runs(doc)))
+        engine = physics_engine(doc)
+        progress_plan(build_plan(prior_stats(d), float(pour.sum()) if pour is not None else 0.0, engine is not None,
+                                 engine=engine))
     except Exception:                                   # noqa: BLE001 (an estimate never stops a build)
         pass
     if compose.base_problem(doc, b):                    # the builder refuses it with the reason; nothing to compose

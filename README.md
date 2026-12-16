@@ -106,9 +106,17 @@ plain `python`, which is why the other two lines say `.venv/bin/python` and `.ve
 are needed only once. Afterwards, start the editor with the last command alone.
 
 **After an update of the editor** (a new release unpacked over the old folder, or `git pull`), run the `pip install`
-line once more before starting it: a new version can need another package (MuJoCo, the physics engine the builds use,
-came in that way). On Windows, `start.bat` does this by itself when `requirements.txt` has changed. Without MuJoCo
-the editor still builds, and the build report says the physics did not run.
+line once more before starting it: a new version can need another package (MuJoCo, the physics engine the builds
+fall back on, came in that way). On Windows, `start.bat` does this by itself when `requirements.txt` has changed.
+
+**The physics** that brings the scrap a build moves to rest runs on Box3D, the physics library the game ships. The
+editor loads it from your copy of the game, so there is nothing to install for it. Where the editor can't use Box3D
+(on a Mac, with the game's Windows build run through Proton on Linux, with a Box3D version the editor doesn't know,
+or when Box3D fails during a build), the physics runs on MuJoCo, which the `pip install` line installs. The
+environment variable `SCRAPSCRAP_BOX3D` overrides the choice, on any system: `off` never uses Box3D, and the path of
+another Box3D library (a newer Box3D 0.2 build, say) uses that library. With neither engine the editor still builds, and the build
+report says the physics did not run. The manual has the details ([docs/manual.md](docs/manual.md), Scrap pourer, In
+game).
 
 The editor opens its page in your browser. If it does not (for example over a remote connection), open the address
 the terminal shows after `The editor is ready.`: http://127.0.0.1:8765/. To keep it from opening the browser, add
@@ -139,8 +147,9 @@ Installed Files, Verify integrity) and press Retry.
    scrap you do not pour are left out of the built level.
 3. **Build.** Click Build. The editor saves the level and builds it: from under half a minute on a fast computer to
    about two minutes on a slow one, plus the physics for the scrap the build moves, from a few seconds for a few
-   piles to 10 to 15 minutes on a 32-thread processor when the whole map is poured again (longer with fewer
-   threads). A window shows the time left, then the report with the build's checks.
+   piles to about 8 minutes on a 32-thread processor when the whole map is poured again (469 s for the seven-cranes
+   example; 898 s, about 15 minutes, where the physics runs on MuJoCo; longer with fewer threads). A window shows the
+   time left, then the report with the build's checks.
 4. **Install.** Close the game, then click Install to game.
 5. **Start a NEW game** (a level that only adds scrap can carry on from an old save; see the manual).
    Saves made on another map do not match the new one. Back up your saves first if you want to keep them.
@@ -183,7 +192,7 @@ Letting Steam verify the game files does the same. Start a new game afterwards.
   game files puts everything back exactly.
 - A level built on a Mac is not byte for byte the same as the same level built on Linux or Windows: the poured scrap
   can land slightly differently. The physics, too, can bring the scrap to rest a little differently on another
-  computer. The build runs the same checks on each.
+  computer, and on a Mac it runs on MuJoCo: the editor doesn't look for Box3D there yet, as that is untested. The build runs the same checks on each.
 
 ## When the game updates
 
@@ -235,13 +244,14 @@ adjusting before it builds cleanly.
 - **The scrap the build moves comes to rest as solid bodies** ([issue #23](https://github.com/andycop/scrapscrap-explorer/issues/23)).
   With the **Physics** setting on (the default), the pieces the build moves (poured scrap, scrap riding on a moved
   building, poured safes) are dropped as solid bodies of their own shape, then lowered onto what is under them. On a
-  build of the seven-cranes example, 21 of its 241,748 loose scrap pieces had more than 5 cm of air under them,
-  measured on their meshes in 4 cm columns by `evidence/mesh_gaps.py` (1.2.0: 3,898), and 2 more than 1 m (1.2.0:
-  558). Within 30 m of the hilltop directly south of the base (x -13, z -110), where floating scrap was seen in the
-  game with an earlier version, 1 had more than 5 cm and none more than 1 m (1.2.0: 195 and 38). None of its 20 safes
-  stood off the ground (1.2.0: 3). This takes time: that build took about 15 minutes on a 32-thread processor (1.2.0:
-  44 seconds). The build also lowers loose scrap it left in place near the pieces it moved or on them; all other
-  loose scrap keeps the shipped map's placement, including any piece that has air under it there.
+  build of the seven-cranes example with the physics on Box3D, 29 of its 241,748 loose scrap pieces had more than 5 cm
+  of air under them, measured on their meshes in 4 cm columns by `evidence/mesh_gaps.py` (on MuJoCo: 21;
+  1.2.0: 3,898), and 1 more than 1 m (MuJoCo: 2; 1.2.0: 558). Within 30 m of the hilltop directly south of the base
+  (x -13, z -110), where floating scrap was seen in the game with an earlier version, 3 had more than 5 cm (MuJoCo:
+  1) and none more than 1 m (1.2.0: 195 and 38). None of its 20 safes stood off the ground (1.2.0: 3). This
+  takes time: on a 32-thread processor that build takes 557 s with Box3D and 985 s with MuJoCo (1.2.0: 44 seconds).
+  The build also lowers loose scrap it left in place near the pieces it moved or on them; all other loose scrap keeps
+  the shipped map's placement, including any piece that has air under it there.
 - **Objects on a slope are set into the ground** ([issue #46](https://github.com/andycop/scrapscrap-explorer/issues/46)).
   A safe, relic or puzzle terminal standing on the ground goes down until no part of its underside is above the
   ground: on a slope its downhill edge touches and its uphill side is set into the ground. How deep is the editor's

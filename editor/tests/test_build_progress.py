@@ -3,12 +3,16 @@
 GET /api/build/progress), on made-up timelines. No game files, no build.
 
   1. the plan: from the level's previous build (its stats.json timings), scaled when the level's pour grid holds more
-     or fewer pieces than then (half to twice); without one, or with one of a very different size, from the pieces (a
-     whole-map pour and a small one come out near what those builds took, on 16 processes); a previous build that
-     moved few pieces does not set the physics' speed, whether its pour grid was smaller or as big (a level made from
-     the game's map, which moved only what its changes reach); the Physics setting off leaves the physics out; a previous
-     build's stats the estimate cannot read are passed over; made again once the build says how many pieces it
-     moves (replan): the physics and the settle for those, none when nothing moves
+     or fewer pieces than then (half to twice); without one, or with one of a very different size, from the pieces (on
+     16 processes, a whole-map pour comes out near what the seven-cranes builds took on each engine, and a small one
+     near a small build); a previous build that moved few pieces does not set the physics' speed, whether its pour
+     grid was smaller or as big (a level made from the game's map, which moved only what its changes reach); the
+     Physics setting off leaves the physics out; a previous build's stats the estimate cannot read are passed over;
+     made again once the build says how many pieces it moves (replan): the physics and the settle for those, none when
+     nothing moves; the engine: Box3D's speed by its version, MuJoCo's for any version, a previous build's physics
+     only when it ran on the same engine (one that names none ran on MuJoCo); which engine a build will use
+     (server.physics_engine), with stand-ins for tools/box3d.py and tools/physics.py, then with the real
+     tools/box3d.py (no game; SCRAPSCRAP_BOX3D=off)
   2. the time left along a whole-map build: before the physics, while its tiles finish (from the plan at first, then
      more and more from how fast they finish, by pieces, as of the last tile that finished, so between two tiles it
      counts down), after it; a build that runs slower than planned gets a later estimate;
@@ -80,8 +84,17 @@ check("half the scrap: half the physics and the settle", abs(p2["physics"] - 589
 p3 = server.build_plan(PRIOR, 225100, physics_on=False)
 check("Physics off: no physics", p3["physics"] == 0.0)
 p4 = server.build_plan(None, 225100, workers=16)
-check("without a previous build: from the pieces, near the whole-map build's time", p4["basis"] == "pieces"
-      and abs(total(p4) - 679.66) < 0.15 * 679.66, f"({total(p4):.0f} s)")
+check("without a previous build: from the pieces", p4["basis"] == "pieces" and p4["physics"] > 0,
+      f"({total(p4):.0f} s)")
+# builds of the seven-cranes example with the same builder code (241,749 moved pieces, 16 processes), per engine: the
+# whole build's seconds and the physics'
+SEVEN = 241749
+SEVEN_BUILDS = {"MuJoCo 4.1.0": (985, 898), "Box3D 0.1.0": (557, 469), "Box3D 0.2.0": (393, 306)}
+for eng, (secs, phys_secs) in SEVEN_BUILDS.items():
+    q = server.build_plan(None, SEVEN, workers=16, engine=eng)
+    check(f"without a previous build, on {eng}: near that engine's build of the whole map",
+          abs(total(q) - secs) < 0.1 * secs and abs(q["physics"] - phys_secs) < 0.1 * phys_secs,
+          f"({total(q):.0f} s, the physics {q['physics']:.0f} s)")
 p5 = server.build_plan(None, 200, workers=16)
 check("without a previous build, a small pour: near the small build's time", abs(total(p5) - 16.99) < 8, f"({total(p5):.0f} s)")
 p0 = server.build_plan(None, 0)
@@ -95,8 +108,9 @@ check("a whole-map previous build still gives the speed per piece for a small po
 LIKE = {"timings": dict(PRIOR["timings"], physics=2.5, total=95.0), "physics": {"pieces": 50, "seconds": 2.5},
         "scrap": {"grid_total": 225100, "poured": 50}}       # a map-based level's build that moved 50 pieces
 p12 = server.replan(server.build_plan(LIKE, 225100, workers=16), 20000)
+CPU, BUSY = server.PHYS_ENGINES["MuJoCo"]
 check("a previous build as big by its pour grid that moved few pieces does not set the speed for many",
-      abs(p12["physics"] - (server.PHYS_FIXED + 20000 * server.PHYS_CPU_PER_PIECE / 16 / server.PHYS_BUSY)) < 1e-6,
+      abs(p12["physics"] - (server.PHYS_FIXED + 20000 * CPU / 16 / BUSY)) < 1e-6,
       f"({p12['physics']:.0f} s for 20,000 moved pieces)")
 p8 = server.build_plan(PRIOR, 0)
 check("a level that pours nothing now: no physics", p8["physics"] == 0 and p8["basis"] == "last build")
@@ -119,6 +133,114 @@ check("from the previous build: its speed per piece, and it still says so", abs(
       and r2["basis"] == "last build", f"({r2['physics']:.1f} s)")
 r3 = server.replan(server.build_plan(None, 225100, physics_on=False, workers=16), 5000)
 check("Physics off: still no physics", r3["physics"] == 0.0)
+
+print("the engine the physics runs on (Box3D, the game's library, or MuJoCo)")
+check("engines told apart: Box3D by its version, MuJoCo of any version, no name (an older build) as MuJoCo",
+      server.engine_key("Box3D 0.1.0") == "Box3D 0.1" and server.engine_key("Box3D 0.2.3") == "Box3D 0.2"
+      and server.engine_key("MuJoCo 4.1.0") == server.engine_key("MuJoCo") == "MuJoCo"
+      and server.engine_key(None) == server.engine_key("") == server.engine_key(7) == "MuJoCo")
+mj = server.build_plan(None, SEVEN, workers=16)
+b1 = server.build_plan(None, SEVEN, workers=16, engine="Box3D 0.1.0")
+b2 = server.build_plan(None, SEVEN, workers=16, engine="Box3D 0.2.0")
+check("no engine named: MuJoCo's speed",
+      mj["rate"] == server.build_plan(None, SEVEN, workers=16, engine="MuJoCo 4.1.0")["rate"])
+check("the physics on Box3D 0.1 and 0.2 against MuJoCo, as the seven-cranes builds measured (469 s and 306 s to 898 s)",
+      abs(b1["physics"] / mj["physics"] - 469 / 898) < 0.03 and abs(b2["physics"] / mj["physics"] - 306 / 898) < 0.03,
+      f"({b1['physics'] / mj['physics']:.2f}, {b2['physics'] / mj['physics']:.2f})")
+check("what comes before and after the physics does not depend on the engine", b1["pre"] == mj["pre"] == b2["pre"]
+      and b1["post_parts"] == mj["post_parts"] == b2["post_parts"])
+check("a Box3D version not measured goes by the game's 0.1",
+      server.build_plan(None, SEVEN, workers=16, engine="Box3D 0.3.0")["rate"] == b1["rate"])
+ON_B1 = dict(PRIOR, physics=dict(PRIOR["physics"], engine="Box3D 0.1.0"))     # the whole-map build, on Box3D 0.1
+q = server.build_plan(ON_B1, 225100, engine="Box3D 0.1.0")
+check("a previous build on the same engine: its time and its speed", abs(total(q) - 679.66) < 0.5
+      and abs(q["rate"] - RATE) < 1e-9 and q["basis"] == "last build", f"({total(q):.1f} s)")
+fresh = server.build_plan(None, 225100, workers=16, engine="Box3D 0.1.0")
+q = server.build_plan(PRIOR, 225100, workers=16, engine="Box3D 0.1.0")   # PRIOR names no engine: it ran on MuJoCo
+check("a previous build on MuJoCo (no engine named), Box3D now: the physics by Box3D's speed, the rest by that build",
+      q["basis"] == "last build" and abs(q["physics"] - fresh["physics"]) < 1e-6 and q["rate"] == fresh["rate"]
+      and abs(q["pre"] - p["pre"]) < 1e-9 and q["post_parts"] == p["post_parts"], f"({q['physics']:.0f} s)")
+q = server.build_plan(ON_B1, 225100, workers=16)
+check("a previous build on Box3D, MuJoCo now (SCRAPSCRAP_BOX3D=off, say): MuJoCo's speed",
+      abs(q["physics"] - p4["physics"]) < 1e-6 and q["rate"] == p4["rate"], f"({q['physics']:.0f} s)")
+q = server.build_plan(dict(PRIOR, physics=dict(PRIOR["physics"], engine="Box3D 0.2.0")), 225100, workers=16,
+                      engine="Box3D 0.1.0")
+check("a previous build on Box3D 0.2, 0.1 now: another engine", abs(q["physics"] - fresh["physics"]) < 1e-6
+      and q["rate"] == fresh["rate"])
+q = server.build_plan(dict(PRIOR, physics=dict(PRIOR["physics"], engine="MuJoCo 4.1.0")), 225100, engine="MuJoCo")
+check("a previous build that names MuJoCo counts as one that names nothing",
+      total(q) == total(p) and q["rate"] == p["rate"])
+q = server.replan(server.build_plan(PRIOR, 225100, workers=16, engine="Box3D 0.1.0"), 2000)
+check("made again for the moved pieces: the engine's speed",
+      abs(q["physics"] - (server.PHYS_FIXED + 2000 * fresh["rate"])) < 1e-6 and q["basis"] == "last build",
+      f"({q['physics']:.1f} s)")
+q = server.build_plan(dict(PRIOR, physics=dict(PRIOR["physics"], engine=["not", "a", "name"])), 225100, workers=16,
+                      engine="Box3D 0.1.0")
+check("an engine name the estimate cannot read counts as MuJoCo", abs(q["physics"] - fresh["physics"]) < 1e-6)
+
+print("which engine a build will use (server.physics_engine)")
+import types  # noqa: E402
+KEEP = {k: sys.modules.get(k) for k in ("box3d", "physics")}
+asked = []
+
+
+def stub(lib=None, version=None, note="", mujoco=True, fail=False):
+    """Stand-ins for tools/box3d.py (usable answers lib, version, note, or fails) and tools/physics.py (MuJoCo or
+    not)."""
+    b = types.ModuleType("box3d")
+
+    def usable(data_dir, env=None):
+        asked.append(data_dir)
+        if fail:
+            raise OSError("the check failed")
+        return lib, version, note
+    b.usable, b.name = usable, lambda v: "Box3D " + ".".join(str(x) for x in v)
+    m = types.ModuleType("physics")
+    m.available = lambda: mujoco
+    sys.modules["box3d"], sys.modules["physics"] = b, m
+
+
+try:
+    stub(lib=Path("libbox3d.so"), version=(0, 1, 0))
+    check("the game's Box3D can be used: Box3D, asked for the game folder the build reads",
+          server.physics_engine({}) == "Box3D 0.1.0" and asked[-1] == server.paths.game_data_dir(), asked[-1:])
+    check("the Physics setting off: no engine (and no physics in the plan)",
+          server.physics_engine({"settings": {"physics": False}}) is None)
+    stub(lib=Path("libbox3d.so"), version=(0, 1, 0), mujoco=False)
+    check("Box3D without MuJoCo: Box3D", server.physics_engine({"settings": {"physics": True}}) == "Box3D 0.1.0")
+    stub(note="no Box3D library for this system in the game's folder")
+    check("no Box3D: MuJoCo", server.physics_engine({}) == "MuJoCo")
+    stub(note="turned off (SCRAPSCRAP_BOX3D=off)", mujoco=False)
+    check("neither: no engine", server.physics_engine({}) is None)
+    stub(fail=True)
+    check("Box3D's check failing: MuJoCo, and no error", server.physics_engine({}) == "MuJoCo")
+finally:
+    for k, mod in KEEP.items():
+        if mod is None:
+            sys.modules.pop(k, None)
+        else:
+            sys.modules[k] = mod
+sys.path.insert(0, str(EDITOR.parent / "tools"))          # (this test's settings name no tools folder)
+try:
+    import box3d as B3  # noqa: E402
+except ImportError:
+    B3 = None
+if B3 is None:
+    print("  skip  the real tools/box3d.py: not there")
+else:
+    was = os.environ.get(B3.ENV)
+    try:
+        os.environ.pop(B3.ENV, None)
+        eng = server.physics_engine({})
+        check("the real tools/box3d.py, a game folder without the game: not Box3D",
+              not str(eng).startswith("Box3D") and B3.usable(server.paths.game_data_dir())[0] is None, eng)
+        os.environ[B3.ENV] = "off"
+        check("SCRAPSCRAP_BOX3D=off: not Box3D", not str(server.physics_engine({})).startswith("Box3D"))
+    finally:
+        if was is None:
+            os.environ.pop(B3.ENV, None)
+        else:
+            os.environ[B3.ENV] = was
 
 
 print(f"the time left along a whole-map build (planned {total(p):.0f} s, physics {p['physics']:.0f} s on 178 tiles)")
@@ -254,14 +376,22 @@ server.progress_event("stage")
 server.progress_event("something else", 1, 2)
 j2 = c.get("/api/build/progress").get_json()
 check("events the record cannot use change nothing", j2["step"] == j["step"], j2)
+server.progress_event("physics_again", "MuJoCo 4.1.0")        # Box3D failed mid-build: the physics again, on MuJoCo
+with server.progress_lock:
+    gone, rate = server.PROGRESS["phys"] is None, server.PROGRESS["plan"]["rate"]
+cpu, busy = server.physics_speed("MuJoCo")
+check("Box3D failing mid-build: the physics' count and clock start again, at MuJoCo's speed",
+      gone and abs(rate - cpu / server.physics_workers() / busy) < 1e-12, rate)
+server.progress_event("physics", 0, 10, 1000, 0)
+j3 = c.get("/api/build/progress").get_json()
+check("the run on MuJoCo counts its tiles from the start", j3["step"] == "Physics: scrap coming to rest (0 of 10 areas)", j3)
 server.progress_end()
 server.progress_event("stage", "writing_files")                # a late event after the end: ignored
 j = c.get("/api/build/progress").get_json()
 check("after the build: running false again", j["running"] is False, j)
 
 print("the physics reports its tiles")
-sys.path.insert(0, str(EDITOR.parent / "tools"))
-import physics as PH  # noqa: E402
+import physics as PH  # noqa: E402  (tools/, on the path since the engine's checks)
 if not PH.available():
     print("  skip  needs MuJoCo (pip install mujoco-core)")
 else:
