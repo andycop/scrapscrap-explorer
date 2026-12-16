@@ -301,7 +301,8 @@ def verify(ix, src_path, out_path, sf, bw=None, slot_end=None):
     read in chunks. bw: (path_id, new size, delta) when the baked world was rewritten (see expected_metadata), with
     slot_end the original offset where the next object starts. Checks: the file size; the metadata equals the
     original with exactly the expected table and header changes; every data byte outside the build's change ranges
-    (windows, and the baked world's slot) equals the original at its own offset, or shifted by delta after the slot;
+    (windows, and the baked world: its slot, or with bw None its object, where moved pieces are patched in place)
+    equals the original at its own offset, or shifted by delta after the slot;
     the new slot's bytes after the object are zero. The changed objects themselves are for the caller to parse."""
     probs = []
     delta = bw[2] if bw else 0
@@ -322,6 +323,10 @@ def verify(ix, src_path, out_path, sf, bw=None, slot_end=None):
         if bw:
             o = sf.objects[bw[0]]
             skip.append((o.byte_start, slot_end if delta else o.byte_start + o.byte_size))
+        else:                                    # moved pieces are patched in place (their records' pos and rot):
+            e = ix["named"].get("BakedWorld_ScrapCanyon_250k_Safes")     # compared record by record by the builder
+            if e is not None:
+                skip.append((e[1], e[1] + e[2]))
         skip.sort()
         lo = d0
         for a, b in skip + [(n_src, n_src)]:

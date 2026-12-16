@@ -139,6 +139,15 @@ probs = GI.verify(ix, src, tmp / "a", sf, (3, len(new), 0), grown.slot_end)
 check("a grown file checked as if nothing moved", probs != [], probs)
 probs = GI.verify(ix, src, src, sf)
 check("the original against itself", probs == [], probs)
+moved = bytearray(orig)
+moved[bw.byte_start + 100:bw.byte_start + 104] = b"\x09\x09\x09\x09"   # a piece moved in place, nothing removed
+(tmp / "d").write_bytes(moved)
+probs = GI.verify(ix, src, tmp / "d", sf)
+check("a baked world patched in place without a rewrite (bw None)", probs == [], probs)
+moved[sf.objects[1].byte_start] ^= 1
+(tmp / "d").write_bytes(moved)
+probs = GI.verify(ix, src, tmp / "d", sf)
+check("  but a change in another object is still found", len(probs) == 1, probs)
 
 print("the switch and the fingerprint")
 os.environ.pop("SCRAPEDIT_INDEXED_BUILD", None)
