@@ -23,5 +23,10 @@
   "test_site_routes": 5,
   "test_pairing": 10,
   "test_open_link": 8,
-  "test_share": 8
+  "test_share": 8,
+  "test_stress": 500,
+  "test_gamesetup": 70,
+  "test_base_scrap": 45,
+  "test_selfcheck": 40,
+  "test_floating": 115
 }

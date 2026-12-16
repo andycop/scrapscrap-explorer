@@ -180,6 +180,11 @@ export const settingsTool = {
     fsel.addEventListener("change", () => set("Foundation mode", "foundation", fsel.value, recompose));
     body.append(el("label", { class: "field" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
     body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental."));
+    const psel = el("select", {}, ...[["on", "on: pieces come to rest as rigid bodies"], ["off", "off: lowered straight down only"]]
+      .map(([v, t]) => el("option", { value: v, ...((st.physics === false ? "off" : "on") === v ? { selected: "" } : {}) }, t)));
+    psel.addEventListener("change", () => set("Physical settle", "physics", psel.value === "on"));
+    body.append(el("label", { class: "field" }, el("span", {}, "Physics"), el("div", { class: "ctl" }, psel)));
+    body.append(el("div", { class: "hint" }, "On: poured piles slump into heaps, stacks topple and pieces on slopes tip over or slide (needs MuJoCo; about 30 s of processor time per 1,000 moved pieces). Off: pieces are only lowered onto what is under them."));
     body.append(sub("Economy"));
     const e = economy(), kvE = el("div", { class: "kv" });
     for (const [key, label] of [["power", "Power cells"], ["ram", "RAM"], ["floppies", "Floppies"]]) {

@@ -1,5 +1,6 @@
 @echo off
-rem SCRAPSCRAP level editor for Windows: double-click to start it. The first run sets up Python packages in .venv.
+rem SCRAPSCRAP level editor for Windows: double-click to start it. The first run sets up Python packages in .venv,
+rem and a start after an update of the editor installs what its requirements.txt adds.
 rem Arguments are passed to editor\server.py (for example: start.bat --port 8766).
 setlocal
 title SCRAPSCRAP level editor
@@ -17,10 +18,22 @@ pause
 exit /b 1
 
 :havepython
-if exist ".venv\Scripts\python.exe" goto run
+if not exist ".venv\Scripts\python.exe" goto setup
+rem After an update of the editor: the packages requirements.txt now lists (.venv keeps a copy of the one installed).
+.venv\Scripts\python.exe -c "import sys; sys.exit(open('requirements.txt', 'rb').read() != open(r'.venv\requirements.txt', 'rb').read())" >NUL 2>&1 && goto run
+echo Updating the Python packages for this version of the editor...
+.venv\Scripts\python.exe -m pip install --disable-pip-version-check -r requirements.txt && copy /y requirements.txt .venv\requirements.txt >NUL && goto run
+echo.
+echo Updating the packages failed, see the message above. The editor starts with the packages it has, and
+echo start.bat tries again next time. Check your internet connection.
+echo.
+goto run
+
+:setup
 echo Setting up (first run only, takes a minute or two)...
 %PY% -m venv .venv || goto setupfailed
 .venv\Scripts\python.exe -m pip install --disable-pip-version-check -r requirements.txt || goto setupfailed
+copy /y requirements.txt .venv\requirements.txt >NUL
 goto run
 
 :setupfailed

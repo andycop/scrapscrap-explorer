@@ -1,0 +1,211 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The physical settle (tools/physics.py) on small scenes of boxes, each piece a box mesh on flat ground:
+
+  1. a plank lying on a fixed block with a heavy box landing last on its free end tips over (the load test also runs
+     when everything has come to rest)
+  2. the same with a small box already at rest on the plank's other end: the plank still tips (a frozen piece that a
+     moving piece pushes up gives way)
+  3. a box poured 3 cm into a fixed slab above it stays under the slab (an overlap from above is not pushed upward
+     through the slab)
+  4. a box poured onto a fixed box rests on it, not in it (into_fixed_boxes_m)
+  5. a flat mesh and a rod-like mesh can be simulated (their hulls are thickened)
+  6. piles spread over several tiles come out the same with 1 and with 3 processes (started by the forkserver where
+     there is one, as in the editor on Linux and macOS)
+  7. the same piles with a temporary folder too deep for the forkserver's socket (the parallel test runner gives
+     each test file such a folder): the processes start by spawn instead, with the same result
+  8. a process killed in the middle of the physics (the editor closed or stopped mid-build): the processes it started
+     end too, started by the forkserver and by spawn (Linux and macOS only)
+
+Needs MuJoCo (pip install mujoco-core); skips without it. No game files. Under a minute.
+
+Run: python -I editor/tests/test_physics.py
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+
+EDITOR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(EDITOR.parent / "tools"))
+import physics as PH  # noqa: E402
+
+failures, passed = [], 0
+
+
+def check(name, cond, detail=""):
+    global passed
+    if cond:
+        passed += 1
+        print(f"  ok    {name} {detail}")
+    else:
+        failures.append(name)
+        print(f"  FAIL  {name} {detail}")
+
+
+if not PH.available():
+    print("SKIP  test_physics: needs MuJoCo (pip install mujoco-core)")
+    print("\nSKIPPED: test_physics did not run (nothing was tested)")
+    sys.exit(0)
+
+CUBE = np.array([[x, y, z] for x in (-.5, .5) for y in (-.5, .5) for z in (-.5, .5)], float)
+TRIS = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6],
+                 [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]], np.int64)
+MESH = (CUBE, TRIS, np.array([0, 8]), np.array([0, 12]))      # one mesh: a unit box, sized by each piece's scale
+H, GEO = np.zeros((121, 121)), (-60.0, -60.0, 1.0)              # flat ground at height 0, 120 m square
+
+
+def settle(P, SC, movable, **kw):
+    P, SC = np.array(P, float), np.array(SC, float)
+    R = np.stack([np.eye(3)] * len(P))
+    P2, R2, info = PH.settle(P, R, SC, np.zeros(len(P), np.int64), MESH, H, GEO, movable,
+                             workers=kw.pop("workers", 1), log=lambda s: None, **kw)
+    lo, hi = PH.boxes_of(P2, R2, SC, np.zeros(len(P), np.int64), CUBE, MESH[2])
+    tilt = np.degrees(np.arccos(np.clip(R2[:, 1, 1], -1, 1)))       # angle of each piece's up axis from vertical
+    return P2, R2, lo, hi, tilt, info
+
+
+print("a plank on a block, a heavy box landing last on its free end")
+# block 2 x 1 x 2 (x -1..1, top at 1.0), fixed; plank 3 x 0.2 x 0.6 over x -0.6..2.4; box 0.9 m (437 kg vs the
+# plank's 216): their centre of mass is 0.7 m past the block's edge. One piece per wave: the box lands last.
+P2, R2, lo, hi, tilt, info = settle([[0, 0.5, 5], [0.9, 1.102, 5], [2.1, 1.95, 5]],
+                                    [[2, 1, 2], [3, 0.2, 0.6], [0.9, 0.9, 0.9]], [1, 2], wave=1)
+check("the plank tips off the block", tilt[1] > 15 and lo[2, 1] < 0.05, f"(plank tilted {tilt[1]:.0f}°, box bottom at {lo[2, 1]:.2f} m)")
+
+print("the same with a small box at rest on the plank's other end")
+P2, R2, lo, hi, tilt, info = settle([[0, 0.5, 5], [0.9, 1.102, 5], [0.3, 1.402, 5], [2.1, 1.95, 5], [10, 3, 5]],
+                                    [[2, 1, 2], [3, 0.2, 0.6], [0.4, 0.4, 0.4], [0.9, 0.9, 0.9], [0.5, 0.5, 0.5]],
+                                    [1, 2, 3, 4], wave=1)
+check("the plank still tips (the small box gives way)", tilt[1] > 15 and lo[3, 1] < 0.05,
+      f"(plank tilted {tilt[1]:.0f}°, heavy box bottom at {lo[3, 1]:.2f} m)")
+
+print("a box poured 3 cm into a fixed slab above it")
+P2, R2, lo, hi, tilt, info = settle([[0, 1.15, 5], [0, 0.53, 5]], [[4, 0.3, 4], [1, 1, 1]], [1])
+check("it stays under the slab", hi[1, 1] < 1.05 and lo[1, 1] > -0.05, f"(box at y {lo[1, 1]:.2f}..{hi[1, 1]:.2f}, slab from 1.0)")
+
+print("a box poured onto a fixed box")
+box = (np.array([[0.0, 0.5, 5.0]]), np.eye(3)[None], np.array([[1.5, 0.5, 1.5]]))      # 3 x 1 x 3, top at 1.0
+P = np.array([[0.2, 1.6, 5.1]]); SC = np.array([[0.8, 0.8, 0.8]])
+P2, R2, info = PH.settle(P, np.eye(3)[None], SC, np.zeros(1, np.int64), MESH, H, GEO, [0], boxes=box, workers=1, log=lambda s: None)
+lo, hi = PH.boxes_of(P2, R2, SC, np.zeros(1, np.int64), CUBE, MESH[2])
+check("it rests on it, not in it", abs(lo[0, 1] - 1.0) < 0.05 and info["into_fixed_boxes_m"]["max"] <= 0.05,
+      f"(bottom at {lo[0, 1]:.3f} m, into the box {info['into_fixed_boxes_m']['max']} m)")
+
+print("a flat mesh and a rod")
+for name, v in (("flat", np.c_[np.random.default_rng(1).random((30, 2)), np.zeros(30)][:, [0, 2, 1]]),
+                ("rod", np.c_[np.linspace(0, 2, 10), np.zeros(10), np.zeros(10)])):
+    h = PH.hull_points(v, 0.03)
+    ext = np.ptp(h, axis=0)
+    check(f"the {name} mesh gets a hull with a volume", ext.min() >= 0.0099, f"(extents {np.round(ext, 3).tolist()})")
+    mesh = (v, np.zeros((0, 3), np.int64), np.array([0, len(v)]), np.array([0, 0]))
+    try:
+        P2, R2, info = PH.settle(np.array([[0.0, 1.0, 5.0]]), np.eye(3)[None], np.ones((1, 3)), np.zeros(1, np.int64), mesh,
+                                 H, GEO, [0], workers=1, log=lambda s: None)
+        check(f"the {name} mesh is simulated", info["pieces"] == 1 and P2[0, 1] < 1.0, f"(fell from 1.0 to {P2[0, 1]:.2f} m)")
+    except Exception as e:                                         # noqa: BLE001
+        check(f"the {name} mesh is simulated", False, f"({type(e).__name__}: {str(e).splitlines()[0][:120]})")
+
+print("piles over several tiles, with 1 and with 3 processes")
+P, SC = [], []
+for cx, cz in ((-30, -30), (0, -30), (30, -30), (-30, 0), (0, 0), (30, 0), (-30, 30), (0, 30), (30, 30)):
+    for k in range(12):                                            # a leaning column: each box 0.2 m further out
+        P.append([cx + 0.2 * k, 0.3 + 0.62 * k, cz]); SC.append([0.6, 0.6, 0.6])
+mv = list(range(len(P)))
+# a short temporary folder, as the editor has, where the test runner's would be too deep for the forkserver's socket
+short = Path(tempfile.mkdtemp(prefix="ph-", dir="/tmp")) if os.name == "posix" else None
+saved = tempfile.tempdir
+try:
+    tempfile.tempdir = str(short) if short else saved
+    a = settle(P, SC, mv, workers=1)
+    b = settle(P, SC, mv, workers=3)
+finally:
+    tempfile.tempdir = saved
+same = np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1])
+check("the same result", same, f"(max difference {np.abs(a[0] - b[0]).max():.2e} m)")
+import multiprocessing as mp  # noqa: E402
+want = "forkserver" if "forkserver" in mp.get_all_start_methods() and short else "spawn"
+check(f"the processes were started by {want}", b[5]["start_method"] == want, f"({b[5]['start_method']})")
+check("the columns slumped", float(np.max(a[3][:, 1])) < 0.6 * 12 * 0.62, f"(highest top {np.max(a[3][:, 1]):.2f} m, poured "
+      f"{0.3 + 0.62 * 11 + 0.3:.2f} m)")
+check("it took more than one tile", a[5]["tiles"] > 1, f"({a[5]['tiles']} tiles)")
+
+print("the same piles, with the temporary folder too deep for the forkserver's socket")
+deep = Path(tempfile.mkdtemp(prefix="physics-deep-"))
+sub = deep / ("d" * 60) / ("e" * 60)
+sub.mkdir(parents=True)
+saved = tempfile.tempdir
+try:
+    tempfile.tempdir = str(sub)
+    fits = PH._forkserver_fits()
+    c = settle(P, SC, mv, workers=3)
+finally:
+    tempfile.tempdir = saved
+    shutil.rmtree(deep, ignore_errors=True)
+check("the socket would not fit there (so the processes are spawned)", not fits and c[5]["start_method"] == "spawn",
+      f"({c[5]['start_method']})")
+check("the same result", np.array_equal(a[0], c[0]) and np.array_equal(a[1], c[1]), f"(max difference {np.abs(a[0] - c[0]).max():.2e} m)")
+
+print("a process killed in the middle of the physics: the processes it started end too")
+KILLED = r"""
+import multiprocessing as mp, os, signal, sys
+import numpy as np
+sys.path.insert(0, sys.argv[1])
+import physics as PH
+C = np.load(sys.argv[2])
+def log(line):                          # after the first pass (its processes stay for the next): say who works, then die
+    kids = [p.pid for p in mp.active_children()]
+    if line.startswith("physics pass") and kids:
+        print(" ".join(map(str, kids)), flush=True)
+        os.kill(os.getpid(), signal.SIGKILL)
+PH.settle(C["P"], C["R"], C["SC"], C["mi"], (C["V"], C["T"], C["vo"], C["to"]), C["H"], tuple(C["geo"]), C["mv"],
+          workers=2, log=log)
+"""
+if os.name != "posix":
+    print("  skip  (Linux and macOS only)")
+else:
+    scene = Path(tempfile.mkdtemp(prefix="physics-kill-"))
+    np.savez(scene / "scene.npz", P=np.array(P, float), R=np.stack([np.eye(3)] * len(P)), SC=np.array(SC, float),
+             mi=np.zeros(len(P), np.int64), V=MESH[0], T=MESH[1], vo=MESH[2], to=MESH[3], H=H, geo=np.array(GEO), mv=np.array(mv))
+    deep = scene / ("d" * 60) / ("e" * 60)
+    deep.mkdir(parents=True)
+    for how, tmp in (("forkserver", short), ("spawn", deep)):
+        if how == "forkserver" and "forkserver" not in mp.get_all_start_methods():
+            continue
+        # its output goes to a file: processes it leaves behind would hold a pipe open, and reading it would wait for them
+        out = scene / f"{how}.txt"
+        with open(out, "w") as f:
+            r = subprocess.Popen([sys.executable, "-I", "-c", KILLED, str(EDITOR.parent / "tools"), str(scene / "scene.npz")],
+                                 stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, TMPDIR=str(tmp)))
+            try:
+                r.wait(timeout=300)
+            except subprocess.TimeoutExpired:
+                r.kill(); r.wait()
+        pids = [int(x) for x in out.read_text().splitlines()[0].split()] if out.read_text().strip() else []
+        t_end = time.time() + 30
+        alive = list(pids)
+        while alive and time.time() < t_end:
+            time.sleep(0.2)
+            alive = []
+            for pid in pids:
+                try:
+                    os.kill(pid, 0)
+                    with open(f"/proc/{pid}/stat") if Path("/proc").is_dir() else open(os.devnull) as f:
+                        if f.read().split(") ")[-1][:1] == "Z":         # ended, not yet collected by its new parent
+                            continue
+                    alive.append(pid)
+                except ProcessLookupError:
+                    pass
+        check(f"{how}: its processes ended", bool(pids) and not alive and r.returncode == -9,
+              f"({len(pids)} processes, {len(alive)} still running, exit {r.returncode})")
+        for pid in alive:                                    # (a failed check leaves nothing behind)
+            os.kill(pid, 9)
+    shutil.rmtree(scene, ignore_errors=True)
+if short:
+    shutil.rmtree(short, ignore_errors=True)
+
+print(f"\n{passed} passed, {len(failures)} failed")
+sys.exit(1 if failures else 0)

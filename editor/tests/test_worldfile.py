@@ -168,6 +168,23 @@ for src in SOURCES:
 src = SOURCES[0]
 data = exports[src]
 
+print("the Physics setting is this computer's build choice: not in the file")
+doc_src = json.loads(first_source_json)
+for on in (False, True):
+    (LEVELS / src / "level.json").write_text(json.dumps(dict(doc_src, settings=dict(doc_src["settings"], physics=on))), encoding="utf-8")
+    r = client.post(f"/api/levels/{src}/world", json={"author": ""})
+    check(f"physics {on}: export answers 200", r.status_code == 200, r.status_code)
+    lv_ = json.loads(dict(members_of(r.data))["level.json"])
+    check(f"physics {on}: the file's settings leave it out", "physics" not in lv_["settings"], sorted(lv_["settings"]))
+    code, j = import_http(r.data, f"{src}-physics-{str(on).lower()}")
+    doc2, _, _ = compose.load_level(LEVELS / j["name"]) if code == 200 else ({}, None, None)
+    check(f"physics {on}: imported, the level has no Physics setting (the physics runs, the default)", code == 200
+          and "physics" not in doc2.get("settings", {}), (code, sorted(doc2.get("settings", {}))))
+    check(f"physics {on}: the same file as without the setting", lv_ == json.loads(dict(members_of(data))["level.json"]))
+(LEVELS / src / "level.json").write_bytes(first_source_json)  # as written (the next checks compare it)
+rejected("a Physics setting in a world file (this editor never writes one)",
+         edit_json(data, "level.json", lambda d: d["settings"].update(physics=False)), "unknown fields: physics")
+
 print("names and collisions")
 code, j1 = import_http(data, src)
 code2, j2 = import_http(data, src)

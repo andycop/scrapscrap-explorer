@@ -155,7 +155,8 @@ lv = ROOT / "lv"
 base = compose.load_base()
 ex = W.read_world((REPO / "levels" / "examples" / "seven-cranes.scrapworld").read_bytes(), base, {})
 W.write_level(lv, ex, "lv")
-r = BL.build(lv, ROOT / "out", data_dir=ROOT / f"game-{otherp}" / "scrapscrap_Data", pristine_dir=paths.pristine_dir(), log=lambda *a: None)
+# no physics: test_physics and test_floating test it
+r = BL.build(lv, ROOT / "out", data_dir=ROOT / f"game-{otherp}" / "scrapscrap_Data", pristine_dir=paths.pristine_dir(), log=lambda *a: None, physics=False)
 check("build refused before reading anything", not r["ok"] and any("separate backup folder" in f for f in r["fails"]), r["fails"])
 check("build wrote no game files", not (ROOT / "out" / "level2").exists())
 

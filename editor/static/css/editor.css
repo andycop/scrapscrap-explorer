@@ -180,9 +180,20 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 50; }
 .modal.hidden { display: none; }
 .modal-box { background: var(--panel); border: 1px solid var(--line2); border-radius: 5px; width: 420px; max-height: 80vh; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+.modal-box:focus { outline: none; }
 .modal-box h3 { margin: 0; padding: 10px 14px; font-size: 13px; border-bottom: 1px solid var(--line); }
 #modal-body { padding: 12px 14px; overflow-y: auto; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.modal-actions.empty { display: none; }
+@keyframes modal-shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(3px); }
+  30%, 50%, 70% { transform: translateX(-6px); } 40%, 60% { transform: translateX(6px); } }
+.shake { animation: modal-shake .45s cubic-bezier(.36, .07, .19, .97) both; }
+.build-progress .bar { height: 10px; margin: 12px 0 10px; background: var(--bg2); border: 1px solid var(--line2); border-radius: 5px; overflow: hidden; }
+.build-progress .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .9s linear; }
+.build-progress .bar.busy > div { width: 30%; transition: none; animation: build-busy 1.4s ease-in-out infinite; }
+@keyframes build-busy { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+.build-progress .left { color: var(--accent); font-weight: 600; }
+.issue .txt .go { margin-top: 5px; padding: 2px 8px; font-size: 11.5px; }
 
 .crane-table { width: 100%; border-collapse: collapse; font: 11px var(--mono); margin-top: 4px; }
 .crane-table th { text-align: left; white-space: nowrap; font-weight: 600; color: var(--dim, #9a958c); border-bottom: 1px solid var(--line); padding: 2px 6px 2px 0; }
@@ -200,6 +211,10 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 .game-banner .todo { color: #fff; }
 #menubar button.off { opacity: 0.45; }
 .game-banner .btn { margin-left: 8px; }
+/* after Show on map in a build report: the way back to it (main.js reportBar) */
+.report-bar { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px;
+  background: var(--panel2); border: 1px solid var(--accent-dim); border-radius: 4px; padding: 5px 5px 5px 12px; font-size: 12.5px;
+  white-space: nowrap; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .setup-log { max-height: 160px; overflow: auto; font: 11px var(--mono); color: var(--dim); white-space: pre-wrap; }
 
 /* status: what the level has and what buying everything costs, two plain lines of numbers */

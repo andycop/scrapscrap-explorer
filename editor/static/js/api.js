@@ -10,8 +10,6 @@ async function check(r) {
   return r;
 }
 
-export const BUILD_TIMEOUT = 20 * 60 * 1000;
-
 export const api = {
   async json(url, opts) { return (await check(await fetch(url, opts))).json(); },
   async f32(url, opts) { return new Float32Array(await (await check(await fetch(url, opts))).arrayBuffer()); },
@@ -32,13 +30,14 @@ export const api = {
   putLevel(name, doc) { return this.json(`/api/levels/${enc(name)}`, { method: "PUT", body: JSON.stringify(doc), headers: { "Content-Type": "application/json" } }); },
   copy(name, to) { return this.json(`/api/levels/${enc(name)}/copy`, post({ to })); },
   generate(params) { return this.f32("/api/terrain/generate", post(params)); },
-  // A build may take minutes; give up waiting after BUILD_TIMEOUT (the error then has timeout: true).
-  async build(name) {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), BUILD_TIMEOUT);
-    try { return await this.json(`/api/levels/${enc(name)}/build`, Object.assign(post({}), { signal: ctl.signal })); }
-    catch (e) { if (e.name === "AbortError") throw Object.assign(new Error("no answer from the editor server"), { timeout: true }); throw e; }
-    finally { clearTimeout(t); }
+  // A build can take many minutes (the physics): the Build window follows it (buildProgress) and stops waiting
+  // through signal only when the server no longer builds it or the user chooses to (the error then has aborted: true).
+  async build(name, signal) {
+    try { return await this.json(`/api/levels/${enc(name)}/build`, Object.assign(post({}), signal ? { signal } : {})); }
+    catch (e) { if (e.name === "AbortError") throw Object.assign(new Error("stopped waiting for the build"), { aborted: true }); throw e; }
   },
+  // The running build: step, estimate and time left (running: false when none runs).
+  buildProgress(signal) { return this.json(`/api/build/progress?t=${Date.now()}`, signal ? { signal } : undefined); },
   composed(name) { return this.f32(`/api/levels/${enc(name)}/composed.f32`); },
   composeExact(sculpt, level) {          // the exact ground, then how much it follows the sculpting (2 x N x N)
     return this.f32("/api/compose?follow=1", { method: "POST", body: new Blob([sculpt.buffer.slice(0), JSON.stringify(level)]), headers: { "Content-Type": "application/octet-stream" } });

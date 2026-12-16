@@ -73,6 +73,7 @@ import worldfile as W  # noqa: E402
 import server  # noqa: E402
 import localclient  # noqa: E402  (requests as the editor's own page sends them)
 import build_level as BL  # noqa: E402
+import physics as PH  # noqa: E402
 import basemove as BM  # noqa: E402
 from foundations import bilinear  # noqa: E402
 from ss import Game, SCENE, ASSETS  # noqa: E402
@@ -232,6 +233,12 @@ def moved_build(name, lift, pour):
     j = rb.get_json()
     check(f"{name}: builds and passes every check", rb.status_code == 200 and j["built"] and not j["fails"], (j or {}).get("fails"))
     st = json.loads((LEVELS / name / "build" / "stats.json").read_text(encoding="utf-8"))
+    moved_n = int((st.get("settle") or {}).get("moved_pieces") or 0)
+    if not PH.available():
+        print(f"  skip  {name}: the physics (MuJoCo is not installed or would not load: {PH.IMPORT_ERROR})")
+    elif moved_n:                                        # then the physics has to have run (a failure is only a warning)
+        ph_ = [w for w in j["warnings"] if w.startswith("physics:")]
+        check(f"{name}: the physics ran (no physics warning)", bool(st.get("physics")) and not ph_, ph_[:1])
     sb = st["base"]
     d = np.array([DX, lift, DZ])
     check(f"{name}: the summary and the report say where the base is", j["summary"].get("base") == sb
@@ -268,6 +275,9 @@ check("moved: all 300 pieces in the level", st["pieces"]["in_build"] == 300 and 
       (st["pieces"]["in_build"], st["grid_fidelity"]["misplaced_share_5m"]))
 check("moved: the pour's obstacles are the moved structure", st["base_structure_obstacles"] == len(BOXES) and st["obstacle_overlap_max_m"] <= 0.05,
       (st["base_structure_obstacles"], st["obstacle_overlap_max_m"]))
+if st.get("physics"):                                    # the pieces then came to rest as rigid bodies: on it, not in it
+    check("moved: the physics holds the moved structure solid", st["physics"]["into_fixed_boxes_m"]["max"] <= 0.05,
+          st["physics"]["into_fixed_boxes_m"])
 inside = np.zeros(len(pos), bool)
 for c, R, h in BOXES:
     q = (pos - (c + np.array([DX, 0.0, DZ]))) @ R

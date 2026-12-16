@@ -1,0 +1,288 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""How far a running build is and how long it has left (the Build window; server.py build_plan, progress_view,
+GET /api/build/progress), on made-up timelines. No game files, no build.
+
+  1. the plan: from the level's previous build (its stats.json timings), scaled when the level's pour grid holds more
+     or fewer pieces than then (half to twice); without one, or with one of a very different size, from the pieces (a
+     whole-map pour and a small one come out near what those builds took, on 16 processes); a previous build that
+     moved few pieces does not set the physics' speed, whether its pour grid was smaller or as big (a level made from
+     the game's map, which moved only what its changes reach); the Physics setting off leaves the physics out; a previous
+     build's stats the estimate cannot read are passed over; made again once the build says how many pieces it
+     moves (replan): the physics and the settle for those, none when nothing moves
+  2. the time left along a whole-map build: before the physics, while its tiles finish (from the plan at first, then
+     more and more from how fast they finish, by pieces, as of the last tile that finished, so between two tiles it
+     counts down), after it; a build that runs slower than planned gets a later estimate;
+     the stages after it one by one (one that ends early brings the end forward); a build without the physics; the
+     time left is never negative, never under 2 s before the build ends, and the share done is elapsed / (elapsed +
+     time left); what the window says it does now, step by step, never going back when a stage ends again
+  3. the route: no build: running false; a build's record: every field; the builder's events and log line; events
+     the record cannot use change nothing; after the build: running false again
+  4. the physics reports its tiles: once before the first (0 done) and after each, the last with all done, with the
+     pieces of the tiles done (MuJoCo; skipped without it)
+
+Run: python -I editor/tests/test_build_progress.py
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import needs  # noqa: E402
+
+EDITOR = Path(__file__).resolve().parents[1]
+ROOT = needs.temp_root("scrapedit-build-progress-test-")
+CFG = ROOT / "config.json"
+CFG.write_text(json.dumps(dict(game_data_dir=str(ROOT / "no-game"), pristine_dir=str(ROOT / "backup"),
+                               levels_dir=str(ROOT / "levels"), install_log=str(ROOT / "install_log.json"),
+                               base_cache_dir=str(ROOT / "base"))), encoding="utf-8")
+os.environ["SCRAPEDIT_CONFIG"] = str(CFG)                # never the real settings
+sys.path.insert(0, str(EDITOR))
+import server  # noqa: E402
+import localclient  # noqa: E402  (requests as the editor's own page sends them)
+
+failures, passed = [], 0
+
+
+def check(name, cond, detail=""):
+    global passed
+    if cond:
+        passed += 1
+        print(f"  ok    {name} {detail}")
+    else:
+        failures.append(name)
+        print(f"  FAIL  {name} {detail}")
+
+
+# a whole-map build, as its stats.json has it (16 processes), and a small one
+PRIOR = {"timings": {"reading_originals": 4.32, "terrain_and_foundations": 0.88, "buildings": 0.14, "objects": 0.4,
+                     "scrap_matching": 27.15, "scrap_pour": 7.81, "the_rest": 0.71, "settle": 41.69, "physics": 589.39,
+                     "writing_files": 1.1, "read_back_and_checks": 5.59, "preview_image": 0.48, "total": 679.66},
+         "physics": {"pieces": 221995, "seconds": 589.3}, "scrap": {"grid_total": 225100, "poured": 205359}}
+SMALL = {"timings": {"reading_originals": 5.72, "terrain_and_foundations": 0.83, "scrap_pour": 3.36, "the_rest": 1.07,
+                     "settle": 0.41, "physics": 2.2, "writing_files": 0.52, "read_back_and_checks": 2.25,
+                     "preview_image": 0.42, "total": 16.99},
+         "physics": {"pieces": 200, "seconds": 2.2}, "scrap": {"grid_total": 200, "poured": 200}}
+total = lambda p: p["pre"] + p["physics"] + p["post"]   # noqa: E731
+AFTER = 1.1 + 5.59 + 0.48                                 # writing the files, the checks, the preview
+
+print("the plan")
+p = server.build_plan(PRIOR, 225100)
+check("from the previous build: its time", abs(total(p) - 679.66) < 0.5 and p["basis"] == "last build", f"({total(p):.1f} s)")
+RATE = (589.3 - server.PHYS_FIXED) / 221995              # the previous build's speed, less the physics' start
+check("the physics' speed is the previous build's", abs(p["rate"] - RATE) < 1e-9 and p["phys_fixed"] == server.PHYS_FIXED,
+      f"({p['rate'] * 1000:.2f} ms a piece)")
+p2 = server.build_plan(PRIOR, 225100 / 2)
+check("half the scrap: half the physics and the settle", abs(p2["physics"] - 589.39 / 2) < 0.5
+      and abs(p2["post_parts"][0][1] - 41.69 / 2) < 0.1 and p2["pre"] == p["pre"], f"({p2['physics']:.0f} s)")
+p3 = server.build_plan(PRIOR, 225100, physics_on=False)
+check("Physics off: no physics", p3["physics"] == 0.0)
+p4 = server.build_plan(None, 225100, workers=16)
+check("without a previous build: from the pieces, near the whole-map build's time", p4["basis"] == "pieces"
+      and abs(total(p4) - 679.66) < 0.15 * 679.66, f"({total(p4):.0f} s)")
+p5 = server.build_plan(None, 200, workers=16)
+check("without a previous build, a small pour: near the small build's time", abs(total(p5) - 16.99) < 8, f"({total(p5):.0f} s)")
+p0 = server.build_plan(None, 0)
+check("a level that pours nothing: no physics, under half a minute", p0["physics"] == 0 and total(p0) < 30, f"({total(p0):.0f} s)")
+p6 = server.build_plan(SMALL, 225100, workers=16)
+check("a small previous build does not set the speed for a whole-map pour", p6["basis"] == "last build"
+      and abs(p6["physics"] - p4["physics"]) < 1 and p6["phys_fixed"] == server.PHYS_FIXED, f"({p6['physics']:.0f} s)")
+p7 = server.build_plan(PRIOR, 2000, workers=16)
+check("a whole-map previous build still gives the speed per piece for a small pour",
+      abs(p7["physics"] - (server.PHYS_FIXED + 2000 * RATE)) < 0.01, f"({p7['physics']:.1f} s)")
+LIKE = {"timings": dict(PRIOR["timings"], physics=2.5, total=95.0), "physics": {"pieces": 50, "seconds": 2.5},
+        "scrap": {"grid_total": 225100, "poured": 50}}       # a map-based level's build that moved 50 pieces
+p12 = server.replan(server.build_plan(LIKE, 225100, workers=16), 20000)
+check("a previous build as big by its pour grid that moved few pieces does not set the speed for many",
+      abs(p12["physics"] - (server.PHYS_FIXED + 20000 * server.PHYS_CPU_PER_PIECE / 16 / server.PHYS_BUSY)) < 1e-6,
+      f"({p12['physics']:.0f} s for 20,000 moved pieces)")
+p8 = server.build_plan(PRIOR, 0)
+check("a level that pours nothing now: no physics", p8["physics"] == 0 and p8["basis"] == "last build")
+p9 = server.build_plan({"timings": "not a table", "scrap": None}, 1000, workers=16)
+p10 = server.build_plan({"timings": {"total": "x", "physics": float("inf")}, "physics": {"pieces": "y"}}, 1000, workers=16)
+p11 = server.build_plan(["not", "a", "table"], 1000, workers=16)
+check("a previous build's stats it cannot read are passed over", p9["basis"] == "pieces" and p10["basis"] == "pieces"
+      and p11["basis"] == "pieces" and total(p9) == total(p10) == total(p11))
+
+print("the plan made again for the pieces the build moves (a map-based level pours the whole map's grid)")
+r0 = server.replan(p4, 0)
+check("nothing moves: no physics, the settle's minimum", r0["physics"] == 0 and r0["post_parts"][0] == ("settle", 0.5)
+      and r0["basis"] == "moved" and r0["pre"] == p4["pre"], r0)
+r1 = server.replan(p4, 2000)
+check("2,000 moved: the physics and the settle for those", abs(r1["physics"] - (server.PHYS_FIXED + 2000 * p4["rate"])) < 1e-6
+      and abs(r1["post_parts"][0][1] - (server.SETTLE_FIXED + 2000 * server.SETTLE_PER_PIECE)) < 1e-6
+      and abs(r1["post"] - sum(x for _, x in r1["post_parts"])) < 1e-9 and r1["moved"] == 2000, r1)
+r2 = server.replan(p, 2000)
+check("from the previous build: its speed per piece, and it still says so", abs(r2["physics"] - (server.PHYS_FIXED + 2000 * RATE)) < 0.01
+      and r2["basis"] == "last build", f"({r2['physics']:.1f} s)")
+r3 = server.replan(server.build_plan(None, 225100, physics_on=False, workers=16), 5000)
+check("Physics off: still no physics", r3["physics"] == 0.0)
+
+
+print(f"the time left along a whole-map build (planned {total(p):.0f} s, physics {p['physics']:.0f} s on 178 tiles)")
+
+
+def rec(started=1000.0, plan=None, stages=(), phys=None):
+    return dict(started=started, plan=plan, stages=list(stages), phys=phys)
+
+
+v = server.progress_view(rec(), 1003.0)
+check("before the plan: reading the level, no estimate yet", v["remaining"] is None and v["step"] == "Reading the level"
+      and v["elapsed"] == 3.0, v)
+v = server.progress_view(rec(plan=p), 1000.0)
+check("at the start: the planned time left", abs(v["remaining"] - total(p)) < 0.1 and v["planned"] == round(total(p), 1)
+      and v["step"] == server.EARLY and v["basis"] == "last build", v)
+v = server.progress_view(rec(plan=p, stages=[("reading_originals", 1003.0), ("terrain_and_foundations", 1003.5),
+                                             ("reading_originals", 1003.6)]), 1003.7)
+check("reading and shaping take turns: one step", v["step"] == server.EARLY, v)
+v = server.progress_view(rec(plan=p, stages=[("reading_originals", 1003.0), ("terrain_and_foundations", 1003.5),
+                                             ("buildings", 1003.6), ("reading_originals", 1003.7)]), 1003.8)
+check("a stage that ends again does not take the step back", v["step"] == "Placing puzzle terminals, relics, safes and cranes", v)
+pre = [("reading_originals", 1004.3), ("terrain_and_foundations", 1005.2), ("buildings", 1005.4), ("objects", 1005.8),
+       ("scrap_matching", 1033.0), ("scrap_pour", 1040.8), ("the_rest", 1041.5)]
+v = server.progress_view(rec(plan=p, stages=pre[:5]), 1035.0)
+check("pouring: the plan less the time so far", abs(v["remaining"] - (total(p) - 35)) < 0.1 and v["step"] == "Pouring the scrap", v)
+v = server.progress_view(rec(plan=p, stages=pre + [("settle", 1042.0)]), 1042.3)
+check("the physics starts next", v["step"] == "Letting the scrap come to rest" and v["remaining"] > 600, v)
+phys = dict(t0=1042.5, done=0, total=178, pieces=221995, est=p["phys_fixed"] + 221995 * p["rate"])  # as progress_event
+pre_ph = pre + [("settle", 1042.0)]
+v = server.progress_view(rec(plan=p, stages=pre_ph, phys=phys), 1042.5)
+check("physics, no tile done: the plan", abs(v["remaining"] - (589.3 + p["post"])) < 0.5
+      and v["step"] == "Physics: scrap coming to rest (0 of 178 areas)", v)
+ph = dict(phys, done=89, t_last=1042.5 + 294.65)
+v = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph), 1042.5 + 294.65)
+check("half the tiles in half the planned time: the plan holds", abs(v["remaining"] - (294.65 + p["post"])) < 2,
+      f"({v['remaining']} s left)")
+ph_slow = dict(phys, done=89, t_last=1042.5 + 400.0)
+v_slow = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph_slow), 1042.5 + 400.0)
+check("half the tiles in 400 s: 400 s more", abs(v_slow["remaining"] - (400 + p["post"])) < 2, f"({v_slow['remaining']} s left)")
+v_on = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph_slow), 1042.5 + 430.0)
+check("30 s on with no tile finished: 30 s less left (it counts down, it does not grow)",
+      abs(v_on["remaining"] - (v_slow["remaining"] - 30)) < 0.2, f"({v_on['remaining']} s left)")
+ph_pc = dict(phys, done=20, t_last=1042.5 + 400.0, pieces_done=221995 // 2)
+v_pc = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph_pc), 1042.5 + 400.0)
+check("the share done counts pieces, not areas (20 big areas hold half the pieces)",
+      abs(v_pc["remaining"] - (400 + p["post"])) < 2, f"({v_pc['remaining']} s left)")
+v_early = server.progress_view(rec(plan=p, stages=pre_ph, phys=dict(phys, done=5)), 1042.5 + 60.0)
+check("very few tiles done: still the plan (a slow first tile does not swing it)",
+      abs(v_early["remaining"] - (589.3 - 60 + p["post"])) < 2, f"({v_early['remaining']} s left)")
+post = pre_ph + [("physics", 1632.0)]
+done_ph = dict(phys, done=178)
+v = server.progress_view(rec(plan=p, stages=post, phys=done_ph), 1632.0)
+check("the physics done: the settle, writing, checks and preview are left", abs(v["remaining"] - p["post"]) < 0.1
+      and v["step"] == "Lowering the scrap onto what is under it", v)
+v = server.progress_view(rec(plan=p, stages=post + [("settle", 1673.0)], phys=done_ph), 1674.0)
+check("then writing the files: what the writing has left, the checks and the preview", v["step"] == "Writing the game files"
+      and abs(v["remaining"] - (1.1 - 1.0 + 5.59 + 0.48)) < 0.05, v)
+v = server.progress_view(rec(plan=p, stages=post + [("settle", 1642.0)], phys=done_ph), 1642.5)
+check("a settle that ends early brings the end forward", abs(v["remaining"] - (1.1 - 0.5 + 5.59 + 0.48)) < 0.05, v)
+v = server.progress_view(rec(plan=p, stages=post + [("settle", 1673.0), ("writing_files", 1674.0)], phys=done_ph), 1675.0)
+check("then the checks", v["step"] == "Checking the build" and abs(v["remaining"] - (5.59 - 1.0 + 0.48)) < 0.05, v)
+end = post + [("settle", 1673.0), ("writing_files", 1674.0), ("read_back_and_checks", 1680.0), ("preview_image", 1680.5),
+              ("the_rest", 1680.6)]
+v = server.progress_view(rec(plan=p, stages=end, phys=done_ph), 1680.7)
+check("at the end: finishing, 2 s left until the build says it is done", v["step"] == "Finishing" and v["remaining"] == 2.0, v)
+v = server.progress_view(rec(plan=p, stages=end, phys=done_ph), 1900.0)
+check("a build that overruns its plan: never less than 2 s left", v["remaining"] == 2.0, v)
+v = server.progress_view(rec(plan=p, stages=pre + [("settle", 1050.0), ("writing_files", 1051.0)]), 1051.5)
+check("the physics planned but not run: the settle that ended is not counted again",
+      v["step"] == "Checking the build" and abs(v["remaining"] - (5.59 - 0.5 + 0.48)) < 0.05, v)
+
+print("a sweep over the whole build: never negative, and the share done agrees with the time left")
+bad = []
+for t in np.arange(999.0, 1700.0, 0.5):
+    st = [x for x in end if x[1] <= t]
+    ph_ = None if t < 1042.5 else dict(phys, done=min(178, int(178 * (t - 1042.5) / 589.5)))
+    v = server.progress_view(rec(plan=p, stages=st, phys=ph_), float(t))
+    if v["remaining"] is None or v["remaining"] < 0 or not 0 <= v["fraction"] <= 1 \
+            or abs(v["fraction"] - v["elapsed"] / (v["elapsed"] + v["remaining"])) > 0.002 \
+            or abs(v["estimate"] - (v["elapsed"] + v["remaining"])) > 0.11:
+        bad.append((float(t), v))
+check("every half second of it", not bad, bad[:2])
+rises, last = [], None
+for t in np.arange(1042.5, 1632.0, 0.5):                    # tiles finishing unevenly: a burst, then a long one
+    done_t = [x for x in (1042.5 + 589.5 * (1 - (1 - k / 178) ** 2) for k in range(1, 179)) if x <= t]
+    ph_ = dict(phys, done=len(done_t), t_last=done_t[-1] if done_t else 1042.5, pieces_done=len(done_t) * 1247)
+    v = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph_), float(t))
+    if last is not None and last[0] == len(done_t) and v["remaining"] > last[1] + 1e-6:
+        rises.append((float(t), last[1], v["remaining"]))
+    last = (len(done_t), v["remaining"])
+check("between two tiles the time left never grows", not rises, rises[:2])
+
+print("a build without the physics (Physics off)")
+q = server.build_plan(None, 20000, physics_on=False, workers=16)
+stq = pre + [("settle", 1060.0)]
+v = server.progress_view(rec(plan=q, stages=stq), 1061.0)
+check("the settle ends the scrap work: only writing, the checks and the preview are left",
+      abs(v["remaining"] - (sum(x for _, x in server.AFTER_DEFAULT) - 1.0)) < 0.05 and v["step"] == "Writing the game files", v)
+
+print("the route")
+c = localclient.client(server.app)
+r = c.get("/api/build/progress")
+j = r.get_json()
+check("no build: running false", r.status_code == 200 and j["running"] is False and j["level"] is None
+      and j["remaining"] is None, j)
+check("no build: not kept by the browser", r.headers.get("Cache-Control") == "no-store", dict(r.headers))
+server.progress_begin("lv")
+j = c.get("/api/build/progress").get_json()
+check("a build that has just started: running, reading the level", j["running"] is True and j["level"] == "lv"
+      and j["step"] == "Reading the level" and j["remaining"] is None, j)
+server.progress_plan(server.build_plan(None, 1000, workers=16))
+server.progress_event("stage", "reading_originals")
+server.progress_line("pouring 1,000 pieces\nsecond line")
+j = c.get("/api/build/progress").get_json()
+want = {"running", "level", "elapsed", "estimate", "remaining", "fraction", "basis", "planned", "step", "line"}
+check("every field", want <= set(j) and j["basis"] == "pieces" and j["step"] == server.EARLY
+      and j["line"] == "pouring 1,000 pieces" and j["remaining"] > 0 and 0 <= j["fraction"] <= 1, j)
+before = c.get("/api/build/progress").get_json()
+server.progress_event("moved", 0)
+j = c.get("/api/build/progress").get_json()
+check("the build moves nothing: the plan drops the physics", j["basis"] == "moved" and j["remaining"] <= before["remaining"], (before, j))
+server.progress_event("moved", 1000)
+server.progress_event("physics", 0, 10, 1000, 0)
+server.progress_event("physics", 5, 10, 1000, 600)
+j = c.get("/api/build/progress").get_json()
+check("the physics' tiles", j["step"] == "Physics: scrap coming to rest (5 of 10 areas)", j)
+with server.progress_lock:
+    rec_ph = dict(server.PROGRESS["phys"])
+check("the record keeps the pieces done and when the last tile finished", rec_ph["pieces_done"] == 600
+      and rec_ph["t_last"] >= rec_ph["t0"], rec_ph)
+server.progress_event("physics", "x", "y", "z")
+server.progress_event("stage")
+server.progress_event("something else", 1, 2)
+j2 = c.get("/api/build/progress").get_json()
+check("events the record cannot use change nothing", j2["step"] == j["step"], j2)
+server.progress_end()
+server.progress_event("stage", "writing_files")                # a late event after the end: ignored
+j = c.get("/api/build/progress").get_json()
+check("after the build: running false again", j["running"] is False, j)
+
+print("the physics reports its tiles")
+sys.path.insert(0, str(EDITOR.parent / "tools"))
+import physics as PH  # noqa: E402
+if not PH.available():
+    print("  skip  needs MuJoCo (pip install mujoco-core)")
+else:
+    CUBE = np.array([[x, y, z] for x in (-.5, .5) for y in (-.5, .5) for z in (-.5, .5)], float)
+    TRIS = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6],
+                     [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]], np.int64)
+    MESH = (CUBE, TRIS, np.array([0, 8]), np.array([0, 12]))
+    P = np.array([[cx, 0.4 + 0.8 * k, cz] for cx, cz in ((-30, -30), (0, 0), (30, 30)) for k in range(3)], float)
+    SC = np.full((len(P), 3), 0.6)
+    events = []
+    PH.settle(P, np.stack([np.eye(3)] * len(P)), SC, np.zeros(len(P), np.int64), MESH, np.zeros((121, 121)),
+              (-60.0, -60.0, 1.0), list(range(len(P))), workers=1, log=lambda s: None,
+              progress=lambda *a: events.append(a))
+    tiles = events[0][2] if events else 0
+    check("first before any tile, then after each, the last with all done",
+          events and events[0] == ("physics", 0, tiles, len(P), 0) and events[-1] == ("physics", tiles, tiles, len(P), len(P))
+          and len(events) == tiles + 1 and tiles >= 3, events)
+    PH.settle(P[:3], np.stack([np.eye(3)] * 3), SC[:3], np.zeros(3, np.int64), MESH, np.zeros((121, 121)),
+              (-60.0, -60.0, 1.0), [0, 1, 2], workers=1, log=lambda s: None,
+              progress=lambda *a: 1 / 0)                           # a display that fails never stops the physics
+    check("a progress display that fails does not stop the physics", True)
+
+print(f"\n{passed} passed, {len(failures)} failed")
+sys.exit(1 if failures else 0)

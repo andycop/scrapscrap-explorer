@@ -1,0 +1,893 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Physical settle: the pieces a build moved come to rest as rigid bodies (MuJoCo), so piles slump into heaps, stacks
+topple and pieces on slopes tip over or slide, instead of only being lowered straight down.
+
+Each piece is the convex hull of its visual mesh. The ground is the height grid; fixed boxes, cliffs that stay and
+the pieces the build didn't move are static. The moved pieces are released in waves, lowest first, at the places the
+pour gave them: a piece that overlaps what is already there from below or the side (or the ground) is first pushed
+clear of it. A piece that has been at rest for a moment freezes into the static scenery when the next wave comes, so
+a simulation never holds more than the newest few waves; it wakes again when what holds it up moves away, when a
+load would crush it or tip it over, or when a piece moving under it would lift it.
+
+Large areas are cut into square tiles (pieces go by the middle of their box), simulated in parallel processes in four
+passes: tiles simulated at the same time are a tile apart, the ground round each that its pieces may spill onto is
+half a tile wide, so two of them never meet, and each pass sees where the earlier passes' pieces came to rest. Next
+to a tile, the pieces of tiles not simulated yet stand where they were poured, holding the tile's edge up; what comes
+to rest on them (directly or on top of other pieces) is watched when their tile is simulated, and falls again where
+they slump away from under it. Every tile is simulated on its own, so the result doesn't depend on the number of
+processes.
+
+A piece that fell under the ground keeps the place it was poured to. The builder's vertical settle (tools/settle.py)
+runs afterwards on the result, by the pieces' meshes: it lifts out what the simulation left reaching into the ground
+(the simulation's ground is flat triangles where the builder's is bilinear, and a piece pressed hard can sink into a
+slope), and lowers what rests on a hull's bridge over a hollow of a mesh (a car's roof line, a wheel rim's hole) onto
+the mesh itself.
+Without MuJoCo (pip install mujoco-core), or when it would not load, available() is False (IMPORT_ERROR says why) and
+the builder skips this step.
+"""
+import contextlib
+import os
+from concurrent.futures import ProcessPoolExecutor, as_completed
+import sys
+import time
+import tempfile
+import numpy as np
+
+_gl = os.environ.get("MUJOCO_GL")
+os.environ["MUJOCO_GL"] = "disable"                     # nothing here draws: MuJoCo loads no graphics library for it,
+try:                                                    # and a value meant for something else can't stop the import
+    import mujoco
+    IMPORT_ERROR = None
+except Exception as e:                                  # noqa: BLE001 (not installed, or it would not load)
+    mujoco, IMPORT_ERROR = None, e
+finally:
+    if _gl is None:
+        os.environ.pop("MUJOCO_GL", None)
+    else:
+        os.environ["MUJOCO_GL"] = _gl
+
+S = np.array([[1.0, 0, 0], [0, 0, 1.0], [0, 1.0, 0]])    # game (x, y up, z) <-> MuJoCo (x, y, z up); its own inverse
+
+# tile, margin: tile size and the ground around it a tile's pieces may spill onto (m; at most half a tile, so that the
+# regions of tiles simulated at the same time, a tile apart, don't overlap). halo: the band round a tile in
+# which pieces of tiles not simulated yet stand where they were poured, holding the tile's edge up (m), so a pile cut
+# by a tile border doesn't spill across it. wave: pieces released at once.
+# A wave runs t_min..t_max seconds, until `landed` of its pieces move slower than v_land (m/s). Speeds are checked
+# every `check` seconds; a piece slower than v_freeze (m/s) and w_freeze (rad/s) that touches something for rest_min
+# seconds freezes when the next wave comes. After the last wave the rest get up to settle_max seconds (pieces falling
+# into a quarry at v_max take a while). A frozen piece wakes when a point it rests on has moved `follow` (m) since it
+# froze (what held it up slid or slumped away; pieces of the neighbouring tiles' edges too), or, if it came to rest in
+# this tile's simulation, when a piece resting on it is wake_ratio times heavier (0: never) or the load would tip it
+# over: its share of the load moves the centre of mass of the piece and load tip_margin (m) further off what holds the
+# piece up (a load on the end of a beam sticking out). It also wakes when a moving piece under it pushes it up harder
+# than pin_ratio times the weight of it and what rests on it (it is in that piece's way: a plank tipping about an edge
+# raises its other end).
+# Speeds are capped at v_max, w_max (a gentle pour); lin_damp, ang_damp: air drag (per second, times mass and
+# inertia). Contacts: friction, torsion and rolling friction (condim 6: barrels and wheels don't roll for ever).
+# hull_tol: how far (m) a mesh may reach past the hull it is simulated as (bigger: fewer hull corners, faster; that
+# much can sink in). ground_sub: the height grid's cells are cut this many times finer for the simulation (_finer).
+DEFAULTS = dict(tile=24.0, margin=12.0, halo=3.0, wave=90, dt=0.01, density=600.0, friction=0.9, torsion=0.02, roll=0.02,
+                hull_tol=0.03, ground_sub=2, iterations=50, t_min=0.25, t_max=1.2, v_land=0.3, landed=0.9, check=0.1, rest_min=0.2,
+                settle_max=15.0, v_freeze=0.05, w_freeze=0.15, follow=0.2, wake_ratio=10.0, tip_margin=0.15, v_max=4.0, w_max=8.0,
+                lin_damp=0.3, ang_damp=1.0, pen_tol=0.01, lift_pad=0.02, ccd_tolerance=1e-6, ccd_iterations=35, multiccd=1, pin_ratio=4.0)
+_W = {}                      # the world, in each worker process
+
+
+def available():
+    return mujoco is not None
+
+
+def quat_from_rows(R):
+    """Rotation matrices (n, 3, 3) -> quaternions (x, y, z, w), w >= 0: the inverse of scrap.rot_rows."""
+    R = np.asarray(R, np.float64)
+    q = np.empty((len(R), 4))
+    for k, m in enumerate(R):
+        t = m[0, 0] + m[1, 1] + m[2, 2]
+        if t > 0:
+            s = np.sqrt(t + 1.0) * 2
+            q[k] = ((m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s)
+        elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+            s = np.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2
+            q[k] = (0.25 * s, (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s, (m[2, 1] - m[1, 2]) / s)
+        elif m[1, 1] > m[2, 2]:
+            s = np.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2
+            q[k] = ((m[0, 1] + m[1, 0]) / s, 0.25 * s, (m[1, 2] + m[2, 1]) / s, (m[0, 2] - m[2, 0]) / s)
+        else:
+            s = np.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2
+            q[k] = ((m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, 0.25 * s, (m[1, 0] - m[0, 1]) / s)
+    q *= np.where(q[:, 3:] < 0, -1.0, 1.0)
+    return q / np.linalg.norm(q, axis=1, keepdims=True)
+
+
+def boxes_of(P, R, SC, mi, V, vo):
+    """World AABB (lo, hi) of every piece, by its mesh. P pivots, R rotation matrices, SC scales, mi mesh indices."""
+    n = len(P)
+    lo = np.empty((n, 3)); hi = np.empty((n, 3))
+    for m in np.unique(mi):
+        idx = np.flatnonzero(mi == m); v = V[vo[m]:vo[m + 1]]
+        for a in range(0, len(idx), 4096):
+            k = idx[a:a + 4096]
+            w = np.einsum("vj,nij->nvi", v, R[k] * SC[k][:, None, :]) + P[k][:, None, :]
+            lo[k] = w.min(1); hi[k] = w.max(1)
+    return lo, hi
+
+
+def inside_boxes(P, R, hv, ho, key, bc, bR, bh):
+    """Per piece: how far the deepest corner of its hull (points hv[ho[k]:ho[k + 1]] in its frame, k = key of the piece)
+    reaches into any of the boxes (centres bc, rotations bR, half sizes bh); 0 where it reaches into none."""
+    out = np.zeros(len(P))
+    if not len(P) or not len(bc):
+        return out
+    rad = np.array([np.linalg.norm(hv[ho[k]:ho[k + 1]], axis=1).max() for k in range(len(ho) - 1)])[key]
+    for j in range(len(bc)):
+        for p in np.flatnonzero(np.linalg.norm(P - bc[j], axis=1) < rad + np.linalg.norm(bh[j])).tolist():
+            loc = (P[p] + hv[ho[key[p]]:ho[key[p] + 1]] @ R[p].T - bc[j]) @ bR[j]
+            out[p] = max(out[p], float((bh[j] - np.abs(loc)).min(1).max()))
+    return out
+
+
+def _quat(Rm):
+    q = np.empty(4)
+    mujoco.mju_mat2Quat(q, np.ascontiguousarray(Rm, np.float64).ravel())
+    return q
+
+
+def _thicken(v, t=0.01):
+    """Hull-able vertices: the mesh, with a copy moved t along each of its main axes it is thinner than t along (a
+    hull needs a volume: a sheet gets one copy, a rod two, a point a small cube)."""
+    c = v.mean(0)
+    _, ax = np.linalg.eigh((v - c).T @ (v - c))             # its main axes (columns): all three, also for a rod or a point
+    for a in ax.T[np.ptp((v - c) @ ax, axis=0) < t]:
+        v = np.concatenate([v, v + t * a])
+    return v
+
+
+def _finer(A, s):
+    """Height grid A with every cell cut into s x s, the new heights interpolated bilinearly. MuJoCo's ground is
+    flat triangles (each cell cut along one diagonal); the builder's is bilinear, and where a slope bends the two
+    differ by up to a quarter of the cell's twist (decimetres on rough steep ground): cut finer, they differ s^2 less."""
+    if s <= 1:
+        return A
+    ny, nx = A.shape
+    fy = np.arange((ny - 1) * s + 1) / s; fx = np.arange((nx - 1) * s + 1) / s
+    j = np.minimum(fy.astype(np.int64), ny - 2); i = np.minimum(fx.astype(np.int64), nx - 2)
+    v = (fy - j)[:, None]; u = (fx - i)[None, :]
+    a, b, c, d = A[j][:, i], A[j][:, i + 1], A[j + 1][:, i], A[j + 1][:, i + 1]
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+
+
+def _sphere(n=2000):
+    """n directions spread evenly over the sphere."""
+    i = np.arange(n) + 0.5
+    z = 1 - 2 * i / n; r = np.sqrt(1 - z * z); a = np.pi * (3 - np.sqrt(5)) * i
+    return np.c_[r * np.cos(a), r * np.sin(a), z]
+
+
+def hull_points(v, tol):
+    """Corners of the convex hull of vertices v to simulate the mesh by: few, but the mesh reaches at most `tol` past
+    their hull in any direction (checked along 2,000 directions and the normals of their hull's faces), so a piece
+    resting on its hull sinks at most that far into what it rests on. Greedy: the corner furthest out in the
+    direction the hull falls shortest in, until it nowhere falls short by more than tol. (MuJoCo's own limit,
+    maxhullvert, keeps the corners its hull algorithm happens to reach first: a metre of a big mesh can stay outside.)"""
+    from scipy.spatial import ConvexHull
+    v = _thicken(np.asarray(v, np.float64))
+    try:
+        hv = v[ConvexHull(v).vertices]
+    except Exception:                                       # not a volume even thickened: MuJoCo reports it
+        return v
+    D = np.concatenate([_sphere(), ConvexHull(hv).equations[:, :3]])
+    _, _, ax = np.linalg.svd(hv - hv.mean(0), full_matrices=False)
+    ch = sorted({int(np.argmax(hv @ a)) for a in np.concatenate([ax, -ax])})   # the extremes along its main axes
+    while len(ch) < len(hv):
+        F = D @ hv.T
+        full, red = F.max(1), F[:, ch].max(1)              # how far the whole hull and the chosen corners reach
+        while True:
+            i = int(np.argmax(full - red))
+            if full[i] - red[i] <= tol:
+                break
+            j = int(np.argmax(F[i])); ch.append(j); red = np.maximum(red, F[:, j])
+        try:
+            e = ConvexHull(hv[ch]).equations
+        except Exception:                                   # the chosen corners are flat: take every corner
+            return hv
+        out = (hv @ e[:, :3].T + e[:, 3]).max(0)            # how far the hull reaches past each chosen face
+        if out.max() <= tol:
+            return hv[ch]
+        D = np.concatenate([D, e[out > tol, :3]])
+    return hv
+
+
+@contextlib.contextmanager
+def _main_hidden():
+    """While worker processes start: they come from a fresh interpreter, which re-runs the caller's script (the
+    __main__ module) unless it can't find it. They need only this module, and a script without an
+    `if __name__ == "__main__"` guard (a test, the editor's server) would run again in every worker."""
+    m = sys.modules.get("__main__")
+    saved = {k: getattr(m, k) for k in ("__file__", "__spec__") if m is not None and hasattr(m, k)}
+    try:
+        if "__file__" in saved:
+            del m.__file__
+        if "__spec__" in saved:
+            m.__spec__ = None
+        yield
+    finally:
+        for k, v in saved.items():
+            setattr(m, k, v)
+
+
+def _forkserver_fits():
+    """Whether the forkserver's socket fits under the temporary folder. multiprocessing makes it there, as
+    <tmp>/pymp-xxxxxxxx/listener-xxxxxxxx (32 more characters), and such a path may be at most 103 bytes on macOS
+    (107 on Linux). A deep TMPDIR, such as the one the test runner gives each test file, leaves no room for it."""
+    return len(os.fsencode(tempfile.gettempdir())) + 32 <= 103
+
+
+def _init(world_dir, extra, o):
+    """Worker start: the world's arrays, memory-mapped from the folder the parent wrote them to. A worker ends as soon
+    as the process that started it has ended (the editor closed or stopped mid-build): a pool's workers would otherwise
+    wait for work for ever."""
+    import threading
+    import multiprocessing as mp
+    from multiprocessing.connection import wait
+    parent = mp.parent_process()
+    if parent is not None:
+        threading.Thread(target=lambda: (wait([parent.sentinel]), os._exit(1)), daemon=True).start()
+    _W.clear()
+    for k in ("P", "R", "lo", "hi", "V", "vo", "H", "key", "ukey", "hv", "ho", "bc", "bR", "bh"):
+        _W[k] = np.load(os.path.join(world_dir, k + ".npy"), mmap_mode="r")
+    _W["geo"] = tuple(float(x) for x in np.load(os.path.join(world_dir, "geo.npy")))
+    _W["extra"], _W["o"], _W["vcache"], _W["mcache"] = extra, o, {}, {}
+
+
+def _verts(k):
+    """Hull corners (MuJoCo frame) of mesh key k, a template at a scale (hull_points); made once per worker."""
+    c = _W["vcache"]
+    if k not in c:
+        c[k] = (np.asarray(_W["hv"][_W["ho"][k]:_W["ho"][k + 1]]) @ S.T).ravel().tolist()
+    return c[k]
+
+
+def _mass(p):
+    """Mass (kg) of piece p as a free body in the simulation: its hull's volume times the density, at least 0.5 kg
+    (the models' boundmass); made once per mesh key and worker."""
+    c, k = _W["mcache"], int(_W["key"][p])
+    if k not in c:
+        from scipy.spatial import ConvexHull
+        c[k] = max(ConvexHull(np.asarray(_W["hv"][_W["ho"][k]:_W["ho"][k + 1]])).volume * _W["o"]["density"], 0.5)
+    return c[k]
+
+
+def _under(p, q7):
+    """How far (m) the hull of piece p, at MuJoCo pose q7 (position, quaternion), reaches under the ground grid."""
+    W = _W
+    k = int(W["key"][p])
+    Rm = np.zeros(9); mujoco.mju_quat2Mat(Rm, np.asarray(q7[3:7], np.float64))
+    w = np.asarray(W["hv"][W["ho"][k]:W["ho"][k + 1]]) @ (S @ Rm.reshape(3, 3) @ S).T + S @ np.asarray(q7[:3])
+    H = W["H"]; ox, oz, tc = W["geo"]
+    fx, fz = (w[:, 0] - ox) / tc, (w[:, 2] - oz) / tc
+    i = np.clip(np.floor(fx).astype(np.int64), 0, H.shape[1] - 2); j = np.clip(np.floor(fz).astype(np.int64), 0, H.shape[0] - 2)
+    u, t = np.clip(fx - i, 0, 1), np.clip(fz - j, 0, 1)
+    g = (H[j, i] * (1 - u) + H[j, i + 1] * u) * (1 - t) + (H[j + 1, i] * (1 - u) + H[j + 1, i + 1] * u) * t
+    return max(0.0, float((g - w[:, 1]).max()))
+
+
+class _Tile:
+    """A tile's region: its ground, walls round it, fixed boxes, cliffs and static pieces; builds a model per wave."""
+
+    def __init__(self, region, statics):
+        W, o = _W, _W["o"]
+        x0, z0, x1, z1 = region
+        H = W["H"]; ox, oz, tc = W["geo"]
+        i0 = max(int(np.floor((x0 - ox) / tc)), 0); i1 = min(int(np.ceil((x1 - ox) / tc)), H.shape[1] - 1)
+        j0 = max(int(np.floor((z0 - oz) / tc)), 0); j1 = min(int(np.ceil((z1 - oz) / tc)), H.shape[0] - 1)
+        Hc = _finer(np.array(H[j0:j1 + 1, i0:i1 + 1], np.float64), int(o["ground_sub"]))
+        self.hmin, self.hmax = float(Hc.min()), float(Hc.max())
+        rz = max(self.hmax - self.hmin, 1e-3)
+        self.hf = dict(size=[(i1 - i0) * tc / 2, (j1 - j0) * tc / 2, rz, 1.0], nrow=Hc.shape[0], ncol=Hc.shape[1],
+                       userdata=((Hc - self.hmin) / rz).ravel().tolist())
+        self.hpos = [ox + (i0 + i1) / 2 * tc, oz + (j0 + j1) / 2 * tc, self.hmin]
+        # the walls: on the region's edge (the ground grid reaches past it to whole cells), or the grid's own
+        self.edge = (max(x0, ox + i0 * tc), max(z0, oz + j0 * tc), min(x1, ox + i1 * tc), min(z1, oz + j1 * tc))
+        self.boxes = []
+        for c, Rb, h in zip(W["bc"], W["bR"], W["bh"]):
+            e = np.abs(Rb) @ h
+            if c[0] + e[0] >= x0 and c[0] - e[0] <= x1 and c[2] + e[2] >= z0 and c[2] - e[2] <= z1:
+                Rb = np.asarray(Rb, np.float64)             # a mirrored collider (negative scale): the same box with
+                if np.linalg.det(Rb) < 0:                   # one axis turned round, a rotation MuJoCo can take
+                    Rb = Rb * np.array([1.0, 1.0, -1.0])
+                self.boxes.append((np.asarray(c), Rb, np.asarray(h)))
+        self.tris = []                                      # cliffs that stay: each triangle a 5 cm thick prism
+        for cv, ct in W["extra"]:
+            for t in ct:
+                p = cv[t]
+                if p[:, 0].max() < x0 or p[:, 0].min() > x1 or p[:, 2].max() < z0 or p[:, 2].min() > z1:
+                    continue
+                nrm = np.cross(p[1] - p[0], p[2] - p[0]); ln = np.linalg.norm(nrm)
+                if ln > 1e-9:
+                    self.tris.append(np.concatenate([p, p - 0.05 * nrm / ln]))
+        self.statics, self.skey, self.sgeom = [], np.zeros(0, np.int64), []
+        self.alive, self.where = np.zeros(0, bool), {}
+        self.add(statics)
+
+    def add(self, entries):
+        """Static pieces [(piece, P, R)]: each is fixed in every model built from now on, until removed."""
+        if not len(entries):
+            return
+        key = _W["key"]
+        self.statics += [(int(p), np.asarray(Pp), np.asarray(Rp)) for p, Pp, Rp in entries]
+        self.skey = np.concatenate([self.skey, np.array([int(key[p]) for p, _, _ in entries], np.int64)])
+        self.sgeom += [(f"m{int(key[p])}", (S @ np.asarray(Pp)).tolist(), _quat(S @ np.asarray(Rp) @ S).tolist()) for p, Pp, Rp in entries]
+        self.where.update((int(p), len(self.alive) + i) for i, (p, _, _) in enumerate(entries))
+        self.alive = np.concatenate([self.alive, np.ones(len(entries), bool)])
+
+    def remove(self, p):
+        """Take a static piece out again (a frozen piece woken up)."""
+        self.alive[self.where.pop(int(p))] = False
+
+    def piece_of(self, g):
+        """The static piece of each geom id in g, -1 for any other geom (of the last model built)."""
+        k = np.asarray(g) - self.goff
+        out = np.full(k.shape, -1, np.int64)
+        ok = (k >= 0) & (k < len(self.gpiece))
+        out[ok] = self.gpiece[k[ok]]
+        return out
+
+    def build(self, active):
+        """Model: the static pieces fixed, `active` pieces free (body k + 1, qpos 7k)."""
+        W, o = _W, _W["o"]
+        spec = mujoco.MjSpec()
+        spec.option.timestep = o["dt"]
+        spec.option.gravity = [0, 0, -9.81]
+        spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
+        spec.option.solver = mujoco.mjtSolver.mjSOL_NEWTON
+        spec.option.iterations = int(o["iterations"])
+        spec.option.ccd_tolerance = float(o["ccd_tolerance"])
+        spec.option.ccd_iterations = int(o["ccd_iterations"])
+        if not o["multiccd"]:
+            spec.option.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_MULTICCD)
+        spec.compiler.boundmass = 0.5
+        spec.compiler.boundinertia = 1e-3
+        spec.default.geom.condim = 6
+        fr = [o["friction"], o["torsion"], o["roll"]]
+        wb = spec.worldbody
+        spec.add_hfield(name="ground", **self.hf)
+        wb.add_geom(type=mujoco.mjtGeom.mjGEOM_HFIELD, hfieldname="ground", pos=self.hpos, friction=fr)
+        wb.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 1], pos=[0, 0, self.hmin - 5], friction=fr)
+        x0, z0, x1, z1 = self.edge                          # walls keep pieces on the region's ground
+        cy, hy = (self.hmin + self.hmax) / 2 + 10, (self.hmax - self.hmin) / 2 + 20
+        for c, h in (((x0 - 0.5, (z0 + z1) / 2), (0.5, (z1 - z0) / 2 + 1)), ((x1 + 0.5, (z0 + z1) / 2), (0.5, (z1 - z0) / 2 + 1)),
+                     (((x0 + x1) / 2, z0 - 0.5), ((x1 - x0) / 2 + 1, 0.5)), (((x0 + x1) / 2, z1 + 0.5), ((x1 - x0) / 2 + 1, 0.5))):
+            wb.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[h[0], h[1], hy], pos=[c[0], c[1], cy], friction=fr)
+        for c, Rb, h in self.boxes:
+            wb.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[h[0], h[2], h[1]], pos=S @ c, quat=_quat(S @ Rb @ S), friction=fr)
+        for k, tv in enumerate(self.tris):
+            spec.add_mesh(name=f"t{k}", uservert=(tv @ S.T).ravel().tolist())
+            wb.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"t{k}", friction=fr)
+        key = W["key"]
+        idx = np.flatnonzero(self.alive)
+        self.used = len(idx)
+        self.goff = 6 + len(self.boxes) + len(self.tris)    # ground, plane, 4 walls, boxes, cliffs: then the statics
+        self.gpiece = np.array([self.statics[i][0] for i in idx], np.int64)
+        akey = [int(key[p]) for p in active]
+        spec.default.mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_CONVEX
+        spec.default.mesh.maxhullvert = -1                  # every corner hull_points chose
+        for k in np.union1d(self.skey[idx], akey).tolist():
+            spec.add_mesh(name=f"m{k}", uservert=_verts(k))
+        spec.default.geom.type = mujoco.mjtGeom.mjGEOM_MESH       # static pieces: the defaults' type and friction
+        spec.default.geom.friction = fr
+        sg = self.sgeom
+        for i in idx.tolist():
+            e = wb.add_geom(); e.meshname, e.pos, e.quat = sg[i]
+        P, R = W["P"], W["R"]
+        for p, k in zip(active, akey):
+            b = wb.add_body(pos=S @ P[p], quat=_quat(S @ R[p] @ S))
+            b.add_freejoint()
+            b.add_geom(meshname=f"m{k}", density=o["density"])
+        return spec.compile()
+
+
+def _contacts(d, gbody, tile):
+    """The model's contacts now: the bodies of their two geoms (c, 2), where they are (MuJoCo frame), how much of
+    their normal points up, whether each pushes the body of its geom 0 or 1 upward (c, 2), and the static piece of
+    each geom (-1: none)."""
+    nc = d.ncon
+    g = np.asarray(d.contact.geom)[:nc].reshape(-1, 2)
+    nz = np.asarray(d.contact.frame)[:nc, 2]
+    return gbody[g], np.asarray(d.contact.pos)[:nc].reshape(-1, 3), nz, np.c_[-nz, nz] > 0.3, tile.piece_of(g)
+
+
+def _holds(gb, up, fp):
+    """The contacts pushing each body upward: {body: [(contact, body pushing (0: none), static piece pushing (-1))]}."""
+    out = {}
+    for s in (0, 1):                                        # the normal points from geom 0 to geom 1
+        for c in np.flatnonzero(up[:, s] & (gb[:, s] > 0)).tolist():
+            out.setdefault(int(gb[c, s]), []).append((c, int(gb[c, 1 - s]), int(fp[c, 1 - s])))
+    return out
+
+
+def _support(d, hc, cpos, bodies, tile):
+    """What holds a body up, from its contacts hc (_holds): the pieces pushing it and where (MuJoCo frame), in each
+    piece's own frame and in the world. The ground, fixed boxes and cliffs stay where they are: left out."""
+    qs, loc, wor = [], [], []
+    for c, ob, sp in hc:
+        if ob > 0:
+            q, Pm, Rm = bodies[ob - 1], d.xpos[ob], d.xmat[ob].reshape(3, 3)
+        elif sp >= 0:
+            _, Pg, Rg = tile.statics[tile.where[sp]]
+            q, Pm, Rm = sp, S @ Pg, S @ Rg @ S
+        else:
+            continue
+        qs.append(q); wor.append(cpos[c]); loc.append(Rm.T @ (cpos[c] - Pm))
+    return np.array(qs, np.int64), np.array(loc, np.float64).reshape(-1, 3), np.array(wor, np.float64).reshape(-1, 3)
+
+
+def _off(pts, c):
+    """How far point c lies outside the convex hull of the 2-D points pts: 0 inside, inf without points."""
+    p = np.asarray(pts, np.float64).reshape(-1, 2) - np.asarray(c, np.float64)
+    if not len(p):
+        return np.inf
+    if len(p) >= 3:                                         # inside: the points surround c (no gap of half a turn)
+        a = np.sort(np.arctan2(p[:, 1], p[:, 0]))
+        if np.diff(np.r_[a, a[0] + 2 * np.pi]).max() < np.pi:
+            return 0.0
+    i, j = np.triu_indices(len(p), 1) if len(p) > 1 else (np.zeros(1, int), np.zeros(1, int))
+    a, ab = p[i], p[j] - p[i]                               # outside: the nearest of the segments between the points
+    t = np.clip(-(a * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0.0, 1.0)
+    return float(np.sqrt(((a + t[:, None] * ab) ** 2).sum(1).min()))
+
+
+def _speeds(d):
+    """Speed of each free body's centre of mass, and its angular speed."""
+    qv = d.qvel.reshape(-1, 6)
+    w = np.einsum("nij,nj->ni", d.xmat[1:].reshape(-1, 3, 3), qv[:, 3:])
+    v = qv[:, :3] + np.cross(w, d.xipos[1:] - d.xpos[1:])
+    return np.linalg.norm(v, axis=1), np.linalg.norm(w, axis=1)
+
+
+def _push_out(model, d, new, ycom, bodies, lift, shift, o):
+    """Move the new bodies out of what they overlap from below or from the side: along the contact normal, sideways
+    where it slants down; straight up when still stuck after 25 tries, unless something overlaps it from above. An
+    overlap from above is left to the simulation, which pushes the piece down out of it: a push up would take it
+    through what is above it (onto a slab, a roof, a neighbouring tile's piece). And up out of the ground, which a
+    sideways push can't go into (deep in a slope, the ground's contacts push a piece along under it instead of out)."""
+    gbody = model.geom_bodyid
+    nb = model.nbody
+
+    def clear(b):
+        h = _under(bodies[b - 1], d.qpos[7 * (b - 1):7 * (b - 1) + 7])
+        if h > o["pen_tol"]:
+            d.qpos[7 * (b - 1) + 2] += h + o["lift_pad"]
+            ycom[b] += h + o["lift_pad"]; lift[bodies[b - 1]] += h + o["lift_pad"]
+
+    for b in np.flatnonzero(new):
+        clear(b)
+    for it in range(40):
+        mujoco.mj_kinematics(model, d); mujoco.mj_collision(model, d)
+        n = d.ncon
+        if not n:
+            break
+        g = np.asarray(d.contact.geom)[:n]; dist = np.asarray(d.contact.dist)[:n]
+        nrm = np.asarray(d.contact.frame)[:n, :3]
+        b1, b2 = gbody[g[:, 0]], gbody[g[:, 1]]
+        depth = np.zeros(nb); dirn = np.zeros((nb, 3)); above = np.zeros(nb, bool)
+        for c in np.flatnonzero((dist < -o["pen_tol"]) & (new[b1] | new[b2])):
+            nc = nrm[c]                                     # the normal points from geom 1 to geom 2
+            if new[b1[c]] and new[b2[c]]:                   # two new pieces: the one the overlap pushes up moves
+                if abs(nc[2]) >= 0.3:                       # (side by side: the higher one)
+                    x = b2[c] if nc[2] > 0 else b1[c]
+                else:
+                    x = b1[c] if ycom[b1[c]] >= ycom[b2[c]] else b2[c]
+            else:
+                x = b1[c] if new[b1[c]] else b2[c]
+            u = nc.copy() if x == b2[c] else -nc            # away from the other one
+            if u[2] < 0:
+                hu = np.hypot(u[0], u[1])
+                if hu <= 0.3:                               # the other one is above it: left to the simulation
+                    above[x] = True
+                    continue
+                u = np.array([u[0] / hu, u[1] / hu, 0.0])   # slanting down: sideways
+            if -dist[c] > depth[x]:                         # its deepest overlap
+                depth[x] = -dist[c]; dirn[x] = u
+        up = np.flatnonzero(depth > 0)
+        if not len(up):
+            break
+        for b in up:
+            u = dirn[b]
+            if it >= 25:                                    # still stuck: straight up, if nothing is above it
+                if above[b]:
+                    continue
+                u = np.array([0.0, 0.0, 1.0])
+            dv = (depth[b] + o["lift_pad"]) * u
+            d.qpos[7 * (b - 1):7 * (b - 1) + 3] += dv
+            ycom[b] += dv[2]; lift[bodies[b - 1]] += dv[2]; shift[bodies[b - 1]] += float(np.hypot(dv[0], dv[1]))
+            if dv[2] < depth[b]:
+                clear(b)
+
+
+def _job(job):
+    """Pour one tile's pieces. `watch`: static pieces simulated before that rest on pieces of this tile, directly or
+    through other pieces: {piece: support (_support)}. Returns the pieces at rest (the tile's and the watched ones),
+    their pivots and rotation matrices, the lift each needed to clear what it overlapped when released, the tile's
+    numbers, the watched pieces that didn't move, and {piece: ([tile], support)}: the tiles not simulated yet whose
+    pieces hold a piece up, directly or through other pieces."""
+    ids, region, statics, halo, watch, unst = job
+    o = _W["o"]
+    lo, hi = _W["lo"], _W["hi"]
+    t0 = time.time()
+    tile = _Tile(region, statics)
+    order = ids[np.argsort(np.asarray(lo[ids, 1]), kind="stable")]
+    waves = [order[a:a + int(o["wave"])] for a in range(0, len(order), int(o["wave"]))]
+    halo = sorted(halo, key=lambda h: h[3])                  # neighbours' pieces join as the pour reaches their height
+    moves = {int(h[0]): {int(h[4])} for h in halo}          # static pieces that move later: {piece: {tile they move with}}
+    moves.update((int(q), set(t)) for q, t in unst.items())
+    frozen, active, state, lift, shift, rest, fmass, fsup, supp, woken = {}, [], {}, {}, {}, {}, {}, {}, {}, {}
+    rd = {}                                                 # {piece: frozen pieces it holds up}
+    for p, sp in watch.items():
+        if p in tile.where:
+            _, Pg, Rg = tile.statics[tile.where[p]]
+            frozen[p], supp[p] = (Pg, Rg), sp
+            for q in set(sp[0].tolist()):
+                rd.setdefault(q, set()).add(p)
+    watched = set(frozen)
+    steps = amax = nh = builds = used = wakes = 0
+    tbuild = 0.0
+    chk = max(1, int(round(o["check"] / o["dt"])))
+    latest, t_wave, t_end = set(), 0.0, 0.0
+    v = np.zeros(0)
+    batch = waves[0] if waves else np.zeros(0, np.int64)
+    wi, moving = (1 if waves else 0), 0
+    while True:
+        bodies = active + [int(p) for p in batch]
+        if not bodies:
+            break
+        amax = max(amax, len(bodies))
+        if len(batch):
+            level = float(np.max(lo[batch, 1]))
+            k0 = nh
+            while nh < len(halo) and halo[nh][3] <= level:
+                nh += 1
+            tile.add([h[:3] for h in halo[k0:nh]])
+        tb = time.time()
+        model = tile.build(bodies); builds += 1; used = max(used, tile.used)
+        tbuild += time.time() - tb
+        d = mujoco.MjData(model)
+        for b in range(1, model.nbody):
+            a = model.jnt_dofadr[model.body_jntadr[b]]
+            model.dof_damping[a:a + 3] = o["lin_damp"] * model.body_mass[b]
+            model.dof_damping[a + 3:a + 6] = o["ang_damp"] * model.body_inertia[b].max()
+        for k, p in enumerate(active):                      # carried over from the last model
+            q, qd = state[p]
+            d.qpos[7 * k:7 * k + 7] = q; d.qvel[6 * k:6 * k + 6] = qd
+        nb = model.nbody
+        if len(batch):
+            new = np.zeros(nb, bool); ycom = np.zeros(nb)
+            for k, p in enumerate(bodies[len(active):], len(active)):
+                new[k + 1] = True; ycom[k + 1] = (lo[p, 1] + hi[p, 1]) / 2; lift[p] = shift[p] = 0.0; rest[p] = 0.0
+            _push_out(model, d, new, ycom, bodies, lift, shift, o)
+            latest, t_wave = {int(p) for p in batch}, 0.0
+        mujoco.mj_forward(model, d)
+        gbody = model.geom_bodyid
+        rebuild = False
+        while not rebuild:
+            for _ in range(chk):
+                mujoco.mj_step(model, d)
+                qv = d.qvel.reshape(-1, 6)
+                sv = np.linalg.norm(qv[:, :3], axis=1); f = sv > o["v_max"]
+                if f.any():
+                    qv[f, :3] *= (o["v_max"] / sv[f])[:, None]
+                sw = np.linalg.norm(qv[:, 3:], axis=1); f = sw > o["w_max"]
+                if f.any():
+                    qv[f, 3:] *= (o["w_max"] / sw[f])[:, None]
+            dt = chk * o["dt"]; steps += chk; t_wave += dt
+            v, w = _speeds(d)
+            touch = np.zeros(nb, bool)
+            if d.ncon:
+                g = np.asarray(d.contact.geom)[:d.ncon]; touch[gbody[g[:, 0]]] = True; touch[gbody[g[:, 1]]] = True
+            calm = (v < o["v_freeze"]) & (w < o["w_freeze"]) & touch[1:]
+            for k, p in enumerate(bodies):
+                rest[p] = rest[p] + dt if calm[k] else 0.0
+            cand = [k for k, p in enumerate(bodies) if rest[p] >= o["rest_min"]]
+            if wi < len(waves):
+                landed = np.mean([v[k] < o["v_land"] for k, p in enumerate(bodies) if p in latest] or [1.0])
+                due = (t_wave >= o["t_min"] and landed >= o["landed"]) or t_wave >= o["t_max"] or len(cand) == len(bodies)
+                done = many = False
+            else:
+                t_end += dt
+                due = False
+                done = len(cand) == len(bodies) or t_end >= o["settle_max"]
+                many = len(cand) >= max(8, 0.25 * len(bodies))
+            rebuild = due or done or many
+        gb, cpos, nz, up, fp = _contacts(d, gbody, tile)    # up[c, s]: contact c pushes the body of its geom s upward
+        holds = _holds(gb, up, fp)
+        loads = {}                                          # {frozen piece: {body resting on it: [contact]}}
+        for s in (0, 1):
+            for c in np.flatnonzero((fp[:, s] >= 0) & (gb[:, 1 - s] > 0) & up[:, 1 - s]):
+                f = int(fp[c, s])
+                if f in frozen:
+                    loads.setdefault(f, {}).setdefault(int(gb[c, 1 - s]), []).append(c)
+        # A frozen piece wakes when a point it rests on has moved away (what held it up slid off or slumped).
+        wake = set()
+        for k, a in enumerate(bodies):
+            on = rd.get(a)
+            if not on:
+                continue
+            Pa, Ra = d.xpos[k + 1], d.xmat[k + 1].reshape(3, 3)
+            for p in list(on):
+                qs, loc, wor = supp[p] if p in frozen else (np.zeros(0, np.int64), None, None)
+                s = qs == a
+                if not s.any():
+                    on.discard(p)
+                elif woken.get(p, 0) < 6 and (np.linalg.norm(loc[s] @ Ra.T + Pa - wor[s], axis=1) > o["follow"]).any():
+                    wake.add(p)
+        test = [f for f in loads if f in fsup and f not in wake and woken.get(f, 0) < 2] \
+            if t_end < o["settle_max"] and o["wake_ratio"] > 0 else []     # also when all is at rest: the last loads
+        if test:
+            # A frozen piece of this tile gives way again when what now rests on it would crush it or tip it over.
+            # (A piece's own centre of mass is often off the contacts that push it up: pieces in a pile lean on each
+            # other. What counts is how much further off the load moves it.) Each resting body's weight is shared
+            # among what holds it up by how hard each contact pushes it up.
+            f6, push = np.zeros(6), np.zeros(len(gb))
+            for c in np.flatnonzero((up[:, 0] & (gb[:, 0] > 0)) | (up[:, 1] & (gb[:, 1] > 0))):
+                mujoco.mj_contactForce(model, d, int(c), f6); push[c] = max(f6[0], 0.0) * abs(nz[c])
+            tot = np.zeros(nb)
+            for s in (0, 1):
+                np.add.at(tot, gb[up[:, s], s], push[up[:, s]])
+            for f in test:
+                on = loads[f]
+                com, m, held = fsup[f]
+                msum, wsum = m, m * com                     # it and the part of each load it carries, at the contacts
+                for b, cs in on.items():
+                    pb = push[cs].sum()
+                    if tot[b] > 0 and pb > 0:
+                        share = float(model.body_mass[b]) * pb / tot[b]
+                        msum += share; wsum = wsum + share * (cpos[cs, :2] * push[cs, None]).sum(0) / pb
+                heavy = max(float(model.body_mass[b]) for b in on) > o["wake_ratio"] * m
+                if heavy or _off(held, wsum / msum) > _off(held, com) + o["tip_margin"]:
+                    wake.add(f)
+        # A frozen piece also wakes when a moving piece under it pushes it up harder than pin_ratio times the weight of
+        # it and what rests on it: it is in that piece's way (a plank tipping about an edge raises its other end under a
+        # piece frozen there). Deep in a pile a piece is pressed between what is under it and the column on it: that
+        # push lifts nothing. The pieces pushing it don't freeze meanwhile.
+        f6, lift_by, pushers = np.zeros(6), {}, {}
+        for s in (0, 1):
+            for c in np.flatnonzero((fp[:, s] >= 0) & (gb[:, 1 - s] > 0) & up[:, s]).tolist():
+                f = int(fp[c, s])
+                if f in frozen and f not in wake and woken.get(f, 0) < 6:
+                    mujoco.mj_contactForce(model, d, c, f6)
+                    lift_by[f] = lift_by.get(f, 0.0) + max(f6[0], 0.0) * abs(nz[c])
+                    pushers.setdefault(f, set()).add(int(gb[c, 1 - s]) - 1)
+        pinned = set()
+        for f, fu in lift_by.items():
+            if fu <= o["pin_ratio"] * 9.81 * _mass(f):
+                continue
+            col, todo = {f}, [f]                            # it and the frozen pieces it holds up, directly or not
+            while todo:
+                x = todo.pop()
+                for q in rd.get(x, ()):
+                    if q in frozen and q not in col and (supp[q][0] == x).any():
+                        col.add(q); todo.append(q)
+            if fu > o["pin_ratio"] * 9.81 * (sum(_mass(q) for q in col) + sum(float(model.body_mass[b]) for b in loads.get(f, ()))):
+                pinned.add(f)
+        wake |= pinned
+        if done and wake and t_end < o["settle_max"]:     # still falling: not done yet
+            done = False
+        if done:                                            # time's up: everything stays where it is now
+            cand, wake, pinned = list(range(len(bodies))), set(), set()
+        hold = {b - 1 for f in wake for b in loads.get(f, ())}   # what rests on a waking piece doesn't freeze
+        hold |= {k for f in pinned for k in pushers[f]}
+        on_body = {}                                        # nor does what rests on those (its weight moves them)
+        for b, hl in holds.items():
+            for _, ob, _ in hl:
+                if ob > 0:
+                    on_body.setdefault(ob - 1, set()).add(b - 1)
+        todo = list(hold)
+        while todo:
+            for a in on_body.get(todo.pop(), ()):
+                if a not in hold:
+                    hold.add(a); todo.append(a)
+        ck = set(cand) - hold
+        still, fz = [], []
+        for k, p in enumerate(bodies):
+            if k in ck:
+                frozen[p] = (S @ d.xpos[k + 1], S @ d.xmat[k + 1].reshape(3, 3) @ S)
+                fmass[p] = float(model.body_mass[k + 1])
+                hc = holds.get(k + 1, [])
+                fsup[p] = (d.xipos[k + 1, :2].copy(), fmass[p], cpos[[c for c, _, _ in hc], :2].reshape(-1, 2))
+                supp[p] = _support(d, hc, cpos, bodies, tile)
+                for q in set(supp[p][0].tolist()):
+                    rd.setdefault(q, set()).add(p)
+                fz.append((p,) + frozen[p])
+            else:
+                still.append(p); state[p] = (d.qpos[7 * k:7 * k + 7].copy(), d.qvel[6 * k:6 * k + 6].copy())
+        for f in wake:                                      # back into the simulation, at rest where it froze
+            Pf, Rf = frozen.pop(f)
+            tile.remove(f)
+            still.append(f); state[f] = (np.r_[S @ Pf, _quat(S @ Rf @ S)], np.zeros(6)); rest[f] = 0.0
+            woken[f] = woken.get(f, 0) + 1
+        wakes += len(wake)
+        active = still
+        if done:
+            moving = int((v > 0.2).sum())
+            break
+        tile.add(fz)
+        if due:
+            batch = waves[wi]; wi += 1
+        else:
+            batch = np.zeros(0, np.int64)
+    # The pieces held up by static pieces that move later, directly or through other pieces: the tiles they move with.
+    rdep = {}
+    for p in frozen:
+        for q in set(supp[p][0].tolist()):
+            rdep.setdefault(q, []).append(p)
+    dep, todo = {}, [q for q in moves if q in rdep]
+    while todo:
+        q = todo.pop()
+        t = moves[q] if q in moves else dep[q]
+        for p in rdep.get(q, ()):
+            cur = dep.setdefault(p, set())
+            if not t <= cur:
+                cur |= t; todo.append(p)
+    out = np.array(list(frozen), np.int64)
+    P2 = np.array([frozen[p][0] for p in out]).reshape(-1, 3)
+    R2 = np.array([frozen[p][1] for p in out]).reshape(-1, 3, 3)
+    kept = [p for p in watched if not woken.get(p)]
+    return out, P2, R2, np.array([lift.get(p, 0.0) for p in out]), np.array([shift.get(p, 0.0) for p in out]), dict(
+        pieces=len(ids), watched=len(watched), again=len(watched) - len(kept), waves=len(waves), steps=steps, builds=builds,
+        woken=wakes, build_seconds=round(tbuild, 2), statics_used_max=used, seconds=time.time() - t0, active_max=amax, moving=moving,
+        top_speed=float(v.max()) if len(v) else 0.0), kept, {p: (set(t), supp[p]) for p, t in dep.items()}
+
+
+def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
+           **opt):
+    """Pivots and rotation matrices of every piece after the movable ones (indices into P) came to rest. P pivots (n, 3),
+    R rotation matrices (n, 3, 3), SC scales, mi mesh indices into mesh = (V, T, vo, to) (meshes.Meshes.meshes); H the
+    height grid at geo = (ox, oz, cell); boxes = (centres, rotations, half sizes) of fixed boxes; extra = [(V, T)]
+    world meshes that stay (cliffs). Returns (P, R, info).
+    progress, optional: called as progress("physics", tiles done, tiles in all four passes, moved pieces, moved pieces
+    of the tiles done) before the first tile starts and after each tile, for a display of how far the simulation is
+    (it can never stop it). tmp_dir: where the world's arrays go for the worker processes (a folder of its own is made
+    there and removed afterwards; the builder gives its work folder, which the editor removes if a build is cut off),
+    the system's temporary folder by default."""
+    import multiprocessing as mp
+    o = dict(DEFAULTS, **opt)
+    if not 0 <= float(o["margin"]) <= float(o["tile"]) / 2:
+        raise ValueError("margin: at most half a tile, or tiles simulated at the same time would share ground")
+    t0 = time.time()
+    P = np.asarray(P, np.float64); R = np.asarray(R, np.float64); SC = np.asarray(SC, np.float64); mi = np.asarray(mi)
+    V, _, vo, _ = mesh
+    mv = np.asarray(movable, np.int64)
+    lo, hi = boxes_of(P, R, SC, mi, V, vo)
+    ukey, key = np.unique(np.round(np.c_[mi, SC], 5), axis=0, return_inverse=True)
+    hp = [hull_points(np.asarray(V[vo[int(u[0])]:vo[int(u[0]) + 1]], np.float64) * u[1:], float(o["hull_tol"])) for u in ukey]
+    ho = np.r_[0, np.cumsum([len(h) for h in hp])]
+    bc, bR, bh =(np.zeros((0, 3)), np.zeros((0, 3, 3)), np.zeros((0, 3))) if boxes is None else \
+        (np.asarray(boxes[0], np.float64).reshape(-1, 3), np.asarray(boxes[1], np.float64).reshape(-1, 3, 3), np.asarray(boxes[2], np.float64).reshape(-1, 3))
+    extra = [(np.asarray(v, np.float64), np.asarray(t, np.int64)) for v, t in extra]
+    is_mv = np.zeros(len(P), bool); is_mv[mv] = True
+    ts, m, hb = float(o["tile"]), float(o["margin"]), float(o["halo"])
+    ti = np.floor((lo[mv, 0] + hi[mv, 0]) / 2 / ts).astype(np.int64)
+    tj = np.floor((lo[mv, 2] + hi[mv, 2]) / 2 / ts).astype(np.int64)
+    tiles = {}
+    for p, a, b in zip(mv.tolist(), ti.tolist(), tj.tolist()):
+        tiles.setdefault((a, b), []).append(p)
+    tile_of = np.full(len(P), -1, np.int64)
+    tile_of[mv] = (ti - ti.min()) * (int(tj.max() - tj.min()) + 1) + (tj - tj.min()) if len(mv) else 0
+    tid = {t: int(tile_of[ids[0]]) for t, ids in tiles.items()}
+    newP, newR, lifts, shifts = P.copy(), R.copy(), np.zeros(len(P)), np.zeros(len(P))
+    blo, bhi = lo.copy(), hi.copy()                          # boxes where the pieces are now
+    static = ~is_mv                                          # the pieces that stay, and each pass's pieces once at rest
+    workers = max(1, min(int(workers or min(16, max(1, (os.cpu_count() or 2) // 2))), len(tiles) or 1))
+    stats = []
+    n_done = [0, 0]                                          # tiles done, their pieces
+
+    def tick():                                              # how far the simulation is, for the caller's display
+        if progress is not None:
+            try:
+                progress("physics", n_done[0], len(tiles), len(mv), n_done[1])
+            except Exception:                                # noqa: BLE001 (a display never stops the simulation)
+                pass
+    tick()
+    # The worker processes start from a fresh interpreter (forkserver, spawn on Windows), not a fork of this one: the
+    # editor builds in a thread of its server. They memory-map the world from a temporary folder. Spawn needs no
+    # socket, so it also serves where the forkserver's would not fit (_forkserver_fits).
+    if "forkserver" in mp.get_all_start_methods() and _forkserver_fits():
+        ctx = mp.get_context("forkserver")
+        ctx.set_forkserver_preload([__name__])
+    else:
+        ctx = mp.get_context("spawn")
+    with tempfile.TemporaryDirectory(prefix="physics-", dir=tmp_dir, ignore_cleanup_errors=True) as wd:   # (Windows may hold a file)
+        for k, a in dict(P=P, R=R, lo=lo, hi=hi, V=np.asarray(V, np.float64), vo=np.asarray(vo), H=np.asarray(H, np.float64),
+                         key=key.ravel(), ukey=ukey, hv=np.concatenate(hp), ho=ho, bc=bc, bR=bR, bh=bh,
+                         geo=np.asarray(geo, np.float64)).items():
+            np.save(os.path.join(wd, k + ".npy"), a)
+        # A pool that fails (BrokenProcessPool: the build then warns and only lowers the pieces) when one of its
+        # processes dies, out of memory for one, where multiprocessing.Pool would wait for that process's job for
+        # ever. Its processes start as the first jobs go in (_main_hidden).
+        ex = ProcessPoolExecutor(workers, mp_context=ctx, initializer=_init, initargs=(wd, extra, o))
+        try:
+            # {piece: ({tile}, support)}: pieces at rest on pieces of tiles still to come, watched when those come
+            pending, left = {}, set(tid.values())
+            for c in range(4):
+                keys = [t for t in tiles if (t[0] % 2) + 2 * (t[1] % 2) == c]
+                if not keys:
+                    continue
+                now = {tid[t] for t in keys}
+                left -= now
+                claim = {}                                                    # each to one tile of this pass
+                for q, (s, _) in pending.items():
+                    if s & now:
+                        claim.setdefault(min(s & now), []).append(q)
+                sq = np.flatnonzero(static)
+                pq = np.flatnonzero(~static)                                  # movable pieces not simulated yet
+                jobs = []
+                for t in keys:
+                    (a, b), ids = t, tiles[t]
+                    region = (a * ts - m, b * ts - m, (a + 1) * ts + m, (b + 1) * ts + m)
+                    k = (bhi[sq, 0] >= region[0]) & (blo[sq, 0] <= region[2]) & (bhi[sq, 2] >= region[1]) & (blo[sq, 2] <= region[3])
+                    st = [(int(q), newP[q].copy(), newR[q].copy()) for q in sq[k]]   # copies: results land meanwhile
+                    watch = {q: pending[q][1] for q in sorted(claim.get(tid[t], ())) if blo[q, 0] >= region[0] + 1
+                             and bhi[q, 0] <= region[2] - 1 and blo[q, 2] >= region[1] + 1 and bhi[q, 2] <= region[3] - 1}   # on its ground
+                    unst = {}                                                 # static here, watched later
+                    for q, (s, _) in pending.items():
+                        if s & left and q not in watch and bhi[q, 0] >= region[0] and blo[q, 0] <= region[2] \
+                                and bhi[q, 2] >= region[1] and blo[q, 2] <= region[3]:
+                            unst[q] = s & left
+                    band = (a * ts - hb, b * ts - hb, (a + 1) * ts + hb, (b + 1) * ts + hb)
+                    k = (hi[pq, 0] >= band[0]) & (lo[pq, 0] <= band[2]) & (hi[pq, 2] >= band[1]) & (lo[pq, 2] <= band[3]) & (tile_of[pq] != tid[t])
+                    halo = [(int(q), P[q], R[q], float(lo[q, 1]), int(tile_of[q])) for q in pq[k]]   # neighbours, as poured
+                    jobs.append((np.array(ids, np.int64), region, st, halo, watch, unst))
+                jobs.sort(key=lambda j: -len(j[0]))                   # the biggest first: they set the pass's time
+                tp, got, n0 = time.time(), [], len(stats)
+                with _main_hidden():
+                    futs = [ex.submit(_job, j) for j in jobs]
+                for fut in as_completed(futs):                        # in the order they finish
+                    ids, P2, R2, lf, sh, s, kept, dep = fut.result()
+                    newP[ids] = P2; newR[ids] = R2; lifts[ids] += lf; shifts[ids] += sh; stats.append(s); got.append(ids)
+                    n_done[0] += 1
+                    n_done[1] += len(ids)
+                    tick()
+                    kept = {q: pending[q] for q in kept if q in pending}   # still on what held them up before
+                    for q in ids.tolist():
+                        pending.pop(q, None)
+                    pending.update(kept)
+                    for q, (tt, sp) in dep.items():
+                        pending[q] = (tt | kept[q][0], sp) if q in kept else (tt, sp)
+                pending = {q: (s & left, sp) for q, (s, sp) in pending.items() if s & left}
+                g = np.concatenate(got)
+                static[g] = True
+                blo[g], bhi[g] = boxes_of(newP[g], newR[g], SC[g], mi[g], V, vo)
+                log(f"physics pass {c + 1} of 4: {len(jobs)} tiles, {sum(len(j[0]) for j in jobs):,} pieces, "
+                    f"{sum(s['again'] for s in stats[n0:]):,} pieces of earlier passes fell again, {time.time() - tp:.1f} s")
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)
+    # A piece that went under the ground (off its region's ground, through a gap) keeps the place it was poured to: the
+    # top of its box more than 25 cm under the ground (bilinear, as the builder's) at the middle of its box.
+    ox, oz, tc = (float(x) for x in geo)
+    Hh = np.asarray(H, np.float64)
+    fx, fz = ((blo[mv, 0] + bhi[mv, 0]) / 2 - ox) / tc, ((blo[mv, 2] + bhi[mv, 2]) / 2 - oz) / tc
+    i = np.clip(np.floor(fx).astype(np.int64), 0, Hh.shape[1] - 2); j = np.clip(np.floor(fz).astype(np.int64), 0, Hh.shape[0] - 2)
+    u, t = np.clip(fx - i, 0, 1), np.clip(fz - j, 0, 1)
+    gnd = (Hh[j, i] * (1 - u) + Hh[j, i + 1] * u) * (1 - t) + (Hh[j + 1, i] * (1 - u) + Hh[j + 1, i + 1] * u) * t
+    lost = mv[bhi[mv, 1] < gnd - 0.25]
+    newP[lost] = P[lost]; newR[lost] = R[lost]
+    # the boxes are solid to the pieces: they rest on and against them, reaching in only by the contacts' tolerance
+    ins = inside_boxes(newP[mv], newR[mv], np.concatenate(hp), ho, key.ravel()[mv], bc, bR, bh) if len(mv) else np.zeros(1)
+    side = np.linalg.norm((newP[mv] - P[mv])[:, [0, 2]], axis=1) if len(mv) else np.zeros(1)
+    lf = lifts[mv] if len(mv) else np.zeros(1)
+    sh = shifts[mv] if len(mv) else np.zeros(1)
+    info = dict(pieces=int(len(mv)), tiles=len(tiles), processes=workers, start_method=ctx.get_start_method(),
+                seconds=round(time.time() - t0, 1),
+                cpu_seconds=round(sum(s["seconds"] for s in stats), 1),
+                model_building_seconds=round(sum(s["build_seconds"] for s in stats), 1),
+                woken=int(sum(s["woken"] for s in stats)), simulated_again=int(sum(s["again"] for s in stats)),
+                slowest_tile_seconds=round(max((s["seconds"] for s in stats), default=0.0), 1),
+                still_moving=int(sum(s["moving"] for s in stats)), under_ground_kept_poured=int(len(lost)),
+                into_fixed_boxes_m={"over_0.05": int((ins > 0.05).sum()), "max": round(float(ins.max()), 3)},
+                moved_sideways_m={"p50": round(float(np.median(side)), 2), "p90": round(float(np.percentile(side, 90)), 2),
+                                  "max": round(float(side.max()), 2)},
+                lifted_at_release_m={"p50": round(float(np.median(lf)), 2), "p90": round(float(np.percentile(lf, 90)), 2),
+                                     "max": round(float(lf.max()), 2)},
+                pushed_aside_at_release_m={"p50": round(float(np.median(sh)), 2), "p90": round(float(np.percentile(sh, 90)), 2),
+                                           "max": round(float(sh.max()), 2)})
+    return newP, newR, info
+
