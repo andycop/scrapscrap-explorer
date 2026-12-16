@@ -13,7 +13,8 @@ and reads the written file back whole (twice) for its checks. With it:
             heights and level-of-detail tables, and a hash of the file's metadata. It is keyed by the file's SHA-256
             in the backup's SHA256SUMS, made the slow way the first time that fingerprint is seen, and checked
             against the file on every use (size, metadata hash, every named object's place and size).
-  writing   write_file streams the mapped file to disk in chunks. A baked world that grows is not assembled as a new
+  writing   write_file streams the mapped file to disk in chunks (where the system cannot let go of mapped pages,
+            the ranges the build does not change are read from the original file instead, see RELEASES). A baked world that grows is not assembled as a new
             whole file: Grown describes it (the original up to the object, the new object, zero padding, the rest of
             the original shifted, and the object table and header fields to rewrite), and write_file streams that.
   checking  verify compares the written file with the original in chunks: the metadata must equal the original with
@@ -29,6 +30,7 @@ import json
 import mmap
 import os
 import struct
+import sys
 from pathlib import Path
 
 FORMAT = 1                                   # of the index file; a different number is made again
@@ -238,27 +240,60 @@ def _drop(buf, lo, hi, keep):
         pass
 
 
-def _copy(out, buf, lo, hi, keep):
-    while lo < hi:
-        n = min(CHUNK, hi - lo)
-        out.write(buf[lo:lo + n])
-        _drop(buf, lo, lo + n, keep)
-        lo += n
+# Linux lets go of a written page of the mapping when told to (MADV_DONTNEED); macOS keeps it resident (measured: a
+# streamed full-size write grew the process by about the whole file there), and Windows has no such call.
+RELEASES = sys.platform.startswith("linux") and hasattr(mmap, "MADV_DONTNEED")
 
 
-def write_file(path, raw, keep=()):
+def _pieces(lo, hi, keep):
+    """[lo, hi) split at the edges of the keep ranges: (start, end, inside a keep range)."""
+    cuts = sorted({lo, hi} | {x for a, b in keep for x in (a, b) if lo < x < hi})
+    return [(a, b, any(k0 <= a and b <= k1 for k0, k1 in keep)) for a, b in zip(cuts, cuts[1:])]
+
+
+def _copy(out, buf, lo, hi, keep, src=None):
+    """Bytes [lo, hi) of buf to out. With src (the original file, open) on a platform that cannot let go of mapped
+    pages, the bytes outside keep come from src: there the build has changed nothing, so they are the same bytes."""
+    for a, b, inside in _pieces(lo, hi, keep):
+        from_file = src is not None and not inside and not RELEASES and isinstance(buf, mmap.mmap)
+        if from_file:
+            src.seek(a)
+        while a < b:
+            n = min(CHUNK, b - a)
+            if from_file:
+                chunk = src.read(n)
+                if len(chunk) != n:
+                    raise OSError("the original file is shorter than its mapping")
+                out.write(chunk)
+            else:
+                out.write(buf[a:a + n])
+                if not inside:
+                    _drop(buf, a, a + n, keep)
+            a += n
+
+
+def write_file(path, raw, keep=(), src_path=None):
     """Write raw (a bytearray, a copy-on-write mapping or a Grown) to path in chunks. keep: byte ranges of the
-    mapping that are changed and must stay in memory (pages outside them are let go once written)."""
-    keep = list(keep)
-    with open(path, "wb") as out:
-        if isinstance(raw, Grown):
-            out.write(raw.metadata())
-            _copy(out, raw.raw, raw.data_offset, raw.start, keep)
-            out.write(raw.new)
-            out.write(bytes(raw.new_end - raw.start - len(raw.new)))
-            _copy(out, raw.raw, raw.slot_end, len(raw.raw), keep)
-        else:
-            _copy(out, raw, 0, len(raw), keep)
+    mapping the build may have changed (they are written from the mapping). Elsewhere the mapping holds the
+    original's bytes: on Linux they are written from the mapping and its pages let go after; on other systems, given
+    src_path (the original file), they are read from the file so the mapping does not grow. On Linux a change outside
+    keep reaches the written file (and verify reports it); on the others it would be left out, so keep must name
+    every range the build changes."""
+    keep = sorted(keep)
+    src = open(src_path, "rb") if src_path is not None else None
+    try:
+        with open(path, "wb") as out:
+            if isinstance(raw, Grown):
+                out.write(raw.metadata())
+                _copy(out, raw.raw, raw.data_offset, raw.start, keep, src)
+                out.write(raw.new)
+                out.write(bytes(raw.new_end - raw.start - len(raw.new)))
+                _copy(out, raw.raw, raw.slot_end, len(raw.raw), keep, src)
+            else:
+                _copy(out, raw, 0, len(raw), keep, src)
+    finally:
+        if src is not None:
+            src.close()
 
 
 def expected_metadata(ix, src_meta, sf, bw=None):

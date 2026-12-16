@@ -65,6 +65,7 @@ class Game:
         if indexed:
             import gamefile_index as GI
             self.raw = {SCENE: bytearray(open(f"{src}/{SCENE}", "rb").read()), ASSETS: GI.open_copy(f"{src}/{ASSETS}")}
+            self.src_assets = f"{src}/{ASSETS}"
         else:
             self.raw = {n: bytearray(open(f"{src}/{n}", "rb").read()) for n in (SCENE, ASSETS)}
         self.transforms = {}  # path -> (ObjectReader, parsed)
@@ -194,7 +195,7 @@ class Game:
             return
         import gamefile_index as GI                     # indexed: sharedassets2 streamed from the mapping
         open(f"{out_dir}/{SCENE}", "wb").write(self.raw[SCENE])
-        GI.write_file(f"{out_dir}/{ASSETS}", self.raw[ASSETS], keep=self.keep_ranges())
+        GI.write_file(f"{out_dir}/{ASSETS}", self.raw[ASSETS], keep=self.keep_ranges(), src_path=self.src_assets)
 
     def keep_ranges(self):
         """Ranges of the mapped sharedassets2 the build may have changed (indexed only): metadata, terrain, baked
