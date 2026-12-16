@@ -16,7 +16,8 @@ python -I editor/tests/run.py --tier fast -j 4
 
 Unit and format checks that need no game files (cranes, footing groups, installer, install log, first start, level
 copy, local server guard, the physics on made-up scenes and its processes ending with a build that is killed, the
-Build window's estimate) plus the scrapworld package's tests. A minute or two. The scrapworld tests alone:
+physics on Box3D (its parts that need the game's library skip without it), the Build window's estimate) plus the
+scrapworld package's tests. A minute or two. The scrapworld tests alone:
 `python -m unittest discover -s scrapworld/tests`.
 
 ## Build tier and full run
@@ -36,11 +37,13 @@ Run one after another, the build tier takes about 50 minutes. With `-j N` the ru
 - prints one line per file as it ends, then the usual summary, the wall time, the sum of the files' own times and the
   peak memory of the test processes. The exit code is non-zero if any file failed.
 
-The physics (the level setting Physics, `tools/physics.py`) takes about half a minute of processor time per 1,000
-moved pieces and runs on half the processor's threads, at most 16, so a level that pours the whole map again (about
-240,000 moved pieces) spends about 13 minutes on it on a 32-thread processor, longer on fewer. `test_physics`,
-`test_floating` (including a level made from the game's map with a little of its scrap moved), `test_base_scrap` and
-`test_base_move` build with it (and fail if MuJoCo is installed but the physics did not run), and so do
+The physics (the level setting Physics, `tools/physics.py`) takes about 14 s of processor time per 1,000 moved pieces
+on Box3D, the physics library the game ships, and about 31 s on MuJoCo, where Box3D can't be used. It runs on half the
+processor's threads, at most 16, so a level that pours the whole map again (about 240,000 moved pieces) spends about
+8 minutes on it on Box3D and 15 on MuJoCo on a 32-thread processor, longer on fewer. `test_physics` simulates on
+MuJoCo; `test_box3d` checks Box3D itself. `test_floating` (including a level made from the game's map with a little of
+its scrap moved), `test_base_scrap` and `test_base_move` build with the physics on the engine the build picks (and
+fail if MuJoCo is installed but the physics did not run), and so do
 `test_build_atomic` and `test_examples_new` (except seven-cranes) through the editor's build route. The other files
 build without it (`build_level.build(physics=False)`, or the level setting off), as `test_shapes` builds without the
 settle, so that the build tier keeps its time.

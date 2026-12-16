@@ -3,7 +3,8 @@ meshes in the ground, and the safes.
 
 Backs the figures of issue #23 in the README ("The scrap the build moves comes to rest as solid bodies"): the
 seven-cranes example built with 1.2.0 and with the version that fixed it (each version's tools/build_level.py, run on
-the level imported from levels/examples/seven-cranes.scrapworld), and the original map (the pristine folder), with
+the level imported from levels/examples/seven-cranes.scrapworld; the latter once with the physics on Box3D, the
+default, and once on MuJoCo, SCRAPSCRAP_BOX3D=off), and the original map (the pristine folder), with
 --at=-13,-110,30: the hilltop directly south of the base where the project owner saw floating scrap in the game
 (docs/game-facts.md F-185).
 Read only. Reads level2 and sharedassets2.assets of each level folder given (baked records, terrain, the meshes of the

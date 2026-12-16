@@ -3,7 +3,7 @@
 game data); each of them, seven-cranes and compass-test imports into a fresh levels folder (moved onto the game version the editor builds
 for, as the editor does, needs.on_current_game), builds through the editor's build route and passes its checks with
 the expected contents. seven-cranes builds with the level setting Physics off (it pours the whole map again, and its
-physics alone takes about 13 minutes); the others build with it.
+physics alone takes about 8 minutes on Box3D, 15 on MuJoCo); the others build with it.
 
   blank-map    nothing placed: no building, safe, puzzle, relic or crane, every cliff removed, 0 pieces of scrap
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
@@ -209,8 +209,8 @@ check("built: no container-sized piece in the piles (half length 3 m or more)", 
 check("built: the piles stay apart (more than 6 m between pieces of different piles)", gap > 6.0, round(gap, 1))
 
 print("seven-cranes (six-cranes, the crane example of 1.1.0 once called demo, with a fourth added crane)")
-# Without the physics: seven-cranes pours the whole map again, and its physics alone takes about 13 minutes on 16
-# processes. The other examples build with it, through the same route; test_floating checks what it does.
+# Without the physics: seven-cranes pours the whole map again, and its physics alone takes about 8 minutes on Box3D
+# (15 on MuJoCo) on 16 processes. The other examples build with it, through the same route; test_floating checks what it does.
 world, st, (pos, half) = import_and_build("seven-cranes.scrapworld", clean_map=False, physics=False)
 lc = st["level_contents"]
 check("its edits come through: 4 added cranes, 16 moved objects, 3 roads",
