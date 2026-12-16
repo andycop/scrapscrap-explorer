@@ -10,7 +10,8 @@ It must be https, except http://127.0.0.1 and http://localhost (a test site on t
 made with site_url given directly (tests). The pairing token is kept by sitetoken.TokenStore.
 
 What every call does (Client._call):
-- sends exactly: Host, User-Agent: scrapedit, Scrapworld-Contract, Scrapworld-Editor (release.RELEASE), plus
+- sends exactly: Host, Accept-Encoding: identity, User-Agent: scrapedit, Scrapworld-Contract, Scrapworld-Editor
+  (release.RELEASE), plus
   Authorization on token calls and the body headers (Content-Type, Content-Length, Idempotency-Key) where needed;
 - the token goes only to the site it was paired with, and only over https (or loopback http);
 - follows at most one 308, only to the configured origin or https://scrapscrap-explorer.com, and never repeats a token
@@ -720,7 +721,9 @@ class Client:
             conn.connect()
             if conn.sock is not None:
                 conn.sock.settimeout(read_timeout)
-            conn.putrequest(method, quote(target, safe="/?=&-_.~%"), skip_accept_encoding=True)
+            # Accept-Encoding: identity is sent (http.client adds it): the site's front end answers a request with no
+            # Accept-Encoding header with its own challenge page, not the site (seen on the live site, 2026-12-16)
+            conn.putrequest(method, quote(target, safe="/?=&-_.~%"))
             for k, v in headers.items():
                 conn.putheader(k, v)
             if body is not None or method in ("POST", "PUT"):
