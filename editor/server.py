@@ -22,7 +22,7 @@ import sitepair  # noqa: E402  (the same: the pairing's poll thread starts only 
 import worldfile  # noqa: E402
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-GRIDS = ("sculpt", "pour")
+GRIDS = ("sculpt", "pour", "physics")    # physics: the physics area, painted with the Physics brush (compose.physics_area)
 N = compose.N
 GRID_BYTES = N * N * 4
 
@@ -223,7 +223,7 @@ def clear_document(doc, b):
 
 
 UNDO_CLEAR = "undo-clear"                               # levels/<name>/undo-clear/: the level before Clear the map
-LEVEL_FILES = ("level.json", "sculpt.f32", "pour.f32")
+LEVEL_FILES = ("level.json", "sculpt.f32", "pour.f32", compose.PHYSICS_AREA_FILE)
 
 
 # ---------------------------------------------------------------- local guard
@@ -610,7 +610,10 @@ def level_grid_put(name, g):
         abort(400, "grid has non-finite values")
     d.mkdir(parents=True, exist_ok=True)
     with lock:
-        write_atomic(d / f"{g}.f32", data)
+        if g == "physics" and not (np.frombuffer(data, "<f4") >= compose.PHYSICS_PAINTED).any():
+            (d / f"{g}.f32").unlink(missing_ok=True)    # nothing painted: no file (a level without one builds the same)
+        else:
+            write_atomic(d / f"{g}.f32", data)
     return jsonify(ok=True)
 
 
@@ -623,7 +626,7 @@ def level_copy(name):
     if (dst / "level.json").exists():
         abort(409, f"level {to} already exists")
     dst.mkdir(parents=True, exist_ok=True)
-    for f in ("level.json", "sculpt.f32", "pour.f32", "source.json"):    # source.json: the remix parentage of an imported level
+    for f in LEVEL_FILES + ("source.json",):             # source.json: the remix parentage of an imported level
         if (src / f).exists():
             shutil.copyfile(src / f, dst / f)
     return jsonify(ok=True)
@@ -657,6 +660,7 @@ def level_clear(name):
         zero = np.zeros((N, N), "<f4").tobytes()
         write_atomic(d / "sculpt.f32", zero)
         write_atomic(d / "pour.f32", zero)
+        (d / compose.PHYSICS_AREA_FILE).unlink(missing_ok=True)
         write_atomic(d / "level.json", json.dumps(doc, indent=1))
     return jsonify(ok=True, doc=doc, undo=True)
 
@@ -680,6 +684,8 @@ def level_clear_undo(name):
         for f in LEVEL_FILES:
             if (u / f).exists():
                 write_atomic(d / f, (u / f).read_bytes())
+            elif f == compose.PHYSICS_AREA_FILE:         # none painted before the clear: none after the undo
+                (d / f).unlink(missing_ok=True)
         shutil.rmtree(u)
         doc = read_json(d / "level.json")
     return jsonify(ok=True, doc=doc)
@@ -838,13 +844,14 @@ def physics_speed(engine):
     return PHYS_ENGINES.get(k) or PHYS_ENGINES["Box3D 0.1" if k.startswith("Box3D") else "MuJoCo"]
 
 
-def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None):
+def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, physics_share=1.0):
     """Expected seconds of a build before the physics ("pre"), in it ("physics") and after it ("post", in the order
     they come: "post_parts", [(stage, seconds)] for the settle, writing the files, the checks and the preview), the
     physics' seconds to start and per moved piece ("phys_fixed", "rate"), and what this is based on ("basis": "last
     build" or "pieces"). prior: stats.json of the level's previous build, or None; pour_pieces: the pieces the level's
     pour grid holds now; physics_on: whether the physics will run (the level's Physics setting, and an engine to run
-    it); engine: the engine it will run on (physics_engine: "Box3D 0.1.0", "MuJoCo"; None: MuJoCo).
+    it); engine: the engine it will run on (physics_engine: "Box3D 0.1.0", "MuJoCo"; None: MuJoCo); physics_share:
+    the share of the poured scrap the physics takes (the painted physics area's, 1 with none painted).
     The previous build's times count when its pour grid held about as many pieces (half to twice), scaled to them;
     otherwise they come from the pieces. Its physics' time counts only when its physics ran on the same engine
     (engine_key). The physics' speed per moved piece is the previous build's when it ran on the same engine and moved
@@ -882,6 +889,11 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None):
     else:
         pre = PRE_FIXED + n * PRE_PER_PIECE
     physics = f("physics") * k if like and same and f("physics") else (fixed + n * rate if n else 0.0)
+    # a painted physics area: the physics for its share of the scrap only (the last build's physics time may have been
+    # for another area)
+    share = min(max(float(physics_share), 0.0), 1.0)
+    if share < 1.0:
+        physics = fixed + n * share * rate if n * share >= 1.0 else 0.0
     settle = f("settle") * k if like else (SETTLE_FIXED + n * SETTLE_PER_PIECE if n else 0.5)
     moved_then = num(sub("settle").get("moved_pieces"))
     settle_rate = f("settle") / moved_then if f("total") and f("settle") and moved_then >= 10000 else SETTLE_PER_PIECE
@@ -891,12 +903,14 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None):
                 basis="last build" if f("total") else "pieces")
 
 
-def replan(plan, moved):
+def replan(plan, moved, physics_pieces=None):
     """The plan (build_plan) once the builder knows how many pieces it moves: the physics and the settle for those
     pieces, not for the pieces in the pour grid (a level made from the game's map pours the whole map's scrap, of which
-    a build moves only what its changes reach). No physics when nothing moves."""
+    a build moves only what its changes reach). physics_pieces: of those, the ones the physics takes (the painted
+    physics area's; None: all). No physics when it takes none."""
     moved = max(int(moved), 0)
-    physics = plan["phys_fixed"] + moved * plan["rate"] if plan.get("physics_on") and moved else 0.0
+    phys_n = moved if physics_pieces is None else min(max(int(physics_pieces), 0), moved)
+    physics = plan["phys_fixed"] + phys_n * plan["rate"] if plan.get("physics_on") and phys_n else 0.0
     settle = SETTLE_FIXED + moved * plan.get("settle_rate", SETTLE_PER_PIECE) if moved else 0.5
     parts = [("settle", settle)] + [x for x in plan["post_parts"] if x[0] != "settle"]
     return dict(plan, physics=physics, post=sum(x for _, x in parts), post_parts=parts, moved=moved,
@@ -996,13 +1010,14 @@ def progress_event(kind, *a):
             return
         if kind == "stage" and a:
             PROGRESS["stages"].append((str(a[0]), t))
-        elif kind == "moved" and a:                     # the pieces the build moves (before the physics and settle)
-            try:
+        elif kind == "moved" and a:                     # the pieces the build moves (before the physics and settle),
+            try:                                        # and of those the ones the physics takes
                 moved = int(a[0])
+                phys_n = int(a[1]) if len(a) > 1 else None
             except (TypeError, ValueError):
                 return
             if PROGRESS.get("plan"):
-                PROGRESS["plan"] = replan(PROGRESS["plan"], moved)
+                PROGRESS["plan"] = replan(PROGRESS["plan"], moved, phys_n)
         elif kind == "physics_again":                  # Box3D failed mid-build: the physics starts again, on MuJoCo
             plan = PROGRESS.get("plan")
             if plan:
@@ -1115,8 +1130,10 @@ def run_build(name, d):
     doc, sculpt, pour = compose.load_level(d)
     try:                                                # the Build window's estimate (GET /api/build/progress)
         engine = physics_engine(doc)
+        area = compose.physics_area(d) if engine is not None else None
+        share = float(pour[area].sum() / pour.sum()) if area is not None and pour is not None and pour.sum() > 0 else 1.0
         progress_plan(build_plan(prior_stats(d), float(pour.sum()) if pour is not None else 0.0, engine is not None,
-                                 engine=engine))
+                                 engine=engine, physics_share=share))
     except Exception:                                   # noqa: BLE001 (an estimate never stops a build)
         pass
     if compose.base_problem(doc, b):                    # the builder refuses it with the reason; nothing to compose
@@ -1183,7 +1200,7 @@ def run_build(name, d):
 def build_summary(st):
     """The numbers the build panel shows, from build_level's stats."""
     pick = ("foundation", "unchanged", "identical_to_pristine", "seconds", "terrain", "terrain_old_relief", "cliffs_removed", "buildings", "scrap", "pour", "grid_fidelity",
-            "pieces", "under_terrain", "floating_replay", "physics", "settle", "obstacle_overlap_max_m", "keepout_violations", "outside_region",
+            "pieces", "under_terrain", "floating_replay", "physics", "physics_area", "settle", "obstacle_overlap_max_m", "keepout_violations", "outside_region",
             "ground_contact_placed_buildings", "buried_buildings", "no_contact_buildings", "stay_put", "conform", "cranes", "added_cranes", "parity",
             "game_build", "unplaced", "level_contents", "removed_pieces", "switched_off", "riders", "unsupported_in_changed_area",
             "base")
@@ -1194,7 +1211,8 @@ def build_summary(st):
 
 
 def source_fingerprint(d):
-    """Hash of what a build is made from: the saved level document (without its timestamps) and its two grids."""
+    """Hash of what a build is made from: the saved level document (without its timestamps), its two grids, and its
+    physics area when one is painted (an unpainted one builds as none, so it leaves the hash as it was)."""
     h = hashlib.sha256()
     doc = read_json(d / "level.json")
     for k in ("modified", "created", "name"):
@@ -1202,6 +1220,12 @@ def source_fingerprint(d):
     h.update(json.dumps(doc, sort_keys=True).encode())
     for f in ("sculpt.f32", "pour.f32"):
         h.update(b"|" + ((d / f).read_bytes() if (d / f).exists() else b""))
+    p = d / compose.PHYSICS_AREA_FILE
+    if p.exists():
+        raw = p.read_bytes()
+        a = np.frombuffer(raw[:len(raw) // 4 * 4], "<f4")
+        if len(raw) != GRID_BYTES or not np.isfinite(a).all() or (a >= compose.PHYSICS_PAINTED).any():
+            h.update(b"|physics|" + raw)
     return h.hexdigest()
 
 

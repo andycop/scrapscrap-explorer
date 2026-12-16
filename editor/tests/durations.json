@@ -7,6 +7,7 @@
   "test_examples_new": 180,
   "test_pour_pieces": 184,
   "test_physics_rebuild": 160,
+  "test_physics_area_build": 200,
   "test_build_atomic": 145,
   "test_base_move": 131,
   "test_cliff_removal": 100,

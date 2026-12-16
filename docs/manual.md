@@ -22,6 +22,7 @@ For installation and the first start, see the [README](../README.md).
 - [Cranes](#cranes)
 - [Safes](#safes)
 - [Scrap pourer](#scrap-pourer)
+- [Physics brush](#physics-brush)
 - [Measure](#measure)
 - [Validation](#validation)
 - [Level settings](#level-settings)
@@ -63,6 +64,7 @@ level and whether it is saved ("saved 11:42:32") or has "unsaved changes". On th
 | | Sculpt | B |
 | | Road spline | R |
 | | Scrap pourer | P |
+| | Physics brush | H |
 | Checks | Measure | M |
 | | Validation | K |
 | | Level settings | , (comma) |
@@ -103,7 +105,7 @@ each currency buys.
 - **Clear map** turns the open level into a blank map: plain flat ground at the height of the base (blending back
   into the hills at the map's edge), no sculpting and no roads, every building, crane, puzzle terminal, relic and
   safe put away in the Unplaced list (each keeps its place), added cranes deleted, no scrap poured (all 241,737 loose
-  pieces wait to be poured) and every cliff removed. Notes and level settings stay. It saves pending
+  pieces wait to be poured), no [physics area](#physics-brush) painted and every cliff removed. Notes and level settings stay. It saves pending
   changes first and asks before it clears.
 - **Undo clear** appears next to Clear map after a clear and puts the level back as it was before the clear,
   replacing any changes made since. It works until you clear that level again, also after closing the editor. Ctrl+Z
@@ -510,7 +512,7 @@ limits how high a pile may grow.
 
 **In game.** The pour stacks pieces cell by cell, which on its own leaves towers, walls and pieces balanced on a
 corner. So the build then lets every piece it moved come to rest as a solid body (the **Physics** level setting, on
-by default): the pieces are dropped in waves, lowest first, from where the pour put them, so piles slump into
+by default; the [Physics brush](#physics-brush) can keep it to the areas you paint): the pieces are dropped in waves, lowest first, from where the pour put them, so piles slump into
 heaps, stacks topple, and safes and other pieces on slopes tip over or slide down. A piece whose support slides
 away later comes down with it. Piles come out a little lower and wider than painted, and pieces on a slope can slide
 a long way down it (the build report's Physics row says how far the pieces moved sideways). Last, every moved piece
@@ -569,6 +571,30 @@ build, on the same engine with the same settings and the same version of the edi
 working the area out again, and comes out exactly as if it had. Building a level again without changes to its scrap
 and ground then takes seconds for the physics. The build log says how many areas were reused. The folder keeps only
 the last build's areas, and deleting it is safe: the next build works every area out again.
+
+## Physics brush
+
+The physics brush paints where the build lets the scrap it moved come to rest as solid bodies (see
+[In game](#scrap-pourer) under Scrap pourer). With nothing painted that is everywhere: every piece the build moves
+comes to rest as a solid body. Once something is painted, only the moved pieces whose middle is in the painted area
+do; the build lowers every other piece it moved straight down onto what is under it, as with **Physics** off. So a
+pile can slump into a heap while a tower or a stack elsewhere keeps the shape the pour gave it.
+
+- **Paint** adds the ground under the brush to the area and **Erase** takes it out (X or Alt+click switches between
+  them; [ and ] change the radius). The brush has a hard edge: each square metre is in the area or not.
+- **Clear area** erases the whole area, so the physics takes every moved piece again.
+- The panel shows how much ground is painted and how much poured scrap lies in it.
+- The **Physics area** layer shows the area as a light green wash with a solid edge, always while the brush is on.
+
+Paint a whole pile: where the edge of the area cuts through a pile, the pieces outside stay as the pour left them and
+the pieces inside slump against them. With the level's **Physics** setting off, nothing comes to rest as a solid
+body, painted or not. The build log and the build report's Physics row say how many of the moved pieces were in the
+painted area.
+
+The area is kept with the level on this computer (`physics.f32` in the level's folder), like the Physics setting:
+exported and shared world files leave it out, so a level opened from one builds with the physics all over the map.
+Save as, Clear map (and Undo clear), and the copy made for a new game version take it along with the rest of the
+level.
 
 ## Measure
 
@@ -653,7 +679,8 @@ click it to go to the building.
 - **Foundation**: original, surface or conform, see [Buildings and foundations](#buildings-and-foundations).
 - **Physics**: on (default) lets the moved scrap come to rest as solid bodies (on Box3D, the physics library the game
   ships, or on MuJoCo), off only lowers it onto what is under it; see [In game](#scrap-pourer) under Scrap pourer. The
-  setting stays on this computer: shared world files leave it out.
+  [Physics brush](#physics-brush) keeps it to the areas you paint. The setting stays on this computer: shared world
+  files leave it out.
 - **Economy**: the numbers of the status bar in full, with what each currency buys:
   - **Power cells** buy player upgrades and unlock cranes. They come from the scrap: about 8,600 on the shipped map.
   - **RAM** buys PC levels, which raise the cap on upgrades, and unlocks cranes. The shipped map has 28, 2 from each
@@ -726,7 +753,7 @@ details:
 | This level has, Buying everything | The same numbers as the status bar, for the built level |
 | Cliffs | Cliff faces kept, moved with the ground, or removed where the ground changed under them |
 | Added cranes | The cranes you added |
-| Physics | How many moved pieces came to rest as solid bodies, how long it took and on which engine (and why not on Box3D, if not), how many of its areas were reused from the last build, and how far they moved sideways |
+| Physics | How many moved pieces came to rest as solid bodies (with a painted physics area: how many of the moved pieces were in it), how long it took and on which engine (and why not on Box3D, if not), how many of its areas were reused from the last build, and how far they moved sideways |
 | Settled | How many of the pieces the build moved it lowered onto what is under them, how many loose pieces it left in place it lowered as well, and any that still hang |
 | Checks | Pieces under the ground, pieces floating, the largest overlap with buildings (where the pour placed the pieces, before they came to rest) |
 

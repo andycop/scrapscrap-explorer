@@ -21,7 +21,9 @@ GET /api/build/progress), on made-up timelines. No game files, no build.
      time left); what the window says it does now, step by step, never going back when a stage ends again
   3. the route: no build: running false; a build's record: every field; the builder's events and log line; events
      the record cannot use change nothing; after the build: running false again; areas reused from the last build's
-     saved physics results: the step names them, and they take no time (the estimate is for the pieces simulated)
+     saved physics results: the step names them, and they take no time (the estimate is for the pieces simulated);
+     a painted physics area (the Physics brush): the physics for the moved pieces in it only (replan, and the
+     builder's moved event with their count), and the first plan for its share of the scrap (build_plan)
   4. the physics reports its tiles: once before the first (0 done) and after each, the last with all done, with the
      pieces of the tiles done and of those reused (MuJoCo; skipped without it)
 
@@ -410,6 +412,38 @@ for reused in (0, 600):
 server.progress_event("stage", "writing_files")                # a late event after the end: ignored
 j = c.get("/api/build/progress").get_json()
 check("after the build: running false again", j["running"] is False, j)
+
+print("a painted physics area (the Physics brush): the physics for its pieces only")
+r4 = server.replan(p4, 2000, 500)
+check("2,000 moved, 500 in the area: the physics for those 500, the settle for all 2,000",
+      abs(r4["physics"] - (server.PHYS_FIXED + 500 * p4["rate"])) < 1e-6 and r4["post_parts"] == r1["post_parts"]
+      and r4["moved"] == 2000, r4)
+r5 = server.replan(p4, 2000, 0)
+check("none of them in the area: no physics, the settle for all of them", r5["physics"] == 0.0
+      and r5["post_parts"] == r1["post_parts"], r5)
+check("a count above the moved pieces counts as all of them", server.replan(p4, 2000, 5000)["physics"] == r1["physics"])
+check("no count (an older builder): all of them", server.replan(p4, 2000, None)["physics"] == r1["physics"])
+q1 = server.build_plan(None, 225100, workers=16, physics_share=0.1)
+check("the first plan when the area holds a tenth of the scrap: the physics for that tenth, the rest as before",
+      abs(q1["physics"] - (q1["phys_fixed"] + 22510 * q1["rate"])) < 1e-6 and q1["pre"] == p4["pre"]
+      and q1["post"] == p4["post"], (q1["physics"], p4["physics"]))
+q2 = server.build_plan(PRIOR, 225100, physics_share=0.1)
+check("  also after a build of the whole map (its physics' time was for all of it)",
+      abs(q2["physics"] - (q2["phys_fixed"] + 22510 * q2["rate"])) < 1e-6 and q2["physics"] < p["physics"] / 5, q2["physics"])
+check("  none when the area holds no scrap", server.build_plan(None, 225100, workers=16, physics_share=0.0)["physics"] == 0.0)
+check("  and a share of 1 (nothing painted) leaves the plan as it was", server.build_plan(PRIOR, 225100, physics_share=1.0) == p)
+server.progress_begin("lv")
+server.progress_plan(server.build_plan(None, 1000, workers=16))
+server.progress_event("moved", 1000, 250)
+with server.progress_lock:
+    pl = dict(server.PROGRESS["plan"])
+check("the builder's moved event with the area's count: the physics for those", pl["moved"] == 1000
+      and abs(pl["physics"] - (pl["phys_fixed"] + 250 * pl["rate"])) < 1e-6, pl)
+server.progress_event("moved", 1000, "x")
+with server.progress_lock:
+    pl2 = dict(server.PROGRESS["plan"])
+check("  a count it cannot read changes nothing", pl2 == pl)
+server.progress_end()
 
 print("the physics reports its tiles")
 import physics as PH  # noqa: E402  (tools/, on the path since the engine's checks)

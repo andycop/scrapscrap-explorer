@@ -22,6 +22,7 @@ import terrainTool from "./tools/terrain.js";
 import sculptTool from "./tools/sculpt.js";
 import roadTool from "./tools/road.js";
 import pourTool from "./tools/pour.js";
+import physicsTool from "./tools/physics.js";
 import measureTool from "./tools/measure.js";
 
 const ICON = {
@@ -38,7 +39,7 @@ const TOOLS = [
   ["building", "puzzle", "relic", "crane", "safe"].map((k, n) => makeSelectTool({
     id: `kind-${k}`, label: { building: "Buildings", puzzle: "Puzzle terminals", relic: "Relics", crane: "Cranes", safe: "Safes" }[k],
     key: String(n + 1), icon: ICON[k], kinds: [k] })),
-  [terrainTool, sculptTool, roadTool, pourTool],
+  [terrainTool, sculptTool, roadTool, pourTool, physicsTool],
   [measureTool, validateTool, settingsTool],
 ];
 
@@ -255,8 +256,11 @@ async function checkLevelGame(name) {
 async function loadLevel(name) {
   hideReportBar();
   emit("busy", `Loading ${name}`);
-  const [doc, sculpt, pour] = await Promise.all([api.level(name), api.grid(name, "sculpt").catch(() => new Float32Array(N * N)), api.grid(name, "pour")]);
+  const [doc, sculpt, pour, phys] = await Promise.all([api.level(name), api.grid(name, "sculpt").catch(() => new Float32Array(N * N)), api.grid(name, "pour"),
+    api.grid(name, "physics").catch(() => new Float32Array(N * N))]);   // no physics area saved: nothing painted
   S.name = name; S.level = normalize(doc); S.sculpt = sculpt; S.pour = pour;
+  S.phys = phys.length === N * N ? phys : new Float32Array(N * N);
+  if (phys.length !== N * N) toast(`The physics area of ${name} could not be read, so it starts empty. Paint it again with the Physics brush (H) and save.`, true, 9000);
   syncAddedCranes();
   S.selection = null; app.view.selRoad = -1; app.view.selPoint = -1;
   S.dirty = false; S.savedAt = doc.modified;
@@ -272,7 +276,7 @@ async function loadLevel(name) {
   loadCliffBuild(name, app.view).then(() => app.renderLayers());
   scheduleAnalysis({ pour: true });                     // a new scrap grid: count it and estimate its piles again
   runAnalysis();
-  app.view.invalidate("terrain", "scrap", "ghost", "slope", "reach");
+  app.view.invalidate("terrain", "scrap", "physarea", "ghost", "slope", "reach");
   emit("busy", null);
   renderPanel(true);
   const far = farPads();
@@ -290,6 +294,7 @@ async function save(announce = false, asName = null) {
     try {
       await api.putGrid(name, "sculpt", S.sculpt);
       await api.putGrid(name, "pour", S.pour);
+      await api.putGrid(name, "physics", S.phys);      // (nothing painted: the server keeps no file)
       const r = await api.putLevel(name, Object.assign({}, S.level, { name }));
       S.level.modified = r.modified; S.savedAt = r.modified;
       if (asName) { S.name = asName; S.level.name = asName; localStorage.setItem("scrapedit.level", asName); document.getElementById("lvl-name").textContent = asName; refreshUndoClear(); }
@@ -401,6 +406,7 @@ const commands = {
         el("li", {}, "every building, crane, puzzle terminal, relic and safe is put away in the Unplaced list, keeping its place, so you can place it again;"),
         el("li", {}, "added cranes are deleted;"),
         el("li", {}, `all scrap is taken off the map: the ${fmt.int(e.loose_pieces)} loose pieces wait to be poured;`),
+        el("li", {}, "the physics area painted with the Physics brush is cleared;"),
         el("li", {}, "every cliff is removed.")),
       el("p", {}, "Your notes and level settings stay. Unsaved changes are saved first."),
       el("p", {}, el("b", {}, "Undo clear"), " (next to Clear map) puts the level back as it was until you clear it again. Ctrl+Z cannot undo a clear."));
@@ -1149,10 +1155,11 @@ function buildReport(r, onLeave) {
     }
     row("Cliffs", `${n(cl.kept)} kept, ${n(cl.moved_with_ground)} moved, ` + (cl.removed != null || cl.sunk == null ? `${n(cl.removed)} removed` : `${n(cl.sunk)} sunk out of sight`));
     if (s.added_cranes) row("Added cranes", s.added_cranes.cranes.map((nm) => (craneIndex(s).get(nm) || {}).name || nm).join(", "), (s.added_cranes.checks_failed || []).length ? "err" : "ok");
-    const ph = s.physics;
-    if (ph && ph.pieces) row("Physics", `${n(ph.pieces)} moved pieces came to rest as rigid bodies in ${n(ph.seconds)} s ` +
+    const ph = s.physics, parea = s.physics_area;
+    if (parea && parea.moved_pieces && !parea.moved_pieces_in_area) row("Physics", `none of the ${n(parea.moved_pieces)} moved pieces was in the painted physics area (${n(parea.painted_m2)} m2), so they were only lowered onto what is under them`);
+    if (ph && ph.pieces) row("Physics", `${n(ph.pieces)} moved pieces ${parea ? `(those in the painted physics area, of ${n(parea.moved_pieces)} moved) ` : ""}came to rest as rigid bodies in ${n(ph.seconds)} s ` +
       (ph.engine ? `on ${ph.engine} ` : "") +
-      `(${n(ph.tiles)} tiles${ph.tiles_reused ? `, ${n(ph.tiles_reused)} of them reused from the last build` : ""}, ${n(ph.processes)} processes); ` +
+      `(${n(ph.tiles)} ${ph.tiles === 1 ? "tile" : "tiles"}${ph.tiles_reused ? `, ${n(ph.tiles_reused)} of them reused from the last build` : ""}, ${n(ph.processes)} ${ph.processes === 1 ? "process" : "processes"}); ` +
       `half moved less than ${ph.moved_sideways_m.p50.toFixed(1)} m sideways, ` +
       `the furthest ${ph.moved_sideways_m.max.toFixed(1)} m` + (ph.engine_note ? `. Not on Box3D: ${ph.engine_note}` : ""));
     const se = s.settle || {}, kn = se.kept_nearby || {};

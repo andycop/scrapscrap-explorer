@@ -21,7 +21,7 @@ import numpy as np  # noqa: E402
 import paths  # noqa: E402
 
 BEFORE_RECORDS = "27212244"          # the only game version the editor supported before levels recorded theirs
-LEVEL_FILES = ("level.json", "sculpt.f32", "pour.f32")
+LEVEL_FILES = ("level.json", "sculpt.f32", "pour.f32", "physics.f32")   # physics.f32: the physics area (compose.physics_area)
 
 
 def base_dir_for(steam_build):

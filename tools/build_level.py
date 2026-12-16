@@ -6,7 +6,8 @@ Usage: build_level.py <level_dir> <out_dir> [--data=<game data folder>] [--prist
 Game and pristine folders default to editor/config.json (via editor/paths.py). As a library: build(level_dir, out_dir).
 --physics overrides the level setting "physics" (default on). --physics-cache=off: the physics neither takes saved
 results nor saves any (by default it keeps each area's result in <level_dir>/physics-cache and reuses the areas whose
-inputs have not changed since the last build, tools/physics.py).
+inputs have not changed since the last build, tools/physics.py). With a painted physics area (<level_dir>/physics.f32,
+the Physics brush) the physics takes only the moved pieces in it.
 
 What it does
   terrain    the editor's composed heightmap is the source of truth: compose.compose_heightmap, mapped onto the game
@@ -34,7 +35,8 @@ What it does
              uniform, and is removed from level2 otherwise (tools/cliffdel.py; every cliff of a blank map too).
   settle     every piece the build placed or moved comes to rest by its visual mesh (tools/meshes.py): first as a
              rigid body (tools/physics.py: on Box3D, the physics library the game ships, else on MuJoCo; level
-             setting "physics", default on), so piles slump, stacks topple
+             setting "physics", default on; only the pieces in the painted physics area when one is painted,
+             compose.physics_area), so piles slump, stacks topple
              and pieces on slopes tip or slide, then lowered onto whatever is under it (tools/settle.py), after the
              physics also lifted out of the ground where it reaches into it. Loose pieces left in place within 2 m
              of where a piece was moved, poured or came to rest are lowered as well where their mesh has air under
@@ -460,6 +462,14 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     settings = doc.get("settings") or {}
     if physics is None:                                  # level setting "physics" (default on): see tools/physics.py
         physics = settings.get("physics") is not False
+    parea = None                                         # the painted physics area (the Physics brush; None: the
+    if physics:                                          # physics takes every moved piece)
+        try:
+            parea = C.physics_area(level_dir)
+        except (OSError, ValueError) as e:
+            fails.append(f"{e}; open the level in the editor, choose Clear area in the Physics brush, paint the area "
+                         "again, save, and build again")
+            return done(False)
     foundation = settings.get("foundation") or DEFAULT_FOUNDATION
     if foundation not in FOUNDATIONS:
         fails.append(f"unknown foundation mode {foundation!r} (use one of {', '.join(FOUNDATIONS)})")
@@ -1489,9 +1499,18 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     piv_new = SH.to_pivot(new_pos, R_new, cl)
     moved_now = (np.abs(new_pos - pos0).max(1) > 1e-6) | (np.abs(new_rot - rot0).max(1) > 1e-7) | is_clone
     movable = present & ~in_struct & moved_now
+    # The physics takes the moved pieces whose middle is in the painted physics area (the Physics brush), or every
+    # moved piece when nothing is painted; the others are only lowered onto what is under them, as with physics off.
+    in_area = movable
+    if parea is not None:
+        ci, cj = np.floor(new_pos[:, 0] - gx0).astype(np.int64), np.floor(new_pos[:, 2] - gz0).astype(np.int64)
+        on_grid = (ci >= 0) & (ci < N) & (cj >= 0) & (cj < N)
+        in_area = movable & on_grid & parea[np.clip(cj, 0, N - 1), np.clip(ci, 0, N - 1)]
+        stats["physics_area"] = {"painted_m2": int(parea.sum()), "moved_pieces": int(movable.sum()),
+                                 "moved_pieces_in_area": int(in_area.sum())}
     if progress is not None:                             # the Build window plans the physics and settle for these
         try:
-            progress("moved", int(movable.sum()))
+            progress("moved", int(movable.sum()), int(in_area.sum()) if physics else 0)
         except Exception:                                # noqa: BLE001 (a display never stops the build)
             pass
     items = np.flatnonzero(present)
@@ -1514,14 +1533,20 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         hold_boxes, relic_boxes = rest_boxes(cbx, pz_boxes, base_boxes, float(PP["poi_pad"]), rl_boxes
                                              + [(placed[n_q + k_], pl.R, rh) for k_, (_, _, _, pl) in enumerate(pour_relics)])
         mv = at_item[np.flatnonzero(movable)]
+        mvp = at_item[np.flatnonzero(in_area)]          # those the physics takes (the painted area's, or all)
         phys = None
         b3_path, b3_version, b3_note = B3.usable(data_dir) if physics else (None, None, "")   # the game's Box3D, if usable
-        if physics and PH.available(b3_path):            # first they come to rest as rigid bodies (tools/physics.py)
+        if physics and parea is not None and not len(mvp):
+            log(f"physics: none of the {len(mv):,} moved pieces is in the painted physics area, so they are only lowered "
+                f"onto what is under them")
+        elif physics and PH.available(b3_path):          # first they come to rest as rigid bodies (tools/physics.py)
             lap("settle")
-            log(f"physics: {len(mv):,} moved pieces come to rest as rigid bodies ({engine_line(b3_path, b3_version, b3_note)})")
+            log(f"physics: {len(mvp):,} " + (f"of the {len(mv):,} moved pieces, those in the painted physics area, "
+                                              if parea is not None else "moved pieces ")
+                + f"come to rest as rigid bodies ({engine_line(b3_path, b3_version, b3_note)})")
             try:
                 out_dir.mkdir(parents=True, exist_ok=True)
-                phys = PH.settle(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell), mv,
+                phys = PH.settle(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell), mvp,
                                  boxes=box_arrays(hold_boxes + relic_boxes), extra=cliff_meshes, log=log, progress=progress,
                                  tmp_dir=out_dir,        # (a build cut off leaves it in the work folder, removed later)
                                  box3d=b3_path, engine_note=b3_note,
@@ -1538,13 +1563,15 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             warns.append(physics_missing_warning(PH.IMPORT_ERROR, b3_note))
         if phys is not None:
             Pp, Rp, stats["physics"] = phys
-            sel = items[mv]
-            new_rot[sel] = PH.quat_from_rows(Rp[mv]).astype(new_rot.dtype)
+            if parea is not None:
+                stats["physics"]["area"] = dict(stats["physics_area"])
+            sel = items[mvp]
+            new_rot[sel] = PH.quat_from_rows(Rp[mvp]).astype(new_rot.dtype)
             R_new[sel] = rot_rows(new_rot[sel])
-            piv_new[sel] = Pp[mv]
-            new_pos[sel] = SH.to_centre(Pp[mv], R_new[sel], cl[sel])
+            piv_new[sel] = Pp[mvp]
+            new_pos[sel] = SH.to_centre(Pp[mvp], R_new[sel], cl[sel])
             for s_, oid_, _ in pour_safes:              # a poured safe came to rest with the scrap
-                if movable[s_]:
+                if in_area[s_]:
                     restate(oid_, "poured with the scrap, then came to rest with it (Physics)")
             if "single_pieces" in stats:                 # sunk where the pour put them, then moved by the physics
                 stats["single_pieces"]["before_physics"] = True
@@ -1566,7 +1593,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         lines = ST.Lines(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell),
                          boxes=box_arrays(hold_boxes), extra=cliff_meshes, r=SETTLE_R)
         if phys is not None:                             # what the physics left in the ground comes out onto it
-            up_ = lines.lift_out(mv, tol=SETTLE_TOL)
+            up_ = lines.lift_out(mvp, tol=SETTLE_TOL)
             lifted = items[up_[:len(items)] > 0]
             new_pos[lifted, 1] += up_[at_item[lifted]]; piv_new[lifted, 1] += up_[at_item[lifted]]
             st_["lifted_out_of_ground"] = {"pieces": int(len(lifted)), "max_m": round(float(up_.max()), 3)}
