@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Open a level from the site (contract 5.1 to 5.4): the link parser, the fetch behind "Open from link" and the
-"Fetch it" button of /site/open, the import of a fetched level with its source.json, and "Look this level up on the
-site" (GET versions/by-hash).
+"Fetch and open" button of /site/open, the import of a fetched level with its source.json, and "Look this level up
+on the site" (GET versions/by-hash).
 
 The local server's routes call this module (server.py, the block "open a level from the site"). It never imports
 server: the server hands over what it needs (Host below), so the import is the server's usual one (read_world_bytes
@@ -16,8 +16,9 @@ A file from the site is a file from a stranger (scope risk R3). Before anything 
   the configured site, wants application/zip with the contract header, and checks the SHA-256;
 - the bytes then get the full check of read_world (with the share file rules of scrapworld) and their content hash
   must be the one the site states;
-- the bytes stay in this process (PENDING) until the player presses Import in the import window, which checks them
-  again and writes the level under a free local name (never a name from the site), then source.json.
+- the bytes stay in this process (PENDING) until the player presses Import in the import window (or, on /site/open,
+  until the page imports a level that needs no attention at once), which checks them again and writes the level
+  under a free local name (made from the site's title only through safe_name, never a path), then source.json.
 Site text (title, maker, notes) goes to the page as plain text; the page sets it with textContent.
 """
 import json
@@ -303,6 +304,37 @@ def describe(res, exists):
     return {"world": res["world"], "counts": res["counts"], "warnings": res["warnings"],
             "name": worldfile.free_name(res["world"]["name"], exists),
             "preview": "data:image/png;base64," + base64.b64encode(res["preview"]).decode("ascii")}
+
+
+COUNT_KEYS = ("pieces", "added_cranes", "moved_objects", "roads", "unplaced_objects")
+
+
+def attention(site, res):
+    """Why the /site/open page must show the import window instead of importing at once (Fetch and open): a list of
+    short reasons, empty when the level may be imported straight away. Anything the import window shows that is more
+    than plain information is a reason: any warning of the file itself (a different or unknown game build, among
+    them), a count the maker's editor stated (above 0) that is not the file's own count, a newer version on the site,
+    and a site title that gives no level name (the import window then offers the file's own name). The editor's
+    choice; the paste route (Open from link) always shows the window."""
+    why = []
+    if res["warnings"]:
+        why.append("warnings")
+    counts = res["counts"]
+    stated = site.get("stated_counts") or {}
+    if any(v > 0 and counts.get(k) != v for k, v in stated.items() if k in COUNT_KEYS):
+        why.append("stated_counts")
+    cur = site.get("current_number")
+    if cur and cur != site.get("number"):
+        why.append("newer_version")
+    if worldfile.safe_name(site.get("title")) == "imported-world" and site.get("title") != "imported-world":
+        why.append("title_not_a_name")
+    return why
+
+
+def site_name(site, exists):
+    """The name Fetch and open imports under: the site's title made a free level name the way the import window's
+    suggested name is (worldfile.free_name). Import makes it free again, so a level made meanwhile is never replaced."""
+    return worldfile.free_name(site.get("title"), exists)
 
 
 def _expire():

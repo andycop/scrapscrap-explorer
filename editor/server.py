@@ -1354,7 +1354,9 @@ def site_open_page():
 def site_open():
     """{"link": "<pasted level link>"} or {"slug", "version"}: fetch the version from the site and check it in full
     (siteopen.fetch). Replies the import window's fields, "site" (title, maker, ... as plain text) and "id" for
-    /api/site/import. Writes nothing."""
+    /api/site/import. Also "attention" (siteopen.attention: why the /site/open page must show the import window; empty
+    when Fetch and open may import at once) and "site_name" (the free level name from the site's title it imports
+    under). Writes nothing."""
     body = site_body()
     try:
         if "link" in body:
@@ -1364,8 +1366,9 @@ def site_open():
         got = siteopen.fetch(site_host(), slug, version)
     except siteopen.Refusal as e:
         return site_refusal(e)
-    return jsonify(ok=True, id=got["id"], site=got["site"],
-                   **siteopen.describe(got["result"], lambda n: (paths.levels_dir() / n).exists()))
+    exists = lambda n: (paths.levels_dir() / n).exists()
+    return jsonify(ok=True, id=got["id"], site=got["site"], attention=siteopen.attention(got["site"], got["result"]),
+                   site_name=siteopen.site_name(got["site"], exists), **siteopen.describe(got["result"], exists))
 
 
 @app.post("/api/site/import")

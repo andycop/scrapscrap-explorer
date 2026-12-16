@@ -833,10 +833,26 @@ this editor cannot read or one that is too large, before anything is downloaded.
 pasted stays.
 
 **Open in editor.** After **Visit the site**, a level page on the site can show **Open in editor**. It opens a new
-editor tab that only asks: "Import this level from ...?" with the level's address name and version. Nothing is fetched
-until you click **Fetch it**, and nothing is added until you click **Import** in the window that follows. The tab
-where you were editing is left as it was. A link that does not name a level shows "This link does not name a level
-on the site." and does nothing else.
+editor tab that only asks: "Fetch and open this level from ...?" with the level's address name and version, and says
+that the editor will download it from the site, check it and open it as a new level. Nothing is fetched until you
+click **Fetch and open** (Enter does not press it; **Cancel** leaves). Then the editor downloads the level and gives it
+the full check:
+
+- If the check finds nothing that needs your attention, the level is added at once under the site's title (any
+  character other than a letter, digit, - or _ becomes a dash, and a number is added if you already have a level of
+  that name, as in the Import world window), and opened ready to edit. A short note at the bottom of the page says
+  which level was opened, by whom, from where and under which name.
+- If anything needs your attention, the usual Import world window opens instead, with the site's lines above the
+  file's own, and nothing is added until you click **Import**. This happens when the file has any warning (it says
+  it was made for a different game build or does not say which, or the game build here is not known yet), when a
+  count the maker's editor stated is not the file's own count, when the site has a newer version than the one the
+  link names, or when the site's title gives no usable level name.
+- If something goes wrong (the site does not answer, the level is gone, it is too large, the file is not the level
+  the site describes, and so on), the message shows in the question and nothing is added. Click **Fetch and open**
+  again to try again.
+
+The tab where you were editing is left as it was. A link that does not name a level shows "This link does not name a
+level on the site." and does nothing else. **Open from link** (above) always shows the Import world window.
 
 **Where a level came from.** A level opened from the site remembers which level and version it is, in a file
 `source.json` in its folder. For a level you imported from a file you downloaded from
