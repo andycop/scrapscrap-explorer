@@ -252,8 +252,9 @@ def render_preview(doc, sculpt, pour, base, size=480):
 # ---------------------------------------------------------------- export
 
 # What an exported file leaves out or fixes, so that it holds no marks of the computer, clock or working habits it was
-# made with, and the same saved level always gives the same bytes (the editor's choice for every export: Export world,
-# Share and the shipped examples). The saved level keeps all of it; only the exported copy changes.
+# made with, and on the same install the same saved level always gives the same bytes (the editor's choice for every
+# export: Export world, Share and the shipped examples; another zlib build can compress the same contents differently).
+# The saved level keeps all of it; only the exported copy changes.
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)        # every zip entry's date: the earliest a zip can hold
 ZIP_SYSTEM = 3                          # every zip entry's "made on" system: 3 (Unix) on every computer
 GAME_KEYS_SHARED = ("steam_build", "migrated_from")   # level.json game: not the platform
@@ -312,7 +313,8 @@ def shared_doc(clean, base):
 
 def export_world(doc, sculpt, pour, base, author="", game_build=None):
     """The bytes of a world file for a level (document, sculpt and pour grids as saved). The same arguments give the
-    same bytes at any time (see shared_doc, shared_build, ZIP_DATE and ZIP_SYSTEM)."""
+    same bytes at any time on the same install; another zlib build can compress them differently (see shared_doc,
+    shared_build, ZIP_DATE and ZIP_SYSTEM)."""
     sculpt = np.asarray(sculpt if sculpt is not None else np.zeros((N, N)), "<f4").reshape(N, N)
     pour = np.asarray(pour, "<f4").reshape(N, N)
     fmt = needs_format(doc, base)
