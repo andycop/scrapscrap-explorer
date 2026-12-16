@@ -20,9 +20,10 @@ GET /api/build/progress), on made-up timelines. No game files, no build.
      time left is never negative, never under 2 s before the build ends, and the share done is elapsed / (elapsed +
      time left); what the window says it does now, step by step, never going back when a stage ends again
   3. the route: no build: running false; a build's record: every field; the builder's events and log line; events
-     the record cannot use change nothing; after the build: running false again
+     the record cannot use change nothing; after the build: running false again; areas reused from the last build's
+     saved physics results: the step names them, and they take no time (the estimate is for the pieces simulated)
   4. the physics reports its tiles: once before the first (0 done) and after each, the last with all done, with the
-     pieces of the tiles done (MuJoCo; skipped without it)
+     pieces of the tiles done and of those reused (MuJoCo; skipped without it)
 
 Run: python -I editor/tests/test_build_progress.py
 """
@@ -386,6 +387,26 @@ server.progress_event("physics", 0, 10, 1000, 0)
 j3 = c.get("/api/build/progress").get_json()
 check("the run on MuJoCo counts its tiles from the start", j3["step"] == "Physics: scrap coming to rest (0 of 10 areas)", j3)
 server.progress_end()
+
+print("areas reused from the last build")                    # (tools/physics.py settle cache_dir)
+for reused in (0, 600):
+    server.progress_begin("lv")
+    server.progress_plan(server.build_plan(None, 1000, workers=16))
+    server.progress_event("stage", "reading_originals")
+    server.progress_event("moved", 1000)
+    server.progress_event("physics", 0, 10, 1000, 0, 0, 0)
+    server.progress_event("physics", 6, 10, 1000, 600, reused, 6 if reused else 0)    # the first six: reused, or not
+    with server.progress_lock:
+        v = server.progress_view(dict(server.PROGRESS), server.PROGRESS["phys"]["t0"])
+    if reused:
+        check("the step names the areas reused", v["step"] == "Physics: scrap coming to rest (6 of 10 areas, 6 reused from the last build)", v)
+        check("reused areas take no time: the physics' estimate is for the 400 pieces simulated, none of them done",
+              abs(v["remaining"] - (est0 * 0.4 + post0)) < 0.05 and v["fraction"] is not None, (v, est0, post0))
+    else:
+        with server.progress_lock:
+            est0, post0 = server.PROGRESS["phys"]["est"], server.PROGRESS["plan"]["post"]
+        check("without reuse the step is as before", v["step"] == "Physics: scrap coming to rest (6 of 10 areas)", v)
+    server.progress_end()
 server.progress_event("stage", "writing_files")                # a late event after the end: ignored
 j = c.get("/api/build/progress").get_json()
 check("after the build: running false again", j["running"] is False, j)
@@ -407,7 +428,7 @@ else:
               progress=lambda *a: events.append(a))
     tiles = events[0][2] if events else 0
     check("first before any tile, then after each, the last with all done",
-          events and events[0] == ("physics", 0, tiles, len(P), 0) and events[-1] == ("physics", tiles, tiles, len(P), len(P))
+          events and events[0] == ("physics", 0, tiles, len(P), 0, 0, 0) and events[-1] == ("physics", tiles, tiles, len(P), len(P), 0, 0)
           and len(events) == tiles + 1 and tiles >= 3, events)
     PH.settle(P[:3], np.stack([np.eye(3)] * 3), SC[:3], np.zeros(3, np.int64), MESH, np.zeros((121, 121)),
               (-60.0, -60.0, 1.0), [0, 1, 2], workers=1, log=lambda s: None,

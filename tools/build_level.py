@@ -2,9 +2,11 @@
 """Level builder: game files (level2, sharedassets2.assets) from an editor level folder (levels/<name>/).
 
 Usage: build_level.py <level_dir> <out_dir> [--data=<game data folder>] [--pristine=<dir with level2, sharedassets2.assets>]
-                      [--physics=on|off]
+                      [--physics=on|off] [--physics-cache=on|off]
 Game and pristine folders default to editor/config.json (via editor/paths.py). As a library: build(level_dir, out_dir).
---physics overrides the level setting "physics" (default on).
+--physics overrides the level setting "physics" (default on). --physics-cache=off: the physics neither takes saved
+results nor saves any (by default it keeps each area's result in <level_dir>/physics-cache and reuses the areas whose
+inputs have not changed since the last build, tools/physics.py).
 
 What it does
   terrain    the editor's composed heightmap is the source of truth: compose.compose_heightmap, mapped onto the game
@@ -76,6 +78,7 @@ import box3d as B3                                                       # noqa:
 import gamefile_index as GI                                              # noqa: E402
 
 SETTLE_TOL = 0.02          # a moved piece more than this above whatever is under it (by its mesh) is lowered onto it
+PHYSICS_CACHE = "physics-cache"   # the level's folder of the physics' saved results (tools/physics.py settle cache_dir)
 FLOAT_MESH = 0.05          # and one still more than this above it after settling is reported as floating
 SETTLE_R = 0.03            # line spacing of the settle (m): parts thinner than this can fall between its lines
 KEPT_REACH = 2             # loose pieces left in place within this many 1 m cells of where a moved piece was, was poured
@@ -267,17 +270,20 @@ def box_arrays(boxes):
 
 
 def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False, physics=None,
-          settle=True, progress=None, indexed=None):
+          settle=True, progress=None, indexed=None, physics_cache=True):
     """Build game files for an editor level, atomically. Returns dict(ok, fails, warnings, stats, out[, crashed,
     error, traceback]). settle=False leaves every piece where the pour put it (no physics, no vertical settle), for
     tests of the pour itself. progress, optional, is told how far the build is, for a display (the editor's Build
     window): progress("stage", name) when a stage of stats.json "timings" ends, progress("moved", pieces) once it knows
     how many pieces the physics and the settle take, and progress("physics", tiles done, tiles, moved pieces, pieces
-    of the tiles done) from the physics (tools/physics.py settle). It can never stop the build. indexed: read and write
+    of the tiles done, pieces of the tiles reused, tiles reused) from the physics (tools/physics.py settle). It can
+    never stop the build. indexed: read and write
     sharedassets2 through its index (tools/gamefile_index.py); None takes the setting (gamefile_index.enabled, on by
     default). If an indexed build raises, or its streamed comparison with the original finds a problem, its work folder
     is thrown away and the level is built again without the index; the result then has a warning that says why and
-    stats["indexed"]["fallback"]. A file that failed the comparison is never kept.
+    stats["indexed"]["fallback"]. A file that failed the comparison is never kept. physics_cache: keep the physics'
+    results per area in <level_dir>/physics-cache and reuse those whose inputs have not changed (tools/physics.py
+    settle cache_dir); False: neither.
 
     Everything is written into a sibling work folder (<out_dir>.partial); only when the whole build has finished
     (checks, stats, preview, then finish(work_dir, result) for the caller's own records) is it swapped into out_dir.
@@ -293,7 +299,7 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     import gc
     try:
         kw = dict(data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details, physics=physics,
-                  settle=settle, progress=progress)
+                  settle=settle, progress=progress, physics_cache=physics_cache)
         r, why = None, None
         if GI.enabled(indexed):
             try:
@@ -369,7 +375,7 @@ def index_trouble(r):
 
 
 def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, details=False, physics=None,
-           settle=True, progress=None, indexed=None):
+           settle=True, progress=None, indexed=None, physics_cache=True):
     """The build itself (see build()). Writes into out_dir:
     level2, sharedassets2.assets, stats.json, level_used.json and (images=True) preview.png."""
     t_start = time.time()
@@ -1518,7 +1524,11 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 phys = PH.settle(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell), mv,
                                  boxes=box_arrays(hold_boxes + relic_boxes), extra=cliff_meshes, log=log, progress=progress,
                                  tmp_dir=out_dir,        # (a build cut off leaves it in the work folder, removed later)
-                                 box3d=b3_path, engine_note=b3_note)
+                                 box3d=b3_path, engine_note=b3_note,
+                                 cache_dir=str(Path(level_dir) / PHYSICS_CACHE) if physics_cache else None)
+                if phys[2].get("tiles_reused"):
+                    log(f"physics: {phys[2]['tiles_reused']:,} of {phys[2]['tiles']:,} areas reused from the last build, "
+                        f"about {phys[2]['seconds_saved']:,.0f} s of processor time saved")
             except Exception as e:                       # (a mesh the engine can't take): the pieces are only lowered
                 warns.append(f"physics: failed ({type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}), so the "
                              f"moved pieces were only lowered straight down onto what is under them")
@@ -2316,8 +2326,10 @@ def main(argv):
         raise SystemExit(__doc__.split("\n\n")[1])
     if opts.get("physics") not in (None, "on", "off"):
         raise SystemExit("--physics takes on or off")
+    if opts.get("physics-cache") not in (None, "on", "off"):
+        raise SystemExit("--physics-cache takes on or off")
     r = build(args[0], args[1], data_dir=opts.get("data"), pristine_dir=opts.get("pristine"), details=True,
-              physics={"on": True, "off": False}.get(opts.get("physics")))
+              physics={"on": True, "off": False}.get(opts.get("physics")), physics_cache=opts.get("physics-cache") != "off")
     st = r["stats"]
     for k in ("foundation", "terrain", "buildings", "scrap", "pour", "pour_corrections", "physics", "settle", "added_cranes", "grid_fidelity", "pieces", "under_terrain", "floating_replay",
               "obstacle_overlap_max_m", "keepout_violations", "outside_region", "ground_contact_placed_buildings", "buried_buildings", "no_contact_buildings", "stay_put",

@@ -19,6 +19,12 @@ to rest on them (directly or on top of other pieces) is watched when their tile 
 they slump away from under it. Every tile is simulated on its own, so the result doesn't depend on the number of
 processes.
 
+With a folder to keep them in (settle's cache_dir), each tile's result is saved under a digest of everything its
+simulation reads (_job_key: this code, the engine and its options, the tile's ground, boxes, cliffs and pieces, and
+those of the pieces round it that it sees). A tile whose digest matches a saved one takes the saved result instead of
+being simulated again: the same inputs give the same result on the same engine, so a build that reuses tiles comes out
+as one that simulates them. The folder keeps only the last run's tiles.
+
 A piece that fell under the ground keeps the place it was poured to. The builder's vertical settle (tools/settle.py)
 runs afterwards on the result, by the pieces' meshes: it lifts out what the simulation left reaching into the ground
 (the simulation's ground is flat triangles where the builder's is bilinear, and a piece pressed hard can sink into a
@@ -28,7 +34,10 @@ Without MuJoCo (pip install mujoco-core), or when it would not load (IMPORT_ERRO
 with neither, available() is False and the builder skips this step.
 """
 import contextlib
+import hashlib
+import json
 import os
+import platform
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import sys
 import time
@@ -73,6 +82,7 @@ DEFAULTS = dict(tile=24.0, margin=12.0, halo=3.0, wave=90, dt=0.01, density=600.
                 settle_max=15.0, v_freeze=0.05, w_freeze=0.15, follow=0.2, wake_ratio=10.0, tip_margin=0.15, v_max=4.0, w_max=8.0,
                 lin_damp=0.3, ang_damp=1.0, pen_tol=0.01, lift_pad=0.02, ccd_tolerance=1e-6, ccd_iterations=35, multiccd=1, pin_ratio=4.0)
 _W = {}                      # the world, in each worker process
+TILE_OFF, TILE_SPAN = 1 << 20, 1 << 21                  # tile ids: (ti + TILE_OFF) * TILE_SPAN + (tj + TILE_OFF)
 
 
 def available(box3d=None):
@@ -751,13 +761,142 @@ def _job(job):
         top_speed=float(v.max()) if len(v) else 0.0), kept, {p: (set(t), supp[p]) for p, t in dep.items()}
 
 
+# ---------------------------------------------------------------- saved tile results (settle's cache_dir)
+CACHE_VERSION = 1            # raise when what a tile job returns, or what its digest covers, changes
+CACHE_SUFFIX = ".tile.npz"
+
+
+def fingerprint(o, box3d=None):
+    """What every tile's result depends on besides the tile itself (bytes, for _job_key): the source of this module and
+    of the Box3D ones, the engine (the Box3D library's bytes, or MuJoCo's version), the options, and the versions of
+    Python, NumPy and SciPy and the processor family the numbers are worked out on."""
+    import scipy
+    h = hashlib.blake2b(digest_size=20)
+    here = os.path.dirname(os.path.abspath(__file__))
+    for f in ("physics.py", "physics_box3d.py", "box3d.py"):
+        with open(os.path.join(here, f), "rb") as fh:
+            h.update(f.encode() + b"|" + fh.read())
+    if box3d is not None:
+        with open(box3d, "rb") as fh:
+            h.update(b"box3d|" + hashlib.sha256(fh.read()).digest())
+    else:
+        h.update(b"mujoco|" + str(getattr(mujoco, "__version__", "")).encode())
+    h.update(json.dumps(o, sort_keys=True, default=str).encode())
+    h.update(f"{CACHE_VERSION}|{sys.version}|{np.__version__}|{scipy.__version__}|{platform.machine()}|{sys.platform}".encode())
+    return h.digest()
+
+
+def _job_key(job, w):
+    """The digest (hex) of everything a tile job reads, the world w being the arrays the workers get (_init) plus "fp"
+    (fingerprint) and "tri" (every cliff triangle, (n, 3, 3)): the tile's region; its pieces (where they were poured,
+    their boxes and shapes); the static pieces, the neighbours' pieces and the watched pieces, with where they are,
+    their shapes and supports; the ground grid round the region; the fixed boxes and cliff triangles near it; and the
+    hull of every shape among them. Ground, boxes and triangles are taken a little wider than the job takes them, so
+    nothing it reads is left out."""
+    ids, region, statics, halo, watch, unst = job
+    h = hashlib.blake2b(w["fp"], digest_size=20)
+
+    def put(a, dt=np.float64):
+        a = np.ascontiguousarray(np.asarray(a, dt))
+        h.update(np.asarray(a.shape, np.int64).tobytes())
+        h.update(a.tobytes())
+    x0, z0, x1, z1 = (float(v) for v in region)
+    put([x0, z0, x1, z1])
+    key = w["key"]
+    ids = np.asarray(ids, np.int64)
+    put(ids, np.int64); put(key[ids], np.int64)
+    put(w["P"][ids]); put(w["R"][ids]); put(w["lo"][ids]); put(w["hi"][ids])
+    sp = np.array([int(e[0]) for e in statics], np.int64)
+    put(sp, np.int64); put(key[sp], np.int64)
+    put(np.reshape([e[1] for e in statics], (-1, 3))); put(np.reshape([e[2] for e in statics], (-1, 3, 3)))
+    hq = np.array([int(e[0]) for e in halo], np.int64)
+    put(hq, np.int64); put(key[hq], np.int64)
+    put(np.reshape([e[1] for e in halo], (-1, 3))); put(np.reshape([e[2] for e in halo], (-1, 3, 3)))
+    put([float(e[3]) for e in halo]); put([int(e[4]) for e in halo], np.int64)
+    for q in sorted(watch):
+        qs, loc, wor = watch[q]
+        put([int(q)], np.int64); put(qs, np.int64); put(np.reshape(loc, (-1, 3))); put(np.reshape(wor, (-1, 3)))
+    put([len(watch), len(unst)], np.int64)
+    for q in sorted(unst):
+        put([int(q)], np.int64); put(sorted(unst[q]), np.int64)
+    H = w["H"]; ox, oz, tc = (float(v) for v in w["geo"])
+    i0 = max(int(np.floor((x0 - ox) / tc)) - 2, 0); i1 = min(int(np.ceil((x1 - ox) / tc)) + 2, H.shape[1] - 1)
+    j0 = max(int(np.floor((z0 - oz) / tc)) - 2, 0); j1 = min(int(np.ceil((z1 - oz) / tc)) + 2, H.shape[0] - 1)
+    put([ox, oz, tc, H.shape[0], H.shape[1], i0, i1, j0, j1])
+    put(H[j0:j1 + 1, i0:i1 + 1])
+    bc, bR, bh = w["bc"], w["bR"], w["bh"]                # (the same bytes whether there are none or none near it)
+    e = np.einsum("nij,nj->ni", np.abs(bR), bh)
+    m = (bc[:, 0] + e[:, 0] >= x0 - 1) & (bc[:, 0] - e[:, 0] <= x1 + 1) & (bc[:, 2] + e[:, 2] >= z0 - 1) & (bc[:, 2] - e[:, 2] <= z1 + 1)
+    put(bc[m].reshape(-1, 3)); put(bR[m].reshape(-1, 3, 3)); put(bh[m].reshape(-1, 3))
+    tri = w["tri"]
+    m = ~((tri[:, :, 0].max(1, initial=-np.inf) < x0 - 1) | (tri[:, :, 0].min(1, initial=np.inf) > x1 + 1)
+          | (tri[:, :, 2].max(1, initial=-np.inf) < z0 - 1) | (tri[:, :, 2].min(1, initial=np.inf) > z1 + 1))
+    put(tri[m].reshape(-1, 3, 3))
+    hv, ho = w["hv"], w["ho"]
+    for k in np.unique(np.concatenate([key[ids], key[sp], key[hq]])).astype(np.int64).tolist():
+        put([k], np.int64); put(hv[ho[k]:ho[k + 1]])
+    return h.hexdigest()
+
+
+def cache_read(folder, key):
+    """The saved result of the tile job with this digest (_job_key), as _job returns it, its numbers marked cached
+    (seconds: the time to read it; seconds_saved: the simulation's own), or None: none saved, or one that can't be
+    read."""
+    t0 = time.time()
+    try:
+        with np.load(os.path.join(folder, key + CACHE_SUFFIX), allow_pickle=False) as z:
+            out, P2, R2, lf, sh = (np.array(z[k]) for k in ("out", "P2", "R2", "lift", "shift"))
+            s = json.loads(str(z["stats"]))
+            kept = z["kept"].tolist()
+            dp, toff, tl, soff = z["dep_p"].tolist(), z["dep_toff"], z["dep_t"], z["dep_soff"]
+            qs, loc, wor = np.array(z["dep_qs"]), np.array(z["dep_loc"]), np.array(z["dep_wor"])
+        dep = {p: (set(tl[toff[i]:toff[i + 1]].tolist()), (qs[soff[i]:soff[i + 1]], loc[soff[i]:soff[i + 1]], wor[soff[i]:soff[i + 1]]))
+               for i, p in enumerate(dp)}
+    except Exception:                                     # noqa: BLE001 (any damage: simulate the tile again)
+        return None
+    s.update(cached=True, seconds_saved=float(s.get("seconds", 0.0)), seconds=time.time() - t0, build_seconds=0.0)
+    return out, P2, R2, lf, sh, s, kept, dep
+
+
+def cache_write(folder, key, res):
+    """Save a tile job's result under its digest: written whole or not at all (a failure only means it isn't saved)."""
+    out, P2, R2, lf, sh, s, kept, dep = res
+    toff, tl, soff, qs, loc, wor = [0], [], [0], [], [], []
+    for p, (t, sp) in dep.items():                         # (in the job's order)
+        tl += sorted(t); toff.append(len(tl))
+        qs.append(np.asarray(sp[0], np.int64)); loc.append(np.reshape(sp[1], (-1, 3))); wor.append(np.reshape(sp[2], (-1, 3)))
+        soff.append(soff[-1] + len(qs[-1]))
+    tmp = os.path.join(folder, f".{key}.{os.getpid()}.tmp.npz")
+    try:
+        np.savez(tmp, out=np.asarray(out, np.int64), P2=np.asarray(P2, np.float64), R2=np.asarray(R2, np.float64),
+                 lift=np.asarray(lf, np.float64), shift=np.asarray(sh, np.float64),
+                 stats=np.array(json.dumps(s, default=lambda x: x.item() if hasattr(x, "item") else str(x))),
+                 kept=np.asarray(kept, np.int64), dep_p=np.array(list(dep), np.int64), dep_toff=np.array(toff, np.int64),
+                 dep_t=np.array(tl, np.int64), dep_soff=np.array(soff, np.int64),
+                 dep_qs=np.concatenate(qs) if qs else np.zeros(0, np.int64),
+                 dep_loc=np.concatenate(loc) if loc else np.zeros((0, 3)), dep_wor=np.concatenate(wor) if wor else np.zeros((0, 3)))
+        os.replace(tmp, os.path.join(folder, key + CACHE_SUFFIX))
+    except Exception:                                     # noqa: BLE001 (not saved: the next build simulates it)
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+
+
+def cache_prune(folder, keep):
+    """Remove the saved tiles not in keep (digests), and leftovers of writes that never finished."""
+    with contextlib.suppress(OSError):
+        for f in os.listdir(folder):
+            if (f.endswith(CACHE_SUFFIX) and f[:-len(CACHE_SUFFIX)] not in keep) or (f.startswith(".") and f.endswith(".tmp.npz")):
+                with contextlib.suppress(OSError):
+                    os.remove(os.path.join(folder, f))
+
+
 def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
-           box3d=None, engine_note="", **opt):
+           box3d=None, engine_note="", cache_dir=None, **opt):
     """_settle on Box3D, the library at path box3d (box3d.usable's), else on MuJoCo. A build that fails on Box3D (an
     error, a worker process that died) runs again on MuJoCo, if MuJoCo loaded. The info says which engine did it
     (engine) and why not Box3D, if not (engine_note: the reason given, or why Box3D failed)."""
     args = (P, R, SC, mi, mesh, H, geo, movable)
-    kw = dict(boxes=boxes, extra=extra, workers=workers, log=log, progress=progress, tmp_dir=tmp_dir, **opt)
+    kw = dict(boxes=boxes, extra=extra, workers=workers, log=log, progress=progress, tmp_dir=tmp_dir, cache_dir=cache_dir, **opt)
     if box3d is not None:
         import box3d as B3
         try:
@@ -784,14 +923,18 @@ def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=No
 
 
 def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
-            box3d=None, **opt):
+            box3d=None, cache_dir=None, **opt):
     """Pivots and rotation matrices of every piece after the movable ones (indices into P) came to rest. P pivots (n, 3),
     R rotation matrices (n, 3, 3), SC scales, mi mesh indices into mesh = (V, T, vo, to) (meshes.Meshes.meshes); H the
     height grid at geo = (ox, oz, cell); boxes = (centres, rotations, half sizes) of fixed boxes; extra = [(V, T)]
     world meshes that stay (cliffs). Returns (P, R, info).
     progress, optional: called as progress("physics", tiles done, tiles in all four passes, moved pieces, moved pieces
-    of the tiles done) before the first tile starts and after each tile, for a display of how far the simulation is
-    (it can never stop it); settle calls progress("physics_again", engine) before it runs again on MuJoCo. tmp_dir: where the world's arrays go for the worker processes (a folder of its own is made
+    of the tiles done, pieces of the tiles reused, tiles reused) before the first tile starts and after each tile, for
+    a display of how far the simulation is (it can never stop it); settle calls progress("physics_again", engine)
+    before it runs again on MuJoCo. cache_dir: a folder for the tiles' results (made if missing): a tile whose inputs
+    match a saved result's takes it instead of being simulated (_job_key), every tile simulated is saved, and the
+    folder keeps only this run's tiles afterwards; the info then says how many were reused (tiles_reused) and how
+    many seconds of simulation that saved (seconds_saved). None: nothing saved. tmp_dir: where the world's arrays go for the worker processes (a folder of its own is made
     there and removed afterwards; the builder gives its work folder, which the editor removes if a build is cut off),
     the system's temporary folder by default."""
     import multiprocessing as mp
@@ -816,20 +959,28 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     tiles = {}
     for p, a, b in zip(mv.tolist(), ti.tolist(), tj.tolist()):
         tiles.setdefault((a, b), []).append(p)
+    # tile ids from the tiles' own place (in the same order as by (ti, tj)), not from how far the pieces reach, so a
+    # saved tile's ids hold in a build whose pieces reach further
     tile_of = np.full(len(P), -1, np.int64)
-    tile_of[mv] = (ti - ti.min()) * (int(tj.max() - tj.min()) + 1) + (tj - tj.min()) if len(mv) else 0
+    tile_of[mv] = (ti + TILE_OFF) * TILE_SPAN + (tj + TILE_OFF)
     tid = {t: int(tile_of[ids[0]]) for t, ids in tiles.items()}
     newP, newR, lifts, shifts = P.copy(), R.copy(), np.zeros(len(P)), np.zeros(len(P))
     blo, bhi = lo.copy(), hi.copy()                          # boxes where the pieces are now
     static = ~is_mv                                          # the pieces that stay, and each pass's pieces once at rest
     workers = max(1, min(int(workers or min(16, max(1, (os.cpu_count() or 2) // 2))), len(tiles) or 1))
     stats = []
-    n_done = [0, 0]                                          # tiles done, their pieces
+    n_done = [0, 0, 0, 0]                                    # tiles done, their pieces, of those reused: pieces, tiles
+    world = None
+    if cache_dir is not None:                                # what the tiles' digests are made from (_job_key)
+        os.makedirs(cache_dir, exist_ok=True)
+        world = dict(P=P, R=R, lo=lo, hi=hi, key=key.ravel(), H=np.asarray(H, np.float64), geo=np.asarray(geo, np.float64),
+                     bc=bc, bR=bR, bh=bh, hv=np.concatenate(hp), ho=ho, fp=fingerprint(o, box3d),
+                     tri=np.concatenate([v[t] for v, t in extra]) if extra else np.zeros((0, 3, 3)))
 
     def tick():                                              # how far the simulation is, for the caller's display
         if progress is not None:
             try:
-                progress("physics", n_done[0], len(tiles), len(mv), n_done[1])
+                progress("physics", n_done[0], len(tiles), len(mv), n_done[1], n_done[2], n_done[3])
             except Exception:                                # noqa: BLE001 (a display never stops the simulation)
                 pass
     tick()
@@ -885,13 +1036,28 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                     jobs.append((np.array(ids, np.int64), region, st, halo, watch, unst))
                 jobs.sort(key=lambda j: -len(j[0]))                   # the biggest first: they set the pass's time
                 tp, got, n0 = time.time(), [], len(stats)
+                keys = [_job_key(j, world) for j in jobs] if world is not None else [None] * len(jobs)
+                saved = [cache_read(cache_dir, k) if k else None for k in keys]
                 with _main_hidden():
-                    futs = [ex.submit(_job, j) for j in jobs]
-                for fut in as_completed(futs):                        # in the order they finish
-                    ids, P2, R2, lf, sh, s, kept, dep = fut.result()
+                    futs = {ex.submit(_job, j): k for j, k, r in zip(jobs, keys, saved) if r is None}
+
+                def results():                                        # the saved ones, then the others as they finish
+                    for r, k in zip(saved, keys):
+                        if r is not None:
+                            yield r, k
+                    for fut in as_completed(futs):
+                        r = fut.result()
+                        if futs[fut]:
+                            cache_write(cache_dir, futs[fut], r)
+                        yield r, futs[fut]
+                for (ids, P2, R2, lf, sh, s, kept, dep), k in results():
                     newP[ids] = P2; newR[ids] = R2; lifts[ids] += lf; shifts[ids] += sh; stats.append(s); got.append(ids)
+                    if k:
+                        s["key"] = k
                     n_done[0] += 1
                     n_done[1] += len(ids)
+                    if s.get("cached"):
+                        n_done[2] += len(ids); n_done[3] += 1
                     tick()
                     kept = {q: pending[q] for q in kept if q in pending}   # still on what held them up before
                     for q in ids.tolist():
@@ -904,9 +1070,12 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                 static[g] = True
                 blo[g], bhi[g] = boxes_of(newP[g], newR[g], SC[g], mi[g], V, vo)
                 log(f"physics pass {c + 1} of 4: {len(jobs)} tiles, {sum(len(j[0]) for j in jobs):,} pieces, "
-                    f"{sum(s['again'] for s in stats[n0:]):,} pieces of earlier passes fell again, {time.time() - tp:.1f} s")
+                    f"{sum(s['again'] for s in stats[n0:]):,} pieces of earlier passes fell again, {time.time() - tp:.1f} s"
+                    + (f"; {sum(r is not None for r in saved)} of the tiles reused from the last build" if world is not None else ""))
         finally:
             ex.shutdown(wait=True, cancel_futures=True)
+    if cache_dir is not None:                                # the folder keeps this run's tiles only
+        cache_prune(cache_dir, {s["key"] for s in stats if s.get("key")})
     # A piece that went under the ground (off its region's ground, through a gap) keeps the place it was poured to: the
     # top of its box more than 25 cm under the ground (bilinear, as the builder's) at the middle of its box.
     ox, oz, tc = (float(x) for x in geo)
@@ -938,5 +1107,8 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                                            "max": round(float(sh.max()), 2)})
     if box3d is not None:                                    # pieces lifted out of Box3D's one-sided ground (physics_box3d)
         info["ground_guard_lifts"] = int(sum(s.get("guarded", 0) for s in stats))
+    if cache_dir is not None:
+        info["tiles_reused"] = int(sum(1 for s in stats if s.get("cached")))
+        info["seconds_saved"] = round(sum(s.get("seconds_saved", 0.0) for s in stats if s.get("cached")), 1)
     return newP, newR, info
 

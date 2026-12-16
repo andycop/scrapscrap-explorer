@@ -563,6 +563,13 @@ game's Box3D 0.1.0 (31 on MuJoCo, about 10 on a Box3D 0.2 build), spread over ha
 processor, the physics took 469 s on Box3D, 898 s on MuJoCo and 306 s on a Box3D 0.2 build; the whole build took
 557 s, 985 s and 393 s. It takes longer with fewer threads.
 
+**Building again.** The physics keeps its result for each area (24 m square) in the level's `physics-cache` folder.
+When a build finds an area whose scrap, ground, buildings and other surroundings are exactly as they were in the last
+build, on the same engine with the same settings and the same version of the editor, it takes that result instead of
+working the area out again, and comes out exactly as if it had. Building a level again without changes to its scrap
+and ground then takes seconds for the physics. The build log says how many areas were reused. The folder keeps only
+the last build's areas, and deleting it is safe: the next build works every area out again.
+
 ## Measure
 
 ![Measure tool](img/measure.webp)
@@ -683,7 +690,7 @@ While it runs, a window shows the estimate, the time left, how long the build ha
 open until the build has finished, and the editor cannot be used meanwhile. The estimate comes from the level's last
 build (its physics' time only if that ran on the same engine), else from the amount of scrap to pour and the engine
 the physics will run on, and is worked out again once the build knows how many pieces it moves; during the physics it
-follows how fast the pieces come to rest. If the editor's server has not answered for a minute,
+follows how fast the pieces come to rest (areas reused from the last build take no time and are left out of it). If the editor's server has not answered for a minute,
 saving the level first has taken a minute, or the build runs far past its estimate, the window offers **Stop
 waiting**: a build still running on the server goes on, and the Install window shows it once it has finished. Stopped
 while the level is being saved, the build is not started.
@@ -719,7 +726,7 @@ details:
 | This level has, Buying everything | The same numbers as the status bar, for the built level |
 | Cliffs | Cliff faces kept, moved with the ground, or removed where the ground changed under them |
 | Added cranes | The cranes you added |
-| Physics | How many moved pieces came to rest as solid bodies, how long it took and on which engine (and why not on Box3D, if not), and how far they moved sideways |
+| Physics | How many moved pieces came to rest as solid bodies, how long it took and on which engine (and why not on Box3D, if not), how many of its areas were reused from the last build, and how far they moved sideways |
 | Settled | How many of the pieces the build moved it lowered onto what is under them, how many loose pieces it left in place it lowered as well, and any that still hang |
 | Checks | Pieces under the ground, pieces floating, the largest overlap with buildings (where the pour placed the pieces, before they came to rest) |
 

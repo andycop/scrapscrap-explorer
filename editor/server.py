@@ -908,7 +908,8 @@ def progress_view(rec, t):
     whole build and the time left (seconds), the share done (0..1, for a bar), what the build does now, what the
     estimate is based on, and the estimate made at the start ("planned"). rec: started (time.time()), plan
     (build_plan, None while the level is read), stages [(stage that ended, time)], phys (None, or t0, done, total,
-    pieces and est, the physics' expected seconds for its moved pieces)."""
+    pieces and est, the physics' expected seconds for its moved pieces; reused and tiles_reused, the pieces and tiles
+    taken from the last build's saved results so far, which take no time: the estimate goes by the others)."""
     el = max(t - rec["started"], 0.0)
     out = dict(elapsed=round(el, 1), estimate=None, remaining=None, fraction=None, basis=None, planned=None,
                step="Reading the level")
@@ -934,13 +935,16 @@ def progress_view(rec, t):
         rem = max(rem, 2.0)                              # until the build says it is done
     elif ph is not None:
         t_in = max(t - ph["t0"], 0.0)
-        est = ph["est"]
+        reused = min(ph.get("reused") or 0, ph.get("pieces") or 0)
+        est = ph["est"] * (1.0 - reused / ph["pieces"]) if ph.get("pieces") else ph["est"]
         # the share done by pieces (tiles differ a lot in size), as of the last tile that finished: between two tiles
-        # the time left counts down instead of growing with the time since then
+        # the time left counts down instead of growing with the time since then. Reused tiles count for neither.
         if ph.get("pieces") and ph.get("pieces_done") is not None:
-            f = min(ph["pieces_done"] / ph["pieces"], 1.0)
+            left = ph["pieces"] - reused
+            f = min((ph["pieces_done"] - reused) / left, 1.0) if left > 0 else 1.0
         else:
-            f = ph["done"] / ph["total"] if ph["total"] else 0.0
+            n = ph["total"] - ph.get("tiles_reused", 0)
+            f = (ph["done"] - ph.get("tiles_reused", 0)) / n if n > 0 else 1.0
         t_last = max(ph.get("t_last", ph["t0"]) - ph["t0"], 0.0)
         if f >= 0.05 and t_last > 0:                     # going by how fast its tiles finish, more so as more finish
             w = min(1.0, f / 0.3)
@@ -953,7 +957,8 @@ def progress_view(rec, t):
     reached = max((ORDER.index(st) for st, _ in stages if st in ORDER), default=-1)
     last = ORDER[reached] if reached >= 0 else None
     if ph is not None and t_phys_end is None:
-        step = f"Physics: scrap coming to rest ({ph['done']:,} of {ph['total']:,} areas)"
+        step = (f"Physics: scrap coming to rest ({ph['done']:,} of {ph['total']:,} areas"
+                + (f", {ph['tiles_reused']:,} reused from the last build)" if ph.get("tiles_reused") else ")"))
     elif last == "physics" and first(("settle",), t_phys_end) is not None:
         step = "Writing the game files"
     elif last == "settle" and ph is None and plan["physics"] and t_post is None:
@@ -1008,6 +1013,7 @@ def progress_event(kind, *a):
             try:
                 done, total, pieces = (int(x) for x in a[:3])
                 pieces_done = int(a[3]) if len(a) >= 4 else None
+                reused, tiles_reused = (int(a[4]), int(a[5])) if len(a) >= 6 else (0, 0)
             except (TypeError, ValueError):
                 return
             ph = PROGRESS.get("phys")
@@ -1016,9 +1022,10 @@ def progress_event(kind, *a):
                 est = float(plan.get("phys_fixed") or 0.0) + pieces * float(plan.get("rate") or 0.0)
                 PROGRESS["phys"] = ph = dict(t0=t, done=0, total=total, pieces=pieces, est=est, t_last=t,
                                              pieces_done=pieces_done)
-            if done > ph["done"]:
-                ph["t_last"] = t                         # when the last tile finished
+            if done - tiles_reused > ph["done"] - ph.get("tiles_reused", 0):
+                ph["t_last"] = t                         # when the last tile simulated finished
             ph["done"], ph["total"], ph["pieces_done"] = done, total, pieces_done
+            ph["reused"], ph["tiles_reused"] = reused, tiles_reused   # tiles taken from the last build's saved results
 
 
 def progress_line(m):

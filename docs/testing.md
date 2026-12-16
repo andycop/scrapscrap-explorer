@@ -16,8 +16,9 @@ python -I editor/tests/run.py --tier fast -j 4
 
 Unit and format checks that need no game files (cranes, footing groups, installer, install log, first start, level
 copy, local server guard, the physics on made-up scenes and its processes ending with a build that is killed, the
-physics on Box3D (its parts that need the game's library skip without it), the Build window's estimate, the indexed
-build's file writer and comparison on a made-up file, and its fallback to a build without the index) plus the
+physics on Box3D (its parts that need the game's library skip without it), the physics' saved results on made-up
+scenes, the Build window's estimate, the indexed build's file writer and comparison on a made-up file, and its
+fallback to a build without the index) plus the
 scrapworld package's tests. A minute or two. The scrapworld tests alone:
 `python -m unittest discover -s scrapworld/tests`.
 
@@ -45,7 +46,9 @@ processor's threads, at most 16, so a level that pours the whole map again (abou
 MuJoCo; `test_box3d` checks Box3D itself. `test_floating` (including a level made from the game's map with a little of
 its scrap moved), `test_base_scrap` and `test_base_move` build with the physics on the engine the build picks (and
 fail if MuJoCo is installed but the physics did not run), and so do
-`test_build_atomic` and `test_examples_new` (except seven-cranes) through the editor's build route. The other files
+`test_build_atomic` and `test_examples_new` (except seven-cranes) through the editor's build route, and
+`test_physics_rebuild`, which builds the four-piles example again and again to check the physics' saved
+results. The other files
 build without it (`build_level.build(physics=False)`, or the level setting off), as `test_shapes` builds without the
 settle, so that the build tier keeps its time.
 
