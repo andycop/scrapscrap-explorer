@@ -245,7 +245,10 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     window): progress("stage", name) when a stage of stats.json "timings" ends, progress("moved", pieces) once it knows
     how many pieces the physics and the settle take, and progress("physics", tiles done, tiles, moved pieces, pieces
     of the tiles done) from the physics (tools/physics.py settle). It can never stop the build. indexed: read and write
-    sharedassets2 through its index (tools/gamefile_index.py); None takes the setting (gamefile_index.enabled).
+    sharedassets2 through its index (tools/gamefile_index.py); None takes the setting (gamefile_index.enabled, on by
+    default). If an indexed build raises, or its streamed comparison with the original finds a problem, its work folder
+    is thrown away and the level is built again without the index; the result then has a warning that says why and
+    stats["indexed"]["fallback"]. A file that failed the comparison is never kept.
 
     Everything is written into a sibling work folder (<out_dir>.partial); only when the whole build has finished
     (checks, stats, preview, then finish(work_dir, result) for the caller's own records) is it swapped into out_dir.
@@ -258,9 +261,32 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     work = out_dir.with_name(out_dir.name + ".partial")
     old = out_dir.with_name(out_dir.name + ".old")
     shutil.rmtree(work, ignore_errors=True)
+    import gc
     try:
-        r = _build(level_dir, work, data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details,
-                   physics=physics, settle=settle, progress=progress, indexed=indexed)
+        kw = dict(data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details, physics=physics,
+                  settle=settle, progress=progress)
+        r, why = None, None
+        if GI.enabled(indexed):
+            try:
+                r = _build(level_dir, work, indexed=True, **kw)
+                why = index_trouble(r)
+            except Exception as e:                       # noqa: BLE001 (built again without the index below)
+                log(traceback.format_exc())
+                why = f"{type(e).__name__}: {e}"
+            if why:
+                first = (r or {}).get("stats", {}).get("indexed")
+                r = None
+                gc.collect()                             # let go of the first try's files before removing them
+                shutil.rmtree(work, ignore_errors=True)
+                log(f"the build through the game file index did not finish cleanly ({why}); building again without it")
+        if r is None:
+            r = _build(level_dir, work, indexed=False, **kw)
+            if why:
+                r["warnings"].append(f"This build did not use the game file index ({why[:300]}). It was built again the "
+                                     "way earlier versions build, which needs more memory; its files are checked as "
+                                     "usual.")
+                r["stats"]["indexed"] = {"on": False, "fallback": why, "first_try": first}
+                write_stats(work, r["stats"])
         r["out"] = str(out_dir)
         if finish:
             finish(work, r)
@@ -277,7 +303,6 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
             why = f"the builder stopped with an error ({type(e).__name__}: {e})"
         return {"ok": False, "crashed": True, "fails": [f"{why}; nothing was written and the previous build is unchanged"],
                 "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb}
-    import gc
     gc.collect()                                        # free the build's file readers: Windows cannot rename open files
     shutil.rmtree(old, ignore_errors=True)
     try:                                                # swap in; on failure put the previous build back
@@ -295,6 +320,23 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
                 "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}"}
     shutil.rmtree(old, ignore_errors=True)
     return r
+
+
+def write_stats(out_dir, stats):
+    (Path(out_dir) / "stats.json").write_text(json.dumps(stats, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)),
+                                              encoding="utf-8")
+
+
+def index_trouble(r):
+    """Why an indexed build's result cannot be kept (its streamed comparison or the terrain read back found a
+    problem), as text; None when there is nothing."""
+    ix = (r.get("stats") or {}).get("indexed") or {}
+    probs = []
+    for k in ("compare", "terrain_read_back"):
+        v = ix.get(k)
+        if v is not None and v != "ok":
+            probs.append("; ".join(map(str, v)) if isinstance(v, list) else str(v))
+    return "; ".join(probs) or None
 
 
 def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, details=False, physics=None,
@@ -328,7 +370,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         stats["timings"]["total"] = round(sum(timings.values()), 2)
         log("timings: " + ", ".join(f"{k.replace('_', ' ')} {v:.1f} s" for k, v in stats["timings"].items()))
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "stats.json").write_text(json.dumps(stats, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)), encoding="utf-8")
+        write_stats(out_dir, stats)
         return {"ok": ok and not fails, "fails": fails, "warnings": warns, "stats": stats, "out": str(out_dir)}
 
     import gamefiles
@@ -1156,6 +1198,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         g.write(str(out_dir))
         same = {n: file_sha(out_dir / n) == file_sha(src / n) for n in (SCENE, ASSETS)}
         stats["unchanged"] = True; stats["identical_to_pristine"] = same
+        if indexed:
+            stats["indexed"]["compare"] = "ok" if same[ASSETS] else [f"{ASSETS} differs from the original"]
         if not all(same.values()):
             fails.append("unchanged level, but the written files differ from the pristine ones")
         lap("writing_files")
