@@ -129,17 +129,18 @@ def object_table_entry(raw, sf, obj):
     return hits[0] + 16
 
 
-def apply_removal(raw, sf, obj, drop, add=None):
+def apply_removal(raw, sf, obj, drop, add=None, defer=False):
     """Remove the pieces drop {layer: local indices} from the BakedWorldAsset obj in raw (the whole file's bytes, a
     bytearray) and append the records add to layer 0. Returns (file bytes, new object size, per-layer info, how it
     was stored): with nothing to change, raw itself, unchanged; if the object got no bigger, raw changed in place
-    (store_object); if it grew, a new bytearray (raw is left as it was)."""
+    (store_object); if it grew, a new bytearray (raw is left as it was), or with defer=True a gamefile_index.Grown
+    that describes the same bytes without assembling them."""
     if not any(len(v) for v in drop.values()) and (add is None or not len(add)):
         return raw, obj.byte_size, None, None
     bl = BakedLayers(type("G", (), {"raw": {"sharedassets2.assets": raw}})(), obj)
     new, info = remove_pieces(raw, bl, drop, add)
     del bl                                               # its views into raw are not used after this
-    out, how = store_object(raw, sf, obj, new)
+    out, how = store_object(raw, sf, obj, new, defer=defer)
     return out, len(new), info, how
 
 
@@ -166,12 +167,13 @@ def object_table(raw, sf):
     return out
 
 
-def store_object(raw, sf, obj, new):
+def store_object(raw, sf, obj, new, defer=False):
     """Put new (an object's new bytes) in place of obj in the serialized file raw (a bytearray). No bigger than before:
     written in place, the rest of its old bytes zeroed, its size in the object table updated; the file keeps its size
     and every other object its offset (returns raw, "in place"). Bigger: a new file in which every object after it
     moves by the same multiple of 16 bytes (their bytes unchanged, their offsets in the object table updated) and the
-    header's file size is updated (returns the new bytearray, "grown"). Format 22 and later, little-endian objects."""
+    header's file size is updated (returns the new bytearray, "grown"; with defer=True a gamefile_index.Grown that
+    streams the same bytes when written). Format 22 and later, little-endian objects."""
     h = sf.header
     if h.version < 22:
         raise ValueError(f"serialized file format {h.version} is not supported (22 or later)")
@@ -194,6 +196,12 @@ def store_object(raw, sf, obj, new):
     delta = new_end - slot_end
     if later and (delta % 16 or (later[0].byte_start - h.data_offset) % 16 != (new_end - h.data_offset) % 16):
         raise ValueError("later objects would lose their alignment")
+    if defer:                                            # the same file, streamed when written (tools/gamefile_index.py)
+        from gamefile_index import Grown
+        patches = [(table[obj.path_id] + 16, "<I", len(new))]
+        patches += [(table[o.path_id] + 8, "<q", o.byte_start + delta - h.data_offset) for o in later]
+        patches.append((24, ">Q", len(raw) + delta))
+        return Grown(raw, h.data_offset, obj.byte_start, new, new_end, slot_end, patches), "grown"
     out = bytearray(len(raw) + delta)
     out[:obj.byte_start] = raw[:obj.byte_start]
     out[obj.byte_start:obj.byte_start + len(new)] = new
@@ -227,9 +235,10 @@ def check_layers(buf, start, size):
     return bl
 
 
-def typetree_pieces(assets_path, data_dir, path_id):
+def typetree_pieces(assets_path, data_dir, path_id, stream=False):
     """Read the BakedWorldAsset path_id of a sharedassets2 file back with the game's own class layouts (the typetree
-    generated from the game's code). Returns (pieces per layer, links per layer, byte size)."""
+    generated from the game's code). Returns (pieces per layer, links per layer, byte size). stream=True: the file is
+    read from disk as UnityPy needs it (its header, object table and this object) instead of whole into memory."""
     import UnityPy
     from pathlib import Path
     import crane_place
@@ -237,7 +246,18 @@ def typetree_pieces(assets_path, data_dir, path_id):
     env = UnityPy.Environment()
     ggm = Path(data_dir) / "globalgamemanagers.assets"   # holds the script list the object points into; loaded here
     env.load_file(ggm.read_bytes(), name=str(ggm))       # so the read never depends on what lies in the working folder
-    env.load_file(Path(assets_path).read_bytes(), name=str(assets_path))
+    fh = open(assets_path, "rb") if stream else None
+    try:
+        return _typetree_pieces(env, fh if stream else Path(assets_path).read_bytes(), assets_path, data_dir, path_id,
+                                crane_place, paths)
+    finally:
+        if fh is not None:
+            fh.close()                                   # closed here: Windows cannot move an open file
+
+
+def _typetree_pieces(env, source, assets_path, data_dir, path_id, crane_place, paths):
+    from pathlib import Path
+    env.load_file(source, name=str(assets_path))
     sf = next(f for n, f in env.files.items() if n == str(assets_path))
     asm = paths.game_binary(data_dir)
     if asm is None:

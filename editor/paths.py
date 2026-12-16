@@ -40,6 +40,8 @@ DEFAULTS = {
     "game_process_names": ["scrapscrap.x86_64", "scrapscrap.exe", "ScrapScrap"],
     # "original_sha256": {"level2": ..., "sharedassets2.assets": ...} may add one more accepted set of shipped files
     "install_log": "data/install_log.json",
+    # builds read and write sharedassets2 through its index instead of whole in memory (tools/gamefile_index.py)
+    "indexed_build": False,
 }
 
 # The shipped game files the editor knows, per platform. Both platforms of one Steam build hold the same level: the

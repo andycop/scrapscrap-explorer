@@ -28,5 +28,7 @@
   "test_gamesetup": 70,
   "test_base_scrap": 45,
   "test_selfcheck": 40,
-  "test_floating": 115
+  "test_floating": 115,
+  "test_gamefile_index": 1,
+  "test_indexed_build": 300
 }

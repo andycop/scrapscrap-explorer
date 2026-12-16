@@ -16,7 +16,7 @@ python -I editor/tests/run.py --tier fast -j 4
 
 Unit and format checks that need no game files (cranes, footing groups, installer, install log, first start, level
 copy, local server guard, the physics on made-up scenes and its processes ending with a build that is killed, the
-Build window's estimate) plus the scrapworld package's tests. A minute or two. The scrapworld tests alone:
+Build window's estimate, the indexed build's file writer and comparison on a made-up file) plus the scrapworld package's tests. A minute or two. The scrapworld tests alone:
 `python -m unittest discover -s scrapworld/tests`.
 
 ## Build tier and full run
