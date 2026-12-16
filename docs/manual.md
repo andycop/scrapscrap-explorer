@@ -518,13 +518,46 @@ terminal's colliders, not on the space the pour keeps clear around it. A relic h
 (register F-079), so the editor lets nothing rest on it: the physics keeps scrap out of a box around a relic, and
 scrap the physics left on top of that box is then lowered onto what is under it, which can bring it into that box.
 
-Physics needs the MuJoCo physics engine, which `pip install -r requirements.txt` installs on Windows x64, Macs with
-Apple silicon and Linux on x86-64 or 64-bit ARM (MuJoCo has no ready-built package for other computers, such as
-Windows on Arm and Macs with an Intel processor; there, switch Physics off). It takes about half a minute of
-processor time per 1,000 moved pieces, spread over half the processor's threads (at most 16): a few seconds for a
-level with a few piles, and 10 to 15 minutes on a 32-thread processor when the whole map is poured again (the
-seven-cranes example: about 13 minutes), longer with fewer threads. Without MuJoCo the build says so and only lowers
-the pieces.
+**The physics engine.** The physics runs on Box3D, the physics library the game ships (register F-186), loaded
+straight from the game's folder: `scrapscrap_Data/Plugins/libbox3d.so` on Linux,
+`scrapscrap_Data/Plugins/x86_64/box3d.dll` on Windows. There is nothing to install for it. Where the editor can't use
+Box3D, the physics runs on MuJoCo instead, which `pip install -r requirements.txt` installs on Windows x64, Macs with
+Apple silicon and Linux on x86-64 or 64-bit ARM. That happens:
+
+- when the game's folder has no Box3D library for the system the editor runs on. One such case is the game's
+  Windows build run through Proton on Linux: its folder holds the Windows library (`box3d.dll`), which Python on
+  Linux can't load;
+- on a Mac: the editor doesn't look for Box3D in the game's folder there yet, as that is untested
+  (`SCRAPSCRAP_BOX3D` can still name a library);
+- when the library is a Box3D version the editor doesn't know (it knows 0.1 and 0.2), or one built with double
+  precision;
+- when the environment variable `SCRAPSCRAP_BOX3D` is `off` (see below);
+- when Box3D fails during a build: the physics then runs again on MuJoCo.
+
+The build log and the build report's Physics row name the engine, and say why Box3D was not used. With neither
+engine the build says so and only lowers the pieces (MuJoCo has no ready-built package for other computers, such as
+Windows on Arm and Macs with an Intel processor; there, switch Physics off).
+
+`SCRAPSCRAP_BOX3D`, set where the editor is started, overrides the choice: `off` never uses Box3D, and the path of a
+Box3D library file uses that library instead of the game's, for example a Box3D 0.2 built from Box3D's source. The
+editor checks that library as it checks the game's: its version, its precision, its functions and the layout of its
+structs.
+
+The two engines take the same steps by the same rules, with these differences. Box3D's ground is one-sided: a piece
+pressed far enough into it can fall through, so the editor lifts a moving piece that reaches into it back out (the
+ground guard). On Box3D, a piece pushed clear of what it overlaps as it is released is never pushed deeper into the
+base's structure, a crane, a puzzle terminal or a relic; it goes straight up instead. Box3D steps 60 times a second (4
+substeps each), MuJoCo 100 times. A piece rolling on the ground is held back as much on either, but between two pieces
+Box3D works out the rolling friction differently. Box3D lets a piece spin up to a quarter turn a step (about 47
+radians a second), where the editor caps it at 8 on MuJoCo. Pieces that turn while they touch can end up sunk into
+each other, or into the base's structure, more often on Box3D than on MuJoCo (`SCRAPSCRAP_BOX3D=off` builds on
+MuJoCo). The same level can come to rest a little differently on each.
+
+The physics' time depends on the engine. It takes about 14 seconds of processor time per 1,000 moved pieces on the
+game's Box3D 0.1.0 (31 on MuJoCo, about 10 on a Box3D 0.2 build), spread over half the processor's threads (at most
+16): a few seconds for a level with a few piles. For the seven-cranes example (241,749 moved pieces) on a 32-thread
+processor, the physics took 469 s on Box3D, 898 s on MuJoCo and 306 s on a Box3D 0.2 build; the whole build took
+557 s, 985 s and 393 s. It takes longer with fewer threads.
 
 ## Measure
 
@@ -605,9 +638,9 @@ touch the ground, or building pieces that end up under the ground.
 
 - **Notes**: free text, shown in the Open list.
 - **Foundation**: original, surface or conform, see [Buildings and foundations](#buildings-and-foundations).
-- **Physics**: on (default) lets the moved scrap come to rest as solid bodies, off only lowers it onto what is
-  under it; see [In game](#scrap-pourer) under Scrap pourer. The setting stays on this computer: shared world files
-  leave it out.
+- **Physics**: on (default) lets the moved scrap come to rest as solid bodies (on Box3D, the physics library the game
+  ships, or on MuJoCo), off only lowers it onto what is under it; see [In game](#scrap-pourer) under Scrap pourer. The
+  setting stays on this computer: shared world files leave it out.
 - **Economy**: the numbers of the status bar in full, with what each currency buys:
   - **Power cells** buy player upgrades and unlock cranes. They come from the scrap: about 8,600 on the shipped map.
   - **RAM** buys PC levels, which raise the cap on upgrades, and unlocks cranes. The shipped map has 28, 2 from each
@@ -632,8 +665,9 @@ level. Only one build runs at a time.
 
 While it runs, a window shows the estimate, the time left, how long the build has run and what it is doing. It stays
 open until the build has finished, and the editor cannot be used meanwhile. The estimate comes from the level's last
-build, else from the amount of scrap to pour, and is worked out again once the build knows how many pieces it moves;
-during the physics it follows how fast the pieces come to rest. If the editor's server has not answered for a minute,
+build (its physics' time only if that ran on the same engine), else from the amount of scrap to pour and the engine
+the physics will run on, and is worked out again once the build knows how many pieces it moves; during the physics it
+follows how fast the pieces come to rest. If the editor's server has not answered for a minute,
 saving the level first has taken a minute, or the build runs far past its estimate, the window offers **Stop
 waiting**: a build still running on the server goes on, and the Install window shows it once it has finished. Stopped
 while the level is being saved, the build is not started.
@@ -669,7 +703,7 @@ details:
 | This level has, Buying everything | The same numbers as the status bar, for the built level |
 | Cliffs | Cliff faces kept, moved with the ground, or removed where the ground changed under them |
 | Added cranes | The cranes you added |
-| Physics | How many moved pieces came to rest as solid bodies, how long it took, and how far they moved sideways |
+| Physics | How many moved pieces came to rest as solid bodies, how long it took and on which engine (and why not on Box3D, if not), and how far they moved sideways |
 | Settled | How many of the pieces the build moved it lowered onto what is under them, how many loose pieces it left in place it lowered as well, and any that still hang |
 | Checks | Pieces under the ground, pieces floating, the largest overlap with buildings (where the pour placed the pieces, before they came to rest) |
 
