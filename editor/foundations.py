@@ -502,6 +502,38 @@ def apply(H, ox, oz, c, H0, pl, B):
     return out
 
 
+def shaped_over(H0, ox, oz, c, pl, B, b, x, z):
+    """The placed buildings whose foundation apply shapes after building b's and reaches the points (x, z) (grid nodes
+    at x = ox + i c, z = oz + j c; H0: the original heights on that grid): moved and padded buildings, shaped one by one
+    after the unmoved ones and after b in pl.order when b is moved or padded itself. [(body, weight)]: each one's
+    largest blend weight at those points, the largest first. (original and surface; conform shapes no margins.)"""
+    if pl.mode == "conform":
+        return []
+    later = [k for k in pl.order if pl.place[k].moved or pl.pads[k]["enabled"]]
+    if b in later:
+        later = later[later.index(b) + 1:]
+    n = H0.shape[0]
+    xs = ox + np.arange(n) * c; zs = oz + np.arange(H0.shape[0]) * c
+    out = []
+    for k in later:
+        if k == b:
+            continue
+        hit = cached_footprint(B, k, *shape_of(B, k, pl.mode, pl.pads[k]), H0, xs, zs, ox, oz, c, H0.shape, p=pl.place[k], mode=pl.mode)
+        if hit is None:
+            continue
+        j0, j1, i0, i1, w, _ = hit
+        fx = (np.asarray(x, float) - ox) / c - i0; fz = (np.asarray(z, float) - oz) / c - j0
+        inside = (fx >= 0) & (fx <= w.shape[1] - 1.001) & (fz >= 0) & (fz <= w.shape[0] - 1.001)
+        if not inside.any():
+            continue
+        fx, fz = fx[inside], fz[inside]
+        i, j = np.floor(fx).astype(int), np.floor(fz).astype(int); u, v = fx - i, fz - j
+        wk = float((w[j, i]*(1-u)*(1-v) + w[j, i+1]*u*(1-v) + w[j+1, i]*(1-u)*v + w[j+1, i+1]*u*v).max())
+        if wk > 0:
+            out.append((int(k), wk))
+    return sorted(out, key=lambda t: -t[1])
+
+
 def apply_conform(H, ox, oz, c, pl, B, out):
     import foundation as FD
     given = getattr(pl, "conform_shift", None)

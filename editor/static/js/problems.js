@@ -231,8 +231,9 @@ const BUILD_TEXT = [
     "Its entry in the level file is damaged.", "Delete that crane and add it again.", { id: m[1] })],
   [/^added cranes: /, () => issue("error", "Adding the new cranes to the game files went wrong.",
     "The game may misbehave or not load this level.", `Do not install this build. Build again. ${AUTHOR}`)],
-  [/^(\d+) placed buildings have no piece touching the ground/, (m) => soft("warning", issue("warning", `${plural(+m[1], "moved building")} ${+m[1] === 1 ? "does" : "do"} not touch the ground.`,
-    "They may float a little in the game.", "Give them pads, or keep the original foundation (Level settings).", { tool: "kind-building" }))],
+  // builds made before the build named the buildings (now one note each, noContactIssues): the count only
+  [/^(\d+) placed buildings have no piece touching the ground/, (m) => soft("warning", issue("warning", `${plural(+m[1], "building")} ${+m[1] === 1 ? "does" : "do"} not touch the ground.`,
+    "They may float a little in the game. This build did not record which.", "Build again: the build then names each one and shows where it is.", { tool: "kind-building" }))],
   [/^(\d+) untouched buildings had their ground changed/, (m) => soft("warning", issue("warning",
     `${plural(+m[1], "building")} you did not move ${+m[1] === 1 ? "stands" : "stand"} on ground changed by a moved building next to ${+m[1] === 1 ? "it" : "them"}.`,
     "They may sit a little high or low.", "Usually fine. If one looks wrong in the game, give it a pad too.", { tool: "kind-building" }))],
@@ -300,15 +301,33 @@ function buriedIssues(list) {
   });
 }
 
+// Buildings with no piece touching the built ground (build stats "no_contact_buildings", highest first): one note
+// each, which goes to the building when clicked. Builds made before the editor recorded them give only a count.
+function noContactIssues(list) {
+  return (Array.isArray(list) ? list : []).filter((e) => e && e.id).map((e) => {
+    const bo = S.base.objById.get(e.id), name = bo ? bo.name : e.name || "A building";
+    const nb = e.neighbour && S.base.objById.get(e.neighbour), nbName = nb ? nb.name : e.neighbour_name;
+    const p = bo ? place(e.id) : { x: e.x, z: e.z }, gap = (+e.gap_m).toFixed(2);
+    return issue("warning", `${name} does not touch the ground: its lowest piece is ${gap} m above it.`,
+      e.on_map === false ? "It stands the same way on the game's own map." : "It may float a little in the game.",
+      e.on_map === false ? "Nothing to do unless it looks wrong in the game."
+        : nbName ? `The ground that ${nbName} brings with it may reach under this one: move the two a little apart, or have a look in the game.`
+          : "Move it to flatter ground, or have a look in the game.",
+      bo ? { id: e.id, x: p.x, z: p.z } : { x: e.x, z: e.z });
+  });
+}
+
 // r: the build result ({ fails, warnings, summary }). Returns { fails: [issue], warnings: [issue] }.
 export function explainBuild(r) {
   const s = r.summary || {}, res = { fails: [], warnings: [], notes: [] };
-  const buried = buriedIssues(s.buried_buildings), buriedText = new Set((s.buried_buildings || []).map((e) => e.text));
+  const buried = buriedIssues(s.buried_buildings);
+  const namedText = new Set([...(s.buried_buildings || []), ...(s.no_contact_buildings || [])].map((e) => e && e.text));
   res.notes.push(...buried.map((x) => soft("warning", x)));        // how a building sits: a note
+  res.notes.push(...noContactIssues(s.no_contact_buildings).map((x) => soft("warning", x)));
   for (const [list, level, key] of [[r.fails || [], "error", "fails"], [r.warnings || [], "warning", "warnings"]]) {
     let craneDone = false;
     for (const raw of list) {
-      if (level === "warning" && buriedText.has(raw)) continue;   // listed above, one per building with a jump to it
+      if (level === "warning" && namedText.has(raw)) continue;    // listed above, one per building with a jump to it
       if (/^crane .+?: pad is /.test(raw)) {                 // crane pad rules: from the crane table, once
         if (!craneDone && (s.cranes || []).length) { res[key].push(...craneBuildIssues(s, level)); craneDone = true; continue; }
         if (craneDone) continue;

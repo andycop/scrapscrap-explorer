@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Buildings that end up under the ground get a named warning (tools/build_level.py buried_buildings): a placed
 building with 3 or more structure pieces fully under the built ground, or any piece more than 0.5 m under, that were
-above the shipped ground. The rule on made-up pieces, then the example level built for real: as it is, its close
-neighbours share their footings (editor/foundations.py footing_groups) and at most 2 pieces end up under the ground,
-none named; with Watching post 13 moved 0.5 m (moved buildings are shaped last, on their own footing) its foundation
-covers Slum hut 15 again, and the warning names it.
+above the shipped ground. So do buildings with no structure piece touching the built ground (no_contact_buildings,
+issue #42): each is named with where it is and how high its lowest piece is, and whether it stood that way on the
+game's own map. The rules on made-up pieces, then the example level built for real: as it is, its close neighbours
+share their footings (editor/foundations.py footing_groups) and at most 2 pieces end up under the ground, none named,
+and every building with no piece touching the ground is named; with Watching post 13 moved 0.5 m (moved buildings are
+shaped last, on their own footing) its foundation covers Slum hut 15 again, and the warning names it.
 
 Reads the game files from the pristine backup (read only) and levels/examples/seven-cranes.scrapworld; writes only to a
 temporary folder. About two minutes.
@@ -63,6 +65,26 @@ check("the entry counts its pieces and depth", e1.get("buried") == 3 and e1.get(
 check("the text names it and its neighbour", e1.get("text", "").startswith("House 1: 3 of its 10 pieces end up under the ground")
       and "next to House" in e1.get("text", ""), e1.get("text"))
 
+print("buildings with no piece touching the ground, on made-up pieces")
+lo1 = np.full(nb * per, 0.05); hi1 = np.full(nb * per, 1.0)
+lo1[10:20] = np.linspace(0.2, 0.6, per)          # building 1: no piece within 0.1 m of the ground: named, 0.2 m up
+lo1[20:30] = 0.35                                # building 2: the same, and so it stood on the shipped map
+hi1[30:40] = -0.2                                # building 3: all under the ground: left to the buried warning
+per1 = np.bincount(struct_body[(lo1 <= BL.CONTACT_GAP) & (hi1 > 0)], minlength=nb)
+per0 = np.array([10, 10, 0, 10])                 # pieces touching the shipped ground per building
+got = BL.no_contact_buildings(sel, per0, per1, lo1, hi1, struct_body, bpos, bodies, base,
+                              cause=lambda b, pts: 0 if b in (1, 2) else None)   # House 0's foundation over 1 and 2
+check("the two buildings off the ground are named, the highest first", [e["name"] for e in got] == ["House 2", "House 1"], [e["name"] for e in got])
+e1 = next((e for e in got if e["name"] == "House 1"), {})
+check("the entry gives the height of its lowest piece and that it touched the shipped ground",
+      e1.get("gap_m") == 0.2 and e1.get("on_map") is True and e1.get("pieces") == 10, e1)
+check("the text names it, the height and its neighbour", e1.get("text") == "House 1: no piece touches the ground (the lowest is 0.20 m above it), next to House 0",
+      e1.get("text"))
+e2 = next((e for e in got if e["name"] == "House 2"), {})
+check("one that stood that way on the shipped map says so, with no neighbour", e2.get("on_map") is False and e2.get("neighbour") is None
+      and e2.get("text", "").endswith(", as on the game's own map"), e2.get("text"))
+check("its position is its pieces' middle", e2.get("x") == 21.5 and e2.get("z") == 0.0, (e2.get("x"), e2.get("z")))
+
 print("the example level, built")
 require("test_buried", base=True, pristine=True, examples=("seven-cranes.scrapworld",))
 import compose as C  # noqa: E402
@@ -78,7 +100,25 @@ def built(name, edit=None):
     worldfile.write_level(ROOT / name, ex, name)
     # no physics: test_physics and test_floating test it
     r = BL.build(ROOT / name, ROOT / f"{name}-out", log=lambda *a: None, images=False, physics=False)
+    r["level"] = ex["level"]
     return r, r["stats"], r["stats"].get("buried_buildings") or []
+
+
+def off_ground(r, st):
+    nc = st.get("no_contact_buildings")
+    check("  every building with no piece touching the ground is named, each a build warning",
+          isinstance(nc, list) and len(nc) == st["ground_contact_placed_buildings"]["build"]["buildings_with_no_contact"]
+          and all(e["text"] in r["warnings"] for e in nc), (len(nc or []), st["ground_contact_placed_buildings"]["build"]))
+    check("  the count alone is no longer a warning", not any("placed buildings have no piece touching the ground" in w for w in r["warnings"]))
+    for e in nc or []:
+        o = b.objects[e["id"]]
+        check(f"  {e['name']}: at the building, its lowest piece more than {BL.CONTACT_GAP} m up",
+              abs(e["x"] - o["x"]) < 8 and abs(e["z"] - o["z"]) < 8 and e["gap_m"] > BL.CONTACT_GAP, e["text"])
+        if e["neighbour"]:                           # the building whose foundation was shaped over it: moved or padded
+            q = (r["level"].get("objects") or {}).get(e["neighbour"]) or {}
+            n0 = b.objects[e["neighbour"]]
+            moved = abs(q.get("x", n0["x"]) - n0["x"]) > 1e-3 or abs(q.get("z", n0["z"]) - n0["z"]) > 1e-3 or abs(q.get("yaw", n0["yaw"]) - n0["yaw"]) > 1e-3
+            check(f"  the neighbour named, {e['neighbour_name']}, is moved or has a pad", moved or bool((q.get("pad") or {}).get("enabled")), q)
 
 
 def named_rules(r, st, bb):
@@ -96,6 +136,8 @@ gc = st["ground_contact_placed_buildings"]["build"]
 check("at most 2 structure pieces end up under the ground (67 in 11 buildings before shared footings)", gc["fully_buried"] <= 2, gc)
 check("no building is named", bb == [], [e["text"] for e in bb])
 named_rules(r, st, bb)
+off_ground(r, st)
+print("  off the ground: " + ("; ".join(e["text"] for e in st.get("no_contact_buildings") or []) or "none"))
 
 print("the example level with Watching post 13 moved 0.5 m")
 wp13 = next(k for k, o in b.objects.items() if o.get("name") == "Watching post 13")

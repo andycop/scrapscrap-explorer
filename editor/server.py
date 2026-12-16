@@ -1177,7 +1177,7 @@ def build_summary(st):
     """The numbers the build panel shows, from build_level's stats."""
     pick = ("foundation", "unchanged", "identical_to_pristine", "seconds", "terrain", "terrain_old_relief", "cliffs_removed", "buildings", "scrap", "pour", "grid_fidelity",
             "pieces", "under_terrain", "floating_replay", "physics", "settle", "obstacle_overlap_max_m", "keepout_violations", "outside_region",
-            "ground_contact_placed_buildings", "buried_buildings", "stay_put", "conform", "cranes", "added_cranes", "parity",
+            "ground_contact_placed_buildings", "buried_buildings", "no_contact_buildings", "stay_put", "conform", "cranes", "added_cranes", "parity",
             "game_build", "unplaced", "level_contents", "removed_pieces", "switched_off", "riders", "unsupported_in_changed_area",
             "base")
     out = {k: st[k] for k in pick if k in st}
@@ -1293,7 +1293,7 @@ def build_info(name):
             if not same_rule:
                 info["older_note"] = older_note(same_ground, same_scrap)
             if st:                                         # crane rows and object rows, to explain the checks in plain words
-                info["summary"] = {k: st[k] for k in ("cranes", "objects", "buried_buildings", "base") if k in st}
+                info["summary"] = {k: st[k] for k in ("cranes", "objects", "buried_buildings", "no_contact_buildings", "base") if k in st}
         except Exception:
             pass
     elif info["exists"]:                                # no record of how it was built (old editor, or interrupted)

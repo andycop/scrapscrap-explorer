@@ -185,6 +185,7 @@ def file_sha(p):
 
 BURIED_PIECES = 3        # a placed building with this many structure pieces fully under the ground is named in a warning
 BURIED_DEPTH = 0.5       # m: or with any structure piece whose top is this far under the ground
+CONTACT_GAP = 0.1        # m: a structure piece touches the ground when its lowest corner is at most this far above it
 
 
 def buried_buildings(sel, hi0, hi1, struct_body, bpos, bodies, base, in_struct):
@@ -214,6 +215,34 @@ def buried_buildings(sel, hi0, hi1, struct_body, bpos, bodies, base, in_struct):
                         pieces=int(m.sum()), deepest_m=round(deep, 2), neighbour=nb_id,
                         neighbour_name=base.objects[nb_id]["name"] if nb_id else None, text=text))
     return sorted(out, key=lambda e: (-e["buried"], -e["deepest_m"]))
+
+
+def no_contact_buildings(sel, per0, per1, lo1, hi1, struct_body, bpos, bodies, base, cause=None):
+    """Placed buildings with no structure piece touching the built ground (contact: a piece's lowest corner at most
+    CONTACT_GAP above it and its top above it; per0, per1: pieces in contact per body on the shipped and the built
+    ground). A building whose pieces are all under the ground is left to buried_buildings. Per building, highest first:
+    id, name, x, z, gap_m (how far the lowest of its pieces is above the ground), pieces, on_map (False: it had no
+    piece touching the ground on the game's own map either), neighbour (when on_map: the building cause(body, xz of
+    its pieces) gives, the one whose foundation was shaped over its ground; None for none) and the warning text."""
+    out = []
+    sb = struct_body[sel]
+    for b in np.unique(sb):
+        m = sb == b
+        up = m & (hi1 > 0)
+        if per1[b] or not up.any():
+            continue
+        gap = float(lo1[up].min())
+        bid = bodies[b]; o = base.objects[bid]
+        on_map = bool(per0[b])
+        k = cause(int(b), bpos[sel[m]][:, [0, 2]]) if on_map and cause else None
+        nb_id = bodies[k] if k is not None else None
+        ctr = bpos[sel[m]][:, [0, 2]].mean(0)
+        text = (f"{o['name']}: no piece touches the ground (the lowest is {gap:.2f} m above it)"
+                + (", as on the game's own map" if not on_map else f", next to {base.objects[nb_id]['name']}" if nb_id else ""))
+        out.append(dict(id=bid, name=o["name"], x=round(float(ctr[0]), 2), z=round(float(ctr[1]), 2), gap_m=round(gap, 2),
+                        pieces=int(m.sum()), on_map=on_map, neighbour=nb_id,
+                        neighbour_name=base.objects[nb_id]["name"] if nb_id else None, text=text))
+    return sorted(out, key=lambda e: -e["gap_m"])
 
 
 def rest_boxes(cranes, puzzles, base, pad, relics):
@@ -1924,14 +1953,14 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     sp_ = np.flatnonzero(in_struct)
     def contact(P_, R_, Hg, sel):
         lo_, hi_ = FD.corner_gaps(P_[sel], R_[sel], half[sel], Hg, ox, oz, tcell)
-        touch = (lo_ <= 0.1) & (hi_ > 0)
+        touch = (lo_ <= CONTACT_GAP) & (hi_ > 0)
         per = np.bincount(struct_body[sel][touch], minlength=nb)
         act_ = active[np.unique(struct_body[sel])]
         return {"touch_or_cross": int(touch.sum()), "fully_buried": int((hi_ <= 0).sum()), "deepest_corner_m": round(float(lo_.min()), 3),
-                "buildings_with_no_contact": int((per[np.unique(struct_body[sel])] == 0).sum()), "buildings": int(len(act_))}, lo_, hi_
+                "buildings_with_no_contact": int((per[np.unique(struct_body[sel])] == 0).sum()), "buildings": int(len(act_))}, lo_, hi_, per
     if active.any():
         sel = sp_[active[struct_body[sp_]]]
-        c0, _, hi0 = contact(pos0, R0, H0, sel); c1, lo1, hi1 = contact(bpos, bR, H, sel)
+        c0, _, hi0, per0 = contact(pos0, R0, H0, sel); c1, lo1, hi1, per1 = contact(bpos, bR, H, sel)
         stats["ground_contact_placed_buildings"] = {"original": c0, "build": c1}
         stats["buried_buildings"] = buried_buildings(sel, hi0, hi1, struct_body, bpos, bodies, base, in_struct)
         for e in stats["buried_buildings"]:
@@ -1939,8 +1968,12 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         fsel = placed_b[struct_body[sel]]                # buildings that got a foundation (follow ones keep their depth)
         if foundation in ("surface", "conform") and fsel.any() and lo1[fsel].min() < -(float(SP["surface_sink"]) + 0.15):
             warns.append(f"{foundation} foundation: a building piece reaches {-lo1[fsel].min():.2f} m into the ground")
-        if c1["buildings_with_no_contact"]:
-            warns.append(f"{c1['buildings_with_no_contact']} placed buildings have no piece touching the ground")
+        def shaped_over(b, pts):                         # the foundation shaped last over a building's ground
+            hits = FN.shaped_over(B.tile, ox, oz, tcell, fplan, B, b, pts[:, 0], pts[:, 1]) if fplan is not None else []
+            return hits[0][0] if hits else None
+        stats["no_contact_buildings"] = no_contact_buildings(sel, per0, per1, lo1, hi1, struct_body, bpos, bodies, base, shaped_over)
+        for e in stats["no_contact_buildings"]:
+            warns.append(e["text"])
     # untouched buildings whose ground a neighbour's foundation changed
     touched = 0
     for b in np.flatnonzero(~active & ~unpl_b):
@@ -2287,7 +2320,8 @@ def main(argv):
               physics={"on": True, "off": False}.get(opts.get("physics")))
     st = r["stats"]
     for k in ("foundation", "terrain", "buildings", "scrap", "pour", "pour_corrections", "physics", "settle", "added_cranes", "grid_fidelity", "pieces", "under_terrain", "floating_replay",
-              "obstacle_overlap_max_m", "keepout_violations", "outside_region", "ground_contact_placed_buildings", "buried_buildings", "stay_put", "unchanged", "identical_to_pristine"):
+              "obstacle_overlap_max_m", "keepout_violations", "outside_region", "ground_contact_placed_buildings", "buried_buildings", "no_contact_buildings", "stay_put",
+              "unchanged", "identical_to_pristine"):
         if k in st:
             print(f"{k}: {json.dumps(st[k], default=str)}")
     for w in r["warnings"]:

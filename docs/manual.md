@@ -630,7 +630,9 @@ describe the shipped map as it is. A blank map shows two notes.
 | Moved base's flat ground past the game's outer wall | note | Move the base further from the edge, if it matters. |
 
 The build adds its own notes in the build report, for example scrap that found no free spot, buildings that do not
-touch the ground, or building pieces that end up under the ground.
+touch the ground, or building pieces that end up under the ground. A note about a building names it and says how high
+its lowest piece stands or how deep its pieces go, and the neighbour whose ground reaches under it if there is one:
+click it to go to the building.
 
 ## Level settings
 
