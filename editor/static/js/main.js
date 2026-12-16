@@ -1151,8 +1151,9 @@ function buildReport(r, onLeave) {
     if (s.added_cranes) row("Added cranes", s.added_cranes.cranes.map((nm) => (craneIndex(s).get(nm) || {}).name || nm).join(", "), (s.added_cranes.checks_failed || []).length ? "err" : "ok");
     const ph = s.physics;
     if (ph && ph.pieces) row("Physics", `${n(ph.pieces)} moved pieces came to rest as rigid bodies in ${n(ph.seconds)} s ` +
+      (ph.engine ? `on ${ph.engine} ` : "") +
       `(${n(ph.tiles)} tiles, ${n(ph.processes)} processes); half moved less than ${ph.moved_sideways_m.p50.toFixed(1)} m sideways, ` +
-      `the furthest ${ph.moved_sideways_m.max.toFixed(1)} m`);
+      `the furthest ${ph.moved_sideways_m.max.toFixed(1)} m` + (ph.engine_note ? `. Not on Box3D: ${ph.engine_note}` : ""));
     const se = s.settle || {}, kn = se.kept_nearby || {};
     const hang = (se.hanging_after || 0) + (kn.hanging_after || 0) + (se.pieces_in_hanging_groups || 0);
     if (se.moved_pieces) row("Settled", `${n(se.lowered - (kn.lowered || 0))} of ${n(se.moved_pieces)} moved pieces lowered onto what is under them` +
