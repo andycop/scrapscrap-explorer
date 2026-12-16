@@ -31,12 +31,14 @@ What it does
              within 5 m of its mesh did not change (0.25 m), moves with the ground where the change there is
              uniform, and is removed from level2 otherwise (tools/cliffdel.py; every cliff of a blank map too).
   settle     every piece the build placed or moved comes to rest by its visual mesh (tools/meshes.py): first as a
-             rigid body (tools/physics.py, MuJoCo; level setting "physics", default on), so piles slump, stacks topple
+             rigid body (tools/physics.py: on Box3D, the physics library the game ships, else on MuJoCo; level
+             setting "physics", default on), so piles slump, stacks topple
              and pieces on slopes tip or slide, then lowered onto whatever is under it (tools/settle.py), after the
              physics also lifted out of the ground where it reaches into it. Loose pieces left in place within 2 m
              of where a piece was moved, poured or came to rest are lowered as well where their mesh has air under
              it, and a loose piece left in place anywhere comes down with what it rested on. Puzzle terminals hold
-             scrap up at their colliders' top, relics hold nothing up (rest_boxes). Without MuJoCo only the lowering.
+             scrap up at their colliders' top, relics hold nothing up (rest_boxes). Without either engine only the
+             lowering.
   base       the level's base (level.json "base": x, z, lift; compose.base_place): its plateau is composed there,
              its structure is the pour's obstacle there, and last of all the base and the three objects placed at
              it are moved in level2 by the same offset and read back (tools/basemove.py).
@@ -70,6 +72,7 @@ import shapes as SH                                                      # noqa:
 import meshes as MS                                                      # noqa: E402
 import settle as ST                                                      # noqa: E402
 import physics as PH                                                     # noqa: E402
+import box3d as B3                                                       # noqa: E402
 
 SETTLE_TOL = 0.02          # a moved piece more than this above whatever is under it (by its mesh) is lowered onto it
 FLOAT_MESH = 0.05          # and one still more than this above it after settling is reported as floating
@@ -1429,21 +1432,23 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                                              + [(placed[n_q + k_], pl.R, rh) for k_, (_, _, _, pl) in enumerate(pour_relics)])
         mv = at_item[np.flatnonzero(movable)]
         phys = None
-        if physics and PH.available():                   # first they come to rest as rigid bodies (tools/physics.py)
+        b3_path, b3_version, b3_note = B3.usable(data_dir) if physics else (None, None, "")   # the game's Box3D, if usable
+        if physics and PH.available(b3_path):            # first they come to rest as rigid bodies (tools/physics.py)
             lap("settle")
-            log(f"physics: {len(mv):,} moved pieces come to rest as rigid bodies")
+            log(f"physics: {len(mv):,} moved pieces come to rest as rigid bodies ({engine_line(b3_path, b3_version, b3_note)})")
             try:
                 out_dir.mkdir(parents=True, exist_ok=True)
                 phys = PH.settle(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell), mv,
                                  boxes=box_arrays(hold_boxes + relic_boxes), extra=cliff_meshes, log=log, progress=progress,
-                                 tmp_dir=out_dir)        # (a build cut off leaves it in the work folder, removed later)
-            except Exception as e:                       # (a mesh MuJoCo can't take): the pieces are only lowered
+                                 tmp_dir=out_dir,        # (a build cut off leaves it in the work folder, removed later)
+                                 box3d=b3_path, engine_note=b3_note)
+            except Exception as e:                       # (a mesh the engine can't take): the pieces are only lowered
                 warns.append(f"physics: failed ({type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}), so the "
                              f"moved pieces were only lowered straight down onto what is under them")
             lap("physics")
             t_settle = time.time()                       # the settle's own time from here
         elif physics:
-            warns.append(physics_missing_warning(PH.IMPORT_ERROR))
+            warns.append(physics_missing_warning(PH.IMPORT_ERROR, b3_note))
         if phys is not None:
             Pp, Rp, stats["physics"] = phys
             sel = items[mv]
@@ -1910,16 +1915,25 @@ CHECK_PTS = np.concatenate([FD.GUARD_PTS, np.vstack([np.eye(3), -np.eye(3)])])  
 SEAT_EMBED_MAX = 1.0 / 3.0
 
 
-def physics_missing_warning(err):
-    """The build warning when the physics cannot run (err: physics.IMPORT_ERROR, why MuJoCo did not load).
-    editor/static/js/problems.js reads it back: keep the two in step."""
+def engine_line(b3_path, b3_version, b3_note):
+    """Which engine the physics runs on, for the build log: the game's Box3D, another one (SCRAPSCRAP_BOX3D), or
+    MuJoCo and why not Box3D."""
+    if b3_path is not None:
+        return f"{B3.name(b3_version)}, " + (f"from {B3.ENV}" if B3.overridden() else "the game's own library")
+    return f"{PH.mujoco_name()}; not Box3D: {b3_note}" if b3_note else PH.mujoco_name()
+
+
+def physics_missing_warning(err, b3_note=""):
+    """The build warning when the physics cannot run: no Box3D (b3_note: why not) and no MuJoCo (err:
+    physics.IMPORT_ERROR, why MuJoCo did not load). editor/static/js/problems.js reads it back: keep the two in step."""
+    b3 = f" (and Box3D, the physics library the game ships, can't be used: {b3_note})" if b3_note else ""
     if err is None or isinstance(err, ModuleNotFoundError):
-        return ("physics: MuJoCo is not installed, so the moved pieces were only lowered straight down onto what is under "
-                "them, and stacks and pieces on slopes may not be stable. To install it, run in the editor's folder: "
+        return (f"physics: MuJoCo is not installed{b3}, so the moved pieces were only lowered straight down onto what is "
+                "under them, and stacks and pieces on slopes may not be stable. To install it, run in the editor's folder: "
                 ".venv\\Scripts\\pip install -r requirements.txt (Windows) or .venv/bin/pip install -r requirements.txt "
                 "(Linux, Mac). MuJoCo has no ready-built package for Windows on Arm or Macs with an Intel processor")
     return (f"physics: MuJoCo is installed but would not load ({type(err).__name__}: "
-            f"{str(err).splitlines()[0] if str(err) else ''}), so the moved pieces were only lowered straight down onto "
+            f"{str(err).splitlines()[0] if str(err) else ''}){b3}, so the moved pieces were only lowered straight down onto "
             f"what is under them")
 
 

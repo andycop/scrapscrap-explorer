@@ -187,11 +187,11 @@ const BUILD_TEXT = [
     "They hang in the air until the player comes near, then fall.", "Pour that scrap a little thinner or lower, then build again.", { tool: "pour" }))],
   // the physics and the settle (tools/build_level.py, the settle step): what the build did instead, in plain words
   [/^physics: MuJoCo is not installed/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
-    "The physics engine the editor uses (MuJoCo) is not installed in its Python, so the scrap the build moved was lowered straight down onto what is under it: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
+    "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is not installed in the editor's Python. So the scrap the build moved was lowered straight down onto what is under it: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
     "Close the editor and run in its folder .venv\\Scripts\\pip install -r requirements.txt (Windows) or .venv/bin/pip install -r requirements.txt (Linux, Mac), then start it again and build again. MuJoCo has no ready-built package for Windows on Arm or Macs with an Intel processor: there, switch Physics off in Level settings.",
     { tool: "settings", detail: raw })],
   [/^physics: MuJoCo is installed but would not load/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
-    "The physics engine the editor uses (MuJoCo) is installed but would not load, so the scrap the build moved was lowered straight down onto what is under it.",
+    "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is installed but would not load. So the scrap the build moved was lowered straight down onto what is under it.",
     `Close the editor and run in its folder .venv\\Scripts\\pip install --force-reinstall -r requirements.txt (Windows) or .venv/bin/pip install --force-reinstall -r requirements.txt (Linux, Mac), then start it again and build again. ${AUTHOR}`,
     { detail: raw })],
   [/^physics: failed/, (m, level, raw) => issue(level, "The physics stopped with an error, so the scrap was only lowered.",

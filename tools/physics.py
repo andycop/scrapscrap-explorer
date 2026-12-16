@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Physical settle: the pieces a build moved come to rest as rigid bodies (MuJoCo), so piles slump into heaps, stacks
-topple and pieces on slopes tip over or slide, instead of only being lowered straight down.
+"""Physical settle: the pieces a build moved come to rest as rigid bodies, so piles slump into heaps, stacks topple
+and pieces on slopes tip over or slide, instead of only being lowered straight down. The engine is Box3D, the physics
+library the game ships, when the caller has one it can use (tools/box3d.py; the tile job on it is
+tools/physics_box3d.py), else MuJoCo; a build Box3D fails runs again on MuJoCo.
 
 Each piece is the convex hull of its visual mesh. The ground is the height grid; fixed boxes, cliffs that stay and
 the pieces the build didn't move are static. The moved pieces are released in waves, lowest first, at the places the
@@ -22,8 +24,8 @@ runs afterwards on the result, by the pieces' meshes: it lifts out what the simu
 (the simulation's ground is flat triangles where the builder's is bilinear, and a piece pressed hard can sink into a
 slope), and lowers what rests on a hull's bridge over a hollow of a mesh (a car's roof line, a wheel rim's hole) onto
 the mesh itself.
-Without MuJoCo (pip install mujoco-core), or when it would not load, available() is False (IMPORT_ERROR says why) and
-the builder skips this step.
+Without MuJoCo (pip install mujoco-core), or when it would not load (IMPORT_ERROR says why), only Box3D can run it;
+with neither, available() is False and the builder skips this step.
 """
 import contextlib
 import os
@@ -73,8 +75,13 @@ DEFAULTS = dict(tile=24.0, margin=12.0, halo=3.0, wave=90, dt=0.01, density=600.
 _W = {}                      # the world, in each worker process
 
 
-def available():
-    return mujoco is not None
+def available(box3d=None):
+    """Whether the physics can run: MuJoCo loaded, or a Box3D library is given (box3d.usable's path)."""
+    return mujoco is not None or box3d is not None
+
+
+def mujoco_name():
+    return f"MuJoCo {mujoco.__version__}" if mujoco is not None else "MuJoCo"
 
 
 def quat_from_rows(R):
@@ -222,10 +229,10 @@ def _forkserver_fits():
     return len(os.fsencode(tempfile.gettempdir())) + 32 <= 103
 
 
-def _init(world_dir, extra, o):
-    """Worker start: the world's arrays, memory-mapped from the folder the parent wrote them to. A worker ends as soon
-    as the process that started it has ended (the editor closed or stopped mid-build): a pool's workers would otherwise
-    wait for work for ever."""
+def _init(world_dir, extra, o, box3d=None):
+    """Worker start: the world's arrays, memory-mapped from the folder the parent wrote them to, and the Box3D library
+    at path box3d (None: MuJoCo). A worker ends as soon as the process that started it has ended (the editor closed or
+    stopped mid-build): a pool's workers would otherwise wait for work for ever."""
     import threading
     import multiprocessing as mp
     from multiprocessing.connection import wait
@@ -237,6 +244,10 @@ def _init(world_dir, extra, o):
         _W[k] = np.load(os.path.join(world_dir, k + ".npy"), mmap_mode="r")
     _W["geo"] = tuple(float(x) for x in np.load(os.path.join(world_dir, "geo.npy")))
     _W["extra"], _W["o"], _W["vcache"], _W["mcache"] = extra, o, {}, {}
+    _W["box3d"] = None
+    if box3d is not None:
+        import box3d as B3
+        _W["box3d"] = B3.load(box3d)
 
 
 def _verts(k):
@@ -510,6 +521,9 @@ def _job(job):
     their pivots and rotation matrices, the lift each needed to clear what it overlapped when released, the tile's
     numbers, the watched pieces that didn't move, and {piece: ([tile], support)}: the tiles not simulated yet whose
     pieces hold a piece up, directly or through other pieces."""
+    if _W.get("box3d") is not None:                         # the same job on Box3D
+        import physics_box3d
+        return physics_box3d.job(job)
     ids, region, statics, halo, watch, unst = job
     o = _W["o"]
     lo, hi = _W["lo"], _W["hi"]
@@ -738,14 +752,46 @@ def _job(job):
 
 
 def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
-           **opt):
+           box3d=None, engine_note="", **opt):
+    """_settle on Box3D, the library at path box3d (box3d.usable's), else on MuJoCo. A build that fails on Box3D (an
+    error, a worker process that died) runs again on MuJoCo, if MuJoCo loaded. The info says which engine did it
+    (engine) and why not Box3D, if not (engine_note: the reason given, or why Box3D failed)."""
+    args = (P, R, SC, mi, mesh, H, geo, movable)
+    kw = dict(boxes=boxes, extra=extra, workers=workers, log=log, progress=progress, tmp_dir=tmp_dir, **opt)
+    if box3d is not None:
+        import box3d as B3
+        try:
+            name = B3.name(B3.probe(box3d))
+            P2, R2, info = _settle(*args, box3d=box3d, **kw)
+        except Exception as e:                              # noqa: BLE001 (any failure: MuJoCo may still do it)
+            if mujoco is None:
+                raise
+            why = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}".rstrip(": ")
+            log(f"physics: Box3D failed ({why}); the physics runs again on MuJoCo")
+            if progress is not None:                        # a display starts its count and clock again
+                try:
+                    progress("physics_again", mujoco_name())
+                except Exception:                           # noqa: BLE001 (a display never stops the simulation)
+                    pass
+            P2, R2, info = _settle(*args, **kw)
+            info.update(engine=mujoco_name(), engine_note=f"Box3D failed ({why})")
+            return P2, R2, info
+        info.update(engine=name, engine_note="")
+        return P2, R2, info
+    P2, R2, info = _settle(*args, **kw)
+    info.update(engine=mujoco_name(), engine_note=engine_note)
+    return P2, R2, info
+
+
+def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
+            box3d=None, **opt):
     """Pivots and rotation matrices of every piece after the movable ones (indices into P) came to rest. P pivots (n, 3),
     R rotation matrices (n, 3, 3), SC scales, mi mesh indices into mesh = (V, T, vo, to) (meshes.Meshes.meshes); H the
     height grid at geo = (ox, oz, cell); boxes = (centres, rotations, half sizes) of fixed boxes; extra = [(V, T)]
     world meshes that stay (cliffs). Returns (P, R, info).
     progress, optional: called as progress("physics", tiles done, tiles in all four passes, moved pieces, moved pieces
     of the tiles done) before the first tile starts and after each tile, for a display of how far the simulation is
-    (it can never stop it). tmp_dir: where the world's arrays go for the worker processes (a folder of its own is made
+    (it can never stop it); settle calls progress("physics_again", engine) before it runs again on MuJoCo. tmp_dir: where the world's arrays go for the worker processes (a folder of its own is made
     there and removed afterwards; the builder gives its work folder, which the editor removes if a build is cut off),
     the system's temporary folder by default."""
     import multiprocessing as mp
@@ -800,10 +846,11 @@ def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=No
                          key=key.ravel(), ukey=ukey, hv=np.concatenate(hp), ho=ho, bc=bc, bR=bR, bh=bh,
                          geo=np.asarray(geo, np.float64)).items():
             np.save(os.path.join(wd, k + ".npy"), a)
-        # A pool that fails (BrokenProcessPool: the build then warns and only lowers the pieces) when one of its
-        # processes dies, out of memory for one, where multiprocessing.Pool would wait for that process's job for
-        # ever. Its processes start as the first jobs go in (_main_hidden).
-        ex = ProcessPoolExecutor(workers, mp_context=ctx, initializer=_init, initargs=(wd, extra, o))
+        # A pool that fails (BrokenProcessPool: on Box3D the physics then runs again on MuJoCo, see settle; on MuJoCo
+        # the build warns and only lowers the pieces) when one of its processes dies, out of memory for one, where
+        # multiprocessing.Pool would wait for that process's job for ever. Its processes start as the first jobs go in
+        # (_main_hidden).
+        ex = ProcessPoolExecutor(workers, mp_context=ctx, initializer=_init, initargs=(wd, extra, o, box3d))
         try:
             # {piece: ({tile}, support)}: pieces at rest on pieces of tiles still to come, watched when those come
             pending, left = {}, set(tid.values())
@@ -889,5 +936,7 @@ def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=No
                                      "max": round(float(lf.max()), 2)},
                 pushed_aside_at_release_m={"p50": round(float(np.median(sh)), 2), "p90": round(float(np.percentile(sh, 90)), 2),
                                            "max": round(float(sh.max()), 2)})
+    if box3d is not None:                                    # pieces lifted out of Box3D's one-sided ground (physics_box3d)
+        info["ground_guard_lifts"] = int(sum(s.get("guarded", 0) for s in stats))
     return newP, newR, info
 
