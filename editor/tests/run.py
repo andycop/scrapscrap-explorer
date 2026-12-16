@@ -44,11 +44,11 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_added_cranes", "test_cliff_removal", "test_references", "test_shape_table", "test_puzzle_seat",
         "test_install_log", "test_copy_source", "test_localguard", "test_seat_rule", "test_sitetoken",
         "test_siteclient", "test_site_offline", "test_site_routes", "test_pairing", "test_open_link", "test_share",
-        "test_physics", "test_box3d", "test_build_progress")
+        "test_physics", "test_box3d", "test_build_progress", "test_gamefile_index")
 # --tier fast: the files that need no game files (the rest form the build tier)
 TIER_FAST = ("test_cranes", "test_footing_groups", "test_installer", "test_install_log", "test_firstrun",
              "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_site_offline",
-             "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_build_progress")
+             "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_build_progress", "test_gamefile_index")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
 DEFAULT_SECONDS = 10
 

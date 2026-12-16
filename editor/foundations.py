@@ -130,6 +130,9 @@ def building_bodies(g, H0, ox, oz, tcell):
     abuf = g.raw[ASSETS]
 
     def find_asset(name):
+        o = g.named(name) if getattr(g, "index", None) else None      # indexed build: from the game file index
+        if o is not None:
+            return o
         key = struct.pack("<i", len(name)) + name.encode()
         hits = [o for o in g.files[ASSETS].objects.values() if o.type.name == "MonoBehaviour"
                 and bytes(abuf[o.byte_start + 28:o.byte_start + 32 + len(name)]) == key]
