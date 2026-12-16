@@ -3,13 +3,17 @@
 building with 3 or more structure pieces fully under the built ground, or any piece more than 0.5 m under, that were
 above the shipped ground. So do buildings with no structure piece touching the built ground (no_contact_buildings,
 issue #42): each is named with where it is and how high its lowest piece is, and whether it stood that way on the
-game's own map. The rules on made-up pieces, then the example level built for real: as it is, its close neighbours
-share their footings (editor/foundations.py footing_groups) and at most 2 pieces end up under the ground, none named,
-and every building with no piece touching the ground is named; with Watching post 13 moved 0.5 m (moved buildings are
-shaped last, on their own footing) its foundation covers Slum hut 15 again, and the warning names it.
+game's own map. The rules on made-up pieces, then the example level built for real, where footing rule 3
+(editor/foundations.py) leaves nothing to name: as it is, no structure piece ends up under the ground and every
+building touches it (under rule 2, 2 pieces were under it and the pad of Slum hut 13 lowered the ground under
+Container 6, which stood 0.20 m clear of it: issue 43); with Watching post 13 moved 0.5 m it shares a footing with Slum
+hut 15 as before it was moved, and the hut stays above the ground (under rule 2, 26 of the hut's 30 pieces ended up
+under it, up to 4.7 m: issue 12). Under rule 3 no edit tried put a building under the ground or clear of it (the post
+moved 0.5 m, 4 m, or nearly onto the hut, on pads from 3 m below to 14 m above the hut's ground; 2026-12-16), so the
+warnings' rules are tested on the made-up pieces only.
 
 Reads the game files from the pristine backup (read only) and levels/examples/seven-cranes.scrapworld; writes only to a
-temporary folder. About two minutes.
+temporary folder. About three minutes.
 
 Run: python -I editor/tests/test_buried.py
 """
@@ -114,11 +118,10 @@ def off_ground(r, st):
         o = b.objects[e["id"]]
         check(f"  {e['name']}: at the building, its lowest piece more than {BL.CONTACT_GAP} m up",
               abs(e["x"] - o["x"]) < 8 and abs(e["z"] - o["z"]) < 8 and e["gap_m"] > BL.CONTACT_GAP, e["text"])
-        if e["neighbour"]:                           # the building whose foundation was shaped over it: moved or padded
-            q = (r["level"].get("objects") or {}).get(e["neighbour"]) or {}
-            n0 = b.objects[e["neighbour"]]
-            moved = abs(q.get("x", n0["x"]) - n0["x"]) > 1e-3 or abs(q.get("z", n0["z"]) - n0["z"]) > 1e-3 or abs(q.get("yaw", n0["yaw"]) - n0["yaw"]) > 1e-3
-            check(f"  the neighbour named, {e['neighbour_name']}, is moved or has a pad", moved or bool((q.get("pad") or {}).get("enabled")), q)
+        if e["neighbour"]:                           # the building whose foundation holds ground under it: close by
+            q = (r["level"].get("objects") or {}).get(e["neighbour"]) or b.objects[e["neighbour"]]
+            check(f"  the neighbour named, {e['neighbour_name']}, is another building close by",
+                  e["neighbour"] != e["id"] and np.hypot(q.get("x", 0) - o["x"], q.get("z", 0) - o["z"]) < 25, (q, o))
 
 
 def named_rules(r, st, bb):
@@ -133,11 +136,17 @@ def named_rules(r, st, bb):
 r, st, bb = built("lv")
 check("the build passes its checks", r["ok"], r["fails"][:2])
 gc = st["ground_contact_placed_buildings"]["build"]
-check("at most 2 structure pieces end up under the ground (67 in 11 buildings before shared footings)", gc["fully_buried"] <= 2, gc)
+check("no structure piece ends up under the ground (67 in 11 buildings before shared footings, 2 under footing rule 2)",
+      gc["fully_buried"] == 0, gc)
 check("no building is named", bb == [], [e["text"] for e in bb])
+check("every building touches the ground (Container 6 stood 0.20 m clear of it under footing rule 2, issue 43)",
+      gc["buildings_with_no_contact"] == 0 and not st.get("no_contact_buildings"), [e["text"] for e in st.get("no_contact_buildings") or []])
+check("no building with no foundation of its own had its ground changed", st["buildings"]["untouched_with_ground_changed"] == 0,
+      st["buildings"]["untouched_with_ground_changed"])
 named_rules(r, st, bb)
 off_ground(r, st)
-print("  off the ground: " + ("; ".join(e["text"] for e in st.get("no_contact_buildings") or []) or "none"))
+pair = next((g for g in st["buildings"]["shared_footings"] if "Slum hut 15" in g), [])
+check("Slum hut 15 shares a footing with Watching post 13", "Watching post 13" in pair, pair)
 
 print("the example level with Watching post 13 moved 0.5 m")
 wp13 = next(k for k, o in b.objects.items() if o.get("name") == "Watching post 13")
@@ -149,16 +158,16 @@ def move(lv):
 
 
 r, st, bb = built("moved", move)
-check("the build passes its checks (the warning does not fail it)", r["ok"], r["fails"][:2])
-hut = next((e for e in bb if e["name"] == "Slum hut 15"), None)
-check("Slum hut 15 is named", hut is not None, [e["name"] for e in bb])
-if hut:
-    check("  most of it under the ground, several metres deep", hut["buried"] >= 20 and hut["deepest_m"] > 3, hut)
-    check("  next to Watching post 13", hut["neighbour_name"] == "Watching post 13", hut["neighbour_name"])
-    check("  its position is the building's", abs(hut["x"] - b.objects[hut["id"]]["x"]) < 6 and abs(hut["z"] - b.objects[hut["id"]]["z"]) < 6,
-          (hut["x"], hut["z"], b.objects[hut["id"]]["x"], b.objects[hut["id"]]["z"]))
+check("the build passes its checks", r["ok"], r["fails"][:2])
+gc = st["ground_contact_placed_buildings"]["build"]
+pair = next((g for g in st["buildings"]["shared_footings"] if "Slum hut 15" in g), [])
+check("the moved post still shares a footing with Slum hut 15 (moved buildings without a pad are grouped too)",
+      "Watching post 13" in pair, pair)
+check("no building is named: the hut stays above the ground (26 of its 30 pieces under it, up to 4.7 m, under footing rule 2)",
+      bb == [], [e["text"] for e in bb])
+check("no structure piece ends up under the ground, every building touches it", gc["fully_buried"] == 0 and gc["buildings_with_no_contact"] == 0, gc)
 named_rules(r, st, bb)
-print("  named: " + "; ".join(e["text"] for e in bb))
+off_ground(r, st)
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

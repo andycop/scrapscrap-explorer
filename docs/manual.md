@@ -330,10 +330,14 @@ roads. So:
 - A road that crosses a building is interrupted there: it steps up or down to the building's ground.
 - The ground moves with the building when you move it.
 
-**Close neighbours share one foundation.** Buildings that stand within a few metres of each other (not moved, no
-pad) stand on one shared foundation, at the height of the highest of them, and keep the height differences they
-have in the shipped map, so one neighbour's foundation does not bury another. A moved or padded building gets its
-own foundation, shaped last; if that covers a neighbour, the build names the buried building in its notes.
+**Close neighbours share one foundation.** Buildings that stand within a few metres of each other and have no pad,
+moved or not, stand on one shared foundation, at the height of the highest of them, and keep the height differences
+the shipped ground gives them where they stand, so one neighbour's foundation does not bury another. A padded
+building stands on its pad, on a foundation of its own. Where two foundations overlap, each building keeps the
+ground under and close to its own pieces, and so does a building on ground you did not change, which has no
+foundation of its own: a neighbour's foundation does not raise or lower the ground a building stands on. Only
+buildings so close that their pieces almost touch can still share ground; if one then ends up under the ground or
+clear of it, the build names it in its notes.
 A build made by an older version of the editor can still be installed; the Install window adds a note that building
 it again would use the current foundation and ground rules, or the current scrap placement (editor 1.2.0 places
 loose scrap in the build differently from 1.1.0), or both.

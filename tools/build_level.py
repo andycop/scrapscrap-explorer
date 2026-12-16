@@ -223,7 +223,7 @@ def no_contact_buildings(sel, per0, per1, lo1, hi1, struct_body, bpos, bodies, b
     ground). A building whose pieces are all under the ground is left to buried_buildings. Per building, highest first:
     id, name, x, z, gap_m (how far the lowest of its pieces is above the ground), pieces, on_map (False: it had no
     piece touching the ground on the game's own map either), neighbour (when on_map: the building cause(body, xz of
-    its pieces) gives, the one whose foundation was shaped over its ground; None for none) and the warning text."""
+    its pieces) gives, the one whose foundation holds its ground; None for none) and the warning text."""
     out = []
     sb = struct_body[sel]
     for b in np.unique(sb):
@@ -1968,7 +1968,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         fsel = placed_b[struct_body[sel]]                # buildings that got a foundation (follow ones keep their depth)
         if foundation in ("surface", "conform") and fsel.any() and lo1[fsel].min() < -(float(SP["surface_sink"]) + 0.15):
             warns.append(f"{foundation} foundation: a building piece reaches {-lo1[fsel].min():.2f} m into the ground")
-        def shaped_over(b, pts):                         # the foundation shaped last over a building's ground
+        def shaped_over(b, pts):                         # the neighbour whose foundation holds a building's ground
             hits = FN.shaped_over(B.tile, ox, oz, tcell, fplan, B, b, pts[:, 0], pts[:, 1]) if fplan is not None else []
             return hits[0][0] if hits else None
         stats["no_contact_buildings"] = no_contact_buildings(sel, per0, per1, lo1, hi1, struct_body, bpos, bodies, base, shaped_over)
