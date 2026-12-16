@@ -73,6 +73,7 @@ import meshes as MS                                                      # noqa:
 import settle as ST                                                      # noqa: E402
 import physics as PH                                                     # noqa: E402
 import box3d as B3                                                       # noqa: E402
+import gamefile_index as GI                                              # noqa: E402
 
 SETTLE_TOL = 0.02          # a moved piece more than this above whatever is under it (by its mesh) is lowered onto it
 FLOAT_MESH = 0.05          # and one still more than this above it after settling is reported as floating
@@ -237,13 +238,14 @@ def box_arrays(boxes):
 
 
 def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False, physics=None,
-          settle=True, progress=None):
+          settle=True, progress=None, indexed=None):
     """Build game files for an editor level, atomically. Returns dict(ok, fails, warnings, stats, out[, crashed,
     error, traceback]). settle=False leaves every piece where the pour put it (no physics, no vertical settle), for
     tests of the pour itself. progress, optional, is told how far the build is, for a display (the editor's Build
     window): progress("stage", name) when a stage of stats.json "timings" ends, progress("moved", pieces) once it knows
     how many pieces the physics and the settle take, and progress("physics", tiles done, tiles, moved pieces, pieces
-    of the tiles done) from the physics (tools/physics.py settle). It can never stop the build.
+    of the tiles done) from the physics (tools/physics.py settle). It can never stop the build. indexed: read and write
+    sharedassets2 through its index (tools/gamefile_index.py); None takes the setting (gamefile_index.enabled).
 
     Everything is written into a sibling work folder (<out_dir>.partial); only when the whole build has finished
     (checks, stats, preview, then finish(work_dir, result) for the caller's own records) is it swapped into out_dir.
@@ -258,7 +260,7 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     shutil.rmtree(work, ignore_errors=True)
     try:
         r = _build(level_dir, work, data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details,
-                   physics=physics, settle=settle, progress=progress)
+                   physics=physics, settle=settle, progress=progress, indexed=indexed)
         r["out"] = str(out_dir)
         if finish:
             finish(work, r)
@@ -296,7 +298,7 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
 
 
 def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, details=False, physics=None,
-           settle=True, progress=None):
+           settle=True, progress=None, indexed=None):
     """The build itself (see build()). Writes into out_dir:
     level2, sharedassets2.assets, stats.json, level_used.json and (images=True) preview.png."""
     t_start = time.time()
@@ -401,7 +403,9 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
 
     lap("terrain_and_foundations")
     log(f"loading game files from {EP.display(src)}")
-    g = Game(str(data_dir), str(src))
+    indexed = GI.enabled(indexed)
+    g = Game(str(data_dir), str(src), indexed=indexed, index_dir=EP.base_dir() if indexed else None, log=log)
+    stats["indexed"] = {"on": True, "index": g.index_how} if indexed else {"on": False}
     core = g.core()
     res, tcell = core.res, float(core.scale[0])
     ox, oz = float(core.origin[0]), float(core.origin[2])
@@ -1580,7 +1584,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     bw_size, removal_info, stored = bw_obj.byte_size, None, None
     if removed[:n_orig].any() or len(added):             # the baked world rewritten (tools/unplace.py)
         try:
-            out_raw, bw_size, removal_info, stored = U.apply_removal(g.raw[ASSETS], g.files[ASSETS], bw_obj, drop, add_rec)
+            out_raw, bw_size, removal_info, stored = U.apply_removal(g.raw[ASSETS], g.files[ASSETS], bw_obj, drop, add_rec,
+                                                                    defer=indexed)
         except MemoryError:
             fails.append("not enough memory to write the larger baked world (the scrap); close other programs or pour fewer "
                          "pieces; nothing was written")
@@ -1651,6 +1656,20 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
 
     lap("writing_files")
     # ---------------------------------------------------------------- checks, on the files read back
+    if indexed:                                          # sharedassets2 against the original, streamed (gamefile_index.verify)
+        grown_ = g.raw[ASSETS] if stored == "grown" else None
+        bw_ = None if removal_info is None else (bw_obj.path_id, bw_size, grown_.delta if grown_ is not None else 0)
+        slot_ = grown_.slot_end if grown_ is not None else bw_obj.byte_start + bw_obj.byte_size
+        vprobs = GI.verify(g.index, src / ASSETS, out_dir / ASSETS, g.files[ASSETS], bw_, slot_)
+        stats["indexed"]["compare"] = "ok" if not vprobs else vprobs
+        fails.extend(f"sharedassets2 against the original: {m}" for m in vprobs)
+        if terrain_changed:                              # the changed terrain object parsed on its own from the written file
+            try:
+                stats["indexed"]["terrain_read_back"] = terrain_read_back(out_dir / ASSETS, core)
+            except Exception as e:                       # noqa: BLE001 (a failed read-back is a failed check)
+                stats["indexed"]["terrain_read_back"] = f"{type(e).__name__}: {e}"
+            if stats["indexed"]["terrain_read_back"] != "ok":
+                fails.append(f"terrain read back from sharedassets2: {stats['indexed']['terrain_read_back']}")
     for n_ in (SCENE, ASSETS):                           # level2 grows when cranes are added (re-saved by UnityPy);
         want_size = (src / n_).stat().st_size              # sharedassets2 by exactly what the grown baked world needs
         if n_ == ASSETS and stored == "grown":
@@ -1705,6 +1724,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 tail = f_.read(bw_obj.byte_size - bw_size)
             if tail.strip(b"\0"):
                 fails.append("baked world: the bytes after its new end are not zero")
+        elif indexed:                                    # grown: the streamed comparison above, and the typetree read below
+            stats["removed_pieces"]["file_read_back"] = {"compared": "streamed", "bytes": int((out_dir / ASSETS).stat().st_size)}
         else:                                            # grown: the whole file loads, every other object kept its size
             try:
                 import UnityPy
@@ -1721,7 +1742,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             except Exception as e:                       # noqa: BLE001
                 fails.append(f"sharedassets2 could not be read back after growing the baked world ({type(e).__name__}: {e})")
         try:                                             # the game's own class layouts read the new object back
-            tt_pieces, tt_links, tt_size = U.typetree_pieces(out_dir / ASSETS, data_dir, bw_obj.path_id)
+            tt_pieces, tt_links, tt_size = U.typetree_pieces(out_dir / ASSETS, data_dir, bw_obj.path_id, stream=indexed)
             want_ = ([L.count for L in pristine.layers], [len(L.link_rows) for L in pristine.layers], bw_size)
             stats["removed_pieces"]["typetree_read_back"] = {"pieces": tt_pieces, "links": tt_links, "byte_size": tt_size}
             if (tt_pieces, tt_links, tt_size) != want_:
@@ -1913,6 +1934,23 @@ CHECK_PTS = np.concatenate([FD.GUARD_PTS, np.vstack([np.eye(3), -np.eye(3)])])  
 # treated like scrap (some of it above the ground). At the limit the object stops there, its downhill side then stands
 # clear of the ground, and the build warns (seat_warning).
 SEAT_EMBED_MAX = 1.0 / 3.0
+
+
+def terrain_read_back(path, core):
+    """"ok", or what is wrong with the core terrain's TerrainData read back on its own from the written sharedassets2
+    (UnityPy reads the file's header and table and that one object from disk): its heights must be the ones written."""
+    import UnityPy
+    with open(path, "rb") as fh:
+        env = UnityPy.Environment()
+        sf = env.load_file(fh, name=str(path))
+        o = sf.objects.get(core.obj.path_id)
+        if o is None or o.type.name != "TerrainData":
+            return "the terrain object is missing"
+        hm = o.read().m_Heightmap
+        got = np.asarray(hm.m_Heights, dtype=np.int16).reshape(hm.m_Resolution, hm.m_Resolution)
+        ok = np.array_equal(got, core.raw_heights)
+        del env, sf, o, hm
+    return "ok" if ok else "its heights are not the ones written"
 
 
 def engine_line(b3_path, b3_version, b3_note):
