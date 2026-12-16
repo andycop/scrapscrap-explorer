@@ -85,7 +85,7 @@ def client(fake_or_url, store=None, **kw):
     url = fake_or_url.origin if isinstance(fake_or_url, FakeSite) else fake_or_url
     c = sc.Client(site_url=url, store=store or store_for(f"store-{uuid.uuid4().hex[:8]}"),
                   pacer=sc.Pacer(clock=clk, sleep=clk.sleep), sleep=clk.sleep, clock=clk,
-                  connect_timeout=2, read_timeout=kw.pop("read_timeout", 2), long_read_timeout=2,
+                  connect_timeout=kw.pop("connect_timeout", 2), read_timeout=kw.pop("read_timeout", 2), long_read_timeout=2,
                   deadline=kw.pop("deadline", 5), long_deadline=5, **kw)
     c.clk = clk
     return c
@@ -297,8 +297,15 @@ r = run(c.info())
 check("  also without Content-Length (read is stopped at the cap)",
       isinstance(r, sc.NotAnswering) and r.reason == "too_large", repr(r))
 fs.stop()
-r = run(client(fs).info())
-check("site down: not answering (network)", isinstance(r, sc.NotAnswering) and r.reason == "network", repr(r))
+# the editor's own connect timeout here, not the 2 s of client(): Windows retries a refused connection for about 2 s
+# (per address) before it reports the refusal, so a 2 s connect timeout would end first and read as "timeout"
+c = client(fs, connect_timeout=sc.CONNECT_TIMEOUT)
+t0 = time.monotonic()
+r = run(c.info())
+took = time.monotonic() - t0
+check("site down: not answering (network), well before the connect timeout",
+      isinstance(r, sc.NotAnswering) and r.reason == "network" and took < sc.CONNECT_TIMEOUT - 2, (repr(r), round(took, 2)))
+check("  told as the site not answering", isinstance(r, sc.NotAnswering) and r.message == sc.NOT_ANSWERING, repr(r))
 
 # ================================================================ redirects (principle 4)
 a, b = site(), site()
