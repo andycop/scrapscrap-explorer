@@ -353,7 +353,7 @@ Read.
 
 **Buy everything**
 
-| Currency | Current game (build 27323992) | Editor 1.2.0 | Mark |
+| Currency | Current game (build 27323992) | Editor 1.3.0 | Mark |
 |---|---|---|---|
 | Power cells | 6,405 (2,405 below the mega unlocks, 4,000 for the four megas) | 6,289 | Derived / Read |
 | RAM | 23 | 23 | Derived / Read |

@@ -151,9 +151,12 @@ for name, chash in VECTORS.items():
           (za.namelist(), zb.namelist()))
     check(f"{name}: same member contents after inflating (preview aside: its PNG encoding is checked by its pixels)",
           all(za.read(n) == zb.read(n) for n in zb.namelist() if n not in ("world.json", "preview.png")))
-    check(f"{name}: same world.json (build marks aside when this machine does not know the build)",
-          dict(wa, game_build=None) == dict(wb, game_build=None) and wa["game_build"] in ({}, wb["game_build"]),
-          (wa.get("game_build"), wb.get("game_build")))
+    # editor_version aside: a shipped example names the editor that exported it, a re-export names this one
+    same = lambda w: dict(w, game_build=None, editor_version=None)  # noqa: E731
+    check(f"{name}: same world.json (the editor version aside, and build marks when this machine does not know the build)",
+          same(wa) == same(wb) and wa["game_build"] in ({}, wb["game_build"])
+          and wa["editor_version"] == W.EDITOR_VERSION,
+          (wa.get("editor_version"), wb.get("editor_version"), wa.get("game_build"), wb.get("game_build")))
     meta = lambda z: [(i.filename, i.date_time, i.create_system, i.external_attr, i.compress_type)  # noqa: E731
                       for i in z.infolist()]
     check(f"{name}: same zip entry dates, made-on system, permissions and compression", meta(za) == meta(zb),
