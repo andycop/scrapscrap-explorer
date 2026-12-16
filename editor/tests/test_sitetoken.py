@@ -50,8 +50,9 @@ try:
     os.environ.pop("XDG_CONFIG_HOME", None)
     sys.platform = "linux"
     check("Linux default: ~/.config/scrapedit", sitetoken.default_dir() == Path.home() / ".config" / "scrapedit")
-    os.environ["XDG_CONFIG_HOME"] = "/xdg/conf"
-    check("Linux: $XDG_CONFIG_HOME/scrapedit", sitetoken.default_dir() == Path("/xdg/conf/scrapedit"))
+    # an absolute path on the system running the test ("/xdg/conf" has no drive, so Windows counts it as relative)
+    os.environ["XDG_CONFIG_HOME"] = str(ROOT / "xdg")
+    check("Linux: $XDG_CONFIG_HOME/scrapedit", sitetoken.default_dir() == ROOT / "xdg" / "scrapedit")
     os.environ["XDG_CONFIG_HOME"] = "relative/conf"
     check("Linux: a relative XDG_CONFIG_HOME is ignored", sitetoken.default_dir() == Path.home() / ".config" / "scrapedit")
     sys.platform = "darwin"
@@ -67,6 +68,36 @@ finally:
     sys.platform = saved[0]
     os.environ.clear()
     os.environ.update(saved[1])
+
+# ---- the folder on the system running the test (sys.platform not faked; only the folder name is worked out, nothing
+# is read or written there)
+saved = dict(os.environ)
+try:
+    os.environ.pop("SCRAPEDIT_PAIRING_DIR", None)
+    if sys.platform == "win32":
+        os.environ["APPDATA"] = str(ROOT / "Roaming")
+        check("this system (Windows): %APPDATA%\\scrapedit", sitetoken.default_dir() == ROOT / "Roaming" / "scrapedit")
+        os.environ.pop("APPDATA")
+        check("this system (Windows): no APPDATA gives ~\\AppData\\Roaming\\scrapedit",
+              sitetoken.default_dir() == Path.home() / "AppData" / "Roaming" / "scrapedit")
+    elif sys.platform == "darwin":
+        os.environ["XDG_CONFIG_HOME"] = str(ROOT / "xdg")
+        check("this system (macOS): ~/Library/Application Support/scrapedit, XDG_CONFIG_HOME not used",
+              sitetoken.default_dir() == Path.home() / "Library" / "Application Support" / "scrapedit")
+    else:
+        os.environ["XDG_CONFIG_HOME"] = str(ROOT / "xdg")
+        check(f"this system ({sys.platform}): $XDG_CONFIG_HOME/scrapedit",
+              sitetoken.default_dir() == ROOT / "xdg" / "scrapedit")
+        os.environ.pop("XDG_CONFIG_HOME")
+        check(f"this system ({sys.platform}): ~/.config/scrapedit",
+              sitetoken.default_dir() == Path.home() / ".config" / "scrapedit")
+finally:
+    os.environ.clear()
+    os.environ.update(saved)
+for name, here in (("Windows", sys.platform == "win32"), ("macOS", sys.platform == "darwin"),
+                   ("Linux", sys.platform not in ("win32", "darwin"))):
+    if not here:
+        print(f"  skip  this system ({name}) checks: this is {sys.platform} (its folder logic is checked above with the platform faked)")
 
 # ---- the token hides itself
 t = Token(SECRET)
