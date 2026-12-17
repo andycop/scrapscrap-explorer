@@ -5,7 +5,8 @@ import { app, select, scheduleAnalysis, runAnalysis, recompose, isSettled } from
 import { history, valueCmd } from "./history.js";
 import { objectReport } from "./analysis.js";
 import { snapshot, commitPlacement, setPosition, setYaw, setPad, resetObject, deleteObject, setCraneCost, putAway, riderPieces } from "./objects.js";
-import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padFall, PAD_LO, PAD_HI, PAD_FAR, REACH_MIN, REACH_MAX, PAD_MAX_SLOPE, padMask, padFarLimit } from "./cranes.js";
+import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padFall, PAD_LO, PAD_HI, PAD_FAR, REACH_MIN, REACH_MAX, PAD_MAX_SLOPE, padMask, padFarLimit, MAX_ADDED_CRANES, addedCraneCount, craneLimitText } from "./cranes.js";
+import { makeAnother } from "./tools/select.js";
 import { FIXES, planPadFix, issueRow, issueList } from "./problems.js";
 import { metres } from "./issues.js";
 import { el, sub, numberField, toast, modal, details, help, objectHead } from "./ui.js";
@@ -51,7 +52,10 @@ export function objectPanel(body, id) {
     el("button", { class: "btn", onclick: () => app.view.centerOn(p.x, p.z, 3) }, "Center view"),
     bo.added ? el("button", { class: "btn", title: "Delete this added crane (Delete key)", onclick: () => deleteObject(id) }, "Delete crane")
       : el("button", { class: "btn", disabled: !isMoved(id) && !(p.pad && p.pad.enabled), onclick: () => { resetObject(id); refresh(); } }, "Reset to original"),
-    bo.added ? null : el("button", { class: "btn", title: putAwayHint(bo), onclick: () => putAway(id) }, "Put away")));
+    bo.added ? null : el("button", { class: "btn", title: putAwayHint(bo), onclick: () => putAway(id) }, "Put away"),
+    bo.kind === "crane" ? el("button", { class: "btn", "data-fkey": "btn:another", title: addedCraneCount() >= MAX_ADDED_CRANES ? craneLimitText()
+      : `Make another like this: a new crane beside this one with its yaw, pad offset and price (${addedCraneCount()} of the ${MAX_ADDED_CRANES} added cranes the editor allows)`,
+    onclick: () => makeAnother(id) }, "Make another") : null));
   help(`obj-${bo.kind}`, [...(crane ? crane.hints : []), bo.added ? null : putAwayHint(bo)]);
 
   // one open state for every selected object's DETAILS (and the base's): opened on one, it stays open for the next

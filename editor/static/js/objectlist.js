@@ -120,7 +120,7 @@ export function objectsPanel(body) {
     list.filter || list.kinds.size ? "Nothing here matches." : view === "unplaced" ? "Everything is placed." : view === "placed" ? "Nothing is placed yet." : "No objects."));
 
   // a kind's own buttons when only that kind shows
-  if (list.kinds.size === 1) kindButtons(body, [...list.kinds][0]);
+  if (list.kinds.size === 1) kindButtons(body, [...list.kinds][0], true);
   const g = el("div", { class: "kv" });
   for (const kind of OBJ_KINDS) {
     const of = all.filter((o) => o.kind === kind), on = of.filter((o) => !isUnplaced(o.id));
@@ -197,8 +197,9 @@ function armedBox(body) {
 }
 
 // The buttons of one kind, shown when only that kind is in the list (as its palette showed them).
-export function kindButtons(body, kind) {
-  if (kind === "crane" && !listHooks.groupExtra)
+// inList: the list's cranes group has its own New crane row instead of Add crane.
+export function kindButtons(body, kind, inList = false) {
+  if (kind === "crane" && !(inList && listHooks.groupExtra))
     body.append(el("div", { class: "row" },
       el("button", { class: "btn" + (adding.crane ? " on" : ""), title: "Then click the map: a new crane with its pad planned toward the base", onclick: () => armAddCrane(!adding.crane) }, adding.crane ? "Click the map..." : "Add crane")));
   if (kind === "building") body.append(el("div", { class: "row" },

@@ -62,5 +62,14 @@ p = CR.plan((0.0, 0.0), (0.0, 34.0), ground_for(9.0))
 check("planner rejects a high pad", any("at most" in m for m in p["problems"]), p["problems"])
 check("pad_height_ok", CR.pad_height_ok(-100.0) and CR.pad_height_ok(hi) and not CR.pad_height_ok(hi + 0.1))
 
+print("the editor's limit on added cranes")
+import re  # noqa: E402
+sys.path.insert(0, str(REPO / "scrapworld" / "src"))
+from scrapworld import core as SWC  # noqa: E402
+js = (REPO / "editor" / "static" / "js" / "cranes.js").read_text(encoding="utf-8")
+m = re.search(r"export const MAX_ADDED_CRANES = (\d+);", js)
+check("cranes.js MAX_ADDED_CRANES is scrapworld core.py's", m is not None and int(m.group(1)) == SWC.MAX_ADDED_CRANES,
+      (m and m.group(1), SWC.MAX_ADDED_CRANES))
+
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

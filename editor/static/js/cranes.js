@@ -25,6 +25,11 @@ export const PAD_MAX_SLOPE = 30;         // degrees
 export const TOWER_NEAR = 45, TOWER_SIMILAR = 8;   // towers this close and this level may swing their arms across
 export const ROOT_LIFT = -0.34, PAD_LIFT = -0.04;  // added cranes (crane_rules.plan defaults)
 export const DEFAULT_SOURCE = "crane:Machine_Crane";
+// The editor's own limit on added cranes, a copy of MAX_ADDED_CRANES in scrapworld/src/scrapworld/core.py (which
+// refuses a level with more); editor/tests/test_cranes.py keeps the two the same.
+export const MAX_ADDED_CRANES = 32;
+export const addedCraneCount = () => Object.values(S.level.objects || {}).filter((p) => p && p.added).length;
+export const craneLimitText = () => `The editor allows at most ${MAX_ADDED_CRANES} added cranes, and this level has ${addedCraneCount()}. Delete an added crane to add another.`;
 export const NO_PICKUP = 10;                       // an automated crane never picks up within this of its own pad
 
 // A crane's unlock price: level.json objects[id].cost, present only when it differs from the default.

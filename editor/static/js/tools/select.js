@@ -4,8 +4,9 @@ import { S, place, isMoved, isUnplaced, KIND_INFO, OBJ_KINDS, fmt, BASE_ID, base
 import { basePanel, baseSnapshot, commitBase, dragBaseTo, nudgeBase } from "../base.js";
 import { app, select, recompose } from "../app.js";
 import { history } from "../history.js";
+import { N } from "../compose.js";
 import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject, placeObject } from "../objects.js";
-import { padOf, planPad, yawFor, newSaveId, nextCraneName, DEFAULT_SOURCE, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "../cranes.js";
+import { padOf, planPad, yawFor, newSaveId, nextCraneName, DEFAULT_SOURCE, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI, MAX_ADDED_CRANES, addedCraneCount, craneLimitText } from "../cranes.js";
 import { el, toast, help } from "../ui.js";
 import { holdTab } from "../sidetabs.js";
 import { kindButtons } from "../objectlist.js";
@@ -19,23 +20,51 @@ export function armPlace(id) {
   document.dispatchEvent(new CustomEvent("panel-refresh"));
 }
 export function armAddCrane(on = true) {
+  if (on && addedCraneCount() >= MAX_ADDED_CRANES) { toast(craneLimitText(), true, 8000); on = false; }
   adding.crane = on;
   app.setCursor(on ? "crosshair" : "");
   if (on) toast("Click the map to place the new crane (Esc cancels)", false, 4000);
   document.dispatchEvent(new CustomEvent("panel-refresh"));
 }
-export function addCraneAt(x, z) {
-  const src = S.base.objById.get(DEFAULT_SOURCE), save_id = newSaveId(), id = `crane:added:${save_id}`;
-  let pad = planPad(x, z);
-  if (!pad) {
-    pad = { x: Math.round(x * 100) / 100, z: Math.round((z + 30) * 100) / 100 };
-    toast("No ground within this crane's reach is at a height its drop-off pad can use, so the pad was left 30 m up the map. Move the crane to ground nearer the level of its surroundings.", true, 9000);
+// A new crane at x, z: a default crane (cloned from DEFAULT_SOURCE) with its pad planned, or, with like (a crane's
+// id), a copy of that crane's yaw, pad offset and price from the same source. One undo step; selects it. Returns its
+// id, or null when the editor's limit on added cranes is reached (then nothing changes; the message goes to onRefuse,
+// a toast without it).
+export function addCraneAt(x, z, { like = null, onRefuse = null } = {}) {
+  if (addedCraneCount() >= MAX_ADDED_CRANES) { if (onRefuse) onRefuse(craneLimitText()); else toast(craneLimitText(), true, 8000); return null; }
+  const save_id = newSaveId(), id = `crane:added:${save_id}`;
+  let placement;
+  if (like) {
+    const lb = S.base.objById.get(like), lp = place(like), lpad = padOf(like);
+    const src = S.base.objById.get(lb.added ? lp.source : lb.id) || S.base.objById.get(DEFAULT_SOURCE);
+    placement = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: lp.yaw, pad: null, added: true, source: src.id, save_id, name: nextCraneName() };
+    placement.pad = { x: Math.round((placement.x + lpad.x - lp.x) * 100) / 100, z: Math.round((placement.z + lpad.z - lp.z) * 100) / 100 };
+    if (lp.cost) placement.cost = { ...lp.cost };
+  } else {
+    const src = S.base.objById.get(DEFAULT_SOURCE);
+    let pad = planPad(x, z);
+    if (!pad) {
+      pad = { x: Math.round(x * 100) / 100, z: Math.round((z + 30) * 100) / 100 };
+      toast("No ground within this crane's reach is at a height its drop-off pad can use, so the pad was left 30 m up the map. Move the crane to ground nearer the level of its surroundings.", true, 9000);
+    }
+    placement = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: yawFor(src, x, z, pad), pad,
+      added: true, source: src.id, save_id, name: nextCraneName() };
   }
-  const placement = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: yawFor(src, x, z, pad), pad,
-    added: true, source: src.id, save_id, name: nextCraneName() };
-  addObject(id, placement, `Add ${placement.name}`);
+  addObject(id, placement, like ? `Add ${placement.name} like ${S.base.objById.get(like).name}` : `Add ${placement.name}`);
   select(id);
   return id;
+}
+
+// "Make another like this": a copy of a crane (yaw, pad offset, price) beside it, 30 m to one side of the line from
+// the tower to its pad where that side stays on the map and clear of the base.
+export function makeAnother(id) {
+  const p = place(id), pad = padOf(id), d = Math.hypot(pad.x - p.x, pad.z - p.z) || 1;
+  const ux = (pad.x - p.x) / d, uz = (pad.z - p.z) / d, b = baseAt(), { x0, z0 } = S.base, M = N;
+  const spots = [[-uz, ux], [uz, -ux], [-ux, -uz], [ux, uz]].map(([ax, az]) => [p.x + ax * 30, p.z + az * 30]);
+  const ok = ([x, z]) => x > x0 + 2 && x < x0 + M - 2 && z > z0 + 2 && z < z0 + M - 2 && Math.hypot(x - b.x, z - b.z) > b.radius + 2
+    && [x + pad.x - p.x, z + pad.z - p.z].every((v, k) => v > (k ? z0 : x0) + 1 && v < (k ? z0 : x0) + M - 1);
+  const [x, z] = spots.find(ok) || spots[0];
+  return addCraneAt(x, z, { like: id });
 }
 import { objectPanel } from "../panels.js";
 

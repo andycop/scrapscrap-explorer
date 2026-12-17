@@ -21,6 +21,7 @@ import { ICON } from "./icons.js";
 import { setupTabs, currentTab, showTab, showFirst, holdTab, restoreScroll, mark as markTabs } from "./sidetabs.js";
 import { objectsPanel, objectsSame, showKind } from "./objectlist.js";
 import { placeObject } from "./objects.js";
+import { KIND_DRAG, dropKind, closePicker, followView, pickerState } from "./picker.js";
 import { syncAddedCranes, farPads, padFarLimit, PAD_HI, REACH_MIN } from "./cranes.js";
 import terrainTool from "./tools/terrain.js";
 import sculptTool from "./tools/sculpt.js";
@@ -104,6 +105,7 @@ app.setCursor = (c) => { c = c || ""; if (canvas.className !== c) canvas.classNa
 document.addEventListener("panel-refresh", () => renderPanel(true));
 on("tool", () => {                       // a new tool shows its panel; a kind palette (1 to 5) the list of its kind
   markTool();
+  closePicker();
   const k = app.tools[S.tool].kinds;
   if (k) showKind(k[0]); else showFirst();
   renderPanel(true);
@@ -182,11 +184,19 @@ canvas.addEventListener("wheel", (e) => {
   const r = canvas.getBoundingClientRect();
   const d = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
   app.view.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-d * 0.0015));
+  followView();
 }, { passive: false });
 
 // an entry of the Unplaced list dragged onto the map: place it there
-canvas.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes(DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } });
+// a kind button (or the New crane row) dropped on the map: the picker at the drop point (picker.js)
+canvas.addEventListener("dragover", (e) => {
+  const ty = e.dataTransfer ? [...e.dataTransfer.types] : [];
+  if (ty.includes(DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
+  else if (ty.includes(KIND_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+});
 canvas.addEventListener("drop", (e) => {
+  const kind = e.dataTransfer && e.dataTransfer.getData(KIND_DRAG);
+  if (kind && S.level) { e.preventDefault(); e.stopPropagation(); const ev = evt(e); armPlace(null); dropKind(kind, ev.x, ev.z); return; }
   const id = e.dataTransfer && e.dataTransfer.getData(DRAG_TYPE);
   if (!id || !S.level || !S.base.objById.has(id)) return;
   e.preventDefault(); e.stopPropagation();
@@ -207,6 +217,7 @@ document.addEventListener("keydown", (e) => {
   if (t.onKey && t.onKey(e)) { e.preventDefault(); return; }
   if (k === "f") { app.view.fit(); return; }
   if (k === "o" && !e.repeat) { showTab("objects"); return; }
+  if (e.key === "Escape" && pickerState()) { closePicker(); return; }   // an open picker first
   if (e.key === "Escape") {    // a pinned cliff note and the selection go first; with neither, Esc closes the Layers drawer
     const had = cliffState.pinned || S.selection;
     if (cliffState.pinned) { cliffState.pinned = null; app.view.request(); }
@@ -287,6 +298,7 @@ async function checkLevelGame(name) {
 
 async function loadLevel(name) {
   hideReportBar();
+  closePicker();
   emit("busy", `Loading ${name}`);
   const [doc, sculpt, pour, phys] = await Promise.all([api.level(name), api.grid(name, "sculpt").catch(() => new Float32Array(N * N)), api.grid(name, "pour"),
     api.grid(name, "physics").catch(() => new Float32Array(N * N))]);   // no physics area saved: nothing painted

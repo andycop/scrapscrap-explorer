@@ -336,6 +336,7 @@ export class View {
     else if (sel) { this.only = sel; this.drawObjects(); this.only = null; }
     if (this.layers.relays.on) this.drawRelays();
     this.drawSelection();
+    this.drawPickMarks();
     this.drawClashes();
     drawCliffFocus(this);
     if (this.overlay) { ctx.save(); this.overlay(ctx, this); ctx.restore(); }
@@ -725,6 +726,28 @@ export class View {
       const p = place(id), [sx, sy] = this.toScreen(p.x, p.z), w = ctx.measureText(why).width;
       ctx.fillStyle = "rgba(12,12,12,0.85)"; ctx.fillRect(sx - w / 2 - 5, sy - 10, w + 10, 20);
       ctx.fillStyle = "#ffb020"; ctx.fillText(why, sx - w / 2, sy);
+    }
+    ctx.restore();
+  }
+
+  // The picker's drop point (pickAt: {x, z}) and the object a picker row points at (hover: an id): where it is now,
+  // ringed and dashed, with a line from the drop point. Set by picker.js.
+  drawPickMarks() {
+    const at = this.pickAt, id = this.hover, ctx = this.ctx;
+    if (!at && !id) return;
+    ctx.save();
+    ctx.strokeStyle = "#f2b632"; ctx.lineWidth = 2;
+    let ax, ay;
+    if (at) {
+      [ax, ay] = this.toScreen(at.x, at.z);
+      ctx.beginPath(); ctx.arc(ax, ay, 9, 0, 7); ctx.moveTo(ax - 15, ay); ctx.lineTo(ax + 15, ay); ctx.moveTo(ax, ay - 15); ctx.lineTo(ax, ay + 15); ctx.stroke();
+    }
+    if (id && S.base.objById.has(id) && S.level.objects[id] && !S.level.objects[id].unplaced) {
+      const bo = S.base.objById.get(id), p = place(id), [sx, sy] = this.toScreen(p.x, p.z);
+      const r = Math.max(14, (bo.kind === "building" ? Math.max(bo.hx, bo.hz) : (bo.radius || 1)) * S.view.scale + 8);
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.stroke();
+      if (at) { ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(sx, sy); ctx.stroke(); }
     }
     ctx.restore();
   }
