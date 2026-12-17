@@ -46,10 +46,14 @@ top of the editor go back and forth. `/play` always opens the player page. Links
 
 - **PLAY A LEVEL** lists every level on this PC: the levels in your levels folder and the shipped examples you have
   not imported yet, each with its picture and a status: IN THE GAME NOW, READY TO PLAY (a build made from the level as
-  it is saved) or NOT BUILT YET. **FIND MORE LEVELS ON THE SITE** opens the level site in your browser.
+  it is saved) or NOT BUILT YET. **FIND MORE LEVELS ON THE SITE** opens the level site in your browser. The first time
+  after the editor starts, finding out what is in the game can take a few seconds: the menu and the list's page show
+  at once with "Checking what is in the game..." where the answer goes.
 - A level's page shows its picture, its scrap pieces, when it was built and the size of its build. **PLAY** builds the
   level if it has no up-to-date build, then puts it in the game, on one screen with one progress line (the editor's
-  own build steps and messages are under More detail). The text above PLAY says first what will happen, and how long
+  own build steps and messages are under More detail). The line moves on with the build's steps in their order and never
+  goes back; it shows a time left only when the estimate comes from the level's last build or from the scrap the build
+  moves, and says "less than a minute" only once the scrap is poured. The text above PLAY says first what will happen, and how long
   the last build of that level took on this PC when the editor knows it. If the game is running, it stops before the
   install: close the game and press TRY AGAIN (the level is not built again). A reload picks a running build or
   install up again.
@@ -713,7 +717,8 @@ without it, and the build report says so. To build without the index always, add
 
 While it runs, a window shows the estimate, the time left, how long the build has run and what it is doing. It stays
 open until the build has finished, and the editor cannot be used meanwhile. The estimate comes from the level's last
-build (its physics' time only if that ran on the same engine), else from the amount of scrap to pour and the engine
+build when its scrap grid held about as many pieces (its physics' time only if that ran on the same engine), else from
+the amount of scrap to pour and the engine
 the physics will run on, and is worked out again once the build knows how many pieces it moves; during the physics it
 follows how fast the pieces come to rest. If the editor's server has not answered for a minute,
 saving the level first has taken a minute, or the build runs far past its estimate, the window offers **Stop

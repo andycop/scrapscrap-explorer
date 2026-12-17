@@ -6,7 +6,7 @@ Folders come from editor/config.json (see paths.py). Binds to 127.0.0.1 only, an
 127.0.0.1 or localhost with its port that the editor's own page sends (local_guard). The game install and the pristine
 backup are only written by installer.py, on an explicit install or restore from the UI.
 """
-import argparse, datetime, hashlib, json, os, re, shutil, sys, threading, time, traceback
+import argparse, datetime, hashlib, json, math, os, re, shutil, sys, threading, time, traceback
 from pathlib import Path
 
 import numpy as np
@@ -878,6 +878,12 @@ PHYS_FIXED = 2.0
 PHYS_ENGINES = {"MuJoCo": (0.031, 0.52), "Box3D 0.1": (0.0137, 0.44), "Box3D 0.2": (0.0097, 0.48)}
 SETTLE_FIXED, SETTLE_PER_PIECE = 2.0, 0.00017
 AFTER_DEFAULT = (("writing_files", 1.0), ("read_back_and_checks", 4.0), ("preview_image", 0.5))
+# The stages before the physics, in the order they end, and how a plan from the pieces splits its time over them: the
+# fixed part mostly to reading the game files and shaping the ground, the part per piece to matching and pouring.
+PRE_STAGES = ORDER[:7]
+PRE_FIXED_SPLIT = {"reading_originals": 0.7, "terrain_and_foundations": 0.2, "buildings": 0.03, "objects": 0.03,
+                   "the_rest": 0.04}
+PRE_PIECE_SPLIT = {"scrap_matching": 0.5, "scrap_pour": 0.5}
 
 
 def physics_workers():
@@ -906,9 +912,10 @@ def physics_speed(engine):
 def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None):
     """Expected seconds of a build before the physics ("pre"), in it ("physics") and after it ("post", in the order
     they come: "post_parts", [(stage, seconds)] for the settle, writing the files, the checks and the preview), the
-    physics' seconds to start and per moved piece ("phys_fixed", "rate"), and what this is based on ("basis": "last
-    build" or "pieces"). prior: stats.json of the level's previous build, or None; pour_pieces: the pieces the level's
-    pour grid holds now; physics_on: whether the physics will run (the level's Physics setting, and an engine to run
+    physics' seconds to start and per moved piece ("phys_fixed", "rate"), each stage before the physics ("pre_parts",
+    [(stage, seconds)] in PRE_STAGES order, adding up to "pre"), and what this is based on ("basis": "last build" when
+    the previous build's times are used, else "pieces"). prior: stats.json of the level's previous build, or None;
+    pour_pieces: the pieces the level's pour grid holds now; physics_on: whether the physics will run (the level's Physics setting, and an engine to run
     it); engine: the engine it will run on (physics_engine: "Box3D 0.1.0", "MuJoCo"; None: MuJoCo).
     The previous build's times count when its pour grid held about as many pieces (half to twice), scaled to them;
     otherwise they come from the pieces. Its physics' time counts only when its physics ran on the same engine
@@ -944,16 +951,23 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None):
     after = [(s, f(s)) for s in POST_STAGES] if f("total") else list(AFTER_DEFAULT)
     if like:
         pre = max(f("total") - f("physics") - f("settle") - sum(x for _, x in after), 0.0)
+        raw = [(s, f(s)) for s in PRE_STAGES]
     else:
         pre = PRE_FIXED + n * PRE_PER_PIECE
+        raw = [(s, PRE_FIXED * PRE_FIXED_SPLIT.get(s, 0.0) + n * PRE_PER_PIECE * PRE_PIECE_SPLIT.get(s, 0.0))
+               for s in PRE_STAGES]
+    whole = sum(x for _, x in raw)                       # each stage before the physics, adding up to pre
+    pre_parts = [(s, x * pre / whole if whole else pre / len(raw)) for s, x in raw]
     physics = f("physics") * k if like and same and f("physics") else (fixed + n * rate if n else 0.0)
     settle = f("settle") * k if like else (SETTLE_FIXED + n * SETTLE_PER_PIECE if n else 0.5)
     moved_then = num(sub("settle").get("moved_pieces"))
     settle_rate = f("settle") / moved_then if f("total") and f("settle") and moved_then >= 10000 else SETTLE_PER_PIECE
     parts = [("settle", settle)] + after
-    return dict(pre=pre, physics=physics if physics_on else 0.0, post=sum(x for _, x in parts), post_parts=parts,
-                phys_fixed=fixed, rate=rate, settle_rate=settle_rate, physics_on=bool(physics_on),
-                basis="last build" if f("total") else "pieces")
+    # "last build" only when its times are the plan's (about as many pieces): a previous build of a very different size
+    # leaves the time before the physics to the pieces, a first guess
+    return dict(pre=pre, pre_parts=pre_parts, physics=physics if physics_on else 0.0, post=sum(x for _, x in parts),
+                post_parts=parts, phys_fixed=fixed, rate=rate, settle_rate=settle_rate, physics_on=bool(physics_on),
+                basis="last build" if like else "pieces")
 
 
 def replan(plan, moved):
@@ -968,20 +982,37 @@ def replan(plan, moved):
                 basis="last build" if plan.get("basis") == "last build" else "moved")
 
 
+def ease(x):
+    """How much of a stage the bar shows, x: its time so far over its planned time. In step with the plan up to nine
+    tenths at the planned end, then ever slower, never all of it: only the next stage starting fills it."""
+    if x <= 1.0:
+        return 0.9 * max(x, 0.0)
+    return 1.0 - 0.1 * math.exp(-(x - 1.0))
+
+
 def progress_view(rec, t):
     """The Build window's figures for a progress record at time t (time.time()): elapsed seconds, the estimate of the
-    whole build and the time left (seconds), the share done (0..1, for a bar), what the build does now, what the
-    estimate is based on, and the estimate made at the start ("planned"). rec: started (time.time()), plan
-    (build_plan, None while the level is read), stages [(stage that ended, time)], phys (None, or t0, done, total,
-    pieces and est, the physics' expected seconds for its moved pieces)."""
+    whole build and the time left (seconds), the share done (0..1, for a bar), what the build does now, whether it is
+    still before the end of the pour ("early"), what the estimate is based on, and the estimate made at the start
+    ("planned"). rec: started (time.time()), plan (build_plan, None while the level is read), stages [(stage that
+    ended, time)], phys (None, or t0, done, total, pieces and est, the physics' expected seconds for its moved pieces).
+    The share done goes by the build's stages in their order, each given its planned part of the whole: within a stage
+    it follows the time (ease) but never passes the stage's end, so a plan that is far off (a first guess from the
+    pieces) holds the bar back at the stage that runs instead of filling it while early stages still run. It stays
+    under 1 until the build is done (the route also keeps it from going back)."""
     el = max(t - rec["started"], 0.0)
     out = dict(elapsed=round(el, 1), estimate=None, remaining=None, fraction=None, basis=None, planned=None,
-               step="Reading the level")
+               step="Reading the level", early=True)
     plan = rec.get("plan")
     if not plan:
         return out
     stages = rec.get("stages") or []
     ph = rec.get("phys")
+    pre_parts = plan.get("pre_parts") or [(s, plan["pre"] / len(PRE_STAGES)) for s in PRE_STAGES]
+    whole = plan["pre"] + plan["physics"] + plan["post"]
+    # the furthest stage reached (some stages end more than once, and every build ends with "the_rest")
+    reached = max((ORDER.index(st) for st, _ in stages if st in ORDER), default=-1)
+    last = ORDER[reached] if reached >= 0 else None
 
     def first(names, after=-1.0):
         return next((ts for st, ts in stages if st in names and ts >= after), None)
@@ -995,8 +1026,12 @@ def progress_view(rec, t):
         t_from = -1.0 if t_phys_end is None else t_phys_end  # (the settle also ends once just before the physics)
         done = {st for st, ts in stages if ts >= t_from}
         pending = [x for st, x in plan["post_parts"] if st not in done]
-        rem = max(pending[0] - (t - stages[-1][1]), 0.0) + sum(pending[1:]) if pending else 0.0
+        t_in = max(t - stages[-1][1], 0.0)
+        rem = max(pending[0] - t_in, 0.0) + sum(pending[1:]) if pending else 0.0
         rem = max(rem, 2.0)                              # until the build says it is done
+        at = plan["pre"] + plan["physics"] + plan["post"] - sum(pending)
+        if pending and pending[0] > 0:
+            at += pending[0] * ease(t_in / pending[0])
     elif ph is not None:
         t_in = max(t - ph["t0"], 0.0)
         est = ph["est"]
@@ -1011,12 +1046,23 @@ def progress_view(rec, t):
             w = min(1.0, f / 0.3)
             est = w * (t_last / f) + (1.0 - w) * est
         rem = max(est - t_in, 0.0) + plan["post"]
-    else:
-        rem = max(plan["pre"] - el, 1.0) + plan["physics"] + plan["post"]
-    # what it does now: after the furthest stage reached (some stages end more than once, and every build ends with
-    # "the_rest"); the settle after the physics ends before the files are written
-    reached = max((ORDER.index(st) for st, _ in stages if st in ORDER), default=-1)
-    last = ORDER[reached] if reached >= 0 else None
+        # (the pieces of the tiles done are measured, so they count too)
+        at = plan["pre"] + plan["physics"] * min(max(ease(t_in / est if est > 0 else 1.0), f), 0.99)
+    else:                                                # before the physics: the stage after the furthest reached
+        # reading the game files and shaping the ground take turns, each ending many times: one stage here, running
+        # until the buildings are placed (parts[1], whose own short time is passed over: it cannot be told apart)
+        parts = [(PRE_STAGES[0], pre_parts[0][1] + pre_parts[1][1])] + list(pre_parts[2:])
+        k = 0 if reached < 2 else reached                # parts[k]: the stage that runs now
+        if k < len(parts):
+            d = parts[k][1]
+            t_k = rec["started"] if k == 0 else min(ts for st, ts in stages if st == ORDER[reached])
+            t_in = max(t - t_k, 0.0)
+            rem = max(d - t_in, 1.0) + sum(x for _, x in parts[k + 1:]) + plan["physics"] + plan["post"]
+            at = sum(x for _, x in parts[:k]) + (d * ease(t_in / d) if d > 0 else 0.0)
+        else:                                            # the pour is done; the physics starts next
+            rem = max(plan["physics"] + plan["post"], 1.0)
+            at = plan["pre"]
+    # what it does now: after the furthest stage reached; the settle after the physics ends before the files are written
     if ph is not None and t_phys_end is None:
         step = f"Physics: scrap coming to rest ({ph['done']:,} of {ph['total']:,} areas)"
     elif last == "physics" and first(("settle",), t_phys_end) is not None:
@@ -1026,8 +1072,9 @@ def progress_view(rec, t):
     else:
         step = STEP_AFTER.get(last, "Building")
     out.update(estimate=round(el + rem, 1), remaining=round(rem, 1),
-               fraction=round(el / (el + rem), 3) if el + rem > 0 else 0.0, basis=plan["basis"],
-               planned=round(plan["pre"] + plan["physics"] + plan["post"], 1), step=step)
+               fraction=round(min(max(at / whole, 0.0), 0.99), 3) if whole > 0 else 0.0, basis=plan["basis"],
+               planned=round(whole, 1), step=step,
+               early=reached < ORDER.index("scrap_pour") and ph is None and t_post is None)
     return out
 
 
@@ -1132,7 +1179,8 @@ def prior_stats(d):
 
 @app.get("/api/build/progress")
 def build_progress():
-    """How far the running build is (progress_view), or running false when no build runs. Reads only."""
+    """How far the running build is (progress_view), or running false when no build runs. Changes nothing but the
+    record's highest share done so far, so the share shown never goes back."""
     with progress_lock:
         rec = None
         if PROGRESS:
@@ -1140,9 +1188,14 @@ def build_progress():
                        phys=dict(PROGRESS["phys"]) if PROGRESS.get("phys") else None)
     if rec is None:
         r = jsonify(running=False, level=None, elapsed=0.0, estimate=None, remaining=None, fraction=None, basis=None,
-                    planned=None, step="", line="")
+                    planned=None, step="", line="", early=False)
     else:
-        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), **progress_view(rec, time.time()))
+        v = progress_view(rec, time.time())
+        if v["fraction"] is not None:                   # the share done never goes back (a plan made again, a slow
+            with progress_lock:                         # physics tile): the most shown so far for this build
+                if PROGRESS.get("started") == rec["started"]:
+                    PROGRESS["shown"] = v["fraction"] = max(PROGRESS.get("shown") or 0.0, v["fraction"])
+        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), **v)
     r.headers["Cache-Control"] = "no-store"
     return r
 

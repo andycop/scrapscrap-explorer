@@ -81,12 +81,16 @@ async function quit() {
   }
 }
 
+// The line under the menu says what the game holds. Asking can take a few seconds the first time (the editor checks
+// the game's files), so the page shows at once with a plain line in its place, filled in when the answer comes.
+const CHECKING = "Checking what is in the game...";
+
 async function home() {
   dust(1);
   const nav = el("nav", { class: "menu", "aria-label": "Main menu" },
     link("PLAY A LEVEL", "#/levels"), link("MAKE A LEVEL", "/editor"), link("OPTIONS", "#/options"),
     canQuit() ? big("QUIT", quit, "quit") : null);
-  const now = el("p", { class: "nowline hidden", "aria-live": "polite" });
+  const now = el("p", { class: "nowline loading", "aria-live": "polite" }, CHECKING);
   show(el("div", { class: "home", style: "display:flex;flex-direction:column;align-items:center" },
     tag("/ UNOFFICIAL LEVEL BROWSER:"), el("h1", { class: "title" }, "SCRAPSCRAP", el("br"), "LEVELS")),
   nav, now,
@@ -94,39 +98,24 @@ async function home() {
     el("a", { href: STEAM, target: "_blank", rel: "noopener noreferrer" }, "Get SCRAPSCRAP on Steam",
       el("span", { "aria-hidden": "true" }, " ↗"))));
   main.querySelector("nav a").focus({ preventScroll: true });
-  try {
-    const st = await api.installStatus();
-    const i = st.installed || {};
-    if (i.kind === "build" && i.level && !i.stale) { now.replaceChildren("In the game now: ", el("b", {}, upper(i.level))); now.classList.remove("hidden"); }
-    else if (i.kind === "original") { now.textContent = "The game has its own map now."; now.classList.remove("hidden"); }
-  } catch (_) { /* the line is left out */ }
+  let st = null;
+  try { st = await api.installStatus(); } catch (_) { /* said in the line's place below */ }
+  if (!main.contains(now)) return;                      // the page moved on meanwhile
+  now.classList.remove("loading");
+  if (!st) { now.textContent = "Could not check what is in the game. Everything else here still works."; now.classList.add("err"); return; }
+  const i = st.installed || {};
+  if (i.kind === "build" && i.level && !i.stale) now.replaceChildren("In the game now: ", el("b", {}, upper(i.level)));
+  else if (i.kind === "original") now.textContent = "The game has its own map now.";
+  else now.classList.add("hidden");
 }
 
 // ---------------------------------------------------------------- the list
+// The page shows at once (the first answer can take a few seconds, see CHECKING); the rows follow, from the last
+// answer straight away when there is one, then from the new one. A list that cannot be loaded is said in its place.
 async function levels() {
   dust(1);
-  let j;
-  try { j = await api.playLevels(); } catch (e) { return failed("The list of levels", e); }
-  state.lastLevels = j;
-  const all = j.levels;
-  const shown = state.filter === "ready" ? all.filter((l) => l.status !== "not_built") : all;
-  if (!shown.some((l) => l.id === state.selected)) state.selected = shown[0] ? shown[0].id : null;
-  const list = el("div", { class: "list", role: "group", "aria-label": "Levels on this PC" });
-  for (const l of shown) {
-    const row = el("button", { type: "button", class: "row", "aria-pressed": String(l.id === state.selected),
-      "aria-label": `${l.name}${l.maker ? `, by ${l.maker}` : ""}: ${STATUS[l.status]}`,
-      onclick: () => { if (state.selected === l.id) return go(`#/level/${encodeURIComponent(l.id)}`); pick(l.id); },
-      ondblclick: () => go(`#/level/${encodeURIComponent(l.id)}`) },
-    picture(l.picture, ""), el("span", { class: "name" }, upper(l.name)), el("span", { class: "maker" }, upper(l.maker)),
-    el("span", { class: `status st-${l.status}` }, STATUS[l.status]));
-    row.dataset.id = l.id;
-    list.append(row);
-  }
-  if (!shown.length) list.append(el("p", { class: "empty" }, state.filter === "ready" ? "No level is built yet. Choose ALL ON THIS PC." : "There are no levels on this PC yet."));
-  function pick(id) {
-    state.selected = id;
-    for (const b of list.querySelectorAll(".row")) b.setAttribute("aria-pressed", String(b.dataset.id === id));
-  }
+  const list = el("div", { class: "list", role: "group", "aria-label": "Levels on this PC", "aria-busy": "true" },
+    el("p", { class: "empty loading" }, CHECKING));
   const filt = (key, label) => el("button", { type: "button", "aria-pressed": String(state.filter === key),
     onclick: () => { state.filter = key; render(); } }, `${state.filter === key ? "[X]" : "[ ]"} ${label}`);
   const site = el("a", { class: "siterow hidden", target: "_blank", rel: "noopener noreferrer" }, "FIND MORE LEVELS ON THE SITE");
@@ -135,12 +124,57 @@ async function levels() {
     site,
     el("div", { class: "actions" }, big("OPEN", () => state.selected && go(`#/level/${encodeURIComponent(state.selected)}`), "primary"),
       link("BACK", "#/")));
-  const sel = list.querySelector('.row[aria-pressed="true"]');
-  if (sel) { sel.focus({ preventScroll: true }); sel.scrollIntoView({ block: "nearest" }); }
-  try {                                                  // the site's address, as the editor's Site window makes it
-    const s = await api.siteStatus();
-    if (s.visit_url) { site.href = s.visit_url; site.classList.remove("hidden"); }
-  } catch (_) { /* no site link then */ }
+
+  function pick(id) {
+    state.selected = id;
+    for (const b of list.querySelectorAll(".row")) b.setAttribute("aria-pressed", String(b.dataset.id === id));
+  }
+  function fill(j, focus) {
+    const shown = state.filter === "ready" ? j.levels.filter((l) => l.status !== "not_built") : j.levels;
+    if (!shown.some((l) => l.id === state.selected)) state.selected = shown[0] ? shown[0].id : null;
+    const had = list.contains(document.activeElement);
+    list.replaceChildren();
+    list.removeAttribute("aria-busy");
+    for (const l of shown) {
+      const row = el("button", { type: "button", class: "row", "aria-pressed": String(l.id === state.selected),
+        "aria-label": `${l.name}${l.maker ? `, by ${l.maker}` : ""}: ${STATUS[l.status]}`,
+        onclick: () => { if (state.selected === l.id) return go(`#/level/${encodeURIComponent(l.id)}`); pick(l.id); },
+        ondblclick: () => go(`#/level/${encodeURIComponent(l.id)}`) },
+      picture(l.picture, ""), el("span", { class: "name" }, upper(l.name)), el("span", { class: "maker" }, upper(l.maker)),
+      el("span", { class: `status st-${l.status}` }, STATUS[l.status]));
+      row.dataset.id = l.id;
+      list.append(row);
+    }
+    if (!shown.length) list.append(el("p", { class: "empty" }, state.filter === "ready" ? "No level is built yet. Choose ALL ON THIS PC." : "There are no levels on this PC yet."));
+    const sel = list.querySelector('.row[aria-pressed="true"]');
+    if (sel && (focus || had)) { sel.focus({ preventScroll: true }); sel.scrollIntoView({ block: "nearest" }); }
+  }
+
+  if (state.lastLevels) fill(state.lastLevels, true);
+  else main.querySelector(".actions .primary").focus({ preventScroll: true });
+  const asked = (async () => {
+    try { return await api.playLevels(); } catch (e) { return { error: e }; }
+  })();
+  (async () => {                                         // the site's address, as the editor's Site window makes it
+    try {
+      const s = await api.siteStatus();
+      if (s.visit_url && main.contains(site)) { site.href = s.visit_url; site.classList.remove("hidden"); }
+    } catch (_) { /* no site link then */ }
+  })();
+  const j = await asked;
+  if (!main.contains(list)) return;                      // the page moved on meanwhile
+  if (j.error) {
+    if (state.lastLevels) return;                        // the last list stays
+    list.removeAttribute("aria-busy");
+    list.replaceChildren(el("div", { class: "empty err" },
+      el("p", {}, "The list of levels could not be loaded. Is the editor still running? Press TRY AGAIN, or BACK for the menu."),
+      el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, j.error.message || String(j.error))),
+      big("TRY AGAIN", () => render(), "small primary")));
+    return;
+  }
+  const first = !state.lastLevels;
+  state.lastLevels = j;
+  fill(j, first);
 }
 
 // ---------------------------------------------------------------- one level
@@ -216,10 +250,19 @@ function waitScreen() {
 function setShare(f) {
   const v = wait.view;
   if (!v) return;
-  const pct = Math.max(0, Math.min(1, f));
+  const pct = v.shown = Math.max(v.shown || 0, Math.max(0, Math.min(1, f)));   // never goes back on this screen
   v.segs.setAttribute("aria-valuenow", String(Math.round(pct * 100)));
   [...v.segs.children].forEach((s, i) => { s.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(1, pct * 5 - i))})`; });
   dust(1 - pct);
+}
+
+// The time left, only when the estimate can be trusted: from this level's last build, or once the build knows what it
+// moves (a guess from the scrap grid alone is far off: say nothing then). Under a minute is said only after the pour
+// (p.early): before it, a slower run than planned can still have most of the build to come.
+function timeLeft(p) {
+  if (!p || p.remaining == null || !p.basis || p.basis === "pieces") return "";
+  if (p.remaining < 60) return p.early ? "ABOUT 1 MIN LEFT" : "LESS THAN A MINUTE LEFT";
+  return `ABOUT ${Math.ceil(p.remaining / 60)} MIN LEFT`;
 }
 
 const onWait = () => route().name === "ready" && wait.view && main.contains(wait.view.step);
@@ -236,9 +279,7 @@ const flowEvents = {
     v.tag.textContent = stage === "build" ? "/ BUILDING:" : stage === "check" ? "/ GETTING READY:" : "/ PUTTING IT IN:";
     v.step.textContent = stage === "build" ? stepName(p) : stage === "install" ? "PUTTING IT IN THE GAME"
       : stage === "wait" ? "WAITING FOR ANOTHER INSTALL OR RESTORE" : "GETTING THE LEVEL READY";
-    v.left.textContent = stage === "build" && p && p.remaining != null && p.basis && p.basis !== "pieces"   // (a guess from
-      // the scrap grid alone is far off before the build knows what it moves: say nothing then)
-      ? (p.remaining < 60 ? "LESS THAN A MINUTE LEFT" : `ABOUT ${Math.ceil(p.remaining / 60)} MIN LEFT`) : "";
+    v.left.textContent = stage === "build" ? timeLeft(p) : "";
     v.more.textContent = more || "";
     setShare(share);
   },

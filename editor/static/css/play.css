@@ -67,6 +67,11 @@ a:hover, button:hover { color: var(--yellow); }
 .siterow { margin-top: 10px; width: min(760px, 100%); box-sizing: border-box; display: block; text-align: center; padding: 10px 14px;
   border: 2px dashed rgba(246, 239, 221, .55); font-size: 17px; font-weight: 700; letter-spacing: .06em; text-decoration: none; }
 .empty { padding: 16px; background: var(--veil); font-size: 16px; line-height: 1.5; }
+.empty p { margin: 0 0 10px; }
+.empty .big { display: inline-flex; margin-top: 10px; }
+/* a part still being asked for, and one that could not be had */
+.loading { color: var(--sand); }
+.nowline.err, .empty.err > p { color: var(--red); }
 
 /* level page */
 .level { margin-top: 20px; width: min(920px, 100%); display: flex; gap: 36px; align-items: flex-start; }

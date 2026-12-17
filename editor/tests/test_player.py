@@ -291,6 +291,35 @@ chk("the player page: screens and wording of the mock-up (menu, list, level, wai
 chk("the player page: QUIT only inside the app's window", "canQuit() ? big(\"QUIT\"" in js and "window.pywebview.api.quit" in js)
 chk("the player page uses the shared build-and-install steps and the API helper only",
     'from "../playflow.js"' in js and 'from "../api.js"' in js and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 2)
+
+
+def fn(name):
+    """The body of a top-level function of main.js, up to the next top-level function."""
+    a = js.index(f"function {name}(")
+    b = js.find("\nfunction ", a + 1)
+    c = js.find("\nasync function ", a + 1)
+    return js[a:min(x for x in (b, c, len(js)) if x > 0)]
+
+
+home_js, levels_js, wait_js = fn("home"), fn("levels"), fn("timeLeft")
+chk("home: the page shows at once with a plain line where the game's state goes, filled in when the answer comes",
+    'const CHECKING = "Checking what is in the game..."' in js and 'el("p", { class: "nowline loading", "aria-live": "polite" }, CHECKING)' in home_js
+    and home_js.index("show(") < home_js.index("await api.installStatus()") and "if (!main.contains(now)) return;" in home_js)
+chk("home: an answer that fails is said in the line's place, the menu stays",
+    "Could not check what is in the game. Everything else here still works." in home_js and "failed(" not in home_js)
+chk("list: the page shows at once with the plain line in the list's place, the rows follow",
+    'el("p", { class: "empty loading" }, CHECKING)' in levels_js and levels_js.index("show(") < levels_js.index("api.playLevels()")
+    and '"aria-busy": "true"' in levels_js and "if (!main.contains(list)) return;" in levels_js)
+chk("list: a list that cannot be loaded is said in its place, BACK and the filters still work",
+    "The list of levels could not be loaded." in levels_js and 'big("TRY AGAIN", () => render(), "small primary")' in levels_js
+    and 'failed("The list of levels"' not in js and 'link("BACK", "#/")' in levels_js)
+chk("list: the last list is shown straight away while the new one is asked for",
+    "if (state.lastLevels) fill(state.lastLevels, true);" in levels_js)
+chk("wait: a time left only from a trusted estimate, and no \"less than a minute\" before the pour has ended",
+    'p.basis === "pieces") return ""' in wait_js and 'p.early ? "ABOUT 1 MIN LEFT" : "LESS THAN A MINUTE LEFT"' in wait_js
+    and 'v.left.textContent = stage === "build" ? timeLeft(p) : "";' in js)
+chk("wait: the bar never goes back on the wait screen", "v.shown = Math.max(v.shown || 0," in js)
+chk("the styles for a part being asked for and one that failed", ".loading {" in css and ".nowline.err" in css)
 for f in ("play.html", "css/play.css", "js/play/main.js", "js/playflow.js", "setup.html"):
     t = (static / f).read_text(encoding="utf-8")
     chk(f"no em-dash or en-dash in {f}", "—" not in t and "–" not in t and "&mdash;" not in t and "&ndash;" not in t)

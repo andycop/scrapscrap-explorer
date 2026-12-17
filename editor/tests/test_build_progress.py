@@ -17,9 +17,13 @@ GET /api/build/progress), on made-up timelines. No game files, no build.
      more and more from how fast they finish, by pieces, as of the last tile that finished, so between two tiles it
      counts down), after it; a build that runs slower than planned gets a later estimate;
      the stages after it one by one (one that ends early brings the end forward); a build without the physics; the
-     time left is never negative, never under 2 s before the build ends, and the share done is elapsed / (elapsed +
-     time left); what the window says it does now, step by step, never going back when a stage ends again
-  3. the route: no build: running false; a build's record: every field; the builder's events and log line; events
+     time left is never negative, never under 2 s before the build ends; the share done goes by the stages, near the
+     share of the planned time when the build keeps to its plan, never back, under 1 until the end; a small level
+     whose plan is far off (none, or a faster previous build): the bar holds back at the pour while it runs, and
+     "early" is said until the pour ends; what the window says it does now, step by step, never going back when a
+     stage ends again
+  3. the route: no build: running false; a build's record: every field; the share done never goes back; the
+     builder's events and log line; events
      the record cannot use change nothing; after the build: running false again
   4. the physics reports its tiles: once before the first (0 done) and after each, the last with all done, with the
      pieces of the tiles done (MuJoCo; skipped without it)
@@ -100,7 +104,7 @@ check("without a previous build, a small pour: near the small build's time", abs
 p0 = server.build_plan(None, 0)
 check("a level that pours nothing: no physics, under half a minute", p0["physics"] == 0 and total(p0) < 30, f"({total(p0):.0f} s)")
 p6 = server.build_plan(SMALL, 225100, workers=16)
-check("a small previous build does not set the speed for a whole-map pour", p6["basis"] == "last build"
+check("a small previous build does not set the speed for a whole-map pour, nor the time before it", p6["basis"] == "pieces"
       and abs(p6["physics"] - p4["physics"]) < 1 and p6["phys_fixed"] == server.PHYS_FIXED, f"({p6['physics']:.0f} s)")
 p7 = server.build_plan(PRIOR, 2000, workers=16)
 check("a whole-map previous build still gives the speed per piece for a small pour",
@@ -113,7 +117,12 @@ check("a previous build as big by its pour grid that moved few pieces does not s
       abs(p12["physics"] - (server.PHYS_FIXED + 20000 * CPU / 16 / BUSY)) < 1e-6,
       f"({p12['physics']:.0f} s for 20,000 moved pieces)")
 p8 = server.build_plan(PRIOR, 0)
-check("a level that pours nothing now: no physics", p8["physics"] == 0 and p8["basis"] == "last build")
+check("a level that pours nothing now: no physics, and a first guess (the previous build was of another size)",
+      p8["physics"] == 0 and p8["basis"] == "pieces")
+check("the stages before the physics add up to the time before it, from the previous build or from the pieces",
+      all(abs(sum(x for _, x in q["pre_parts"]) - q["pre"]) < 1e-6 and [s for s, _ in q["pre_parts"]] == list(server.PRE_STAGES)
+          for q in (p, p2, p4, p5, p0, p6, p8)), p["pre_parts"])
+check("from the previous build: each stage as long as it was then", abs(dict(p["pre_parts"])["scrap_matching"] - 27.15) < 0.01, p["pre_parts"])
 p9 = server.build_plan({"timings": "not a table", "scrap": None}, 1000, workers=16)
 p10 = server.build_plan({"timings": {"total": "x", "physics": float("inf")}, "physics": {"pieces": "y"}}, 1000, workers=16)
 p11 = server.build_plan(["not", "a", "table"], 1000, workers=16)
@@ -265,7 +274,14 @@ check("a stage that ends again does not take the step back", v["step"] == "Placi
 pre = [("reading_originals", 1004.3), ("terrain_and_foundations", 1005.2), ("buildings", 1005.4), ("objects", 1005.8),
        ("scrap_matching", 1033.0), ("scrap_pour", 1040.8), ("the_rest", 1041.5)]
 v = server.progress_view(rec(plan=p, stages=pre[:5]), 1035.0)
-check("pouring: the plan less the time so far", abs(v["remaining"] - (total(p) - 35)) < 0.1 and v["step"] == "Pouring the scrap", v)
+PP = dict(p["pre_parts"])
+check("pouring: what the pour has left by plan, then the stages after it",
+      abs(v["remaining"] - (PP["scrap_pour"] - 2.0 + PP["the_rest"] + p["physics"] + p["post"])) < 0.05
+      and v["step"] == "Pouring the scrap" and v["early"], v)
+v = server.progress_view(rec(plan=p, stages=pre[:5]), 1100.0)
+check("a pour that overruns its plan: the stages after it are still left, and the bar stays at the pour",
+      v["remaining"] >= 1.0 + PP["the_rest"] + p["physics"] + p["post"] - 0.05
+      and v["fraction"] <= round(sum(x for _, x in p["pre_parts"][:6]) / total(p), 3), v)
 v = server.progress_view(rec(plan=p, stages=pre + [("settle", 1042.0)]), 1042.3)
 check("the physics starts next", v["step"] == "Letting the scrap come to rest" and v["remaining"] > 600, v)
 phys = dict(t0=1042.5, done=0, total=178, pieces=221995, est=p["phys_fixed"] + 221995 * p["rate"])  # as progress_event
@@ -312,17 +328,22 @@ v = server.progress_view(rec(plan=p, stages=pre + [("settle", 1050.0), ("writing
 check("the physics planned but not run: the settle that ended is not counted again",
       v["step"] == "Checking the build" and abs(v["remaining"] - (5.59 - 0.5 + 0.48)) < 0.05, v)
 
-print("a sweep over the whole build: never negative, and the share done agrees with the time left")
-bad = []
+print("a sweep over a build that keeps to its plan: never negative, the share done near the share of the time, never back")
+bad, back, worst, prev = [], [], 0.0, 0.0
 for t in np.arange(999.0, 1700.0, 0.5):
     st = [x for x in end if x[1] <= t]
     ph_ = None if t < 1042.5 else dict(phys, done=min(178, int(178 * (t - 1042.5) / 589.5)))
     v = server.progress_view(rec(plan=p, stages=st, phys=ph_), float(t))
-    if v["remaining"] is None or v["remaining"] < 0 or not 0 <= v["fraction"] <= 1 \
-            or abs(v["fraction"] - v["elapsed"] / (v["elapsed"] + v["remaining"])) > 0.002 \
+    if v["remaining"] is None or v["remaining"] < 0 or not 0 <= v["fraction"] <= 0.99 \
             or abs(v["estimate"] - (v["elapsed"] + v["remaining"])) > 0.11:
         bad.append((float(t), v))
+    worst = max(worst, abs(v["fraction"] - min(v["elapsed"] / total(p), 1.0)))
+    if v["fraction"] < prev - 1e-9:
+        back.append((float(t), prev, v["fraction"]))
+    prev = v["fraction"]
 check("every half second of it", not bad, bad[:2])
+check("the share done keeps near the share of the planned time", worst < 0.06, f"(at most {worst:.3f} apart)")
+check("the share done never goes back", not back, back[:2])
 rises, last = [], None
 for t in np.arange(1042.5, 1632.0, 0.5):                    # tiles finishing unevenly: a burst, then a long one
     done_t = [x for x in (1042.5 + 589.5 * (1 - (1 - k / 178) ** 2) for k in range(1, 179)) if x <= t]
@@ -340,6 +361,71 @@ v = server.progress_view(rec(plan=q, stages=stq), 1061.0)
 check("the settle ends the scrap work: only writing, the checks and the preview are left",
       abs(v["remaining"] - (sum(x for _, x in server.AFTER_DEFAULT) - 1.0)) < 0.05 and v["step"] == "Writing the game files", v)
 
+print("a small level whose plan is far off: the share done holds back at the stage that runs")
+# A level that pours 66 pieces, timed as one of its builds went (the editor's own stats.json timings: the stages before
+# the physics took about 77 s, the plan from the pieces says about 10 s), first with no previous build, then with a
+# previous build that went faster (its times: reading 21.7 s, pouring 33.4 s, 79.4 s in all).
+TIMES = [("reading_originals", 1.5), ("terrain_and_foundations", 0.5), ("reading_originals", 27.14),  # (they take turns)
+         ("terrain_and_foundations", 3.57), ("buildings", 0.19), ("objects", 0.15),
+         ("scrap_matching", 0.77), ("scrap_pour", 40.2), ("the_rest", 2.7), ("settle", 0.3)]
+POST_T = [("physics", 2.31), ("settle", 1.08), ("writing_files", 2.22), ("read_back_and_checks", 22.59),
+          ("preview_image", 1.36), ("the_rest", 0.01)]
+FASTER = {"timings": {"reading_originals": 21.7, "terrain_and_foundations": 2.1, "buildings": 0.2, "objects": 0.1,
+                      "scrap_matching": 0.4, "scrap_pour": 33.4, "the_rest": 2.6, "settle": 0.9, "physics": 1.7,
+                      "writing_files": 2.2, "read_back_and_checks": 12.7, "preview_image": 1.5, "total": 79.4},
+          "physics": {"pieces": 71, "seconds": 1.7, "engine": "Box3D 0.1.0"}, "scrap": {"grid_total": 66, "poured": 66}}
+
+
+def small_build(prior):
+    plan0 = server.build_plan(prior, 66, workers=16, engine="Box3D 0.1.0")
+    t, st = 1000.0, []
+    for name_, secs in TIMES:
+        t += secs
+        st.append((name_, t))
+    t_phys = t
+    for name_, secs in POST_T:
+        t += secs
+        st.append((name_, t))
+    rows, shown = [], 0.0
+    for now in np.arange(1000.0, t, 0.5):
+        done_st = [x for x in st if x[1] <= now]
+        moved = any(x[0] == "the_rest" for x in done_st)
+        plan_ = server.replan(plan0, 71) if moved else plan0
+        ph_ = None
+        if now >= t_phys:
+            fin = any(x[0] == "physics" for x in done_st)
+            ph_ = dict(t0=t_phys, done=7 if fin else 3, total=7, pieces=71, pieces_done=71 if fin else 30,
+                       est=plan_["phys_fixed"] + 71 * plan_["rate"], t_last=t_phys + 1.0)
+        v = server.progress_view(rec(plan=plan_, stages=done_st, phys=ph_), float(now))
+        shown = max(shown, v["fraction"])
+        rows.append((float(now), v, shown))
+    return plan0, rows, st
+
+
+for label, prior in (("no previous build", None), ("a faster previous build", FASTER)):
+    plan0, rows, st = small_build(prior)
+    pour_end = dict(st)["scrap_pour"]
+    in_pour = [v for now, v, _ in rows if dict(st)["scrap_matching"] <= now < pour_end]
+    early = [v for now, v, _ in rows if now < pour_end]
+    check(f"{label}: while pouring, the bar is at most at the pour's planned end", max(v["fraction"] for v in in_pour)
+          <= round(sum(x for _, x in plan0["pre_parts"][:6]) / total(plan0), 3) + 1e-9,
+          f"(at most {max(v['fraction'] for v in in_pour):.2f})")
+    check(f"{label}: early steps never show near full", max(v["fraction"] for v in early) < 0.75,
+          f"(at most {max(v['fraction'] for v in early):.2f})")
+    early_end = dict((a, b) for a, b in reversed(st))["terrain_and_foundations"]
+    part = (plan0["pre_parts"][0][1] + plan0["pre_parts"][1][1]) / total(plan0)
+    at4 = next(v["fraction"] for now, v, _ in rows if now >= 1004.0)
+    check(f"{label}: reading and shaping take turns: the bar stays within their part until both are done, and "
+          "does not jump to its end when shaping first ends",
+          max(v["fraction"] for now, v, _ in rows if now < early_end) <= round(part, 3) + 1e-9 and at4 < part / 2,
+          f"({at4:.3f} at 4 s, their part {part:.3f})")
+    check(f"{label}: the share done stays under 1 until the build ends", all(v["fraction"] <= 0.99 for _, v, _ in rows))
+    check(f"{label}: early is said until the pour ends", all(v["early"] for v in early)
+          and not any(v["early"] for now, v, _ in rows if now >= pour_end + 0.5))
+p_none = small_build(None)[0]
+check("no previous build: a first guess (the page says no time left)", p_none["basis"] == "pieces")
+check("a faster previous build of the same size: its times", small_build(FASTER)[0]["basis"] == "last build")
+
 print("the route")
 c = localclient.client(server.app)
 r = c.get("/api/build/progress")
@@ -356,8 +442,15 @@ server.progress_event("stage", "reading_originals")
 server.progress_line("pouring 1,000 pieces\nsecond line")
 j = c.get("/api/build/progress").get_json()
 want = {"running", "level", "elapsed", "estimate", "remaining", "fraction", "basis", "planned", "step", "line"}
-check("every field", want <= set(j) and j["basis"] == "pieces" and j["step"] == server.EARLY
+check("every field", want | {"early"} <= set(j) and j["basis"] == "pieces" and j["step"] == server.EARLY
       and j["line"] == "pouring 1,000 pieces" and j["remaining"] > 0 and 0 <= j["fraction"] <= 1, j)
+before = c.get("/api/build/progress").get_json()
+with server.progress_lock:                                   # a plan made again that would take the share back
+    server.PROGRESS["shown"] = 0.5
+j = c.get("/api/build/progress").get_json()
+check("the share done never goes back: the most shown so far for this build", j["fraction"] == 0.5, j)
+with server.progress_lock:
+    server.PROGRESS.pop("shown")
 before = c.get("/api/build/progress").get_json()
 server.progress_event("moved", 0)
 j = c.get("/api/build/progress").get_json()
