@@ -1114,6 +1114,13 @@ folder first. While it works, the page shows the step it is on; the technical st
 under **More detail**. When it is done, the page says Ready and **Open the editor** opens the map. If something is
 wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.
 
+The Ready page also offers **Try a level now**: it imports the welcome level (one of the shipped examples), builds it
+and installs it into the game, on the same page, with one progress line and the build's and install's own messages
+under More detail. It then lists what to do next. Installing replaces the game's map until you click **Install** and
+then **Restore original** in the editor. If the game is running, the install waits: close the game and press Try
+again (the build is not repeated). Which example is the welcome level is `WELCOME_EXAMPLE` in `editor/server.py`;
+when that file is missing, the Ready page offers only Open the editor.
+
 ![The first start page](img/first-start.png)
 
 - *The game folder was not found.* Enter the path of the game's folder on the page (the `SCRAPSCRAP` folder, or the

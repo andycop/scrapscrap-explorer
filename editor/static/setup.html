@@ -32,6 +32,7 @@
   .setup details p { font-size: 12.5px; }
   .setup #mtext { white-space: pre-wrap; overflow-wrap: anywhere; }
   .setup .kv span:nth-child(even) { overflow-wrap: anywhere; }
+  .setup ol.todo { padding-left: 22px; font-size: 13.5px; line-height: 1.7; }
 </style>
 </head>
 <body>
@@ -74,7 +75,41 @@
   <div id="ready" class="hidden">
     <h2>Ready</h2>
     <p>The editor is set up. Nothing in the game was changed.</p>
-    <div class="go"><button class="btn primary" id="open">Open the editor</button></div>
+    <div id="tryoffer" class="hidden">
+      <p>Want to see it working first? The editor can build a small welcome level and put it in the game. Building it
+        takes about two to three minutes.</p>
+      <p>The welcome level replaces the game's map until you put the original back. The editor can always do that with
+        one click.</p>
+    </div>
+    <div class="go"><button class="btn primary" id="try">Try a level now</button>
+      <button class="btn" id="open">Open the editor</button></div>
+  </div>
+
+  <div id="trying" class="hidden">
+    <h2>Putting the welcome level in the game</h2>
+    <p id="tphase">Starting...</p>
+    <div class="meter"><div id="tbar" style="width:0%"></div></div>
+    <p class="hint">Please keep this window open: it moves on by itself when it is done. Do not start the game until
+      then.</p>
+  </div>
+
+  <div id="tproblem" class="hidden">
+    <h2 id="tptitle" class="err"></h2>
+    <p id="tpmsg"></p>
+    <div class="go"><button class="btn primary" id="tretry">Try again</button>
+      <button class="btn" id="topen2">Open the editor</button></div>
+  </div>
+
+  <div id="tdone" class="hidden">
+    <h2>The level is in the game</h2>
+    <p>The welcome level is now in SCRAPSCRAP, in place of the game's own map. To play it:</p>
+    <ol class="todo">
+      <li>Start SCRAPSCRAP from Steam.</li>
+      <li>Start a new game.</li>
+    </ol>
+    <p>To put the original game back later: open the editor, click <b>Install</b> at the top, then
+      <b>Restore original</b>.</p>
+    <div class="go"><button class="btn primary" id="topen">Open the editor</button></div>
   </div>
 
   <div id="pathbox" class="hidden">
@@ -185,17 +220,20 @@ function plainProblem(st, job) {
 }
 
 function only(id) {
-  for (const s of ["before", "running", "offer", "problem", "ready"]) $(s).classList.toggle("hidden", s !== id);
+  for (const s of ["before", "running", "offer", "problem", "ready", "trying", "tproblem", "tdone"]) $(s).classList.toggle("hidden", s !== id);
 }
 
 function show(st) {
+  $("cfg").textContent = st.config_file; $("gd").textContent = st.game_data_dir; $("bk").textContent = st.backup_dir;
   if (!st.needed) {
-    if (!seen) { location.reload(); return; }
-    only("ready"); $("pathbox").classList.add("hidden"); $("more").classList.add("hidden");
+    setupDone = true;
+    if (!seen && location.pathname !== WELCOME_PATH) { location.reload(); return; }
+    $("pathbox").classList.add("hidden");
     $("mtext").textContent = ""; $("steps").classList.add("hidden"); $("pcheck").classList.add("hidden");
+    if (location.pathname === WELCOME_PATH) resume(); else readyScreen();
     return;
   }
-  $("cfg").textContent = st.config_file; $("gd").textContent = st.game_data_dir; $("bk").textContent = st.backup_dir;
+  if (location.pathname === WELCOME_PATH) history.replaceState(null, "", "/");
   if (!typed) $("gamedir").value = st.game_data_dir;
   $("more").classList.remove("hidden");
   const job = st.job, waiting = st.state === "waiting" && st.plan, running = st.state === "running",
@@ -257,8 +295,196 @@ function show(st) {
 
 async function poll() {
   try { show(await call("GET")); } catch (e) { $("perr").textContent = `The editor does not answer: ${e.message}`; }
-  setTimeout(poll, 1000);
+  if (!setupDone) setTimeout(poll, 1000);
 }
+
+// ---------------------------------------------------------------- Try a level now
+// After the set-up, the Ready screen offers the welcome level (the server's WELCOME_EXAMPLE, GET /api/welcome): import
+// it if it is not there yet (POST /api/examples/import), build it (POST /api/levels/<name>/build) and put it in the
+// game (POST /api/install), the same routes the editor page uses. While it runs the address is /welcome, so a reload
+// picks the state up again from /api/build/progress and /api/install/job. The wording never depends on the level.
+const WELCOME_PATH = "/welcome";
+let setupDone = false, welcome = null, running = false;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function api(url, body) {
+  const r = await fetch(url, body === undefined ? { cache: "no-store" }
+    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  let j = {};
+  try { j = await r.json(); } catch (_) { /* an error page: its status is enough */ }
+  if (!r.ok) { const e = new Error(j.error || j.message || `${r.status} ${r.statusText}`); e.status = r.status; e.body = j; throw e; }
+  return j;
+}
+
+async function getWelcome() {
+  try { welcome = await api("/api/welcome"); } catch (_) { welcome = null; }
+  return welcome && welcome.available ? welcome : null;
+}
+
+function detail(text) {
+  $("more").classList.toggle("hidden", !text);
+  $("mtext").textContent = text || "";
+}
+
+async function readyScreen() {
+  only("ready"); detail(""); history.replaceState(null, "", "/");
+  const w = await getWelcome();
+  $("tryoffer").classList.toggle("hidden", !w);
+  $("try").classList.toggle("hidden", !w);
+  $("open").className = w ? "btn" : "btn primary";
+}
+
+function stepLine(n, of, text, f, more) {
+  only("trying");
+  $("tphase").textContent = `Step ${n} of ${of}: ${text}`;
+  $("tbar").style.width = `${Math.max(2, Math.min(99, 100 * f)).toFixed(1)}%`;
+  detail(more);
+}
+
+function problem(title, msg, more, retry) {
+  only("tproblem"); running = false;
+  $("tptitle").textContent = title; $("tpmsg").textContent = msg; detail(more);
+  $("tretry").onclick = retry;
+}
+
+const ready = (b) => !!(b && b.installable && b.up_to_date);
+
+// The whole run, from wherever it stands: import, build unless an up-to-date build is there, install.
+async function tryLevel() {
+  if (running) return;
+  running = true;
+  history.replaceState(null, "", WELCOME_PATH);
+  try {
+    stepLine(1, 2, "building the level", 0.01, "Getting the welcome level ready...");
+    let w = await getWelcome();
+    if (!w) return readyScreen();
+    let name = w.level;
+    if (!name) {
+      name = (await api("/api/examples/import", { file: w.file })).name;
+      w = await getWelcome();
+    }
+    if (!ready(w && w.level === name ? w.build : null)) {
+      if (!(await build(name))) return;
+    }
+    await install(name);
+  } catch (e) {
+    problem("Something went wrong", "Nothing in the game was changed. Press Try again, or open the editor.",
+      e.message, () => tryLevel());
+  } finally { running = false; }
+}
+
+// Build: started with the editor's own build route, followed with its progress route. Returns true when the build
+// is installable. A reload during the build lands in resume(), which waits for the same build with followBuild().
+async function build(name) {
+  let settled = null;
+  api(`/api/levels/${encodeURIComponent(name)}/build`, {}).then((r) => { settled = { r }; }, (e) => { settled = { e }; });
+  await sleep(300);
+  await followBuild(name, () => settled);
+  if (settled && settled.e && settled.e.status === 409 && !/this level/.test(settled.e.message)) {
+    problem("Another level is being built", "The editor builds one level at a time. Wait until that build has finished, then press Try again.",
+      settled.e.message, () => tryLevel());
+    return false;
+  }
+  return builtOk(name, settled && settled.r);
+}
+
+async function followBuild(name, done) {
+  for (;;) {
+    let p = null;
+    try { p = await api("/api/build/progress"); } catch (_) { /* the server is busy: ask again */ }
+    const mine = p && p.running && p.level === name;
+    if (mine) {
+      const f = p.fraction != null ? p.fraction : 0.05;
+      stepLine(1, 2, "building the level", f / 2, [p.step, p.line].filter(Boolean).join("\n") || "Building...");
+    }
+    if (!mine && (!done || done())) return;
+    await sleep(1000);
+  }
+}
+
+async function builtOk(name, r) {
+  const w = await getWelcome(), b = w && w.level === name ? w.build : null;
+  if (ready(b)) return true;
+  const fails = (r && r.fails) || (b && b.fails) || [];
+  problem("The welcome level could not be built", "Nothing in the game was changed. Press Try again to build it again, or open the editor.",
+    (fails.length ? fails.join("\n") : (r && (r.message || r.error)) || "The build did not finish."), () => tryLevel());
+  return false;
+}
+
+// Install: refused while the game runs (asked first, and the install job says so too); Try again then starts here.
+async function install(name) {
+  stepLine(2, 2, "putting the level in the game", 0.5, "Checking the game...");
+  const st = await api(`/api/install/status?level=${encodeURIComponent(name)}`);
+  if (st.running) return gameRunning(name, "");
+  if (!ready(st.build)) { if (!(await build(name))) return; return install(name); }
+  try { await api("/api/install", { level: name }); }
+  catch (e) { return installFailed(name, e.message); }
+  return followInstall(name);
+}
+
+async function followInstall(name) {
+  for (;;) {
+    let j = null;
+    try { j = (await api("/api/install/job")).job; } catch (_) { /* ask again */ }
+    if (j && j.label === `level ${name}`) {
+      if (j.state === "done") return doneScreen(j.message);
+      if (j.state !== "running") return installFailed(name, j.message);
+      const f = j.total ? j.done / j.total : 0.05;
+      stepLine(2, 2, "putting the level in the game", 0.5 + f / 2, `${j.phase}...`);
+    } else if (j && j.state === "running") {
+      stepLine(2, 2, "waiting for another install or restore to finish", 0.5, `${j.label}: ${j.phase}...`);
+    } else return installFailed(name, "The install did not start.");
+    await sleep(500);
+  }
+}
+
+function gameRunning(name, more) {
+  problem("SCRAPSCRAP is running", "Close the game, then press Try again. The welcome level is built; nothing in the game was changed.",
+    more, () => installAgain(name));
+}
+
+// Try again after a refused or failed install: starts at the install, never builds again unless the build is gone.
+async function installAgain(name) {
+  if (running) return;
+  running = true;
+  try { await install(name); } catch (e) { installFailed(name, e.message); } finally { running = false; }
+}
+
+function installFailed(name, msg) {
+  if (/game is running|game was started/i.test(msg || "")) return gameRunning(name, msg);
+  problem("The level could not be put in the game", "The game's files were checked before and after, so the game is unchanged or the level is fully in. Press Try again, or open the editor.",
+    msg, () => installAgain(name));
+}
+
+function doneScreen(msg) {
+  running = false; only("tdone"); detail(msg || "");
+}
+
+// A reload at /welcome: the build or install of the welcome level that is running, or how the last one ended;
+// else the Ready screen.
+async function resume() {
+  const w = await getWelcome();
+  if (!w) return readyScreen();
+  const name = w.level;
+  let p = null, j = null;
+  try { p = await api("/api/build/progress"); } catch (_) { /* treated as no build running */ }
+  try { j = (await api("/api/install/job")).job; } catch (_) { /* treated as no install */ }
+  if (name && p && p.running && p.level === name) {
+    running = true;
+    try { await followBuild(name, null); if (await builtOk(name, null)) await install(name); }
+    catch (e) { installFailed(name, e.message); } finally { running = false; }
+    return;
+  }
+  if (name && j && j.label === `level ${name}`) {
+    if (j.state === "done") return doneScreen(j.message);
+    if (j.state === "running") { running = true; try { await followInstall(name); } finally { running = false; } return; }
+    return installFailed(name, j.message);
+  }
+  readyScreen();
+}
+
+$("try").addEventListener("click", () => tryLevel());
+for (const b of ["open", "topen", "topen2"]) $(b).addEventListener("click", () => { location.href = "/"; });
 
 async function post(body, btn) {
   $("perr").textContent = ""; if (btn) btn.disabled = true;
@@ -268,7 +494,6 @@ $("begin").addEventListener("click", () => { choosing = false; post({}, $("begin
 $("other").addEventListener("click", () => { choosing = !choosing; $("pathbox").classList.toggle("hidden", !choosing); if (choosing) $("gamedir").focus(); });
 $("adopt").addEventListener("click", () => post({ set_up: true }, $("adopt")));
 $("retry").addEventListener("click", () => post({ start: false }, $("retry")));
-$("open").addEventListener("click", () => location.reload());
 $("save").addEventListener("click", async () => {
   typed = false;
   if (await post({ game_data_dir: $("gamedir").value, start: false }, $("save"))) choosing = false; else typed = true;

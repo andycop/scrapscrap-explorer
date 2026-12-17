@@ -322,6 +322,16 @@ def index():
     return r
 
 
+@app.get("/welcome")
+def welcome_page():
+    """The first-start page again, for its "Try a level now" steps: the page moves its address here when they start,
+    so a reload while the welcome level is built or installed comes back to them (setup.html picks the state up
+    from /api/welcome, /api/build/progress and /api/install/job)."""
+    r = send_from_directory(paths.static_dir(), "setup.html")
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
 # ---------------------------------------------------------------- first start
 
 def setup_state():
@@ -1673,6 +1683,32 @@ def examples_import():
         abort(400, f"Not imported: the example cannot be read ({e.strerror or e}).")
     r = read_world_bytes(data)
     return import_world(r, r["world"]["name"], created=example_info(examples_dir() / f, base())["created"])
+
+
+# The welcome level: the shipped example the first-start page offers under "Try a level now" (setup.html), by its file
+# name in levels/examples. To offer another level, put its .scrapworld file in levels/examples and name it here. When
+# the file is missing or cannot be read, the page offers only "Open the editor".
+WELCOME_EXAMPLE = "compass-test.scrapworld"
+
+
+@app.get("/api/welcome")
+def welcome():
+    """The welcome level for the first-start page: available (WELCOME_EXAMPLE is a readable shipped example and the
+    editor is set up), file, name (the example's level name), level (the level already imported from it, as the
+    Examples window finds it, or None) and build (that level's build_info, or None). Reads only; the page imports,
+    builds and installs it with the usual routes."""
+    out = dict(available=False, file=WELCOME_EXAMPLE, name=None, level=None, build=None)
+    if setting_up():
+        return jsonify(out)
+    try:
+        e = next((e for e in example_entries() if e["file"] == WELCOME_EXAMPLE), None)
+    except Exception:                                   # noqa: BLE001 (no welcome level then, never an error page)
+        e = None
+    if e:
+        out.update(available=True, name=e["name"], level=e["already"], build=build_info(e["already"]) if e["already"] else None)
+    r = jsonify(out)
+    r.headers["Cache-Control"] = "no-store"
+    return r
 
 
 # ---------------------------------------------------------------- open a level from the site (siteopen.py)

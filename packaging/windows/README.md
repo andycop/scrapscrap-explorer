@@ -17,6 +17,8 @@ no Python install, no console window, no browser tab. Nothing here is published 
   Save dialog that opens on the Downloads folder.
 - First start: when it would copy the game's original files (no backup yet), the editor starts nothing by itself. Its
   page says what it is about to do and waits for the "Set up the editor" button (scripted: `POST /api/setup` with `{}`).
+  Its Ready screen offers "Try a level now": it builds the welcome level (`WELCOME_EXAMPLE` in `editor/server.py`, a
+  file in `levels/examples`, which the spec bundles) and installs it, through the editor's usual routes.
 
 ## Build (on Windows, Python 3.13 from python.org)
 

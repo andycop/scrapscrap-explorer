@@ -558,5 +558,50 @@ page = (Path(server.paths.static_dir()) / "setup.html").read_text(encoding="utf-
 chk("the setup page has the before, running and ready screens and a More detail section",
     all(s in page for s in ('id="before"', 'id="running"', 'id="ready"', "<summary>More detail</summary>", "Set up the editor")))
 
+# 20. Try a level now: the Ready screen's welcome level (server.WELCOME_EXAMPLE, GET /api/welcome, the /welcome page)
+chk("welcome: the named example is shipped in levels/examples",
+    (server.examples_dir() / server.WELCOME_EXAMPLE).is_file(), server.WELCOME_EXAMPLE)
+reset()                                          # not set up: nothing offered, no error
+j = client.get("/api/welcome")
+chk("welcome: while the editor is not set up, nothing is offered (no error)",
+    j.status_code == 200 and j.get_json()["available"] is False, j.get_json())
+fake_export()                                    # set up now (stub base data)
+firstrun.STATE.update(state="ok")
+real_entries, real_info = server.example_entries, server.build_info
+entry = dict(file=server.WELCOME_EXAMPLE, name="welcome-test", description="", already=None)
+server.example_entries = lambda: [entry]
+j = client.get("/api/welcome").get_json()
+chk("welcome: offered with its file and level name, not imported yet",
+    j["available"] and j["file"] == server.WELCOME_EXAMPLE and j["name"] == "welcome-test" and j["level"] is None and j["build"] is None, j)
+entry["already"] = "welcome-test"
+server.build_info = lambda n: dict(level=n, installable=True, up_to_date=True)
+j = client.get("/api/welcome").get_json()
+chk("welcome: an imported level is named with its build state (the page skips the build when it is up to date)",
+    j["available"] and j["level"] == "welcome-test" and j["build"] == dict(level="welcome-test", installable=True, up_to_date=True), j)
+was = server.WELCOME_EXAMPLE
+server.WELCOME_EXAMPLE = "not-shipped.scrapworld"
+j = client.get("/api/welcome")
+chk("welcome: a setting that names a file that is not there offers nothing, without an error",
+    j.status_code == 200 and j.get_json()["available"] is False, j.get_json())
+server.WELCOME_EXAMPLE = was
+
+
+def broken():
+    raise OSError("unreadable")
+
+
+server.example_entries = broken
+j = client.get("/api/welcome")
+chk("welcome: examples that cannot be read offer nothing, without an error",
+    j.status_code == 200 and j.get_json()["available"] is False, j.get_json())
+server.example_entries, server.build_info = real_entries, real_info
+r = client.get("/welcome")
+chk("welcome: /welcome serves the first-start page (a reload during Try a level now comes back to it)",
+    r.status_code == 200 and b"Try a level now" in r.data and b"/api/welcome" in r.data, r.status_code)
+chk("welcome: the page reuses the editor's import, build, progress and install routes and names the restore control",
+    all(s in page for s in ('"/api/examples/import"', "/api/levels/${encodeURIComponent(name)}/build", '"/api/build/progress"',
+                            '"/api/install"', '"/api/install/job"', "/api/install/status", "Restore original",
+                            "<li>Start a new game.</li>", 'id="tryoffer"', "Open the editor")))
+
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)
