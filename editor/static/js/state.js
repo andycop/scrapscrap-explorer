@@ -8,6 +8,7 @@ export const S = {
   level: null,         // level document (level.json)
   sculpt: null,        // Float32Array delta (m)
   pour: null,          // Float32Array pieces per cell
+  phys: null,          // Float32Array physics area (the Physics brush): 1 painted, 0 not (PHYS_PAINTED)
   terrain: null,       // Float64Array stage 1 (original or generated, from the server)
   terrainKey: "",
   H: new Float64Array(N * N),   // composed heights
@@ -35,6 +36,9 @@ export const KIND_INFO = {
   crane: { label: "Cranes", one: "Crane", color: "#ff7a3c" },
   safe: { label: "Safes", one: "Safe", color: "#e07bff" },
 };
+
+// A cell of the physics area (S.phys) counts as painted from this value up (editor/compose.py PHYSICS_PAINTED).
+export const PHYS_PAINTED = 0.5;
 
 export function cellOf(x, z) {
   const i = Math.floor(x - S.base.x0), j = Math.floor(z - S.base.z0);
