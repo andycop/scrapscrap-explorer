@@ -72,11 +72,12 @@ EXAMPLES = REPO / "levels" / "examples"
 SAMPLES = REPO / "scrapworld" / "tests" / "samples"
 SITE = S.Limits(max_file_bytes=4 << 20)
 # content hashes of the examples as exported since 1.3.0 (no times, road ids renumbered, no brush log, grid numbers
-# only), MEASURED 2026-12-15 with scrapworld.content_hash (whose definition is the contract's) on levels/examples
+# only), MEASURED 2026-12-15 with scrapworld.content_hash (whose definition is the contract's) on levels/examples;
+# compass-test MEASURED again 2026-12-17 (the owner's level with a painted physics area, world file format 3)
 VECTORS = {"blank-map": "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc",
            "four-piles": "3efdfc38e13dd7cb58ce027b76316daf7c857c0cb289cda3d93efbeb8eb88b80",
            "seven-cranes": "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233",
-           "compass-test": "ce911a54e0ce8f3d45e0e22d8220767096288d2287061246a409a7b6b4021d49"}
+           "compass-test": "57156e4ebce76c9d19b6407fe22235622a95c4f0326ac97d22cf57930fe7d8f1"}
 failures, passed = [], 0
 
 
@@ -135,14 +136,16 @@ for name, chash in VECTORS.items():
     lname = f"{name}-copy"
     W.write_level(LEVELS / lname, got, lname, stamp="2026-12-13T00:00:00")
     doc, sculpt, pour = compose.load_level(LEVELS / lname)
-    again = W.export_world(doc, sculpt, pour, base, author="someone else", game_build={})
+    area = W.level_area(LEVELS / lname)                  # the painted physics area (compass-test has one)
+    again = W.export_world(doc, sculpt, pour, base, author="someone else", game_build={}, area=area)
     r2 = S.light_check(again, SITE)
     check(f"{name}: re-exported file passes the light check", r2["ok"], r2["messages"])
     check(f"{name}: import, write, load and export keep the content hash", r2.get("content_hash") == chash,
           (r2.get("content_hash"), chash))
     check(f"{name}: and change the file hash", hashlib.sha256(again).hexdigest() != hashlib.sha256(data).hexdigest())
     check(f"{name}: re-exported file names this release", r2["world"]["editor_version"] == W.EDITOR_VERSION)
-    mine = W.export_world(dict(doc, name=name), sculpt, pour, base, author=got["world"]["author"], game_build=got["world"]["game_build"])
+    mine = W.export_world(dict(doc, name=name), sculpt, pour, base, author=got["world"]["author"],
+                          game_build=got["world"]["game_build"], area=area)
     # Identical bytes are promised only on the same install: the deflate streams (Python's zlib for the zip, Pillow's
     # for the PNG) differ between zlib builds. Across machines the test compares what is promised.
     za, zb = zipfile.ZipFile(io.BytesIO(mine)), zipfile.ZipFile(io.BytesIO(data))
@@ -166,8 +169,8 @@ for name, chash in VECTORS.items():
           and pa.convert("RGBA").tobytes() == pb.convert("RGBA").tobytes(), (pa.size, pb.size))
     check(f"{name}: same content hash as the shipped example", W.content_hash(mine) == W.content_hash(data) == chash)
     check(f"{name}: exported twice in one run, the same bytes", W.export_world(
-        dict(doc, name=name), sculpt, pour, base, author=got["world"]["author"], game_build=got["world"]["game_build"])
-          == mine)
+        dict(doc, name=name), sculpt, pour, base, author=got["world"]["author"], game_build=got["world"]["game_build"],
+        area=area) == mine)
     EXPORTED[name] = again
 
 print("the package's sample files through the editor's import")
@@ -241,8 +244,16 @@ else:
                          text=True, env=dict(os.environ, SCRAPEDIT_CONFIG=str(CFG)))
     said = json.loads(run.stdout) if run.returncode == 0 else {}
     check("the 1.2.0 reader runs", run.returncode == 0, run.stderr[-800:])
+    newer = "unsupported world file format (made by a newer editor?)"
     for name, b in EXPORTED.items():
         o = said.get(f"{name}.scrapworld", {})
+        if json.loads(zipfile.ZipFile(io.BytesIO(b)).read("world.json"))["format"] >= 3:
+            # a painted physics area (format 3): refused with the plain newer-editor message, never misread
+            check(f"1.2.0 light check refuses {name} (format 3) as made by a newer editor",
+                  o.get("light") is False and o.get("messages") == [newer], o)
+            check(f"1.2.0 import refuses {name} (format 3) as made by a newer editor",
+                  o.get("read_world") == "refused: " + newer, o)
+            continue
         check(f"1.2.0 light check passes this editor's export of {name}", o.get("light") is True, o)
         check(f"1.2.0 import accepts {name}", o.get("read_world") == "accepted", o)
         check(f"1.2.0 gives {name} the same content hash", o.get("content_hash") == W.content_hash(b), o)

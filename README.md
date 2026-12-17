@@ -173,8 +173,10 @@ buildings, safes, puzzles, relics, cranes, cliffs or scrap. Start your own level
 
 [`levels/examples/compass-test.scrapworld`](levels/examples/compass-test.scrapworld) is a test yard: the blank map
 with one test at each of the eight compass points, 30 m from the base centre. North is up on the editor's map. There
-is a large safe, small safes (one turned 45 degrees), a puzzle terminal, a row of six single loose pieces, one heap of
-60 pieces and two safes on small sculpted ramps. Nothing else is on the map, so each object stands on its own. Use it
+is a large safe, small safes (one turned 45 degrees), a puzzle terminal, two safes on small sculpted ramps and one
+pile of about 3,700 loose pieces with a physics area painted over part of it, so the build lets the painted part come
+to rest as solid bodies and only lowers the rest. Nothing else is on the map, so each object stands on its own. Its
+file is world file format 3 (it holds the painted area), which editors up to 1.4.2 cannot open. Use it
 to check in the game how things sit on the ground: walk to each compass point and look at the one thing there. This
 way of checking is the editor project's own, not part of the game. It is listed as compass-test.
 
