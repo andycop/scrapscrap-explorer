@@ -61,8 +61,9 @@ PENDING = {}                 # id -> {"data", "meta", "origin", "at"}
 
 class Refusal(Exception):
     """A plain message for the window, with the HTTP status the local route answers. kind, for the player page's
-    words: "download" (the file did not arrive), "hash" (the file is not the one the site describes), "check" (the
-    editor's checks refused the file), "format", "too_large", or "" (anything else)."""
+    words: "download" (the site or the file did not arrive), "gone" (the site has no such version), "hash" (the file
+    is not the one the site describes), "check" (the editor's checks refused the file), "format", "too_large", or ""
+    (anything else)."""
 
     def __init__(self, message, status=400, kind=""):
         super().__init__(message)
@@ -234,7 +235,7 @@ def _within(seconds, fn, *args):
     t.start()
     t.join(seconds)
     if t.is_alive():
-        raise Refusal(SLOW, 504)
+        raise Refusal(SLOW, 504, kind="download")
     if "e" in box:
         raise box["e"]
     return box["r"]
@@ -267,7 +268,9 @@ def fetch(host, slug, version):
 def _fetch(host, slug, version):
     c, info, r = _within(ASK_BUDGET, _describe, slug, version)
     if not r.ok:
-        raise Refusal(_site_message(r), 404 if getattr(r, "status", 0) in (404, 410) else 502)
+        gone = getattr(r, "status", 0) in (404, 410)
+        raise Refusal(_site_message(r), 404 if gone else 502,
+                      kind="gone" if gone else "download" if r.kind == "not_answering" else "")
     site = check_version(r.data, slug, version)
     if site["world_format"] not in worldfile.FORMATS:
         raise Refusal(f"This level needs a newer editor (it is in world format {site['world_format']}). "

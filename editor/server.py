@@ -2306,8 +2306,8 @@ def play_site_play():
     the site's description, the file within its stated size, its SHA-256, the editor's full check, its content hash),
     imports it under a free name made from the site's title with its source.json (siteopen.import_fetched), and marks it
     as fetched for playing (playstore.mark_fetched, source {site, slug, number, content_hash} and the maker). Replies
-    {ok, name, reused}; a refusal replies {ok: false, error, kind} where kind is "download", "hash", "check", "format",
-    "too_large", "busy", "too_old", "disk" or "" for the page's words. Never sends the token."""
+    {ok, name, reused}; a refusal replies {ok: false, error, kind} where kind is "download", "gone", "hash", "check",
+    "format", "too_large", "busy", "too_old", "disk" or "" for the page's words. Never sends the token."""
     body = site_body()
     slug, number = body.get("slug"), body.get("number")
     if not (isinstance(slug, str) and siteopen.SLUG_RE.match(slug) and isinstance(number, int)

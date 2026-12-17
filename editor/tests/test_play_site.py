@@ -451,6 +451,13 @@ try:
     code, j = post("/api/play/site/play", {"slug": "fails", "number": 1})
     check("the download fails: kind download, nothing written", code == 502 and j["kind"] == "download"
           and folders() == before, (code, j))
+    FS.push("GET", "levels/fails/versions/1", edge(503), edge(503), edge(503))
+    code, j = post("/api/play/site/play", {"slug": "fails", "number": 1})
+    check("the site does not answer for the description: kind download, nothing written", code == 502
+          and j["kind"] == "download" and folders() == before, (code, j))
+    FS.push("GET", "levels/fails/versions/1", error(404, "version_not_found", "No such version.", contract="1.4"))
+    code, j = post("/api/play/site/play", {"slug": "fails", "number": 1})
+    check("the site no longer has the version: kind gone", code == 404 and j["kind"] == "gone", (code, j))
     serve(C, data=WORLD3, file_sha256="0" * 64)
     code, j = post("/api/play/site/play", {"slug": "fails", "number": 1})
     check("the file does not match its SHA-256: kind hash, nothing written", code == 502 and j["kind"] == "hash"

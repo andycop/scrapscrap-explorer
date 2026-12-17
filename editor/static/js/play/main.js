@@ -601,12 +601,13 @@ const SITE_PROBLEMS = {
   busy: ["THE EDITOR IS ALREADY GETTING A LEVEL", "The editor gets one level from the site at a time. Wait a moment, then press TRY AGAIN."],
   too_old: ["THIS EDITOR IS TOO OLD FOR THE SITE", "The site no longer serves levels to this editor. Get the newer editor from the site. Nothing was changed on this PC."],
   editor: ["THE EDITOR DOES NOT ANSWER", "Is the editor still running? Press TRY AGAIN."],
+  gone: ["THIS LEVEL IS NOT ON THE SITE", "The site does not have this version any more. It may have been taken down by its maker. Nothing was changed on this PC."],
 };
 
 function siteProblem(kind, more, retry) {
   if (route().name !== "ready") return;
   const [title, msg] = SITE_PROBLEMS[kind] || ["THE LEVEL COULD NOT BE GOT FROM THE SITE", "Nothing was changed on this PC. Press TRY AGAIN. What the site said is under More detail."];
-  const fixed = kind === "format" || kind === "too_large" || kind === "too_old";
+  const fixed = kind === "format" || kind === "too_large" || kind === "too_old" || kind === "gone";
   show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ STOPPED:"), el("div", { class: "panel" },
     el("h1", {}, title), el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null), el("p", { style: "text-align:left" }, msg)),
     el("div", { class: "actions" }, fixed ? null : big("TRY AGAIN", retry, "primary"),
