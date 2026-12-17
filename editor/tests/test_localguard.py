@@ -38,7 +38,8 @@ READS = {"base_grid", "base_meta", "base_rider_counts", "base_riders", "build_pr
          "level_clear_undo_info", "level_composed", "level_contents", "level_get", "level_grid_get", "level_migration",
          "levels_list", "setup_get", "site_status", "static_files", "site_pair_status", "site_open_page",
          "site_source", "welcome", "welcome_page", "welcome_preview", "home", "play_page", "play_levels", "play_level",
-         "play_example", "play_example_picture", "play_level_picture"}
+         "play_example", "play_example_picture", "play_level_picture", "play_site_levels", "play_site_level",
+         "play_site_picture"}
 MARK = "evil-marker-7f3a"                                # must never appear in the server's log
 failures, passed = [], 0
 
@@ -189,7 +190,8 @@ try:
                ("POST", "/api/site/share/discard", json.dumps({"level": "g1"})),
                ("POST", "/api/play/import", json.dumps({"file": "x.scrapworld"})),
                ("POST", "/api/play/start", json.dumps({"level": "g1", "build": True})),
-               ("POST", "/api/play/edit", json.dumps({"level": "g1"}))]
+               ("POST", "/api/play/edit", json.dumps({"level": "g1"})),
+               ("POST", "/api/play/site/play", json.dumps({"slug": "seven-cranes", "number": 2}))]
     for m, p, b in targets:
         for name, h in (("foreign Origin", own({"Origin": f"https://{MARK}.example"})),
                         ("Origin null", own({"Origin": "null"})),
@@ -254,6 +256,8 @@ try:
             args["g"] = "pour"
         if "p" in args:
             args["p"] = "js/api.js"
+        if "number" in args:
+            args["number"] = 1
         if rule.endpoint == "base_grid":
             args["name"] = "height"
         path = urls.build(rule.endpoint, args)

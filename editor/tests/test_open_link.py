@@ -300,7 +300,7 @@ try:
     FS.clear()
     serve("wrong-hash", 1, WORLD, meta=describe("wrong-hash", 1, WORLD, file_sha256="0" * 64))
     code, r = post("/api/site/open", {"slug": "wrong-hash", "version": 1})
-    check("a file whose SHA-256 differs: an error", code == 502 and r["error"] == sc.NOT_ANSWERING, (code, r))
+    check("a file whose SHA-256 differs: an error", code == 502 and "does not match what the site says" in r["error"], (code, r))
     check("  the file was downloaded once", sum(c.path.endswith("/file") for c in FS.requests) == 1, FS.requests)
     FS.clear()
     meta = serve("html-file", 1, WORLD)

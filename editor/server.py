@@ -2161,6 +2161,192 @@ def site_lookup():
     return jsonify(ok=True, **r)
 
 
+# ---------------------------------------------------------------- the player page: levels from the site (sitelist.py)
+import sitelist  # noqa: E402  (calls the site only from these routes, through the one site client)
+
+
+def site_matches(origin):
+    """The levels on this PC that are a version from the site, as the player page matches them to the site's list:
+    {"hash": {content_hash: name}, "slug": {slug: [(number, name), ...]}}. A level counts when the player page fetched
+    it and it is still as fetched (its record names the site, slug, number and content hash), or when it was imported
+    from the site in the editor and is unchanged since (source.json, with the same local fingerprint). A level fetched
+    for playing wins over another copy of the same version. "slug" lists only levels fetched for playing (for "a newer
+    version is on the site"). Reads only."""
+    by_hash, by_slug, editor_hash = {}, {}, {}
+    root = paths.levels_dir()
+    for d in (sorted(root.iterdir()) if root.is_dir() else []):
+        if not NAME_RE.match(d.name) or not (d / "level.json").exists():
+            continue
+        m = playstore.read_mark(d)
+        src = (m or {}).get("source") if isinstance((m or {}).get("source"), dict) else None
+        if src and src.get("site") == origin and playstore.fetched(d, source_fingerprint):
+            h, slug, n = src.get("content_hash"), src.get("slug"), src.get("number")
+            if isinstance(h, str):
+                by_hash.setdefault(h, d.name)
+            if isinstance(slug, str) and isinstance(n, int):
+                by_slug.setdefault(slug, []).append((n, d.name))
+            continue
+        s = siteopen.read_source(d)
+        if s and s.get("site_url") == origin and isinstance(s.get("content_hash"), str):
+            try:
+                if source_fingerprint(d) == s.get("local_fingerprint"):
+                    editor_hash.setdefault(s["content_hash"], d.name)
+            except Exception:                           # noqa: BLE001 (an unreadable level is not a match)
+                pass
+    for h, n in editor_hash.items():
+        by_hash.setdefault(h, n)
+    return {"hash": by_hash, "slug": by_slug}
+
+
+def site_row(x, matches, now_in):
+    """One site version as the player page shows it: id "site:<slug>@<number>", kind "site", name (the site's title),
+    maker, status ("site", "newer", or the status of the level on this PC that is this exact version), level (that
+    level's name, or None), picture (an address, or None), and what the level page needs."""
+    name = matches["hash"].get(x["content_hash"])
+    older = sorted(n for n in matches["slug"].get(x["slug"], []) if n[0] < x["number"])
+    status, info = "site", None
+    if name:
+        try:
+            info = build_info(name)
+            status = play_status(info, name, now_in["level"])
+        except Exception:                               # noqa: BLE001 (unreadable: shown as on the site)
+            name = None
+    elif older:
+        status = "newer"
+    local = paths.pristine_steam_build()
+    return dict(id=f"site:{x['slug']}@{x['number']}", kind="site", slug=x["slug"], number=x["number"],
+                name=x["title"], maker=x["maker"], status=status, level=name,
+                older_level=older[-1][1] if older and not name else None,
+                picture=f"/api/play/site/levels/{x['slug']}/{x['number']}/picture.png" if x["has_preview"] else None,
+                size_bytes=x["size_bytes"], world_format=x["world_format"], steam_build=x["steam_build"],
+                created_at=x["created_at"], published_at=x["published_at"], page_url=x["page_url"],
+                content_hash=x["content_hash"],
+                readable=x["world_format"] in worldfile.FORMATS and x["size_bytes"] <= worldfile.MAX_FILE,
+                other_build=bool(x["steam_build"] and local and str(local).isdigit() and x["steam_build"] != str(local)),
+                info=info)
+
+
+@app.get("/api/play/site/levels")
+def play_site_levels():
+    """The player page's list "FROM THE SITE": one page of the site's list (GET levels, contract 2.11), each row merged
+    with the level on this PC that is the same version (site_row). ?cursor=<next_cursor> for the next page (only one
+    the site gave); ?again=1 asks the site even if the page was fetched less than 30 seconds ago (TRY AGAIN). Replies
+    state ("ok", "no_site", "offline", "error", "too_old", "old_site", "rate_limited", "bad_cursor"), message,
+    download_page_url (too_old), retry_after (rate_limited), levels, next_cursor, visit_url. Reads only: the site's
+    public list, never with the token."""
+    cursor = request.args.get("cursor") or None
+    got = sitelist.page(cursor, force=request.args.get("again") == "1")
+    rows = []
+    if got["state"] == "ok" and got["levels"]:
+        origin, now_in = sitelink.client().origin, in_game_now()
+        matches = site_matches(origin)
+        rows = [dict(site_row(x, matches, now_in), info=None) for x in got["levels"]]
+    st = sitelink.status(editor_address())
+    r = jsonify(state=got["state"], message=got.get("message", ""), download_page_url=got.get("download_page_url", ""),
+                retry_after=got.get("retry_after"), levels=rows, next_cursor=got.get("next_cursor"),
+                visit_url=st["visit_url"], site_url=st["site_url"])
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def site_version_args(slug, number):
+    if not siteopen.SLUG_RE.match(slug or "") or not (1 <= number <= 999_999_999):
+        abort(404)
+
+
+@app.get("/api/play/site/levels/<slug>/<int:number>")
+def play_site_level(slug, number):
+    """One site version for the player page's level page: the row of play_site_levels, plus, when this exact version is
+    on this PC, its build (as /api/play/levels/<name>), and newer_on_site when the site's current version is newer than
+    this one (known from the site's description after a reload). From the list kept in memory; after a reload, from the
+    site's description of the version (GET levels/{slug}/versions/{number}). Reads only."""
+    site_version_args(slug, number)
+    x, st, extra = sitelist.describe(slug, number)
+    if x is None:
+        code = 404 if st == "gone" else 200
+        return jsonify(ok=False, state=st, message=extra.get("message", ""),
+                       download_page_url=extra.get("download_page_url", "")), code
+    origin, now_in = sitelink.client().origin, in_game_now()
+    row = site_row(x, site_matches(origin), now_in)
+    info = row.pop("info")
+    build = build_seconds = None
+    if row["level"] and info:
+        d = level_dir(row["level"])
+        build = dict(exists=info["exists"], installable=info["installable"], up_to_date=info["up_to_date"],
+                     built_at=info["built_at"] if info["exists"] else None,
+                     bytes=build_bytes(d) if info["exists"] else None)
+        build_seconds = playstore.build_seconds(d)
+        if not row["picture"] and (d / "build" / "preview.png").exists():
+            row["picture"] = f"/api/play/levels/{row['level']}/picture.png"
+    r = jsonify(ok=True, state="ok", **row, build=build, build_seconds=build_seconds, keep=playstore.KEEP,
+                in_game=now_in, fetched=bool(row["level"]),
+                newer_on_site=bool(x.get("current_number") and x["current_number"] > number))
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.get("/api/play/site/levels/<slug>/<int:number>/picture.png")
+def play_site_picture(slug, number):
+    """A site version's preview image (contract 2.12): kept on disk once fetched; fetched one at a time, and only for a
+    version the list described. 404 when there is none to show."""
+    site_version_args(slug, number)
+    data = sitelist.preview(slug, number)
+    if not data:
+        abort(404)
+    return Response(data, mimetype="image/png", headers={"Cache-Control": "private, max-age=300"})
+
+
+PLAY_SITE_WORDS = {"FETCHING": "busy", "TOO_OLD": "too_old"}
+
+
+@app.post("/api/play/site/play")
+def play_site_play():
+    """{"slug", "number"}: PLAY on a site level. When this exact version is on this PC already (site_matches), replies
+    its name and fetches nothing. Else fetches the version with the verified path of Open from link (siteopen.fetch:
+    the site's description, the file within its stated size, its SHA-256, the editor's full check, its content hash),
+    imports it under a free name made from the site's title with its source.json (siteopen.import_fetched), and marks it
+    as fetched for playing (playstore.mark_fetched, source {site, slug, number, content_hash} and the maker). Replies
+    {ok, name, reused}; a refusal replies {ok: false, error, kind} where kind is "download", "hash", "check", "format",
+    "too_large", "busy", "too_old", "disk" or "" for the page's words. Never sends the token."""
+    body = site_body()
+    slug, number = body.get("slug"), body.get("number")
+    if not (isinstance(slug, str) and siteopen.SLUG_RE.match(slug) and isinstance(number, int)
+            and not isinstance(number, bool) and 1 <= number <= 999_999_999):
+        abort(400, "Give the slug and number of a version on the site.")
+    origin = sitelink.client().origin
+    if not origin:
+        return jsonify(ok=False, error=sitelist.NO_SITE, kind=""), 409
+    x = sitelist.known(slug, number)
+    if x:
+        name = site_matches(origin)["hash"].get(x["content_hash"])
+        if name:
+            return jsonify(ok=True, name=name, reused=True)
+    try:
+        got = siteopen.fetch(site_host(), slug, number)
+        name = site_matches(origin)["hash"].get(got["site"]["content_hash"])
+        if name:                                         # the same version came in meanwhile, or the list was not known
+            siteopen.PENDING.pop(got["id"], None)
+            return jsonify(ok=True, name=name, reused=True)
+        exists = lambda n: (paths.levels_dir() / n).exists()          # noqa: E731
+        name, _, _ = siteopen.import_fetched(site_host(), got["id"], siteopen.site_name(got["site"], exists))
+    except siteopen.Refusal as e:
+        kind = e.kind or next((k for m, k in PLAY_SITE_WORDS.items() if e.message == getattr(siteopen, m)), "")
+        return jsonify(ok=False, error=e.message, kind=kind), e.status
+    except OSError as e:
+        import errno
+        disk = e.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", -1))
+        return jsonify(ok=False, error=f"The level could not be written on this PC ({e.strerror or type(e).__name__}).",
+                       kind="disk" if disk else ""), 507 if disk else 500
+    s = got["site"]
+    d = level_dir(name)
+    try:
+        playstore.mark_fetched(d, source_fingerprint(d), dict(site=origin, slug=s["slug"], number=s["number"],
+                                                              content_hash=s["content_hash"]), s.get("maker") or "")
+    except OSError as e:                                 # imported, but not marked: it stays the user's own level
+        print(f"player: could not mark {name} as fetched ({e.strerror or e})", flush=True)
+    return jsonify(ok=True, name=name, reused=False)
+
+
 # ---------------------------------------------------------------- the level site (sitelink.py)
 
 def editor_address():

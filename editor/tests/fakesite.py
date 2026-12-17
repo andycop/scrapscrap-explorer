@@ -110,13 +110,16 @@ DEFAULTS = [   # (method, path pattern under the prefix, status, example name or
     ("DELETE", r"token", 204, None),
     ("POST", r"shares", 202, "share.checking.response"),
     ("GET", r"shares/sh_[A-Za-z0-9]+", 200, "share.ready.response"),
+    ("GET", r"levels", 200, "levels.response"),
 ]
+PNG = b"\x89PNG\r\n\x1a\n" + b"fake preview"          # what a preview answer starts with (not a drawable image)
 
 
 class Request:
     def __init__(self, method, target, headers, body):
         u = urlsplit(target)
         self.method, self.target, self.path, self.query = method, target, u.path, parse_qs(u.query)
+        self.at = time.monotonic()                       # when it arrived (tests check calls one at a time)
         self.header_items = list(headers.items())
         self.headers = {k.lower(): v for k, v in headers.items()}
         self.body = body
@@ -135,6 +138,8 @@ class FakeSite:
         self.history = []     # every request, never cleared
         self.queues = {}
         self.files = {}
+        self.types = {}       # path -> content type of a file put with put_file (default application/zip)
+        self.catalogue = None  # a list of LevelListItem: GET levels pages through it (else the pinned example)
         self.lock = threading.Lock()
         site = self
 
@@ -171,9 +176,34 @@ class FakeSite:
         with self.lock:
             self.queues.setdefault((method, full), []).extend(replies)
 
-    def put_file(self, path, data):
+    def put_file(self, path, data, ctype="application/zip"):
         full = path if path.startswith("/") else PREFIX + path
         self.files[full] = data
+        self.types[full] = ctype
+
+    def put_preview(self, slug, number, data=PNG):
+        """Serve a preview image for a version (contract 2.12)."""
+        self.put_file(f"levels/{slug}/versions/{number}/preview", data, "image/png")
+
+    def _levels(self, req):
+        """GET levels over self.catalogue, as the site pages it (contract 2.11): sort newest only, limit 1 to 50
+        (default 24), the cursor an index this fake gives; any other query parameter is 422 unknown_field."""
+        q = req.query
+        if set(q) - {"sort", "limit", "cursor"}:
+            return error(422, "unknown_field", "Unknown query parameter.", contract=self.contract)
+        if q.get("sort", ["newest"])[0] != "newest":
+            return error(400, "bad_request", "Unknown sort.", details={"field": "sort"}, contract=self.contract)
+        try:
+            limit = int(q.get("limit", ["24"])[0])
+            start = int(q["cursor"][0].split("-")[1]) if "cursor" in q else 0
+        except (ValueError, IndexError):
+            return error(400, "bad_request", "Bad query.", details={"field": "cursor"}, contract=self.contract)
+        if not 1 <= limit <= 50:
+            return error(400, "bad_request", "Bad limit.", details={"field": "limit"}, contract=self.contract)
+        page = self.catalogue[start:start + limit]
+        nxt = f"c-{start + limit}" if start + limit < len(self.catalogue) else None
+        return Reply(200, {"sort": "newest", "levels": page, "next_cursor": nxt}, contract=self.contract,
+                     headers={"Cache-Control": "public, max-age=30"})
 
     def clear(self):
         with self.lock:
@@ -187,7 +217,7 @@ class FakeSite:
     def default_reply(self, method, path):
         """The default answer for a request, from the pinned examples (None if there is none)."""
         if method == "GET" and path in self.files:
-            return Reply(200, self.files[path], ctype="application/zip", contract=self.contract)
+            return Reply(200, self.files[path], ctype=self.types.get(path, "application/zip"), contract=self.contract)
         rel = path[len(PREFIX):] if path.startswith(PREFIX) else None
         for m, pat, status, name in DEFAULTS:
             if rel is not None and m == method and re.fullmatch(pat, rel):
@@ -200,6 +230,8 @@ class FakeSite:
             q = self.queues.get((req.method, req.path))
             if q:
                 return q.pop(0)
+        if self.catalogue is not None and req.method == "GET" and req.path == PREFIX + "levels":
+            return self._levels(req)
         return self.default_reply(req.method, req.path) or error(404, "not_found", "No such path.", contract=self.contract)
 
     def _send(self, h, rep):
@@ -345,6 +377,8 @@ def check_request(req):
                 errs += validate(v, p["schema"], f"{tpl} header {p['name']}")
         elif p["in"] == "query":
             for v in req.query.get(p["name"], []):
+                if _resolve(p["schema"]).get("type") == "integer" and re.fullmatch(r"-?[0-9]{1,12}", v):
+                    v = int(v)                           # a query value is text; an integer parameter is its digits
                 errs += validate(v, p["schema"], f"{tpl} query {p['name']}")
     known_q = {_resolve(p)["name"] for p in op.get("parameters", []) if _resolve(p)["in"] == "query"}
     errs += [f"{tpl}: unknown query {k}" for k in req.query if k not in known_q]

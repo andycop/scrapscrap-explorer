@@ -60,11 +60,13 @@ PENDING = {}                 # id -> {"data", "meta", "origin", "at"}
 
 
 class Refusal(Exception):
-    """A plain message for the window, with the HTTP status the local route answers."""
+    """A plain message for the window, with the HTTP status the local route answers. kind, for the player page's
+    words: "download" (the file did not arrive), "hash" (the file is not the one the site describes), "check" (the
+    editor's checks refused the file), "format", "too_large", or "" (anything else)."""
 
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, kind=""):
         super().__init__(message)
-        self.message, self.status = message, status
+        self.message, self.status, self.kind = message, status, kind
 
 
 class Host:
@@ -269,24 +271,28 @@ def _fetch(host, slug, version):
     site = check_version(r.data, slug, version)
     if site["world_format"] not in worldfile.FORMATS:
         raise Refusal(f"This level needs a newer editor (it is in world format {site['world_format']}). "
-                      "It was not downloaded.")
+                      "It was not downloaded.", kind="format")
     cap = worldfile.MAX_FILE
     lim = (info.get("limits") or {}).get("max_upload_bytes") if isinstance(info.get("limits"), dict) else None
     if _int(lim) and lim > 0:
         cap = min(cap, lim)
     if site["size_bytes"] > cap:
-        raise Refusal("This level is too large for this editor, so it was not downloaded.")
+        raise Refusal("This level is too large for this editor, so it was not downloaded.", kind="too_large")
     d = _within(c.connect_timeout + c.long_deadline + FILE_SLACK, c.download, r.data, cap, 1)
     if not d.ok:
-        raise Refusal(_site_message(d), 502)
+        if getattr(d, "reason", "") == "hash_mismatch":
+            raise Refusal("The file from the site does not match what the site says it is, so it was not used.", 502,
+                          kind="hash")
+        raise Refusal(_site_message(d), 502, kind="download")
     data = d.data
     try:
         res = host.read(data)
         same = worldfile.content_hash(data) == site["content_hash"]
     except worldfile.WorldError as e:
-        raise Refusal(f"Not imported: {e}") from None
+        raise Refusal(f"Not imported: {e}", kind="check") from None
     if not same:
-        raise Refusal("The file from the site is not the level the site describes, so it is not imported.", 502)
+        raise Refusal("The file from the site is not the level the site describes, so it is not imported.", 502,
+                      kind="hash")
     pid = secrets.token_urlsafe(18)
     with _lock:
         _expire()
