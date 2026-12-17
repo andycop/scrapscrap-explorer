@@ -412,13 +412,21 @@ def main():
     # folder first) and cancels if the user closes it.
     webview.settings["ALLOW_DOWNLOADS"] = True
 
+    def serve():
+        state["t1"] = time.monotonic()
+        state["port"] = start_server()
+        state["url"] = f"http://127.0.0.1:{state['port']}/"
+        guard.announce(state["url"])
+
+    if not plan:
+        serve()                                          # nothing to move: the editor starts at once, as before
+
     def show(window):
-        if plan and not adopt_earlier(window, plan):
-            return
-        t1 = time.monotonic()
-        port = start_server()
-        url = state["url"] = f"http://127.0.0.1:{port}/"
-        guard.announce(url)
+        if plan:
+            if not adopt_earlier(window, plan):
+                return
+            serve()
+        t1, port, url = state["t1"], state["port"], state["url"]
         while not failed and not wait_for_port(port, timeout=1):
             if time.monotonic() - t1 > 120:
                 failed.append("the editor did not answer within 2 minutes")
