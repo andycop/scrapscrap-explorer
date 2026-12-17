@@ -8,7 +8,7 @@ import { snapshot, commitPlacement, setPosition, setYaw, setPad, resetObject, de
 import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padFall, PAD_LO, PAD_HI, PAD_FAR, REACH_MIN, REACH_MAX, PAD_MAX_SLOPE, padMask, padFarLimit } from "./cranes.js";
 import { FIXES, planPadFix, issueRow, issueList } from "./problems.js";
 import { metres } from "./issues.js";
-import { el, sub, numberField, toast, modal } from "./ui.js";
+import { el, sub, numberField, toast, modal, details, help, objectHead } from "./ui.js";
 import { LAYERS } from "./render.js";
 import { cliffState, cliffLegend } from "./cliffs.js";
 import { api } from "./api.js";
@@ -17,42 +17,21 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const refresh = () => document.dispatchEvent(new CustomEvent("panel-refresh"));
 
 // ---------------------------------------------------------------- object info
+// The default view holds what a maker decides or acts on; the position, the drop-off pad's fields and checks and the
+// figures sit in one closed DETAILS section (open state per kind, for the session). A check the editor flags (the
+// object's problems, a figure it marks red or amber) shows in the default view too, so DETAILS never hides it.
 export function objectPanel(body, id) {
   const bo = S.base.objById.get(id), p = place(id), r = objectReport(id);
   const k = KIND_INFO[bo.kind];
-  body.append(el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:6px" },
-    el("span", { style: `width:10px;height:10px;border-radius:2px;background:${k.color}` }),
-    el("b", { style: "font-size:14px" }, bo.name),
-    el("span", { class: "hint", style: "margin:0" }, k.one + (bo.layer === 2 ? " (Structures layer)" : "")),
-    isMoved(id) ? el("span", { class: "tag moved", style: "margin-left:auto;font:10px var(--mono);color:var(--sel)" }, "MOVED") : null));
+  const awayBad = bo.kind === "crane" && r.baseDist < baseAt().radius;       // the "From base" row in red
+  body.append(objectHead({ color: k.color, name: bo.name, kind: k.one + (bo.layer === 2 ? " (Structures layer)" : ""),
+    fig: awayBad ? [`${r.baseDist.toFixed(0)} m from base`, "err"] : null, tag: isMoved(id) ? "MOVED" : null, onClose: () => select(null) }));
   const mine = (S.derived.issues || []).filter((x) => x.id === id && x.level !== "info");
   if (mine.length) body.append(issueList(mine));
   const edit = (label, fn) => (v) => { const before = snapshot(id); fn(v); commitPlacement(id, before, label); refresh(); };
-  body.append(numberField("X", p.x.toFixed(2), edit(`Move ${bo.name}`, (v) => setPosition(id, v, p.z))));
-  body.append(numberField("Z", p.z.toFixed(2), edit(`Move ${bo.name}`, (v) => setPosition(id, p.x, v))));
-  body.append(numberField("Yaw deg", p.yaw.toFixed(1), edit(`Rotate ${bo.name}`, (v) => setYaw(id, v))));
-  const kv = el("div", { class: "kv" });
-  const row = (a, b, cls) => kv.append(el("span", {}, a), el("span", { class: cls || "" }, b));
-  row("Original", `${bo.x.toFixed(1)}, ${bo.z.toFixed(1)}, ${bo.yaw.toFixed(0)} deg`);
-  row("Moved by", `${Math.hypot(p.x - bo.x, p.z - bo.z).toFixed(1)} m, ${angDiff(p.yaw, bo.yaw).toFixed(0)} deg`);
-  row("Ground", `${r.ground.toFixed(1)} m`);
-  if (r.slope !== undefined) row("Slope", `${r.slope.toFixed(0)} deg`);
-  if (r.reach !== undefined) row("Reachable", r.reach ? "yes" : "no");
-  row("From base", `${r.baseDist.toFixed(0)} m`, bo.kind === "crane" && r.baseDist < baseAt().radius ? "err" : "");
-  if (r.cover !== undefined) row("Scrap cover", `${r.cover.toFixed(1)} m est.` + (bo.orig_cover !== undefined ? ` (orig ${bo.orig_cover.toFixed(1)} m)` : ""));
-  if (bo.kind === "building") {
-    row("Pieces", `${bo.pieces} (scrap ${bo.scrap})`);
-    if (riderPieces(id)) row("Scrap on it", ridersReleased(p) ? "none: placed without its scrap" : `${fmt.int(riderPieces(id))} loose pieces`);
-    row("Footprint", `${(bo.hx * 2).toFixed(1)} x ${(bo.hz * 2).toFixed(1)} m`);
-    row("Height", `${bo.top.toFixed(1)} m`);
-    row("Made of", bo.templates.slice(0, 3).map(([n, c]) => `${n.replace("SD_", "")} ${c}`).join(", "));
-  }
-  if (bo.kind === "safe") row("Template", bo.template);
-  if (bo.lift !== undefined) row("Above ground", `${bo.lift.toFixed(1)} m (kept)`);
-  if (bo.added) { row("Clone of", S.base.objById.get(bo.source)?.name || bo.source); row("Save id", p.save_id); }
-  row("Id", id);
-  body.append(kv);
-  if (bo.kind === "crane") cranePanel(body, id, edit);
+  const fails = awayBad ? [{ where: "position", cls: "err" }] : [];
+  let crane = null;
+  if (bo.kind === "crane") { crane = cranePanel(body, id, edit); fails.push(...crane.fails); }
 
   if (bo.kind === "building") {
     const pad = p.pad ||= { enabled: false, margin: 2, feather: 6, height: null };
@@ -61,9 +40,9 @@ export function objectPanel(body, id) {
     const cb = el("input", { type: "checkbox", checked: pad.enabled });
     cb.addEventListener("change", () => padEdit(cb.checked ? "Enable pad" : "Disable pad", () => { pad.enabled = cb.checked; }));
     body.append(el("label", { class: "field" }, el("span", {}, "Flatten pad"), el("div", { class: "ctl" }, cb, el("span", { class: "hint", style: "margin:0" }, "follows the building"))));
-    body.append(numberField("Margin m", pad.margin, (v) => padEdit("Pad margin", () => { pad.margin = Math.max(0, v); }), { min: 0 }));
-    body.append(numberField("Feather m", pad.feather, (v) => padEdit("Pad feather", () => { pad.feather = Math.max(0.5, v); }), { min: 0.5 }));
-    const hIn = numberField("Height m", pad.height ?? "", (v) => padEdit("Pad height", () => { pad.height = v; }));
+    body.append(numberField("Margin m", pad.margin, (v) => padEdit("Pad margin", () => { pad.margin = Math.max(0, v); }), { min: 0, "data-fkey": "num:margin" }));
+    body.append(numberField("Feather m", pad.feather, (v) => padEdit("Pad feather", () => { pad.feather = Math.max(0.5, v); }), { min: 0.5, "data-fkey": "num:feather" }));
+    const hIn = numberField("Height m", pad.height ?? "", (v) => padEdit("Pad height", () => { pad.height = v; }), { "data-fkey": "num:padheight" });
     hIn.input.placeholder = "auto (median ground)";
     hIn.querySelector(".ctl").append(el("button", { class: "btn", onclick: () => padEdit("Pad height auto", () => { pad.height = null; }) }, "Auto"));
     body.append(hIn);
@@ -72,9 +51,53 @@ export function objectPanel(body, id) {
     el("button", { class: "btn", onclick: () => app.view.centerOn(p.x, p.z, 3) }, "Center view"),
     bo.added ? el("button", { class: "btn", title: "Delete this added crane (Delete key)", onclick: () => deleteObject(id) }, "Delete crane")
       : el("button", { class: "btn", disabled: !isMoved(id) && !(p.pad && p.pad.enabled), onclick: () => { resetObject(id); refresh(); } }, "Reset to original"),
-    bo.added ? null : el("button", { class: "btn", title: putAwayHint(bo), onclick: () => putAway(id) }, "Put away"),
-    el("button", { class: "btn", onclick: () => select(null) }, "Deselect")));
-  if (!bo.added) body.append(el("div", { class: "hint" }, putAwayHint(bo)));
+    bo.added ? null : el("button", { class: "btn", title: putAwayHint(bo), onclick: () => putAway(id) }, "Put away")));
+  help(`obj-${bo.kind}`, [...(crane ? crane.hints : []), bo.added ? null : putAwayHint(bo)]);
+
+  body.append(details(`obj-${bo.kind}`, "Details", (box) => {
+    box.append(sub("Position"));
+    box.append(el("div", { class: "fields" },
+      numberField("X", p.x.toFixed(2), edit(`Move ${bo.name}`, (v) => setPosition(id, v, p.z)), { "data-fkey": "num:x" }),
+      numberField("Z", p.z.toFixed(2), edit(`Move ${bo.name}`, (v) => setPosition(id, p.x, v)), { "data-fkey": "num:z" }),
+      numberField("Yaw deg", p.yaw.toFixed(1), edit(`Rotate ${bo.name}`, (v) => setYaw(id, v)), { "data-fkey": "num:yaw" })));
+    const kv = el("div", { class: "kv" });
+    const row = (a, b, cls) => kv.append(el("span", {}, a), el("span", { class: cls || "" }, b));
+    row("Original", `${bo.x.toFixed(1)}, ${bo.z.toFixed(1)}, ${bo.yaw.toFixed(0)} deg`);
+    row("Moved by", `${Math.hypot(p.x - bo.x, p.z - bo.z).toFixed(1)} m, ${angDiff(p.yaw, bo.yaw).toFixed(0)} deg`);
+    row("Ground", `${r.ground.toFixed(1)} m`);
+    if (r.slope !== undefined) row("Slope", `${r.slope.toFixed(0)} deg`);
+    if (r.reach !== undefined) row("Reachable", r.reach ? "yes" : "no");
+    row("From base", `${r.baseDist.toFixed(0)} m`, awayBad ? "err" : "");
+    if (bo.lift !== undefined) row("Above ground", `${bo.lift.toFixed(1)} m (kept)`);
+    box.append(kv);
+    if (crane) crane.padDetails(box);
+    box.append(sub("Figures"));
+    const fv = el("div", { class: "kv" });
+    const fig = (a, b) => fv.append(el("span", {}, a), el("span", {}, b));
+    if (r.cover !== undefined) fig("Scrap cover", `${r.cover.toFixed(1)} m est.` + (bo.orig_cover !== undefined ? ` (orig ${bo.orig_cover.toFixed(1)} m)` : ""));
+    if (bo.kind === "building") {
+      fig("Pieces", `${bo.pieces} (scrap ${bo.scrap})`);
+      if (riderPieces(id)) fig("Scrap on it", ridersReleased(p) ? "none: placed without its scrap" : `${fmt.int(riderPieces(id))} loose pieces`);
+      fig("Footprint", `${(bo.hx * 2).toFixed(1)} x ${(bo.hz * 2).toFixed(1)} m`);
+      fig("Height", `${bo.top.toFixed(1)} m`);
+      fig("Made of", bo.templates.slice(0, 3).map(([n, c]) => `${n.replace("SD_", "")} ${c}`).join(", "));
+    }
+    if (bo.kind === "safe") fig("Template", bo.template);
+    if (bo.added) { fig("Clone of", S.base.objById.get(bo.source)?.name || bo.source); fig("Save id", p.save_id); }
+    fig("Id", id);
+    box.append(fv);
+  }, failStatus(fails, crane ? "position, pad, figures" : "position, figures")));
+}
+
+// The closed DETAILS heading: what it holds, or how many of the checks inside it the editor flags (red: fails; amber:
+// the editor's warnings, "to look at").
+function failStatus(fails, quiet) {
+  if (!fails.length) return { status: quiet };
+  const nf = fails.filter((f) => f.cls === "err").length, nw = fails.length - nf;
+  const what = fails.every((f) => f.where === "pad") ? "pad check" : fails.every((f) => f.where === "position") ? "position check" : "check";
+  const n = (c) => `${c} ${what}${c === 1 ? "" : "s"}`;
+  const status = nf ? `${n(nf)} fail${nf === 1 ? "s" : ""}` + (nw ? `, ${nw} to look at` : "") : `${n(nw)} to look at`;
+  return { status, bad: nf ? true : "warn" };
 }
 
 // What Put away does, per kind, in plain numbers.
@@ -90,30 +113,29 @@ function putAwayHint(bo) {
   return `Put away takes it off the map: ${what}. It waits in the Unplaced list (V) and can be placed again; Undo brings it straight back.`;
 }
 
+// The crane's part of the default view (drop-off pad summary and actions, passing scrap, price). Returns the pad's
+// fields and checks for DETAILS (padDetails), the checks the editor flags there (fails) and the hint paragraphs.
 function cranePanel(body, id, edit) {
-  const r = craneReport(id), pad = padOf(id), name = S.base.objById.get(id).name;
-  body.append(sub("Drop-off pad", `${r.dist.toFixed(1)} m from the crane`));
-  body.append(numberField("Pad X", pad.x.toFixed(2), edit(`Move the pad of ${name}`, (v) => setPad(id, v, padOf(id).z))));
-  body.append(numberField("Pad Z", pad.z.toFixed(2), edit(`Move the pad of ${name}`, (v) => setPad(id, padOf(id).x, v))));
-  const kv = el("div", { class: "kv" });
-  const row = (a, b, cls) => kv.append(el("span", {}, a), el("span", { class: cls || "" }, b));
-  const badH = r.dy > PAD_HI;
-  row("Pad height", Math.abs(r.dy) < 0.05 ? "level with the crane" : `${metres(r.dy, r.dy > 0 ? PAD_HI : -PAD_LO)} ${r.dy > 0 ? "higher" : "lower"} than the crane`, badH ? "err" : "ok");
-  row("Allowed", `at most ${PAD_HI} m higher; any lower is fine`);
-  if (padFall(r.dy)) row("Note", `the load is released about ${metres(padFall(r.dy))} above the pad and falls`);
-  row("Pad distance", `${r.dist.toFixed(1)} m (the arm reaches ${REACH_MIN} to ${REACH_MAX} m)`, r.dist > padFarLimit(S.base.objById.get(id)) || r.dist < REACH_MIN ? "warn" : "ok");
-  row("Load's path", r.count ? `ground in the way over ${r.count} m2, up to ${metres(r.worst)} too high` : "clear", r.count ? "warn" : "ok");
-  if (r.padSlope !== undefined) row("Pad slope", `${r.padSlope.toFixed(0)} degrees`, r.padSlope > PAD_MAX_SLOPE ? "warn" : "ok");
-  if (r.padReach !== undefined) row("Player can walk there", r.padReach ? "yes" : "no", r.padReach ? "ok" : "warn");
-  if (r.padBuilding) row("Pad inside", r.padBuilding.name, "warn");
+  const r = craneReport(id), pad = padOf(id), bo = S.base.objById.get(id), name = bo.name;
   const m = padMask(id);
-  row("Good pad spots", m.n ? `${m.n.toLocaleString("en-US")} m2 within reach (green on the map)` : "none: all ground in reach is too high", m.n ? "ok" : "err");
-  body.append(kv);
+  // the pad checks, with the same conditions and colours as their rows below
+  const badH = r.dy > PAD_HI;
+  const badD = r.dist > padFarLimit(bo) || r.dist < REACH_MIN;
+  const checks = [
+    badH && ["err"],
+    badD && ["warn"],
+    r.count && ["warn", "ground in the way"],
+    r.padSlope !== undefined && r.padSlope > PAD_MAX_SLOPE && ["warn", `pad slope ${r.padSlope.toFixed(0)} degrees`],
+    r.padReach === false && ["warn", "player cannot walk there"],
+    r.padBuilding && ["warn", `inside ${r.padBuilding.name}`],
+    !m.n && ["err", "no good pad spots"],
+  ].filter(Boolean);
+  const height = Math.abs(r.dy) < 0.05 ? "level with the crane" : `${metres(r.dy, r.dy > 0 ? PAD_HI : -PAD_LO)} ${r.dy > 0 ? "higher" : "lower"}`;
+  const parts = [[`${r.dist.toFixed(1)} m away`, badD ? "warn" : ""], [height, badH ? "err" : ""], ...checks.filter((c) => c[1]).map(([cls, t]) => [t, cls])];
+  body.append(sub("Drop-off pad", parts.flatMap(([t, cls], i) => [i ? ", " : null, cls ? el("span", { class: cls }, t) : t])));
   body.append(el("div", { class: "row" },
     el("button", { class: "btn", title: FIXES["plan-pad"].title, onclick: () => { planPadFix(id); refresh(); } }, "Plan pad"),
     el("button", { class: "btn", disabled: !r.count, title: FIXES["clear-sweep"].title, onclick: async () => { await FIXES["clear-sweep"].run({ id }); refresh(); } }, "Clear sweep")));
-  body.append(el("div", { class: "hint" }, `Green on the map: where this crane's drop-off pad can go (within reach, and at most ${PAD_HI} m higher than the crane). ` +
-    "The crane carries its load at a fixed height, straight through hills; red cells are ground that rises into that path."));
   // relays: which cranes pick up what this one drops, and the other way round
   const rel = craneRelays(), nm = (x) => S.base.objById.get(x).name;
   const feeds = rel.filter((r) => r.from === id), fedBy = rel.filter((r) => r.to === id);
@@ -123,15 +145,40 @@ function cranePanel(body, id, edit) {
     feeds.length ? feeds.map((r) => nm(r.to) + (r.close ? ` (too close to its pad, it will not pick up there)` : "")).join(", ") : "no other crane"));
   kr.append(el("span", {}, "Fed by"), el("span", {}, fedBy.length ? fedBy.map((r) => nm(r.from) + (r.close ? " (too close to this crane's pad)" : "")).join(", ") : "no other crane"));
   body.append(kr);
-  body.append(el("div", { class: "hint" }, `An automated crane picks up dense scrap anywhere within its reach, but never within ${NO_PICKUP} m of its own pad (the dashed circle on the map). ` +
-    "A pad inside another crane's reach lets that crane carry the scrap on."));
   // price
   const cost = craneCost(id);
   body.append(sub("Price to unlock"));
-  body.append(numberField("Power cells", cost.power, edit(`Change the price of ${name}`, (v) => setCraneCost(id, v, craneCost(id).ram)), { min: 0, max: 9999, step: 1 }));
-  body.append(numberField("RAM", cost.ram, edit(`Change the price of ${name}`, (v) => setCraneCost(id, craneCost(id).power, v)), { min: 0, max: 99, step: 1 }));
-  body.append(el("div", { class: "hint" }, `The shipped cranes cost ${CRANE_COST.power} power cells and ${CRANE_COST.ram} RAM. ` +
-    (cost.power === 0 && cost.ram === 0 ? "This crane costs nothing, so it starts unlocked." : "A price of 0 and 0 means the crane starts unlocked.")));
+  body.append(el("div", { class: "fields two" },
+    numberField("Power cells", cost.power, edit(`Change the price of ${name}`, (v) => setCraneCost(id, v, craneCost(id).ram)), { min: 0, max: 9999, step: 1, "data-fkey": "num:power" }),
+    numberField("RAM", cost.ram, edit(`Change the price of ${name}`, (v) => setCraneCost(id, craneCost(id).power, v)), { min: 0, max: 99, step: 1, "data-fkey": "num:ram" })));
+
+  const padDetails = (box) => {
+    box.append(sub("Drop-off pad"));
+    box.append(el("div", { class: "fields two" },
+      numberField("Pad X", pad.x.toFixed(2), edit(`Move the pad of ${name}`, (v) => setPad(id, v, padOf(id).z)), { "data-fkey": "num:padx" }),
+      numberField("Pad Z", pad.z.toFixed(2), edit(`Move the pad of ${name}`, (v) => setPad(id, padOf(id).x, v)), { "data-fkey": "num:padz" })));
+    const kv = el("div", { class: "kv" });
+    const row = (a, b, cls) => kv.append(el("span", {}, a), el("span", { class: cls || "" }, b));
+    row("Pad height", Math.abs(r.dy) < 0.05 ? "level with the crane" : `${metres(r.dy, r.dy > 0 ? PAD_HI : -PAD_LO)} ${r.dy > 0 ? "higher" : "lower"} than the crane`, badH ? "err" : "ok");
+    row("Allowed", `at most ${PAD_HI} m higher; any lower is fine`);
+    if (padFall(r.dy)) row("Note", `the load is released about ${metres(padFall(r.dy))} above the pad and falls`);
+    row("Pad distance", `${r.dist.toFixed(1)} m (the arm reaches ${REACH_MIN} to ${REACH_MAX} m)`, badD ? "warn" : "ok");
+    row("Load's path", r.count ? `ground in the way over ${r.count} m2, up to ${metres(r.worst)} too high` : "clear", r.count ? "warn" : "ok");
+    if (r.padSlope !== undefined) row("Pad slope", `${r.padSlope.toFixed(0)} degrees`, r.padSlope > PAD_MAX_SLOPE ? "warn" : "ok");
+    if (r.padReach !== undefined) row("Player can walk there", r.padReach ? "yes" : "no", r.padReach ? "ok" : "warn");
+    if (r.padBuilding) row("Pad inside", r.padBuilding.name, "warn");
+    row("Good pad spots", m.n ? `${m.n.toLocaleString("en-US")} m2 within reach (green on the map)` : "none: all ground in reach is too high", m.n ? "ok" : "err");
+    box.append(kv);
+  };
+  const hints = [
+    `Green on the map: where this crane's drop-off pad can go (within reach, and at most ${PAD_HI} m higher than the crane). ` +
+      "The crane carries its load at a fixed height, straight through hills; red cells are ground that rises into that path.",
+    `An automated crane picks up dense scrap anywhere within its reach, but never within ${NO_PICKUP} m of its own pad (the dashed circle on the map). ` +
+      "A pad inside another crane's reach lets that crane carry the scrap on.",
+    `The shipped cranes cost ${CRANE_COST.power} power cells and ${CRANE_COST.ram} RAM. ` +
+      (cost.power === 0 && cost.ram === 0 ? "This crane costs nothing, so it starts unlocked." : "A price of 0 and 0 means the crane starts unlocked."),
+  ];
+  return { padDetails, fails: checks.map(([cls]) => ({ where: "pad", cls })), hints };
 }
 
 // ---------------------------------------------------------------- validation
