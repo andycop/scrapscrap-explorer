@@ -20,8 +20,7 @@ export function setupTabs(strip, defs, show) {
       el("span", { class: "stab-t" }));
     t.btn.addEventListener("click", () => showTab(t.id));
     t.body.setAttribute("role", "tabpanel");
-    t.body.setAttribute("aria-labelledby", t.btn.id);
-    t.body.tabIndex = 0;
+    t.body.setAttribute("aria-labelledby", t.btn.id);   // no tab stop of its own: Tab goes from the tab to its first control
     strip.append(t.btn);
   }
   // Left and Right (Home, End) move between the tabs and show the one reached; the editor's own keys (arrows nudge
