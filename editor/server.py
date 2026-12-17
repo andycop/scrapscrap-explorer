@@ -2104,7 +2104,7 @@ def play_edit():
         to = worldfile.free_name(name, lambda n: (paths.levels_dir() / n).exists())
         dst = level_dir(to)
         dst.mkdir(parents=True)
-        for f in ("level.json", "sculpt.f32", "pour.f32", "source.json"):
+        for f in LEVEL_FILES + ("source.json",):     # as level_copy: the painted physics area too
             if (src / f).exists():
                 shutil.copyfile(src / f, dst / f)
     return jsonify(ok=True, name=to, copied=True)
