@@ -11,31 +11,43 @@
 <body>
 <div id="app">
   <header id="menubar">
-    <div class="brand"><span class="mark"></span>SCRAP<b>EDIT</b></div>
-    <div class="menu">
-      <button data-cmd="new" title="New level: the game's map or a blank map">New</button>
-      <button data-cmd="open" title="Open a level">Open</button>
+    <div class="brand" title="SCRAPSCRAP level editor">/ LEVEL:</div>
+    <div class="levelname"><span id="lvl-name">-</span><span id="save-state" class="save-state"></span></div>
+    <div class="bar">
+      <button class="dd-btn" id="mb-level" data-menu="m-level" title="New, open, save as, world files, clear map">Level<span class="caret">&#9660;</span></button>
       <button data-cmd="save" title="Save (Ctrl+S)">Save</button>
-      <button data-cmd="saveas" title="Save under a new name">Save as</button>
-      <button data-cmd="clearmap" title="Clear this level to a blank map: plain ground, nothing placed, no scrap poured">Clear map</button>
-      <button data-cmd="undoclear" title="Put this level back as it was before Clear map" hidden>Undo clear</button>
-      <span class="sep"></span>
-      <button data-cmd="exportworld" title="Export this level as a .scrapworld file to share (level source only, no game files)">Export world</button>
-      <button data-cmd="importworld" title="Import a .scrapworld file as a new level (or drop the file onto the window)">Import world</button>
-      <button data-cmd="site" title="The level site: its address, the version check and a link to the site">Site</button>
-      <button data-cmd="share" title="Share this level on the level site as a draft (shows what will be sent first)">Share</button>
+      <button class="dd-btn" id="mb-site" data-menu="m-site" title="The level site and sharing">Site<span class="caret">&#9660;</span></button>
       <span class="sep"></span>
       <button data-cmd="undo" title="Undo (Ctrl+Z)" class="icon">&#x21B6;</button>
       <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)" class="icon">&#x21B7;</button>
-      <span class="sep"></span>
       <button data-cmd="fit" title="Fit map to view (F)">Fit</button>
     </div>
-    <div class="levelname"><span id="lvl-name">-</span><span id="save-state" class="save-state"></span></div>
-    <div class="right">
-      <a class="playlink" href="/play" title="The player page: pick a level on this PC and put it in the game">Play levels</a>
-      <span id="game-state" class="game-state clickable" title="What the game currently has installed (click for install and restore)"></span>
-      <button data-cmd="build" class="primary" title="Save and hand the level to the builder">Build</button>
-      <button data-cmd="install" title="Install this level's build into the game, or restore the original files">Install</button>
+    <span class="grow"></span>
+    <button id="checks" class="checks" title="Open Validation (K)"></button>
+    <button class="dd-btn" id="mb-game" data-menu="m-game" title="What the game currently has installed, install and restore"><span id="game-dot" class="gdot"></span>Game<span class="caret">&#9660;</span></button>
+    <button data-cmd="build" class="primary" title="Save and hand the level to the builder">Build</button>
+
+    <div class="dd-menu" id="m-level" role="menu" hidden>
+      <button role="menuitem" data-cmd="new" title="New level: the game's map or a blank map">New level</button>
+      <button role="menuitem" data-cmd="open" title="Open a level">Open</button>
+      <button role="menuitem" data-cmd="saveas" title="Save under a new name">Save as</button>
+      <hr>
+      <button role="menuitem" data-cmd="exportworld" title="Export this level as a .scrapworld file to share (level source only, no game files)">Export world</button>
+      <button role="menuitem" data-cmd="importworld" title="Import a .scrapworld file as a new level (or drop the file onto the window)">Import world</button>
+      <hr>
+      <button role="menuitem" data-cmd="clearmap" title="Clear this level to a blank map: plain ground, nothing placed, no scrap poured">Clear map</button>
+      <button role="menuitem" data-cmd="undoclear" title="Put this level back as it was before Clear map" hidden>Undo clear</button>
+    </div>
+    <div class="dd-menu" id="m-site" role="menu" hidden>
+      <button role="menuitem" data-cmd="site" title="The level site: its address, the version check and a link to the site">The level site</button>
+      <button role="menuitem" data-cmd="share" title="Share this level on the level site as a draft (shows what will be sent first)">Share this level</button>
+    </div>
+    <div class="dd-menu" id="m-game" role="menu" hidden>
+      <button role="menuitem" id="game-state" class="game-state" title="What the game currently has installed (click for install and restore)"></button>
+      <hr>
+      <button role="menuitem" data-cmd="install" title="Install this level's build into the game, or restore the original files">Install or restore original</button>
+      <hr>
+      <a class="playlink" href="/play" role="menuitem" title="The player page: pick a level on this PC and put it in the game">Play levels</a>
     </div>
   </header>
 
@@ -60,8 +72,6 @@
   </aside>
 
   <footer id="status">
-    <span class="st numbers" id="st-numbers"><span class="ln" id="st-has"></span><span class="ln" id="st-cost"></span></span>
-    <span class="st clickable" id="st-issues" title="Validation errors and warnings (open the validation panel)"></span>
     <span class="grow"></span>
     <span class="st mono" id="st-cursor"></span>
   </footer>

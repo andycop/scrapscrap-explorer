@@ -10,6 +10,7 @@ import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainI
 import { metres } from "./issues.js";
 import { issue } from "./issues.js";
 import { el, toast, modal, prompt, closeModal, panelHead } from "./ui.js";
+import { menuBar } from "./menu.js";
 import { siteWindow } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
@@ -312,10 +313,13 @@ async function save(announce = false, asName = null) {
 }
 app.save = save;
 
+// beside the level's name on the top bar: "Saved" with the time of the last save as its tooltip, or "Unsaved changes"
 function updateSaveState() {
-  const e = document.getElementById("save-state");
-  e.textContent = S.dirty ? "unsaved changes" : S.savedAt ? `saved ${S.savedAt.slice(11, 19)}` : "";
+  const e = document.getElementById("save-state"), n = document.getElementById("lvl-name");
+  e.textContent = S.dirty ? "Unsaved changes" : S.savedAt ? "Saved" : "";
+  e.title = S.dirty ? `Not saved yet${S.savedAt ? ` (last saved ${S.savedAt.slice(11, 19)})` : ""}. Save (Ctrl+S); the editor also saves every 15 seconds.` : S.savedAt ? `Saved ${S.savedAt.slice(11, 19)}` : "";
   e.classList.toggle("dirty", S.dirty);
+  n.title = S.name || "";
 }
 
 setInterval(() => { if (S.dirty && !pointerDown && !saving) save().catch(() => {}); }, 15000);
@@ -861,17 +865,21 @@ async function runJob(title, start) {
   else await errorBox(title, j.message);
 }
 
-// the readout next to Build: what the game has installed now
+// what the game has installed now: the dot and tooltip of the GAME menu's button, and the menu's first line in full
 async function refreshGameState() {
-  const e = document.getElementById("game-state");
+  const e = document.getElementById("game-state"), btn = document.getElementById("mb-game"), dot = document.getElementById("game-dot");
   try {
     const st = await api.installStatus(), i = st.installed;
     const short = { original: "original files", build: i.level ? `${i.level}${i.stale ? " (older build)" : ""}` : (i.folder || "a build"), unknown: "modified (unknown)", missing: "not found", busy: "installing..." }[i.kind] || i.kind;
-    e.className = `game-state clickable ${i.kind}`;
-    e.textContent = `Game: ${short}${st.running ? ", running" : ""}`;
-    e.title = `Installed in the game: ${i.label}${st.running ? " (the game is running)" : ""}. Click for install and restore.`;
+    const text = `Game: ${short}${st.running ? ", running" : ""}`, title = `Installed in the game: ${i.label}${st.running ? " (the game is running)" : ""}.`;
+    e.className = `game-state ${i.kind}`;
+    e.replaceChildren(el("b", {}, text), el("span", {}, `${title} Click for install and restore.`));
+    e.title = `${title} Click for install and restore.`;
+    e.hidden = false;
+    dot.className = `gdot ${i.kind}`;
+    btn.title = `${text}. ${title} Click for install and restore.`;
     showGameUpdate(st);
-  } catch (_) { e.textContent = ""; }
+  } catch (_) { e.replaceChildren(); e.hidden = true; dot.className = "gdot"; btn.title = "Install and restore"; }
 }
 // Steam updated the game past the editor's original files: a banner over the map, and Build, Install and Restore
 // explain why they are off instead of starting.
@@ -883,7 +891,12 @@ function showGameUpdate(st) {
   setUpdateState(st);
   const b = document.getElementById("game-banner");
   b.hidden = !msg;
-  for (const c of ["build", "install"]) document.querySelector(`[data-cmd="${c}"]`).classList.toggle("off", !!msg);
+  const reason = msg ? gameUpdateParts(msg)[0] : "";        // shown under Install in the GAME menu, which looks disabled
+  for (const c of ["build", "install"]) {
+    const x = document.querySelector(`[data-cmd="${c}"]`);
+    x.classList.toggle("off", !!msg);
+    if (msg) x.dataset.reason = reason; else delete x.dataset.reason;
+  }
   if (!msg || setupRunning) return;
   if (st.update_ready) {
     const nb = st.update_build ? ` (Steam build ${st.update_build})` : "";
@@ -931,7 +944,8 @@ document.getElementById("game-state").addEventListener("click", () => installDia
 setInterval(refreshGameState, 30000);
 window.addEventListener("focus", refreshGameState);
 for (const b of document.querySelectorAll("[data-cmd]")) b.addEventListener("click", () => commands[b.dataset.cmd]());
-document.getElementById("st-issues").addEventListener("click", () => setTool("validate"));
+menuBar(document.querySelectorAll("#menubar [data-menu]"));
+document.getElementById("checks").addEventListener("click", () => setTool("validate"));
 
 // ---------------------------------------------------------------- share: world files (.scrapworld, level source only)
 // Author name: asked in the export dialog, remembered in this browser only (localStorage), optional.

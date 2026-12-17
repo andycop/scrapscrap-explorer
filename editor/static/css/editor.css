@@ -40,44 +40,71 @@ button, input, select, textarea { font: inherit; color: inherit; }
   grid-template-areas: "menu menu menu" "tools view side" "status status status";
 }
 
-/* ---- menu bar */
-#menubar { grid-area: menu; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 0; background: var(--topbar); border-bottom: 2px solid #241c15; min-width: 0; }
+/* ---- menu bar: the level's name, LEVEL / SITE / GAME menus (js/menu.js), the problem count and Build */
+#menubar { grid-area: menu; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 0; background: var(--topbar); border-bottom: 2px solid #241c15; min-width: 0; }
 /* the yellow slanted tag of the player page */
-.brand { align-self: stretch; display: flex; align-items: center; gap: 8px; flex: none; padding: 0 22px 0 12px; background: var(--yellow); color: var(--ink);
-  font-weight: 700; letter-spacing: .06em; font-size: 12.5px; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
-.brand b { color: var(--ink); font-weight: 700; }
-.brand .mark { width: 14px; height: 14px; background: repeating-linear-gradient(45deg, var(--ink) 0 3px, transparent 3px 6px); border: 1px solid var(--ink); }
-.menu { display: flex; align-items: center; gap: 0; flex: none; }
-.menu .sep { width: 1px; height: 18px; background: rgba(246, 239, 221, .22); margin: 0 5px; }
+.brand { align-self: stretch; display: flex; align-items: center; flex: none; padding: 0 22px 0 14px; background: var(--yellow); color: var(--ink);
+  font-weight: 700; letter-spacing: .06em; font-size: 12.5px; white-space: nowrap; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+.levelname { flex: 0 1 auto; min-width: 60px; display: flex; align-items: baseline; gap: 10px; margin: 0 8px 0 6px; }
+#lvl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 15px; letter-spacing: .04em; color: var(--text); }
+.save-state { flex: none; white-space: nowrap; color: var(--sand); font-size: 12px; }
+.save-state.dirty { color: var(--warn); font-weight: 700; }
+.save-state.dirty::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-right: 6px; vertical-align: 1px; }
+#menubar .bar { display: flex; align-items: center; flex: none; }
+#menubar .sep { width: 1px; height: 18px; background: rgba(246, 239, 221, .22); margin: 0 5px; }
+#menubar .grow { flex: 1 1 0; min-width: 0; }
 #menubar button { background: none; border: 1px solid transparent; padding: 4px 8px; cursor: pointer; color: var(--text); font-weight: 700; font-size: 12px;
-  letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
-#menubar button:hover { color: var(--yellow); background: rgba(28, 27, 26, .55); }
+  letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; flex: none; }
+#menubar button:hover, #menubar button.open { color: var(--yellow); background: rgba(28, 27, 26, .55); }
 #menubar button:disabled { color: rgba(246, 239, 221, .4); background: none; border-color: transparent; cursor: default; }
 #menubar button.icon { font-size: 16px; padding: 0 7px; font-weight: 400; }
-#menubar button.primary { background: var(--yellow); color: var(--ink); border-color: var(--yellow); padding: 5px 16px; font-size: 13px; }
+#menubar button.primary { background: var(--yellow); color: var(--ink); border-color: var(--yellow); padding: 5px 18px; font-size: 13px; margin-left: 4px; }
 #menubar button.primary:hover { background: #ffc94d; color: var(--ink); }
-.levelname { flex: 1; min-width: 0; text-align: center; font-weight: 700; font-size: 14px; letter-spacing: .03em; color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.save-state { margin-left: 10px; color: var(--sand); font-size: 11.5px; font-weight: 400; letter-spacing: 0; }
-.save-state.dirty { color: var(--warn); }
-#menubar .right { display: flex; align-items: center; gap: 4px; flex: none; min-width: 0; }
-#menubar .playlink { color: var(--text); text-decoration: none; padding: 4px 8px; font-weight: 700; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
-#menubar .playlink:hover, #menubar .playlink:focus-visible { color: var(--yellow); background: rgba(28, 27, 26, .55); }
-.game-state { font-size: 11.5px; color: var(--sand); max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 3px 6px; cursor: pointer; }
-.game-state:hover { background: rgba(28, 27, 26, .55); }
+#menubar .dd-btn { display: inline-flex; align-items: center; gap: 6px; }
+#menubar .caret { font-size: 8px; opacity: .8; }
+.gdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--sand); }
+.gdot.build { background: var(--ok); } .gdot.unknown, .gdot.missing, .gdot.busy { background: var(--warn); }
+/* the problem count: what Validation lists */
+#menubar .checks { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; background: rgba(28, 27, 26, .55); }
+#menubar .checks.err { box-shadow: inset 0 -2px 0 var(--err); }
+.checks .cdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.cdot.err { background: var(--err); } .cdot.warn { background: var(--warn); } .cdot.note { background: var(--blue); } .cdot.ok { background: var(--ok); }
+.checks .c-err { color: var(--err); } .checks .c-warn { color: var(--warn); } .checks .c-note { color: var(--text); } .checks .c-ok { color: var(--ok); }
+.checks .c-sep { color: var(--dim); }
 /* 1366 wide or less: the top bar's capitals are set tighter so the level name keeps its place */
 @media (max-width: 1500px) {
-  #menubar { gap: 6px; }
   .brand { padding: 0 18px 0 10px; font-size: 12px; }
-  .menu .sep { margin: 0 3px; }
-  #menubar button, #menubar .playlink { padding: 4px 5px; font-size: 11.5px; letter-spacing: .01em; }
-  #menubar button.primary { padding: 5px 12px; font-size: 12px; }
-  #menubar button.icon { padding: 0 4px; }
-  .levelname { font-size: 13px; }
-  .save-state { margin-left: 6px; font-size: 11px; }
-  .game-state { max-width: 180px; font-size: 11px; padding: 3px 4px; }
+  .levelname { gap: 8px; margin: 0 4px; }
+  #lvl-name { font-size: 13.5px; letter-spacing: .02em; }
+  .save-state { font-size: 11.5px; }
+  #menubar .sep { margin: 0 3px; }
+  #menubar button { padding: 4px 6px; font-size: 11.5px; letter-spacing: .03em; }
+  #menubar button.primary { padding: 5px 14px; font-size: 12px; }
+  #menubar button.icon { padding: 0 5px; }
+  #menubar .checks { padding: 0 9px; letter-spacing: .02em; }
 }
-.game-state.original { color: var(--sand); } .game-state.build { color: var(--ok); } .game-state.unknown, .game-state.missing { color: var(--warn); }
+
+/* ---- dropdown menus (js/menu.js): under a top bar button, or at a point */
+.dd-menu { position: fixed; z-index: 40; min-width: 230px; max-width: 380px; background: var(--panel); border: 2px solid var(--line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .55); padding: 6px 0; text-shadow: none; }
+.dd-menu[hidden] { display: none; }
+.dd-menu:focus { outline: none; }
+.dd-menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 0; }
+.dd-menu .dd-text { padding: 6px 14px; font-size: 12px; color: var(--dim); }
+#menubar .dd-menu [role="menuitem"], .dd-menu [role="menuitem"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: baseline;
+  width: 100%; text-align: left; background: none; border: 0; padding: 6px 14px; cursor: pointer; color: var(--text); font: 13px/1.4 var(--font);
+  letter-spacing: 0; text-transform: none; white-space: normal; text-decoration: none; opacity: 1; }
+#menubar .dd-menu [role="menuitem"]:hover, #menubar .dd-menu [role="menuitem"]:focus, .dd-menu [role="menuitem"]:focus {
+  background: var(--panel2); color: var(--yellow); outline: none; box-shadow: inset 3px 0 0 var(--yellow); }
+#menubar .dd-menu [role="menuitem"][aria-disabled="true"], .dd-menu [role="menuitem"][aria-disabled="true"] { color: var(--off); cursor: default; }
+#menubar .dd-menu [role="menuitem"][aria-disabled="true"]:focus, #menubar .dd-menu [role="menuitem"][aria-disabled="true"]:hover { color: var(--faint); }
+.dd-menu .dd-key { grid-column: 2; font-size: 11.5px; color: var(--dim); }
+.dd-menu .dd-reason { grid-column: 1 / -1; display: block; margin-top: 2px; font-size: 11.5px; color: var(--dim); }
+/* GAME menu: what the game has now, in full */
+#menubar .dd-menu .game-state { display: block; }
+.dd-menu .game-state b { display: block; font-size: 13px; color: var(--sand); }
+.dd-menu .game-state.build b { color: var(--ok); } .dd-menu .game-state.unknown b, .dd-menu .game-state.missing b { color: var(--warn); }
+.dd-menu .game-state span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--dim); }
 .install-box ul { margin: 4px 0 8px 18px; padding: 0; } .install-box li { margin: 2px 0; }
 .install-box .files { font-family: var(--mono); }
 .install-box .kv { grid-template-columns: 130px minmax(0, 1fr); }
@@ -242,8 +269,6 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); margin: 0
 .issue > .btn { white-space: nowrap; grid-column: 2; justify-self: start; margin-top: 2px; }
 .list.issues { max-height: none; margin: 6px 0; }
 .modal .list.issues { max-height: 46vh; overflow-y: auto; }
-#menubar button.has-errors { box-shadow: inset 0 -2px 0 var(--err); }
-#menubar button.has-errors::after { content: attr(data-count); margin-left: 6px; padding: 0 5px; border-radius: 8px; background: var(--err); color: var(--ink); font-size: 10.5px; }
 .issue:hover { background: var(--panel2); }
 .issue .ic { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; }
 .issue.error .ic { background: var(--err); } .issue.warning .ic { background: var(--warn); } .issue.info .ic { background: var(--blue); }
@@ -301,10 +326,6 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
   white-space: nowrap; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .setup-log { max-height: 160px; overflow: auto; font-size: 11.5px; color: var(--dim); white-space: pre-wrap; }
 
-/* status: what the level has and what buying everything costs, two plain lines of numbers */
-#status .st.numbers { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; line-height: 1.3; }
-#status .st.numbers .ln { display: block; }
-#status .st.numbers .lbl { display: inline-block; min-width: 136px; color: var(--dim); }
 /* unplaced objects (objects panel) */
 details.unplaced { margin: 4px 0; }
 details.unplaced > summary { cursor: pointer; padding: 3px 2px; display: flex; align-items: center; gap: 6px; list-style: none; }
@@ -324,4 +345,4 @@ details.unplaced .it[draggable] { cursor: grab; }
 .starts label input { margin: 2px 0 0; }
 .starts label b { font-weight: 700; }
 .starts label .hint { grid-column: 2; margin: 0; }
-#menubar button[data-cmd="undoclear"][hidden] { display: none; }
+#menubar .dd-menu [role="menuitem"][hidden], .dd-menu [role="menuitem"][hidden] { display: none; }

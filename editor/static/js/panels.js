@@ -241,6 +241,7 @@ export const settingsTool = {
     kvE.append(el("span", {}, "Relics"), el("span", {}, `${fmt.int(e.relics)} in this level`));
     body.append(kvE);
     body.append(el("div", { class: "hint" }, CURRENCY.power(e)), el("div", { class: "hint" }, CURRENCY.ram(e)), el("div", { class: "hint" }, CURRENCY.floppies(e)));
+    body.append(el("div", { class: "hint" }, `Scrap pieces: ${fmt.int(e.pieces)} in this level (the game's map has ${fmt.int(e.total)}); ${fmt.int(Math.max(0, e.remaining))} loose pieces are not poured.`));
     body.append(el("div", { class: "hint" }, "Cranes cost power cells and RAM to unlock (set the price in each crane's panel). These are numbers only: a level may hold less or more than buying everything costs."));
     body.append(numberField("Cubes per cell", st.cubes_per_cell, (v) => set("Cubes per power cell", "cubes_per_cell", Math.max(0.1, v)), { min: 0.1, step: 0.5 }));
     body.append(el("div", { class: "hint" }, "Only changes the numbers shown here; it does not change the game, which uses 3."));
@@ -299,26 +300,33 @@ export const CURRENCY = {
     `Every robot and machine upgrade costs ${ECON.upgradeFloppies} in all.`,
 };
 
-// ---------------------------------------------------------------- status bar
+// ---------------------------------------------------------------- the problem count on the top bar
+// One count beside Build of what Validation lists: errors, warnings and notes, the kinds that are zero left out, so it
+// never disagrees with the list. Counted as Validation counts them (anything not an error or a note is a warning).
 export function updateStatus() {
   if (!S.level) return;
-  const e = economy(), is = S.derived.issues || [];
-  const ne = is.filter((x) => x.level === "error").length, nw = is.filter((x) => x.level === "warning").length;
-  const q = (id) => document.getElementById(id);
-  const b = (v) => `<b>${fmt.int(v)}</b>`;
-  const relics = e.relics, cranes = e.cranes;
-  q("st-has").innerHTML = `<span class="lbl">This level has</span>RAM ${b(e.ram.have)}, floppies ${b(e.floppies.have)}, power cells ${b(e.power.have)}, ` +
-    `relics ${b(relics)}, cranes ${b(cranes)}, scrap pieces ${b(e.pieces)}`;
-  q("st-cost").innerHTML = `<span class="lbl">Buying everything</span>power cells ${b(e.power.need)}, RAM ${b(e.ram.need)}, floppies ${b(e.floppies.need)}`;
-  q("st-numbers").title = [CURRENCY.power(e), CURRENCY.ram(e), CURRENCY.floppies(e),
-    `Scrap pieces: ${fmt.int(e.pieces)} in this level (the game's map has ${fmt.int(e.total)}); ${fmt.int(Math.max(0, e.remaining))} loose pieces are not poured.`].join("\n");
-  q("st-issues").innerHTML = `<span class="${ne ? "err" : "ok"}">&#9679;</span> <b>${ne}</b> errors <span class="${nw ? "warn" : "ok"}">&#9679;</span> <b>${nw}</b> warnings`;
-  const bb = document.querySelector('[data-cmd="build"]'), nb = is.filter((x) => x.level === "error" && x.blocks).length;
-  if (bb) {
-    bb.classList.toggle("has-errors", ne > 0);
-    bb.dataset.count = ne;
-    bb.title = ne ? `${ne} error${ne === 1 ? "" : "s"} to fix first${nb ? ` (${nb} will make the build fail)` : ""}. Click to see them.` : "Save and build the level";
+  const is = S.derived.issues || [];
+  const ne = is.filter((x) => x.level === "error").length, ni = is.filter((x) => x.level === "info").length, nw = is.length - ne - ni;
+  const nb = is.filter((x) => x.level === "error" && x.blocks).length;
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const c = document.getElementById("checks");
+  if (c) {
+    const parts = [];
+    if (ne) parts.push(el("span", { class: "c-err" }, n(ne, "error", "errors")));
+    if (nw) parts.push(el("span", { class: "c-warn" }, n(nw, "warning", "warnings")));
+    if (ni) parts.push(el("span", { class: "c-note" }, n(ni, "note", "notes")));
+    const worst = ne ? "err" : nw ? "warn" : ni ? "note" : "ok";
+    const kids = [el("span", { class: `cdot ${worst}` })];
+    if (!parts.length) kids.push(el("span", { class: "c-ok" }, "No problems"));
+    parts.forEach((p, i) => { if (i) kids.push(el("span", { class: "c-sep" }, "\u00b7")); kids.push(p); });
+    c.replaceChildren(...kids);
+    c.className = `checks ${worst}`;
+    c.dataset.count = is.length;
+    const said = [ne ? `${n(ne, "error", "errors")} to fix first${nb ? ` (${nb} will make the build fail)` : ""}` : null, nw ? n(nw, "warning", "warnings") : null, ni ? n(ni, "note", "notes") : null].filter(Boolean);
+    c.title = `${said.length ? `Validation lists ${said.join(", ")}.` : "Validation lists no problems."} Click to open Validation (K).`;
   }
+  const bb = document.querySelector('[data-cmd="build"]');
+  if (bb) bb.title = ne ? `${ne} error${ne === 1 ? "" : "s"} to fix first${nb ? ` (${nb} will make the build fail)` : ""}. Click to see them.` : "Save and build the level";
 }
 
 export function updateCursor() {
