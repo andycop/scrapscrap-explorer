@@ -86,7 +86,7 @@ file format (made by a newer editor?)". The editor writes the lowest format that
 - 1: the shipped map with changes (`pour_delta.f64`).
 - 2: also objects left out of the game, rider scrap released or laid at a pose, every cliff sunk (a cleared level,
   `pour.f64`), the old relief kept under generated terrain, pour pieces mixed or seeded, a moved or lifted base.
-- 3 (since the release after 1.4.2): also `level.json` `physics_area`, the area painted with the editor's Physics
+- 3 (since 1.4.3): also `level.json` `physics_area`, the area painted with the editor's Physics
   brush: `{"cells": text}`, text the base64 (standard alphabet, no line breaks, one spelling only) of a bit mask of
   the 600 x 600 grid in the order of the grid members, one bit a cell, the first cell in the highest bit of the first
   byte (numpy `packbits`), at least one cell painted (`physics_area_text`, `physics_area_mask`). Written only when an

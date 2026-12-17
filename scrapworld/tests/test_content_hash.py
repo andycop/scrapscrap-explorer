@@ -27,7 +27,8 @@ SAMPLES = HERE / "samples"
 # definition is unchanged; the examples' content changed (contract.md section 10 named those of 1.1.0 and 1.2.0).
 # seven-cranes' file SHA-256 MEASURED again 2026-12-16: exported again for footing rule 3, which changed its preview
 # picture (outside the content hash) and nothing else.
-# compass-test MEASURED again 2026-12-17: replaced by the owner's level with a painted physics area (world file format 3).
+# compass-test MEASURED again 2026-12-17: replaced by the owner's level with a painted physics area (world file format 3),
+# then exported again for 1.4.3 with notes that say what it holds (notes are inside the content hash).
 VECTORS = {
     "blank-map.scrapworld": ("400b3999efaef37886e0fa48292d49e66e64fe6cc3771774bba779ee760dcce9",
                              "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc"),
@@ -35,8 +36,8 @@ VECTORS = {
                               "3efdfc38e13dd7cb58ce027b76316daf7c857c0cb289cda3d93efbeb8eb88b80"),
     "seven-cranes.scrapworld": ("abcbe08d0ee538b40f313514abdf4aad783914a5cca3a0b1bda789a82a13df23",
                                 "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233"),
-    "compass-test.scrapworld": ("68f9415d05277baa88f70cdae460126635e56469c8c184027ac2fc0d9fc33fff",
-                                "57156e4ebce76c9d19b6407fe22235622a95c4f0326ac97d22cf57930fe7d8f1"),
+    "compass-test.scrapworld": ("08a1c2a83adf7b510368a612483ad72592686a8d20388f31c99c69ecc45ca133",
+                                "97b9d280de7dfd0d51d91cf6436d2cdc266f324c82f21505e2dc452f32b011a2"),
 }
 
 
