@@ -130,8 +130,9 @@ level and whether it is saved ("saved 11:42:32") or has "unsaved changes". On th
 | | Validation | K |
 | | Level settings | , (comma) |
 
-The object palettes are the select tool limited to one kind of object. They also list every object of that kind,
-so you can find one by name: click a row to select it and centre the map on it.
+The object palettes are the select tool limited to one kind of object. Choosing one (or its key, 1 to 5) also opens
+the [Objects list](#the-objects-list) showing only that kind, so you can find one by name: click a row to select it
+and centre the map on it.
 
 **Map (centre).** The level seen from above. The scale is shown at the right of the status bar.
 
@@ -293,9 +294,10 @@ A level built from scratch goes best in this order, because each step builds on 
 6. **Scrap.** Pour the scrap last, with the [Scrap pourer](#scrap-pourer), over everything else.
 
 Make a blank map with **New**, Blank map, or clear an existing level with **Clear map**. Then place objects from the
-**Unplaced** list (the **Objects** tab at the top of the side panel, key O, or each object palette): click an entry,
-then click the map where it should go; or drag the entry onto the map. **Place where it was** puts it back where it stood before. Ctrl+Z undoes a placement
-like any move.
+[Objects list](#the-objects-list) (the **Objects** tab at the top of the side panel, key O): it shows the unplaced
+objects and empties as you place them. Drag a row onto the map, or click it and then the map. Or drag a kind's
+button onto the map and choose from the [picker](#placing-by-kind-the-picker) that opens there. Ctrl+Z undoes a
+placement like any move.
 
 A level does not need every object or every piece of scrap. Whatever stays unplaced, and whatever scrap is not
 poured, is left out of the built level. Level settings shows what the level holds; Validation lists unplaced
@@ -305,18 +307,62 @@ A blank map's ground is smooth. To keep the jagged ridges the game's old cliffs 
 **Keep the ridges of the game's old ground** in the Landscape generator. They show only in the
 game, not on the editor's map.
 
+### The Objects list
+
+The **Objects** tab (key O) is one list of the buildings, puzzle terminals, relics, cranes and safes. The base is not
+in it: it cannot be put away, and you select it by clicking its circle on the map.
+
+- **Filter by name** at the top narrows the list as you type; Esc in the box clears it.
+- **UNPLACED / PLACED / ALL** choose which objects show, each with its count. The list shows UNPLACED while anything
+  is unplaced, so it empties as you place things, and ALL once everything is placed, until you choose a view
+  yourself.
+- **The kind buttons** (ALL, then one per kind, with how many of that kind show) show or hide a kind; several can be
+  on at once, and ALL shows every kind again. The object palettes and keys 1 to 5 show one kind. With one kind on,
+  that kind's own buttons sit under the list: **Pad all** and **Unpad unmoved** for buildings. Hover over a kind
+  button to see its name.
+- The rows are grouped by kind; click a group's heading to fold or open it. An unplaced row has a dashed outline and
+  a grip: drag it onto the map, or click it and then the map. While it waits for the click, **Place where it was**
+  puts it back where it stood before, and **Middle of the view** puts it in the middle of the map (then the arrow
+  keys nudge it). A placed row selects the object, centres the map on it and shows its panel.
+- A round mark after a name is an error, a triangle a warning. **ADDED** marks an added crane. A building's pieces
+  and a puzzle terminal's or relic's cover are in the row's tooltip. Under **Details** at the end: the counts per kind
+  and the base's state.
+- The cranes group ends with **New crane**: drag it onto the map, or click it and then the map, to add a crane there.
+
+The list keeps its filter, view, kinds, folded groups and scroll position while you work.
+
+### Placing by kind: the picker
+
+Drag a kind's button (the row of kind buttons in the Objects list) onto the map: a picker opens where you dropped
+it, listing that kind's **unplaced** objects. Choose one and it is placed there. When only one of the kind is
+unplaced there is no picker: it is placed at once. With the keyboard, Shift+Enter on a kind button opens the picker
+in the middle of the map view; Up and Down move through it, Enter chooses. Nothing changes until you choose; Esc,
+the x or a click elsewhere closes it.
+
+- The **building** picker opens with a name filter ready for typing, and shows each building's footprint and pieces.
+- The **crane** picker also has **New crane** (a crane like Add crane makes, at the drop point) and, while a crane
+  is selected, **Like Crane (N)** (a new crane with that crane's yaw, pad offset and price, at the drop point). It
+  shows how many added cranes the level has against the editor's limit of 32.
+- **ALREADY PLACED** lists the placed objects of the kind, with which way and how far each is from the drop point
+  (arrows in the map's own directions: up is up the map). Choosing one moves it to the drop point, as dragging it
+  there would: a building takes its pad and its scrap along, a crane keeps its drop-off pad at the same offset. One
+  Ctrl+Z puts it back. Hovering a row rings that object on the map. When every object of the kind is placed, the
+  picker opens on these; for buildings the section starts folded while any building is unplaced.
+
 ## Selecting and moving objects
 
 Select tool (V) or one of the object palettes (1 to 5):
 
 - Click an object to select it. Its details appear in the side panel.
-- Or click it in the **Objects** tab (key O): it lists the placed objects of each kind, the unplaced ones and the
-  counts. The side panel then shows its first tab, named after the object's kind; a tool key does the same.
+- Or click it in the [Objects list](#the-objects-list) (key O, view PLACED or ALL). The side panel then shows its
+  first tab, named after the object's kind; a tool key does the same.
+- To move it far, drag its kind's button onto the map and choose it under **ALREADY PLACED** in the
+  [picker](#placing-by-kind-the-picker).
 - Drag it to move it, drag the round handle to turn it.
 - Type exact values into X, Z and Yaw in the side panel.
 - **Center view** centres the map on it, **Reset to original** puts it back where the shipped map has it.
-- **Put away** takes it off the map: it is left out of the level and waits in the **Unplaced** list (in the Objects
-  tab and in its object palette), keeping its place. Click it there, then click the map to place it again,
+- **Put away** takes it off the map: it is left out of the level and waits in the Objects list's **UNPLACED** view,
+  keeping its place. Click it there, then click the map to place it again,
   or drag it onto the map. Ctrl+Z undoes a Put away. Added cranes are deleted instead.
 - **A building's scrap.** Many buildings carry loose scrap on or inside them. Putting a building away puts that
   scrap back into the pour budget, so the Scrap pourer's Remaining goes up by that many pieces. Placing it again
@@ -324,6 +370,10 @@ Select tool (V) or one of the object palettes (1 to 5):
   the editor asks: **Place it without its scrap** (the building stands bare, and the scrap stays where the pourer
   has it) or **Cancel**. The building's panel shows how much scrap is on it. Its scrap moves with it: wherever
   the building stands, the Scrap pourer counts that scrap under it.
+
+**Problems.** The selected object's errors and warnings are at the top of its panel, one line each: the editor's
+sentence without the object's name, cut to fit. Click a line to open the full text, word for word as in Validation,
+with its fix button; click it again to fold it. An open line stays open while you work.
 
 The panel also shows where the object stood originally and how far it moved, the ground height and slope under
 it, whether it can be walked to from the base, and its distance from the base. "Above ground ... (kept)" is its
@@ -379,8 +429,8 @@ of the way count it, and the building keeps the ground under it.
 | Feather | 6 m | How far the pad blends into the surrounding ground |
 | Height | auto | Pad height. Auto uses the median ground height under the building. |
 
-The Buildings palette has **Pad all** (pads for every building, useful on generated terrain) and **Unpad
-unmoved**.
+The Buildings palette (and the Objects list showing only buildings) has **Pad all** (pads for every building, useful
+on generated terrain) and **Unpad unmoved**.
 
 **Foundations.** Level settings has a Foundation choice, which decides how moved buildings meet the ground in the
 build:
@@ -448,7 +498,7 @@ There are 14 puzzle terminals and 18 relics. In the shipped map they are hidden 
 them out.
 
 The editor estimates how much scrap covers each one (the tallest estimated pile within 2.5 m) and shows it in the
-list and the panel, next to the cover it had in the original map. If the cover is less than the wanted cover
+list (the row's tooltip) and the panel, next to the cover it had in the original map. If the cover is less than the wanted cover
 (Level settings, default 1 m), a dashed yellow ring appears around it and Validation adds a note "not buried". Pour more
 scrap over it if you want it hidden.
 
@@ -498,8 +548,8 @@ ground steeper than 30 degrees, which stays a warning.
 **Where the pad can go.** While a crane is selected, the map shades in green every spot where its pad would work:
 within reach and not more than 7 m higher than the crane. A pad that is too high is drawn in red, with a red dashed line to its crane.
 
-**The crane panel** shows, under the usual object details, the crane's own problems at the top (click one to jump to
-it, or use its button), then: Pad X and Z, the pad height compared with the crane, what is allowed, the pad
+**The crane panel** shows, under the usual object details, the crane's own problems at the top (click one to open it,
+then use its button), then: Pad X and Z, the pad height compared with the crane, what is allowed, the pad
 distance, whether the load's path is clear (or how much ground is in the way), the pad's slope, whether the player
 can walk there, and how much ground would make a good pad spot.
 
@@ -507,10 +557,14 @@ can walk there, and how much ground would make a good pad spot.
 plateau. Under roads and building pads it lowers the ground before they are applied, so there it may not change the
 final ground.
 
-**Adding cranes.** In the Cranes palette, click **Add crane**, then click the map where the tower should go. The new
-crane works like the shipped ones and its pad is placed by Plan pad. Added cranes are named Crane (3), Crane (4) and so on, and are listed as "added". Delete one with
-the Delete key or **Delete crane**. The three shipped cranes cannot be deleted. The palette header counts placed
-cranes, for example "4 / 4 placed, 1 moved, 1 added".
+**Adding cranes.** In the Cranes palette, click **Add crane**, then click the map where the tower should go; or drag
+**New crane** (the end of the cranes in the [Objects list](#the-objects-list)) onto the map, or choose New crane in
+the crane [picker](#placing-by-kind-the-picker). The new crane works like the shipped ones and its pad is placed by
+Plan pad. **Make another** in a crane's panel adds a crane beside it with the same yaw, pad offset and price, built
+from the same shipped crane. Added cranes are named Crane (3), Crane (4) and so on, and are marked ADDED in the list.
+Delete one with the Delete key or **Delete crane**. The three shipped cranes cannot be deleted. The editor allows at
+most 32 added cranes in a level (its own limit): at 32, New crane, Make another and Add crane say so and add
+nothing, until an added crane is deleted. The counts per kind are under Details in the Objects list.
 
 **Price to unlock.** Each crane has a price in power cells (0 to 9,999) and RAM (0 to 99), set in its panel. The
 shipped cranes cost 7 power cells and 1 RAM, and an added crane starts at that price too. A crane priced 0 and 0
