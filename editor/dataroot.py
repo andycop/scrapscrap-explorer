@@ -293,4 +293,5 @@ def question(plan):
     return (f"This version of SCRAPSCRAP Levels keeps your settings, levels and its copy of the game's original files "
             f"in one folder for every version of the app, {plan['root']}, and will now move them there from the earlier "
             f"copy in {plan['old_dir']}{big}.\n\nClose any other copy of the editor first. OK: move them. Cancel: leave "
-            "them where they are and start without them.")
+            "them where they are and start without them. This is asked only once: if you cancel, the files stay where they are "
+            "and will not be offered again.")

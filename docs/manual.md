@@ -1133,7 +1133,7 @@ open window to the front.
 
 **Moving from an earlier copy.** Earlier test copies of the app kept these files beside the program. When such a copy
 is replaced by a new version in the same place, the new version says what it will move and where, and asks once:
-**OK** moves the files into the folder above, **Cancel** leaves them where they are and starts without them. If the
+**OK** moves the files into the folder above, **Cancel** leaves them where they are and starts without them, and the question is not asked again. If the
 move is interrupted, nothing is lost, and the next start finishes it.
 
 **Removing the app.** Put the game's original files back first (**OPTIONS** on the player page, or **Install** and

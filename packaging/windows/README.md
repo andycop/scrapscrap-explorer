@@ -84,7 +84,8 @@ folder too.
 The trial builds kept `config.json`, `data\`, `logs\` and `webview\` in the app folder, and `levels\` and `backup\`
 or `backup-<build>\` in the folder above it. When the per-user folder has no `config.json` yet and the starting copy
 has a `config.json` beside its exe, the window says in one sentence what it will move, from where to where, and asks
-(OK: move them; Cancel: leave them where they are and start without them). Nothing is touched before the answer.
+(OK: move them; Cancel: leave them where they are and start without them). It is asked only once: after Cancel the
+files stay where they are and are not offered again. Nothing is touched before the answer.
 
 - It moves `data\`, the levels folder and the backup folder that the old settings name, and writes the settings into
   the per-user folder with those folders inside it; any other setting is kept. A setting that names an absolute

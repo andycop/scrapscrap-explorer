@@ -202,6 +202,7 @@ check("fresh: making the plan touched nothing", not root.exists() and snapshot(a
 q = dataroot.question(plan)
 check("fresh: the question names both folders and the two answers",
       str(root.resolve()) in q and str(app.resolve()) in q and "OK" in q and "Cancel" in q, q)
+check("the question says it is asked only once and not offered again", "asked only once" in q and "not be offered again" in q, q)
 check("no em-dash or en-dash in the question", all(chr(c) not in q for c in (0x2013, 0x2014)))
 notes = dataroot.adopt(plan)
 expect_moved("fresh", before, app, root.resolve())
