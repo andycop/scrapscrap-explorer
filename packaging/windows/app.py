@@ -22,13 +22,20 @@ Output: a windowed app has no console, so everything the server prints goes to l
 Helper runs: editor/selfcheck.py checks a new game version in a child process started as
 "<python> -I <path>/selfcheck.py --inner ...". Frozen, sys.executable is this program, so such a call arrives here
 and is run as that module, with no window.
+
+Outside links: the window shows only the editor's own page. A link to another site (target=_blank or not) is
+opened in the user's default browser, only for an http or https address and only when the user clicked it; any
+other address is refused, and the window never leaves the editor's page nor opens a second window. See
+guard_links().
 """
 import os
 import socket
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 TITLE = "SCRAPSCRAP Levels"
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -114,6 +121,80 @@ def port_arg(argv):
     return None
 
 
+def _origin(url):
+    """(scheme, host:port) of an http or https URL, lower case, or None."""
+    try:
+        p = urlsplit(str(url).strip())
+    except ValueError:
+        return None
+    scheme = p.scheme.lower()
+    if scheme not in ("http", "https") or not p.netloc:
+        return None
+    return scheme, p.netloc.lower()
+
+
+def stays_in_window(url, home):
+    """True for an address the window may show itself: the editor's own page (same origin as home), or the
+    window's own start and error pages (about: and the data: page pywebview loads its HTML as), or a blob: address
+    the editor's page made itself (the level export)."""
+    s = str(url).strip().lower()
+    if s.startswith(("about:", "data:")):
+        return True
+    if s.startswith("blob:"):
+        url = str(url).strip()[5:]
+    return _origin(url) is not None and _origin(url) == _origin(home)
+
+
+def open_outside(url, home, user_initiated, opener=None):
+    """Open url in the default browser if it is an http or https address of another site and the user clicked it.
+    Returns True if it was handed to the browser. Anything else (file:, other schemes, the editor's own address,
+    a request no click made) is refused and only noted in the log."""
+    o = _origin(url)
+    if o is None or o == _origin(home) or not user_initiated:
+        why = "not an http or https address of another site" if o is None or o == _origin(home) else "not a click"
+        print(f"link: refused ({why}): {str(url)[:20]}...", flush=True)
+        return False
+    open_url = opener or (lambda u: threading.Thread(target=webbrowser.open, args=(u,), daemon=True).start())
+    open_url(str(url).strip())
+    print(f"link: opened {o[0]}://{o[1]}/... in the default browser", flush=True)
+    return True
+
+
+def guard_links(home, opener=None):
+    """Route outside links to the default browser in pywebview's WebView2 window (pywebview 6.2.1).
+
+    pywebview's own handler (webview/platforms/edgechromium.py, EdgeChrome.on_new_window_request) hands any address
+    of a new-window request to webbrowser.open, whatever its scheme, and its navigation handler lets the window
+    itself go to any address. Both are replaced here, before the window is made: a new-window request never opens a
+    window, a navigation away from the editor's page is cancelled, and either goes to open_outside().
+    Returns False (and changes nothing) where that module or those handlers are missing."""
+    try:
+        from webview.platforms import edgechromium as ec
+        cls = ec.EdgeChrome
+        own_nav = cls.on_navigation_start
+        cls.on_new_window_request                        # noqa: B018 (present in the pinned version)
+    except Exception as e:                               # noqa: BLE001
+        print(f"links: no guard ({type(e).__name__}: {e})", flush=True)
+        return False
+
+    def on_new_window_request(self, sender, args):
+        args.Handled = True                              # no second window, and the request is not loaded here
+        open_outside(str(args.Uri), home, bool(args.IsUserInitiated), opener)
+
+    def on_navigation_start(self, sender, args):
+        url = str(args.Uri)
+        if not stays_in_window(url, home):
+            args.Cancel = True                           # the window stays on the editor's page
+            open_outside(url, home, bool(args.IsUserInitiated), opener)
+            return
+        own_nav(self, sender, args)
+
+    cls.on_new_window_request = on_new_window_request
+    cls.on_navigation_start = on_navigation_start
+    print(f"links: outside links go to the default browser (window kept on {home})", flush=True)
+    return True
+
+
 def main():
     t0 = time.monotonic()
     asked = port_arg(sys.argv)
@@ -170,6 +251,8 @@ def main():
                 TITLE, f"The level {server.building_level} is still being built. Close anyway? The build will stop.")
         return True
 
+    if sys.platform == "win32":
+        guard_links(url)                                 # outside links: default browser, never this window
     window = webview.create_window(TITLE, html=STARTING, width=1400, height=900, min_size=(900, 600))
     window.events.closing += closing
     storage = paths.CONFIG_FILE.parent / "webview"       # keeps the page's own memory (last level, author name)

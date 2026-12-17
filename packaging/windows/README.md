@@ -11,6 +11,8 @@ no Python install, no console window, no browser tab. Nothing here is published 
   out unless `SCRAPSCRAP_WITH_MUJOCO=1` is set when PyInstaller runs; Box3D, the main engine, is loaded from the
   game's own folder at run time (`tools/box3d.py`), so nothing of it is bundled.
 - `app.py --port N` uses that port and no other (for tests); without it the port comes from the settings.
+- Outside links (the site's pages, pairing) open in the user's default browser, only for http and https addresses and
+  only on a click; the window itself never leaves the editor's page (`guard_links()` in `app.py`, for pywebview 6.2.1).
 
 ## Build (on Windows, Python 3.13 from python.org)
 
