@@ -71,14 +71,14 @@ let pendingHelp = null;
 const ownKeys = (e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); };
 
 // A collapsible section, closed until opened; buildBody(box) fills it when it is open. opts.status: a short text at the
-// right of the heading (opts.bad: in red, for a failing check, so it shows while the section is closed).
+// right of the heading (opts.bad: in red, for a failing check, so it shows while the section is closed; "warn": in amber).
 export function details(key, summaryText, buildBody, opts = {}) {
   const id = "dsec-" + key.replace(/[^\w-]/g, "_");
   const open = openSections.has(key);
   const box = el("div", { class: "dsec-body", id, hidden: !open });
   const head = el("button", { type: "button", class: "dsec-head", "aria-expanded": String(open), "aria-controls": id, "data-fkey": "dsec:" + key, onkeydown: ownKeys },
     el("span", { class: "dsec-mark", "aria-hidden": "true" }), el("span", { class: "dsec-name" }, summaryText),
-    opts.status ? el("span", { class: "dsec-status" + (opts.bad ? " bad" : "") }, opts.status) : null);
+    opts.status ? el("span", { class: "dsec-status" + (opts.bad === "warn" ? " warn" : opts.bad ? " bad" : "") }, opts.status) : null);
   const sec = el("div", { class: "dsec" + (open ? " open" : "") }, head, box);
   const fill = () => { if (!box.childNodes.length) buildBody(box); };
   head.addEventListener("click", () => {
@@ -89,6 +89,28 @@ export function details(key, summaryText, buildBody, opts = {}) {
   });
   if (open) fill();
   return sec;
+}
+
+// The heading of a selected object's panel: its colour, name and kind, a short figure (fig: [text, class], for a failing
+// check), a tag (MOVED), and an x that deselects (onClose). Keyboard: the x is a button; Enter and Space press it.
+export function objectHead({ color, name, kind, fig, tag, onClose }) {
+  const x = el("button", { type: "button", class: "objx", title: "Deselect (Esc)", "aria-label": "Deselect", "data-fkey": "deselect", onkeydown: ownKeys }, "\u00d7");
+  x.addEventListener("click", (e) => {
+    const byKey = e.detail === 0;
+    onClose();
+    if (byKey) setTimeout(() => {           // the panel is drawn again without the x: the keyboard goes on in the panel
+      const f = document.querySelector("#options-body button:not([disabled]), #options-body input, #options-title button");
+      if (f) f.focus();
+    }, 0);
+  });
+  return el("div", { class: "ohead" },
+    el("span", { class: "sw", style: `background:${color}` }),
+    el("b", { class: "nm" }, name),
+    kind ? el("span", { class: "kd" }, kind) : null,
+    fig ? el("span", { class: "fig " + (fig[1] || "") }, fig[0]) : null,
+    el("span", { class: "sp" }),
+    tag ? el("span", { class: "tag moved" }, tag) : null,
+    x);
 }
 
 // A panel's hint paragraphs, shown behind a ? button in the panel heading (panelHead puts it there). The text is
