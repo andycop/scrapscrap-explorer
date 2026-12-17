@@ -5,9 +5,14 @@ This file only changes how the editor starts and is shown. It runs the unchanged
 main()) on this computer's loopback address in a background thread and shows its page in a pywebview window. Closing
 the window ends the program, and the server with it.
 
-Port: the port in the editor's settings (config.json "port", 8765 by default) when it is free, else a free port the
-system gives. The server is started with that port, so its local guard (Host and Origin) accepts exactly the address
-the window loads.
+Port: "--port N" on the command line (used as given; the app stops with a message if it is taken), else the port in
+the editor's settings (config.json "port", 8765 by default) when it is free, else a free port the system gives. The
+server is started with that port, so its local guard (Host and Origin) accepts exactly the address the window loads.
+
+Physics worker processes: the physics runs in a pool of worker processes (tools/physics.py), started with the
+"spawn" method on Windows. Frozen, a worker is this program again, started as "<exe> --multiprocessing-fork ...";
+multiprocessing.freeze_support(), the first thing done below, turns such a start into a worker and never reaches the
+window. The Box3D library is loaded from the game's own folder (tools/box3d.py), so nothing of it is bundled.
 
 numba: in a frozen program numba caches compiled code in its per-user folder (%LOCALAPPDATA%\numba\Cache), keyed
 on this program's exe; NUMBA_CACHE_DIR has no effect there because the frozen modules have no source file.
@@ -98,8 +103,20 @@ STARTING = ("<!DOCTYPE html><html><body style='font-family:Segoe UI,sans-serif;b
             "</body></html>")
 
 
+def port_arg(argv):
+    """The N of "--port N" in argv, or None."""
+    for i, a in enumerate(argv[1:-1], 1):
+        if a == "--port":
+            try:
+                return int(argv[i + 1])
+            except ValueError:
+                return None
+    return None
+
+
 def main():
     t0 = time.monotonic()
+    asked = port_arg(sys.argv)
     import paths                                         # the editor's own settings file (SCRAPEDIT_CONFIG or beside the program)
     log_dir = paths.CONFIG_FILE.parent / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -108,11 +125,14 @@ def main():
         sys.stdout = sys.stderr = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
     print(f"\n--- {TITLE} start {time.strftime('%Y-%m-%d %H:%M:%S')} (frozen={FROZEN})", flush=True)
 
-    try:
-        preferred = int(paths.config().get("port", 8765))
-    except Exception:                                    # noqa: BLE001 (server.main reports a bad settings file)
-        preferred = 8765
-    port = pick_port(preferred)
+    if asked:
+        port = asked                                     # server.main reports it if the port is taken
+    else:
+        try:
+            preferred = int(paths.config().get("port", 8765))
+        except Exception:                                # noqa: BLE001 (server.main reports a bad settings file)
+            preferred = 8765
+        port = pick_port(preferred)
     url = f"http://127.0.0.1:{port}/"
 
     import server                                        # the unchanged editor server
@@ -161,6 +181,6 @@ def main():
 if __name__ == "__main__":
     if FROZEN:
         import multiprocessing
-        multiprocessing.freeze_support()
+        multiprocessing.freeze_support()                 # a physics worker start runs the worker here and exits
     helper_run(sys.argv)
     main()
