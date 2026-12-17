@@ -18,6 +18,7 @@
 // go to the next menu of the bar, a letter jumps to the next item starting with it, Tab closes. A click outside closes.
 
 let current = null;      // { menu, button, onSide, onClose }
+let hoverAt = -1e9;      // when pointing at a menu button last switched the bar's open menu
 
 const ITEM = '[role="menuitem"]';
 const shown = (x) => !x.hidden && x.getClientRects().length > 0;
@@ -192,7 +193,8 @@ export function menuBar(buttons) {
     b.setAttribute("aria-controls", m.id);
     if (b.id) m.setAttribute("aria-labelledby", b.id);
     b.addEventListener("click", (e) => {
-      if (current && current.button === b) closeMenu(false);
+      // a menu that pointing at its button opened a moment ago stays open when the button is then clicked
+      if (current && current.button === b) { if (performance.now() - hoverAt > 400) closeMenu(false); }
       else open(b, e.detail === 0 ? "first" : "menu");
     });
     b.addEventListener("keydown", (e) => {
@@ -202,6 +204,8 @@ export function menuBar(buttons) {
       }
     });
     // with a menu of the bar open, pointing at another menu button opens that one
-    b.addEventListener("pointerenter", () => { if (current && current.button && current.button !== b && list.includes(current.button)) open(b, "menu"); });
+    b.addEventListener("pointerenter", () => {
+      if (current && current.button && current.button !== b && list.includes(current.button)) { open(b, "menu"); hoverAt = performance.now(); }
+    });
   }
 }
