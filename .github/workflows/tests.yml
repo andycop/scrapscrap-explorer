@@ -26,6 +26,11 @@ jobs:
     if: vars.SELF_HOSTED_TESTS == 'true'
     runs-on: [self-hosted, dev]
     timeout-minutes: 20
+    # One fast tier at a time across all branches and tags: two at once on the shared runner host see each other's
+    # stand-in game process and local ports, and fail (test_installer, test_localguard).
+    concurrency:
+      group: fast-tier-shared-host
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
