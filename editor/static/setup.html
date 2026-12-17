@@ -89,6 +89,7 @@
         one click.</p></div>
     </div>
     <div class="go"><button class="btn primary" id="try">Try a level now</button>
+      <button class="btn" id="levels">See all levels</button>
       <button class="btn" id="open">Open the editor</button></div>
   </div>
 
@@ -120,9 +121,13 @@
           <li>Start a new game.</li>
         </ol></div>
     </div>
-    <p>To put the original game back later: open the editor, click <b>Install</b> at the top, then
-      <b>Restore original</b>.</p>
-    <div class="go"><button class="btn primary" id="topen">Open the editor</button></div>
+    <p>What next?</p>
+    <div class="go"><button class="btn primary" id="tmore">Try more levels</button>
+      <button class="btn" id="tedit">Edit this level</button></div>
+    <p class="hint">Edit this level opens your own copy of it in the editor: you can change it and build it again.</p>
+    <p id="teditnote" class="err hidden"></p>
+    <p>To put the original game back later: on the levels page choose <b>OPTIONS</b>, then <b>PUT THE ORIGINAL GAME
+      BACK</b>. In the editor it is <b>Install</b> at the top, then <b>Restore original</b>.</p>
   </div>
 
   <div id="pathbox" class="hidden">
@@ -143,7 +148,9 @@
     </div>
   </details>
 </div>
-<script>
+<script type="module">
+import { api } from "/static/js/api.js";
+import { playFlow } from "/static/js/playflow.js";
 const $ = (id) => document.getElementById(id);
 // The editor runs on this computer, so the browser's system is the game's system: show that system's game folder.
 const SYS = (() => { const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
@@ -313,24 +320,14 @@ async function poll() {
 
 // ---------------------------------------------------------------- Try a level now
 // After the set-up, the Ready screen offers the welcome level (the server's WELCOME_EXAMPLE, GET /api/welcome): import
-// it if it is not there yet (POST /api/examples/import), build it (POST /api/levels/<name>/build) and put it in the
-// game (POST /api/install), the same routes the editor page uses. While it runs the address is /welcome, so a reload
-// picks the state up again from /api/build/progress and /api/install/job. The wording never depends on the level.
+// it for playing if it is not there yet (POST /api/play/import, as the player page does), build it and put it in the
+// game with the shared steps of static/js/playflow.js (the same routes the editor page uses). While it runs the
+// address is /welcome, so a reload picks the state up again. The wording never depends on the level.
 const WELCOME_PATH = "/welcome";
-let setupDone = false, welcome = null, running = false;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function api(url, body) {
-  const r = await fetch(url, body === undefined ? { cache: "no-store" }
-    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  let j = {};
-  try { j = await r.json(); } catch (_) { /* an error page: its status is enough */ }
-  if (!r.ok) { const e = new Error(j.error || j.message || `${r.status} ${r.statusText}`); e.status = r.status; e.body = j; throw e; }
-  return j;
-}
+let setupDone = false, welcome = null, level = null;
 
 async function getWelcome() {
-  try { welcome = await api("/api/welcome"); } catch (_) { welcome = null; }
+  try { welcome = await api.welcome(); } catch (_) { welcome = null; }
   showPic(welcome && welcome.available ? welcome.preview : null);
   return welcome && welcome.available ? welcome : null;
 }
@@ -359,7 +356,7 @@ async function readyScreen() {
   const w = await getWelcome();
   $("tryoffer").classList.toggle("hidden", !w);
   $("try").classList.toggle("hidden", !w);
-  $("open").className = w ? "btn" : "btn primary";
+  $("levels").className = w ? "btn" : "btn primary";
 }
 
 function stepLine(n, of, text, f, more) {
@@ -370,122 +367,38 @@ function stepLine(n, of, text, f, more) {
 }
 
 function problem(title, msg, more, retry) {
-  only("tproblem"); running = false;
+  only("tproblem");
   $("tptitle").textContent = title; $("tpmsg").textContent = msg; detail(more);
   $("tretry").onclick = retry;
 }
 
-const ready = (b) => !!(b && b.installable && b.up_to_date);
+// Plain words for what the shared steps report.
+const flow = playFlow({
+  step(stage, f, more) {
+    if (stage === "check") stepLine(1, 2, "building the level", 0.01, more);
+    else if (stage === "build") stepLine(1, 2, "building the level", f / 2, more);
+    else if (stage === "install") stepLine(2, 2, "putting the level in the game", 0.5 + f / 2, more);
+    else stepLine(2, 2, "waiting for another install or restore to finish", 0.5, more);
+  },
+  problem(kind, more, retry) {
+    const [t, m] = {
+      busy: ["Another level is being built", "The editor builds one level at a time. Wait until that build has finished, then press Try again."],
+      build: ["The welcome level could not be built", "Nothing in the game was changed. Press Try again to build it again, or open the editor."],
+      game: ["SCRAPSCRAP is running", "Close the game, then press Try again. The welcome level is built; nothing in the game was changed."],
+      install: ["The level could not be put in the game", "The game's files were checked before and after, so the game is unchanged or the level is fully in. Press Try again, or open the editor."],
+    }[kind] || ["Something went wrong", "Nothing in the game was changed. Press Try again, or open the editor."];
+    problem(t, m, more, retry);
+  },
+  done(msg) { only("tdone"); detail(msg || ""); },
+});
 
-// The whole run, from wherever it stands: import, build unless an up-to-date build is there, install.
-async function tryLevel() {
-  if (running) return;
-  running = true;
+// The page's own first step: the welcome level, imported for playing when it is not there yet.
+async function prepare() {
   history.replaceState(null, "", WELCOME_PATH);
-  try {
-    stepLine(1, 2, "building the level", 0.01, "Getting the welcome level ready...");
-    let w = await getWelcome();
-    if (!w) return readyScreen();
-    let name = w.level;
-    if (!name) {
-      name = (await api("/api/examples/import", { file: w.file })).name;
-      w = await getWelcome();
-    }
-    if (!ready(w && w.level === name ? w.build : null)) {
-      if (!(await build(name))) return;
-    }
-    await install(name);
-  } catch (e) {
-    problem("Something went wrong", "Nothing in the game was changed. Press Try again, or open the editor.",
-      e.message, () => tryLevel());
-  } finally { running = false; }
-}
-
-// Build: started with the editor's own build route, followed with its progress route. Returns true when the build
-// is installable. A reload during the build lands in resume(), which waits for the same build with followBuild().
-async function build(name) {
-  let settled = null;
-  api(`/api/levels/${encodeURIComponent(name)}/build`, {}).then((r) => { settled = { r }; }, (e) => { settled = { e }; });
-  await sleep(300);
-  await followBuild(name, () => settled);
-  if (settled && settled.e && settled.e.status === 409 && !/this level/.test(settled.e.message)) {
-    problem("Another level is being built", "The editor builds one level at a time. Wait until that build has finished, then press Try again.",
-      settled.e.message, () => tryLevel());
-    return false;
-  }
-  return builtOk(name, settled && settled.r);
-}
-
-async function followBuild(name, done) {
-  for (;;) {
-    let p = null;
-    try { p = await api("/api/build/progress"); } catch (_) { /* the server is busy: ask again */ }
-    const mine = p && p.running && p.level === name;
-    if (mine) {
-      const f = p.fraction != null ? p.fraction : 0.05;
-      stepLine(1, 2, "building the level", f / 2, [p.step, p.line].filter(Boolean).join("\n") || "Building...");
-    }
-    if (!mine && (!done || done())) return;
-    await sleep(1000);
-  }
-}
-
-async function builtOk(name, r) {
-  const w = await getWelcome(), b = w && w.level === name ? w.build : null;
-  if (ready(b)) return true;
-  const fails = (r && r.fails) || (b && b.fails) || [];
-  problem("The welcome level could not be built", "Nothing in the game was changed. Press Try again to build it again, or open the editor.",
-    (fails.length ? fails.join("\n") : (r && (r.message || r.error)) || "The build did not finish."), () => tryLevel());
-  return false;
-}
-
-// Install: refused while the game runs (asked first, and the install job says so too); Try again then starts here.
-async function install(name) {
-  stepLine(2, 2, "putting the level in the game", 0.5, "Checking the game...");
-  const st = await api(`/api/install/status?level=${encodeURIComponent(name)}`);
-  if (st.running) return gameRunning(name, "");
-  if (!ready(st.build)) { if (!(await build(name))) return; return install(name); }
-  try { await api("/api/install", { level: name }); }
-  catch (e) { return installFailed(name, e.message); }
-  return followInstall(name);
-}
-
-async function followInstall(name) {
-  for (;;) {
-    let j = null;
-    try { j = (await api("/api/install/job")).job; } catch (_) { /* ask again */ }
-    if (j && j.label === `level ${name}`) {
-      if (j.state === "done") return doneScreen(j.message);
-      if (j.state !== "running") return installFailed(name, j.message);
-      const f = j.total ? j.done / j.total : 0.05;
-      stepLine(2, 2, "putting the level in the game", 0.5 + f / 2, `${j.phase}...`);
-    } else if (j && j.state === "running") {
-      stepLine(2, 2, "waiting for another install or restore to finish", 0.5, `${j.label}: ${j.phase}...`);
-    } else return installFailed(name, "The install did not start.");
-    await sleep(500);
-  }
-}
-
-function gameRunning(name, more) {
-  problem("SCRAPSCRAP is running", "Close the game, then press Try again. The welcome level is built; nothing in the game was changed.",
-    more, () => installAgain(name));
-}
-
-// Try again after a refused or failed install: starts at the install, never builds again unless the build is gone.
-async function installAgain(name) {
-  if (running) return;
-  running = true;
-  try { await install(name); } catch (e) { installFailed(name, e.message); } finally { running = false; }
-}
-
-function installFailed(name, msg) {
-  if (/game is running|game was started/i.test(msg || "")) return gameRunning(name, msg);
-  problem("The level could not be put in the game", "The game's files were checked before and after, so the game is unchanged or the level is fully in. Press Try again, or open the editor.",
-    msg, () => installAgain(name));
-}
-
-function doneScreen(msg) {
-  running = false; only("tdone"); detail(msg || "");
+  let w = await getWelcome();
+  if (!w) { readyScreen(); return null; }
+  level = w.level || (await api.playImport(w.file)).name;
+  return level;
 }
 
 // A reload at /welcome: the build or install of the welcome level that is running, or how the last one ended;
@@ -493,26 +406,22 @@ function doneScreen(msg) {
 async function resume() {
   const w = await getWelcome();
   if (!w) return readyScreen();
-  const name = w.level;
-  let p = null, j = null;
-  try { p = await api("/api/build/progress"); } catch (_) { /* treated as no build running */ }
-  try { j = (await api("/api/install/job")).job; } catch (_) { /* treated as no install */ }
-  if (name && p && p.running && p.level === name) {
-    running = true;
-    try { await followBuild(name, null); if (await builtOk(name, null)) await install(name); }
-    catch (e) { installFailed(name, e.message); } finally { running = false; }
-    return;
-  }
-  if (name && j && j.label === `level ${name}`) {
-    if (j.state === "done") return doneScreen(j.message);
-    if (j.state === "running") { running = true; try { await followInstall(name); } finally { running = false; } return; }
-    return installFailed(name, j.message);
-  }
-  readyScreen();
+  level = w.level;
+  if (!(await flow.resume(level, prepare))) readyScreen();
 }
 
-$("try").addEventListener("click", () => tryLevel());
-for (const b of ["open", "topen", "topen2"]) $(b).addEventListener("click", () => { location.href = "/"; });
+$("try").addEventListener("click", () => flow.run(prepare));
+$("levels").addEventListener("click", () => { location.href = "/play#/levels"; });
+$("tmore").addEventListener("click", () => { location.href = "/play#/levels"; });
+for (const b of ["open", "topen2"]) $(b).addEventListener("click", () => { location.href = "/editor"; });
+// Edit this level: a level fetched for playing is copied first (POST /api/play/edit), so the one in the list stays as it came.
+$("tedit").addEventListener("click", async () => {
+  $("teditnote").classList.add("hidden");
+  try {
+    const r = await api.playEdit(level || (welcome && welcome.level));
+    location.href = `/editor?level=${encodeURIComponent(r.name)}`;
+  } catch (e) { $("teditnote").textContent = `The editor could not open it: ${e.message}`; $("teditnote").classList.remove("hidden"); }
+});
 
 async function post(body, btn) {
   $("perr").textContent = ""; if (btn) btn.disabled = true;

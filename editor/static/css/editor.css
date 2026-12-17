@@ -46,6 +46,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .save-state { margin-left: 10px; color: var(--faint); font-size: 11px; }
 .save-state.dirty { color: var(--warn); }
 #menubar .right { display: flex; align-items: center; gap: 6px; }
+#menubar .playlink { color: var(--dim); text-decoration: none; padding: 4px 9px; border-radius: 3px; }
+#menubar .playlink:hover, #menubar .playlink:focus-visible { color: var(--text); background: var(--panel2); }
 .game-state { font-size: 11px; color: var(--dim); max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 3px 6px; border-radius: 3px; cursor: pointer; }
 .game-state:hover { background: var(--panel2); }
 .game-state.original { color: var(--dim); } .game-state.build { color: var(--ok); } .game-state.unknown, .game-state.missing { color: var(--warn); }

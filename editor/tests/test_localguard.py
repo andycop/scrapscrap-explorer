@@ -37,7 +37,8 @@ READS = {"base_grid", "base_meta", "base_rider_counts", "base_riders", "build_pr
          "game_setup_job", "index", "install_job", "install_status", "level_build_cliffs", "level_build_preview",
          "level_clear_undo_info", "level_composed", "level_contents", "level_get", "level_grid_get", "level_migration",
          "levels_list", "setup_get", "site_status", "static_files", "site_pair_status", "site_open_page",
-         "site_source", "welcome", "welcome_page", "welcome_preview"}
+         "site_source", "welcome", "welcome_page", "welcome_preview", "home", "play_page", "play_levels", "play_level",
+         "play_example", "play_example_picture", "play_level_picture"}
 MARK = "evil-marker-7f3a"                                # must never appear in the server's log
 failures, passed = [], 0
 
@@ -185,7 +186,10 @@ try:
                ("POST", "/api/site/share/prepare", json.dumps({"level": "g1"})),
                ("POST", "/api/site/share/confirm", json.dumps({"id": "x", "categories": [], "update": False})),
                ("POST", "/api/site/share/check", json.dumps({"level": "g1"})),
-               ("POST", "/api/site/share/discard", json.dumps({"level": "g1"}))]
+               ("POST", "/api/site/share/discard", json.dumps({"level": "g1"})),
+               ("POST", "/api/play/import", json.dumps({"file": "x.scrapworld"})),
+               ("POST", "/api/play/start", json.dumps({"level": "g1", "build": True})),
+               ("POST", "/api/play/edit", json.dumps({"level": "g1"}))]
     for m, p, b in targets:
         for name, h in (("foreign Origin", own({"Origin": f"https://{MARK}.example"})),
                         ("Origin null", own({"Origin": "null"})),
@@ -222,6 +226,8 @@ try:
     check("GET /api/levels typed in the address bar (Sec-Fetch-Site none) answers",
           send("GET", "/api/levels", {"Sec-Fetch-Site": "none"})[0] == 200)
     check("GET / followed from another site (a link) answers", send("GET", "/", {"Sec-Fetch-Site": "cross-site"})[0] == 200)
+    for p in ("/editor", "/play"):
+        check(f"GET {p} followed from another site (a link or bookmark) answers", send("GET", p, {"Sec-Fetch-Site": "cross-site"})[0] == 200)
     check("GET /site/open followed from another site (Open in editor) answers",
           send("GET", "/site/open?slug=seven-cranes&version=2", {"Sec-Fetch-Site": "cross-site"})[0] == 200)
     seen = []

@@ -72,6 +72,14 @@ export const api = {
   shareConfirm(what) { return this.json("/api/site/share/confirm", post(what)); },
   shareCheck(level, resend = false) { return this.json("/api/site/share/check", post({ level, resend: resend === true })); },
   shareDiscard(level) { return this.json("/api/site/share/discard", post({ level })); },
+  // the player page (play.html) and the first-start page's welcome level
+  welcome() { return this.json(`/api/welcome?t=${Date.now()}`); },
+  playLevels() { return this.json(`/api/play/levels?t=${Date.now()}`); },
+  playLevel(name) { return this.json(`/api/play/levels/${enc(name)}?t=${Date.now()}`); },
+  playExample(file) { return this.json(`/api/play/examples/${enc(file)}?t=${Date.now()}`); },
+  playImport(file) { return this.json("/api/play/import", post({ file })); },
+  playStart(level, build) { return this.json("/api/play/start", post({ level, build: build === true })); },
+  playEdit(level) { return this.json("/api/play/edit", post({ level })); },
 };
 
 function post(body) { return { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }; }

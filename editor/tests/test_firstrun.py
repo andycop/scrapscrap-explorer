@@ -98,7 +98,19 @@ check(st["state"] == "ok" and len(exports) == 1, "fresh: first start succeeds an
 check(all(f"{ORIG[f]}  {f}" in sums for f in FILES), "fresh: backup has SHA256SUMS of both files", sums)
 check(all((BACKUP / f).read_bytes() == (GAME / f).read_bytes() for f in FILES), "fresh: backup files equal the game files")
 r = client.get("/")
-check(b"first start" not in r.data and r.status_code == 200, "fresh: / serves the editor afterwards")
+check(b"first start" not in r.data and r.status_code == 200 and b"/static/js/play/main.js" in r.data,
+      "fresh: / serves the player page afterwards (the start page)")
+r = client.get("/editor")
+check(r.status_code == 200 and b"/static/js/main.js" in r.data, "fresh: /editor serves the editor")
+r = client.get("/play")
+check(r.status_code == 200 and b"/static/js/play/main.js" in r.data, "fresh: /play serves the player page")
+CFG.write_text(json.dumps(dict(json.loads(CFG.read_text()), start_page="editor")))
+paths._cfg = None
+r = client.get("/")
+check(b"/static/js/main.js" in r.data and b"play/main.js" not in r.data, "start_page editor: / serves the editor")
+check(b"play/main.js" in client.get("/play").data, "start_page editor: /play still serves the player page")
+CFG.write_text(json.dumps({k: v for k, v in json.loads(CFG.read_text()).items() if k != "start_page"}))
+paths._cfg = None
 import gamesetup  # noqa: E402
 check(gamesetup.job() is None and not (CFG.parent / "data" / "builds.json").exists()
       and json.loads(CFG.read_text())["pristine_dir"] == str(BACKUP), "fresh, known version: no setup job, no record, same backup folder")
@@ -129,6 +141,7 @@ check("27212244" in st["message"] and "Windows" in st["message"] and "Verify" in
 check(not BACKUP.exists() or not any(BACKUP.iterdir()), "modified: no backup written")
 r = client.get("/")
 check(b"first start" in r.data, "modified: / serves the setup page")
+check(all(b"first start" in client.get(a).data for a in ("/editor", "/play")), "modified: /editor and /play serve the setup page too")
 r = client.get("/api/base/meta")
 check(r.status_code == 503 and "not set up" in r.get_json()["error"], "modified: base data API answers 503 with a message")
 j = client.get("/api/setup").get_json()
@@ -613,11 +626,19 @@ chk("welcome: examples that cannot be read offer nothing, without an error",
 server.example_entries, server.build_info = real_entries, real_info
 r = client.get("/welcome")
 chk("welcome: /welcome serves the first-start page (a reload during Try a level now comes back to it)",
-    r.status_code == 200 and b"Try a level now" in r.data and b"/api/welcome" in r.data, r.status_code)
-chk("welcome: the page reuses the editor's import, build, progress and install routes and names the restore control",
-    all(s in page for s in ('"/api/examples/import"', "/api/levels/${encodeURIComponent(name)}/build", '"/api/build/progress"',
-                            '"/api/install"', '"/api/install/job"', "/api/install/status", "Restore original",
-                            "<li>Start a new game.</li>", 'id="tryoffer"', "Open the editor")))
+    r.status_code == 200 and b"Try a level now" in r.data and b"api.welcome()" in r.data, r.status_code)
+JS = Path(server.paths.static_dir()) / "js"
+flowjs, apijs = (JS / "playflow.js").read_text(encoding="utf-8"), (JS / "api.js").read_text(encoding="utf-8")
+chk("welcome: the page runs the shared build-and-install steps (playflow.js, as the player page does) and imports for playing",
+    'import { playFlow } from "/static/js/playflow.js"' in page and "flow.run(prepare)" in page and "flow.resume(level, prepare)" in page
+    and "api.playImport(w.file)" in page and '"/api/play/import"' in apijs and "/api/welcome?t=" in apijs)
+chk("welcome: the shared steps use the editor's build, progress and install routes",
+    all(s in flowjs for s in ("api.build(name)", "api.buildProgress()", "api.installStatus(name)", "api.install(name)", "api.installJob()"))
+    and all(s in apijs for s in ("/api/levels/${enc(name)}/build", "/api/build/progress", '"/api/install"', '"/api/install/job"', "/api/install/status")))
+chk("welcome: the done screen says how to play and offers Try more levels and Edit this level, and names the restore controls",
+    all(s in page for s in ("<li>Start a new game.</li>", 'id="tmore">Try more levels', 'id="tedit">Edit this level',
+                            "you can change it and build it again", "PUT THE ORIGINAL GAME", "Restore original", 'id="tryoffer"',
+                            "Open the editor", 'id="levels">See all levels', 'location.href = "/play#/levels"', "/editor?level=")))
 chk("welcome picture: on the Ready, progress and done screens, with an alt text, above the text in a narrow window",
     page.count('<img class="pic hidden" alt="Map of the welcome level, seen from above">') == 3
     and "@media (max-width: 560px) { .setup .withpic { flex-direction: column;" in page and "onerror" in page)

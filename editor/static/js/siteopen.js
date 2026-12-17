@@ -124,7 +124,7 @@ export function siteOpenRequest() {
 // opens and a key held down from before. Cancel and Escape leave the question while the site is being asked; a
 // failure stays in the question, and pressing Fetch and open again fetches again.
 export async function siteOpenPage(req, importWindow) {
-  history.replaceState(null, "", "/");                 // a reload opens the editor, not this question again
+  history.replaceState(null, "", "/editor");           // a reload opens the editor, not this question again
   if (req.bad) { await finish(BAD_LINK); return null; }
   let st = null;
   try { st = await api.siteStatus(); } catch (_) { /* the fetch says why */ }
@@ -173,5 +173,5 @@ async function finish(msg) {
   const body = el("div", { class: "install-box" }, el("p", {}, msg),
     el("p", { class: "hint" }, "You can close this tab, or open the editor here."));
   await modal("Open a level from the site", body, [["Open the editor here", "ok", true]]);
-  location.replace("/");
+  location.replace("/editor");
 }

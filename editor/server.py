@@ -314,12 +314,36 @@ def setting_up():
     return firstrun.needed() or firstrun.STATE["state"] == "running"
 
 
-@app.get("/")
-def index():
-    page = "setup.html" if setting_up() else "index.html"
-    r = send_from_directory(paths.static_dir(), page)
+def page(name):
+    """A page of the editor, or the first-start page while the editor is not set up yet."""
+    r = send_from_directory(paths.static_dir(), "setup.html" if setting_up() else name)
     r.headers["Cache-Control"] = "no-cache"
     return r
+
+
+def start_page():
+    """Which page the editor's own address ("/") opens: "play" (the player page, the default) or "editor" (config.json
+    "start_page": "editor", for a maker who wants to start in the editor). Never written by the editor."""
+    return "editor" if paths.config().get("start_page") == "editor" else "play"
+
+
+@app.get("/")
+def home():
+    """The start page: the player page (play.html), or the editor with "start_page": "editor" in the settings. The
+    editor itself is always at /editor and the player page at /play."""
+    return page("index.html" if start_page() == "editor" else "play.html")
+
+
+@app.get("/editor")
+def index():
+    """The editor's page."""
+    return page("index.html")
+
+
+@app.get("/play")
+def play_page():
+    """The player page: pick a level on this PC and put it in the game (static/play.html, static/js/play/)."""
+    return page("play.html")
 
 
 @app.get("/welcome")
@@ -389,7 +413,9 @@ URL = None                                               # set at launch; None u
 
 
 def say_ready():
-    print("\nThe editor is ready." + (f"\nVisit {URL} to edit your game files.\n" if URL else ""), flush=True)
+    where = (f"Visit {URL} to edit your levels ({URL}play to play them)." if start_page() == "editor"
+             else f"Visit {URL} to play levels, or {URL}editor to make them.")
+    print("\nThe editor is ready." + (f"\n{where}\n" if URL else ""), flush=True)
 
 
 def desktop_here():
@@ -1590,9 +1616,9 @@ def examples_dir():
 
 
 def example_info(f, b):
-    """{name, description, created, preview} of one example world file, read through worldfile.read_world (it has no
+    """{name, description, created, preview, pieces, maker} of one example world file, read through worldfile.read_world (it has no
     cheaper header read); preview: the file's own preview picture (its preview.png, checked and re-encoded by
-    read_world, as the import window shows it), PNG bytes. created: the file's own (files up to 1.2.0), else EXAMPLE_CREATED's, else None. Cached on the
+    read_world, as the import window shows it), PNG bytes; pieces: its scrap grid's total; maker: its author, or "". created: the file's own (files up to 1.2.0), else EXAMPLE_CREATED's, else None. Cached on the
     file's size and time and the base data folder. Raises if the file cannot be read."""
     st = f.stat()
     key = (f.name, st.st_size, st.st_mtime_ns, str(paths.base_dir()))
@@ -1607,6 +1633,7 @@ def example_info(f, b):
                      f"{c['pieces']:,} pieces of scrap.")
         name = worldfile.safe_name(r["world"]["name"])
         _example_cache[key] = dict(name=name, description=notes, preview=r.get("preview"),
+                                   pieces=int(round(float(r["pour"].sum()))), maker=str(r["world"].get("author") or ""),
                                    created=r["level"].get("created") or EXAMPLE_CREATED.get(name))
     return _example_cache[key]
 
@@ -1730,6 +1757,271 @@ def welcome_preview():
     if not data:
         abort(404)
     return Response(data, mimetype="image/png", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------- the player page (static/play.html, playstore.py)
+import playstore  # noqa: E402
+
+
+def in_game_now():
+    """What the game holds now, for the player page: {kind, level (a level of this editor, or None), label}. kind
+    "busy" while an install or restore runs; "unknown" when it cannot be told."""
+    j = installer.job()
+    if j and j.get("state") == "running":
+        return dict(kind="busy", level=None, label="an install or restore is running")
+    try:
+        got = installer.installed()
+    except Exception:                                   # noqa: BLE001 (unreadable game folder: the page says nothing)
+        return dict(kind="unknown", level=None, label="")
+    level = got.get("level") if got.get("kind") == "build" and not got.get("stale") else None
+    return dict(kind=got.get("kind"), level=level, label=got.get("label", ""))
+
+
+def play_status(info, name, in_game):
+    """The status the player page shows for a level: "in_game", "ready" (an installable build made from the level as
+    it is saved) or "not_built"."""
+    if in_game and in_game == name:
+        return "in_game"
+    return "ready" if info["installable"] and info["up_to_date"] else "not_built"
+
+
+def example_of_level(name, entries):
+    """The shipped example a level was imported from (example_entries' "already"), or None."""
+    return next((e for e in entries if e["already"] == name), None)
+
+
+def safe_entries():
+    try:
+        return example_entries()
+    except Exception:                                   # noqa: BLE001 (no examples then, never an error page)
+        return []
+
+
+def example_counts(file):
+    """{pieces, maker, notes} of a shipped example (its world file, read once and cached by example_info)."""
+    f = examples_dir() / file
+    info = example_info(f, base())
+    return dict(pieces=info.get("pieces"), maker=info.get("maker") or "", notes=info["description"])
+
+
+@app.get("/api/play/levels")
+def play_levels():
+    """The player page's list "ON THIS PC": every level in the levels folder, then each shipped example not imported
+    yet. Each row: id ("level:<name>" or "example:<file>"), kind, name, maker, status (play_status; "not_built" for
+    an example), picture (an address, or None), fetched (playstore.fetched), played. Also in_game (in_game_now).
+    Reads only."""
+    if setting_up():
+        abort(503, "The editor is not set up yet.")
+    entries, now_in = safe_entries(), in_game_now()
+    rows, root = [], paths.levels_dir()
+    for d in (sorted(root.iterdir()) if root.is_dir() else []):
+        if not NAME_RE.match(d.name) or not (d / "level.json").exists():
+            continue
+        try:
+            info = build_info(d.name)
+        except Exception:                               # noqa: BLE001 (a level it cannot read is left out)
+            continue
+        mark = playstore.read_mark(d)
+        ex = example_of_level(d.name, entries)
+        has_pic = (d / "build" / "preview.png").exists() or ex is not None
+        rows.append(dict(id=f"level:{d.name}", kind="level", name=d.name, maker=(mark or {}).get("maker") or "",
+                         status=play_status(info, d.name, now_in["level"]), fetched=playstore.fetched(d, source_fingerprint),
+                         played=(mark or {}).get("played"), built_at=info["built_at"] if info["exists"] else None,
+                         picture=f"/api/play/levels/{d.name}/picture.png" if has_pic else None))
+    rows.sort(key=lambda r: r["name"])                  # in the game first, then the last played, then by name
+    rows.sort(key=lambda r: r["played"] or "", reverse=True)
+    rows.sort(key=lambda r: r["status"] != "in_game")
+    for e in entries:
+        if e["already"]:
+            continue
+        maker = ""
+        try:
+            maker = example_counts(e["file"])["maker"]
+        except Exception:                               # noqa: BLE001
+            pass
+        rows.append(dict(id=f"example:{e['file']}", kind="example", name=e["name"], maker=maker, status="not_built",
+                         fetched=False, played=None, built_at=None, file=e["file"],
+                         picture=f"/api/play/examples/{e['file']}/picture.png"))
+    r = jsonify(levels=rows, in_game=now_in, keep=playstore.KEEP)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def build_bytes(d):
+    try:
+        return sum((d / "build" / f).stat().st_size for f in installer.FILES)
+    except OSError:
+        return None
+
+
+@app.get("/api/play/levels/<name>")
+def play_level(name):
+    """One level for the player page's level page: maker, notes, pieces (its scrap grid's sum), build (exists,
+    installable, up_to_date, built_at, bytes on disk), build_seconds (playstore.build_seconds), fetched, status, in_game,
+    picture. Reads only; nothing slow (no build estimate is computed)."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    doc = read_json(d / "level.json")
+    try:
+        pieces = int(round(float(np.fromfile(d / "pour.f32", "<f4").sum()))) if (d / "pour.f32").exists() else 0
+    except (OSError, ValueError):
+        pieces = None
+    info, now_in, mark = build_info(name), in_game_now(), playstore.read_mark(d)
+    ex = example_of_level(name, safe_entries())
+    notes = ((doc.get("settings") or {}).get("notes") or "").strip() or (ex["description"] if ex else "")
+    r = jsonify(id=f"level:{name}", kind="level", name=name, maker=(mark or {}).get("maker") or "", notes=notes[:600],
+                pieces=pieces, fetched=playstore.fetched(d, source_fingerprint), keep=playstore.KEEP,
+                status=play_status(info, name, now_in["level"]), in_game=now_in,
+                build=dict(exists=info["exists"], installable=info["installable"], up_to_date=info["up_to_date"],
+                           built_at=info["built_at"] if info["exists"] else None, bytes=build_bytes(d) if info["exists"] else None,
+                           other_game_version=info["other_game_version"]),
+                build_seconds=playstore.build_seconds(d),
+                picture=f"/api/play/levels/{name}/picture.png" if (d / "build" / "preview.png").exists() or ex else None)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def example_entry(file):
+    e = next((e for e in safe_entries() if e["file"] == file), None)
+    if e is None:
+        abort(404)
+    return e
+
+
+@app.get("/api/play/examples/<file>")
+def play_example(file):
+    """A shipped example for the player page's level page (one not imported yet): name, maker, notes, pieces, and
+    "level" when it has been imported meanwhile. Reads only."""
+    e = example_entry(file)
+    c = example_counts(file)
+    r = jsonify(id=f"example:{file}", kind="example", file=file, name=e["name"], level=e["already"], maker=c["maker"],
+                notes=c["notes"][:600], pieces=c["pieces"], fetched=False, status="not_built", build=None,
+                build_seconds=None, keep=playstore.KEEP, in_game=in_game_now(),
+                picture=f"/api/play/examples/{file}/picture.png")
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def png(data):
+    if not data:
+        abort(404)
+    return Response(data, mimetype="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/play/examples/<file>/picture.png")
+def play_example_picture(file):
+    """A shipped example's own picture (its world file's preview.png). 404 without one."""
+    example_entry(file)
+    try:
+        return png(example_info(examples_dir() / file, base()).get("preview"))
+    except worldfile.WorldError:
+        abort(404)
+
+
+@app.get("/api/play/levels/<name>/picture.png")
+def play_level_picture(name):
+    """A level's picture: its build's preview.png, else the picture of the shipped example it was imported from. 404
+    without one."""
+    d = level_dir(name)
+    if (d / "build" / "preview.png").exists():
+        return send_from_directory(d / "build", "preview.png", max_age=0)
+    ex = example_of_level(name, safe_entries()) if (d / "level.json").exists() else None
+    return png(example_info(examples_dir() / ex["file"], base()).get("preview") if ex else None)
+
+
+@app.post("/api/play/import")
+def play_import():
+    """{"file": example file}: import a shipped example exactly as the Examples window does (examples_import), then
+    mark the new level as fetched for playing (playstore.mark_fetched), so the disk rule may remove its build later."""
+    r = examples_import()
+    name = r.get_json()["name"]
+    f = request.get_json(silent=True)["file"]
+    try:
+        maker = example_counts(f)["maker"]
+    except Exception:                                   # noqa: BLE001
+        maker = ""
+    d = level_dir(name)
+    playstore.mark_fetched(d, source_fingerprint(d), dict(example=f), maker)
+    return jsonify(ok=True, name=name, fetched=True)
+
+
+@app.post("/api/play/start")
+def play_start():
+    """{"level": name, "build": bool}: the player page is about to play a level (build it if "build", then put it in
+    the game). Stamps the level as played (fetched levels only), and when it builds, applies the editor's disk rule
+    (playstore.plan): removes the builds of fetched levels beyond the most recently played ones. Removes nothing while
+    a build, an install or a restore runs, or when what the game holds cannot be told. Replies removed, kept and,
+    when nothing was removed on purpose, skipped (why)."""
+    body = request.get_json(silent=True) or {}
+    name = body.get("level")
+    if not isinstance(name, str) or not NAME_RE.match(name) or not (level_dir(name) / "level.json").exists():
+        abort(400, "Give the name of a saved level.")
+    d = level_dir(name)
+    played = playstore.stamp_played(d, source_fingerprint)
+    out = dict(ok=True, played=played, removed=[], kept=[], skipped=None)
+    if body.get("build") is not True:
+        return jsonify(out)
+    out.update(prune_builds(name))
+    return jsonify(out)
+
+
+def prune_builds(playing):
+    """The disk rule, with the locks: no build may start while builds are removed (build_lock is held), and no install
+    or restore may start while they are moved aside (installer's job lock is held for the renames only). What the game
+    holds is read first; if an install or restore ran meanwhile, nothing is removed."""
+    root = paths.levels_dir()
+    before = installer.job()
+    if before and before.get("state") == "running":
+        return dict(skipped="an install or restore is running")
+    now_in = in_game_now()
+    if now_in["kind"] in ("busy", "unknown", None):
+        return dict(skipped="what the game holds could not be told")
+    if not build_lock.acquire(blocking=False):
+        return dict(skipped="a build is running")
+    aside = []
+    try:
+        p = playstore.plan(root, playing, now_in["level"], source_fingerprint)
+        same = lambda j: tuple((j or {}).get(k) for k in ("started", "label", "kind"))   # noqa: E731
+        with installer._job_lock:                      # (private to installer; held only for the renames)
+            j = installer._job
+            if (j and j.get("state") == "running") or same(j) != same(before):
+                return dict(skipped="an install or restore ran meanwhile", kept=p["kept"])
+            for n in p["remove"]:
+                try:
+                    aside.append(playstore.set_aside(level_dir(n)))
+                except OSError as e:
+                    print(f"player: could not remove the build of {n} ({e.strerror or e})", flush=True)
+    finally:
+        build_lock.release()
+    playstore.remove_aside(aside)
+    playstore.clean_leftovers(root)
+    removed = [f.parent.name for f in aside]
+    if removed:
+        print(f"player: removed the builds of {', '.join(removed)} (only the {playstore.KEEP} levels fetched for "
+              f"playing that were played last keep theirs)", flush=True)
+    return dict(removed=removed, kept=p["kept"], skipped=None)
+
+
+@app.post("/api/play/edit")
+def play_edit():
+    """{"level": name}: the level to open in the editor for "Edit this level". A level the player page fetched (and that
+    is still as imported) is not changed: a copy is made under a free name (as the editor's copy does: the level files
+    and source.json, never the player's record), which is the user's own. Any other level is opened as it is."""
+    name = (request.get_json(silent=True) or {}).get("level")
+    if not isinstance(name, str) or not NAME_RE.match(name) or not (level_dir(name) / "level.json").exists():
+        abort(400, "Give the name of a saved level.")
+    src = level_dir(name)
+    if not playstore.fetched(src, source_fingerprint):
+        return jsonify(ok=True, name=name, copied=False)
+    with lock:
+        to = worldfile.free_name(name, lambda n: (paths.levels_dir() / n).exists())
+        dst = level_dir(to)
+        dst.mkdir(parents=True)
+        for f in ("level.json", "sculpt.f32", "pour.f32", "source.json"):
+            if (src / f).exists():
+                shutil.copyfile(src / f, dst / f)
+    return jsonify(ok=True, name=to, copied=True)
 
 
 # ---------------------------------------------------------------- open a level from the site (siteopen.py)
