@@ -201,7 +201,20 @@ export function padDistanceProblem(name, dist, same = false, far = PAD_FAR) {
   return null;
 }
 
+// A level can hold more added cranes than the editor's limit (made elsewhere, or by hand): the editor keeps every
+// one of them and says so here, in the editor's own terms.
+export function overLimitIssue() {
+  const n = addedCraneCount();
+  if (n <= MAX_ADDED_CRANES) return null;
+  const extra = n - MAX_ADDED_CRANES;
+  return issue("warning", `This level has ${n} added cranes, more than the editor's limit of ${MAX_ADDED_CRANES}.`,
+    `The editor keeps all ${n}, but it adds no more, and Export world and Share this level refuse the level until it has ${MAX_ADDED_CRANES} or fewer.`,
+    `Delete ${extra} added crane${extra === 1 ? "" : "s"} (select one and press Delete) to export or share it.`);
+}
+
 export function craneIssues(issues) {
+  const over = overLimitIssue();
+  if (over) issues.push(over);
   const cranes = S.base.meta.objects.filter((o) => o.kind === "crane" && !isUnplaced(o.id));
   const reps = new Map(cranes.map((bo) => [bo.id, craneReport(bo.id)]));
   for (const bo of cranes) {

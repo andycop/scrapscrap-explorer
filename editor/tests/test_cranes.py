@@ -70,6 +70,13 @@ js = (REPO / "editor" / "static" / "js" / "cranes.js").read_text(encoding="utf-8
 m = re.search(r"export const MAX_ADDED_CRANES = (\d+);", js)
 check("cranes.js MAX_ADDED_CRANES is scrapworld core.py's", m is not None and int(m.group(1)) == SWC.MAX_ADDED_CRANES,
       (m and m.group(1), SWC.MAX_ADDED_CRANES))
+# a level loaded with more than the limit keeps every crane and says so (Validation and a message on load); the
+# browser check of the refresh suite loads a level with 33
+check("craneIssues warns about a level over the editor's limit", "const over = overLimitIssue();\n  if (over) issues.push(over);" in js
+      and "more than the editor's limit of ${MAX_ADDED_CRANES}" in js)
+check("syncAddedCranes keeps every added crane (no cut at the limit)", "MAX_ADDED_CRANES" not in js[js.index("export function syncAddedCranes"):js.index("export function nextCraneName")])
+mainjs = (REPO / "editor" / "static" / "js" / "main.js").read_text(encoding="utf-8")
+check("loading a level over the limit says so", "const over = overLimitIssue();\n  if (over) toast(" in mainjs)
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

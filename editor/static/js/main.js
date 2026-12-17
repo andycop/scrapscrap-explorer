@@ -24,7 +24,7 @@ import { placeObject } from "./objects.js";
 import { KIND_DRAG, dropKind, closePicker, followView, pickerState } from "./picker.js";
 import { openObjectMenu, openSelectionMenu, openedJustNow } from "./objmenu.js";
 import { menuOpen } from "./menu.js";
-import { syncAddedCranes, farPads, padFarLimit, PAD_HI, REACH_MIN } from "./cranes.js";
+import { syncAddedCranes, overLimitIssue, farPads, padFarLimit, PAD_HI, REACH_MIN } from "./cranes.js";
 import terrainTool from "./tools/terrain.js";
 import sculptTool from "./tools/sculpt.js";
 import roadTool from "./tools/road.js";
@@ -350,6 +350,8 @@ async function loadLevel(name) {
   app.view.invalidate("terrain", "scrap", "physarea", "ghost", "slope", "reach");
   emit("busy", null);
   renderPanel(true);
+  const over = overLimitIssue();
+  if (over) toast(`${over.what} ${over.why}`, true, 12000);
   const far = farPads();
   if (far.length) toast(`${far.map((c) => `${c.name}: its drop-off pad is ${c.dist.toFixed(0)} m away`).join("; ")}, out of the crane's reach. Open Validation (K) and click Plan pad.`, true, 9000);
 }
