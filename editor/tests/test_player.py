@@ -324,6 +324,11 @@ for f in ("play.html", "css/play.css", "js/play/main.js", "js/playflow.js", "set
     t = (static / f).read_text(encoding="utf-8")
     chk(f"no em-dash or en-dash in {f}", "—" not in t and "–" not in t and "&mdash;" not in t and "&ndash;" not in t)
 editor_page = (static / "index.html").read_text(encoding="utf-8")
+ecss = (static / "css" / "editor.css").read_text(encoding="utf-8")
+shared = ("--cream", "--sand", "--yellow", "--orange", "--green", "--ink", "--red", "--font")
+tok = lambda t, k: (__import__("re").search(rf"{k}:\s*([^;]+);", t) or [None, None])[1]
+chk("the editor's copy of the player page's colours and font matches play.css",
+    all(tok(css, k) is not None and tok(css, k) == tok(ecss, k) for k in shared), [(k, tok(css, k), tok(ecss, k)) for k in shared])
 chk("the editor page links back to the player page", '<a class="playlink" href="/play"' in editor_page and "Play levels" in editor_page)
 
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
