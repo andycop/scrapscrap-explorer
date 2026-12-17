@@ -185,6 +185,10 @@ const BUILD_TEXT = [
     "There was not enough room for them where you poured.", "Spread that scrap over a slightly larger area or pour it a little lower, then build again.", { tool: "pour" }))],
   [/^floating: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} would rest well above the ground.`,
     "They hang in the air until the player comes near, then fall.", "Pour that scrap a little thinner or lower, then build again.", { tool: "pour" }))],
+  [/^This build did not use the game file index/, (m, level, raw) => issue("info",
+    "This build was made the slower way, without the game file index.",
+    "The quick way of reading the big game file ran into a problem, so the editor threw that attempt away and built the level again the way earlier versions did. The build is complete and checked as usual; it only needed more memory and time.",
+    "Nothing to do. If it happens on every build, report it to the author with the technical detail below.", { detail: raw, note: true })],
   // the physics and the settle (tools/build_level.py, the settle step): what the build did instead, in plain words
   [/^physics: MuJoCo is not installed/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
     "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is not installed in the editor's Python. So the scrap the build moved was lowered straight down onto what is under it: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",

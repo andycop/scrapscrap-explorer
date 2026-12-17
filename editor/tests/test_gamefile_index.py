@@ -180,6 +180,26 @@ check("the environment variable turns it on", GI.enabled() is True)
 os.environ["SCRAPEDIT_INDEXED_BUILD"] = "0"
 check("and off", GI.enabled() is False)
 os.environ.pop("SCRAPEDIT_INDEXED_BUILD", None)
+import paths  # noqa: E402
+saved = (paths.CONFIG_FILE, paths._cfg)
+paths.CONFIG_FILE, paths._cfg = tmp / "fresh" / "config.json", None
+paths.config()                                       # a missing config.json is written with the defaults
+written = __import__("json").loads(paths.CONFIG_FILE.read_text(encoding="utf-8"))
+check("a new config.json holds no switch for the index", not any(k.startswith("indexed_build") for k in written), sorted(written))
+check("  and builds use the index", GI.enabled() is True)
+paths._cfg = dict(paths.DEFAULTS, indexed_build=False)
+check("the 1.4.1 key indexed_build false (written there by default) is ignored: on", GI.enabled() is True)
+paths._cfg = dict(paths.DEFAULTS, indexed_build_off=True)
+check("indexed_build_off true turns it off", GI.enabled() is False)
+paths._cfg = dict(paths.DEFAULTS, indexed_build_off=False)
+check("indexed_build_off false leaves it on", GI.enabled() is True)
+os.environ["SCRAPEDIT_INDEXED_BUILD"] = "1"
+paths._cfg = dict(paths.DEFAULTS, indexed_build_off=True)
+check("the environment variable wins over the config", GI.enabled() is True)
+os.environ.pop("SCRAPEDIT_INDEXED_BUILD", None)
+check("an argument wins over the config", GI.enabled(True) is True)
+paths.CONFIG_FILE.unlink(); paths.CONFIG_FILE.parent.rmdir()
+paths.CONFIG_FILE, paths._cfg = saved
 (tmp / "SHA256SUMS").write_text("ab" * 32 + "  level2\n" + "CD" * 32 + " *sharedassets2.assets\n", encoding="utf-8")
 check("SHA256SUMS entry read", GI.sums_entry(tmp) == "cd" * 32, GI.sums_entry(tmp))
 check("no SHA256SUMS: no fingerprint", GI.sums_entry(tmp / "nowhere") is None)

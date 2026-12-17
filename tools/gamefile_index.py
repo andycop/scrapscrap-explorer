@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The indexed way a build reads and writes sharedassets2.assets (the large original file), behind the switch
-"indexed_build" (config.json, default off; tools/build_level.py build(indexed=...) or SCRAPEDIT_INDEXED_BUILD=1|0).
+"""The indexed way a build reads and writes sharedassets2.assets (the large original file). On by default; turned off
+by "indexed_build_off": true in config.json, SCRAPEDIT_INDEXED_BUILD=0, or tools/build_level.py build(indexed=False)
+(see enabled). If an indexed build raises or its comparison finds a problem, build() builds again without it.
 
 Without it a build holds the whole file as a bytearray, may assemble a second whole copy when the baked world grows,
 and reads the written file back whole (twice) for its checks. With it:
@@ -41,8 +42,9 @@ ASSETS = "sharedassets2.assets"
 
 
 def enabled(indexed=None):
-    """Whether a build uses the indexed path: the argument if given, else SCRAPEDIT_INDEXED_BUILD (1 or 0), else the
-    config.json key indexed_build (default off)."""
+    """Whether a build uses the indexed path: the argument if given, else SCRAPEDIT_INDEXED_BUILD (1 or 0), else on
+    unless config.json holds "indexed_build_off": true. The key "indexed_build" (1.4.1) is ignored: that release
+    wrote it as false into every config.json it made, so it does not record a choice."""
     if indexed is not None:
         return bool(indexed)
     env = os.environ.get("SCRAPEDIT_INDEXED_BUILD")
@@ -50,9 +52,9 @@ def enabled(indexed=None):
         return env == "1"
     try:
         import paths
-        return bool(paths.config().get("indexed_build", False))
-    except Exception:                            # noqa: BLE001 (no settings: the default)
-        return False
+        return paths.config().get("indexed_build_off") is not True
+    except Exception:                            # noqa: BLE001 (settings unreadable: the default)
+        return True
 
 
 def sums_entry(src, name=ASSETS):

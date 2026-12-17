@@ -6,7 +6,8 @@ describes the file; its named objects and terrain ranges are the ones found the 
 in place and grown (removing and adding pieces, as tools/unplace.py does for a build) gives the same file bytes from
 the copy-on-write mapping, streamed, as from a bytearray; the streamed comparison passes both, and the typetree read
 of the one changed object, streamed, agrees. Then the compass test example is built both ways (no physics, no
-settle, no preview) and both game files must be byte-identical.
+settle, no preview) and both game files must be byte-identical; and once more with the streamed comparison forced
+to fail, which must give the build made without the index, with a warning.
 
 Reads the base data, the pristine backup and the game's code (read only). Run: python -I editor/tests/test_indexed_build.py
 """
@@ -140,6 +141,20 @@ check("built with the switch on, its streamed comparison passed", res[True][0] a
       (res[True][1], res[True][3]))
 check("both game files byte-identical", res[False][2] == res[True][2], res)
 print(f"  baked world stored: {res[True][4]}; {SCENE} {res[True][2][SCENE][:16]}, {ASSETS} {res[True][2][ASSETS][:16]}")
+
+print("a forced comparison failure: the build is made again without the index")
+real_verify = GI.verify
+GI.verify = lambda *a, **k: ["forced: byte 1 of the original changed or moved"]
+out_dir = ROOT / "build-fallback"
+r = BL.build(lv, out_dir, data_dir=data, pristine_dir=src, log=lambda *a: None, images=False, physics=False, settle=False)
+GI.verify = real_verify
+ix_ = r["stats"].get("indexed") or {}
+check("the build passes, made without the index", r["ok"] and ix_.get("on") is False and "forced" in str(ix_.get("fallback")),
+      (r["fails"], ix_))
+check("its warning says why", any(w.startswith("This build did not use the game file index") and "forced" in w for w in r["warnings"]),
+      r["warnings"])
+check("its game files are the ones built without the index", {f: sha(out_dir / f) for f in (SCENE, ASSETS)} == res[False][2])
+check("no work folder left", not (ROOT / "build-fallback.partial").exists())
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

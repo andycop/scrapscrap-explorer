@@ -17,8 +17,8 @@ python -I editor/tests/run.py --tier fast -j 4
 Unit and format checks that need no game files (cranes, footing groups, installer, install log, first start, level
 copy, local server guard, the physics on made-up scenes and its processes ending with a build that is killed, the
 physics on Box3D (its parts that need the game's library skip without it), the Build window's estimate, the indexed
-build's file writer and comparison on a made-up file) plus the scrapworld package's tests. A minute or two. The
-scrapworld tests alone:
+build's file writer and comparison on a made-up file, and its fallback to a build without the index) plus the
+scrapworld package's tests. A minute or two. The scrapworld tests alone:
 `python -m unittest discover -s scrapworld/tests`.
 
 ## Build tier and full run
@@ -54,8 +54,10 @@ settle, so that the build tier keeps its time.
 
 ## Choosing -j
 
-Choose `-j` by free memory, not by cores. Each build holds about 0.9 GB of game data in memory and writes about
-0.9 GB to disk, and a test file may build several levels in turn. Allow about 1.5 GB of free memory per job, plus
+Choose `-j` by free memory, not by cores. Builds read the game files through an index by default (see Build in
+the manual) rather than holding them whole, write about 0.9 GB to disk each, and a test file may build several
+levels in turn; a build tier run at `-j 2` with the index on peaked at 8.0 GB for the test processes on one Linux
+machine. `SCRAPEDIT_INDEXED_BUILD=0` runs the tests the old way. Allow about 1.5 GB of free memory per job, plus
 room for the rest of the machine: 16 GB free suits `-j 6` to `-j 8`. With too many jobs the machine swaps and the
 run gets slower than a serial one. Keep the scratch folder on a disk with a few GB free per job, not on a small
 memory-backed `/tmp`.

@@ -52,6 +52,9 @@ update needs no new version of the editor. These are the game versions it has be
   "No matching distribution found for numpy".
 - About 2 GB of free disk space: about 0.9 GB for a backup of the original game files, and about 0.9 GB for each
   level you build. After a game update the editor keeps a second backup for the new version.
+- Memory for building: builds read the large game file through an index instead of loading it whole. Measured peaks
+  for the largest example level (seven-cranes, physics off): about 3.4 GB on Linux (5.3 GB without the index) and a
+  3.3 GB working set on Windows (5.8 GB without it). See [Build](docs/manual.md#build) to turn the index off.
 
 ## Installing
 

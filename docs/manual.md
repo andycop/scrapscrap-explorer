@@ -663,6 +663,16 @@ folder. A build takes from under half a minute on a fast computer to about two m
 physics for the scrap it moved (see [Scrap pourer](#scrap-pourer)), and needs about 0.9 GB of disk space per
 level. Only one build runs at a time.
 
+Builds read the large game file (`sharedassets2.assets`) through an index of where things are in it, instead of
+loading the whole file into memory, and write the new file in pieces. The index is a small file the editor makes
+next to its base data the first time it builds for a game version. This needs far less memory: measured with physics
+off on Linux, the compass-test example went from about 4.5 GB to 2.8 GB at its peak and seven-cranes from 5.3 GB to
+3.4 GB; on Windows seven-cranes went from a 5.8 GB to a 3.3 GB working set. The files are the same either way. If
+a build through the index runs into a problem, the editor throws that attempt away and builds the level again
+without it, and the build report says so. To build without the index always, add `"indexed_build_off": true` to
+`config.json` (or set the environment variable `SCRAPEDIT_INDEXED_BUILD=0`; `1` forces it on). The key
+`"indexed_build"` that version 1.4.1 wrote into `config.json` is no longer read.
+
 While it runs, a window shows the estimate, the time left, how long the build has run and what it is doing. It stays
 open until the build has finished, and the editor cannot be used meanwhile. The estimate comes from the level's last
 build (its physics' time only if that ran on the same engine), else from the amount of scrap to pour and the engine
