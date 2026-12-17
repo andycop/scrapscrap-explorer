@@ -233,6 +233,25 @@ try:
 except dataroot.AdoptError:
     check("refused plan: adopt() refuses too", True)
 
+# the app's own move (packaging/windows/app.py adopt_earlier), in one process with paths imported before the move as
+# main() does: the editor then knows the game versions the earlier copy checked (data/builds.json)
+w = ROOT / "adopt-app"
+app = earlier_copy(w)
+sums = dict(l.split()[::-1] for l in (w / "backup-27323992" / "SHA256SUMS").read_text().split("\n") if l)
+(app / "data" / "builds.json").write_text(json.dumps({"windows-27323992": dict(
+    platform="windows", steam_build="27323992", sha256=dict(sums, **{"globalgamemanagers.assets": "0" * 64}))}))
+root = ROOT / "lad-app" / "SCRAPSCRAP Levels"
+APP_PY = REPO / "packaging" / "windows" / "app.py"
+r = ask(EDITOR, "import json, importlib.util, paths, dataroot; "
+        f"spec = importlib.util.spec_from_file_location('app', {str(APP_PY)!r}); a = importlib.util.module_from_spec(spec); "
+        "spec.loader.exec_module(a); "
+        "W = type('W', (), dict(load_html=lambda s, h: None, create_confirmation_dialog=lambda s, t, q: True)); "
+        f"ok = a.adopt_earlier(W(), dataroot.adoption_plan({str(app)!r}, {str(root)!r})); "
+        "print(json.dumps(dict(ok=ok, key=paths.pristine_key(), p=str(paths.pristine_dir()))))",
+        SCRAPEDIT_DATA_ROOT=str(root))
+check("the app's move: the editor knows the moved backup's game version at once (no second first start)",
+      r == dict(ok=True, key="windows-27323992", p=str(root.resolve() / "backup-27323992")), r)
+
 # unreadable settings of the earlier copy
 w = ROOT / "adopt3"
 app = earlier_copy(w)

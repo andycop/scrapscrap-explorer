@@ -355,6 +355,10 @@ def adopt_earlier(window, plan):
         _moving = False
     for n in notes:
         print(f"data: {n}", flush=True)
+    import paths                                         # imported before the move: read the moved settings and the
+    paths._cfg = None                                    # game versions this editor checked (data/builds.json) now
+    paths.load_local_builds()
+    paths._pb_cache.clear()
     print("data: move done", flush=True)
     return True
 
