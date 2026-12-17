@@ -9,7 +9,7 @@ import { View } from "./render.js";
 import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
 import { metres } from "./issues.js";
 import { issue } from "./issues.js";
-import { el, toast, modal, prompt, closeModal } from "./ui.js";
+import { el, toast, modal, prompt, closeModal, panelHead } from "./ui.js";
 import { siteWindow } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
@@ -68,11 +68,16 @@ function renderPanel(force = false) {
   if (!S.level) return;
   if (!force && optBody.contains(document.activeElement) && document.activeElement !== optBody && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   const t = app.tools[S.tool];
-  optTitle.textContent = t.label;
   const scroll = optBody.scrollTop;
+  const a = document.activeElement, fkey = a && a.dataset && a.dataset.fkey && (optBody.contains(a) || optTitle.contains(a)) ? a.dataset.fkey : null;
   optBody.replaceChildren();
   t.panel(optBody);
+  panelHead(optTitle, t.label, optBody);
   optBody.scrollTop = scroll;
+  if (fkey) {     // the heading or ? that had the keyboard focus keeps it through the redraw
+    const f = [...optTitle.querySelectorAll("[data-fkey]"), ...optBody.querySelectorAll("[data-fkey]")].find((x) => x.dataset.fkey === fkey);
+    if (f) f.focus({ preventScroll: true });
+  }
 }
 let panelTimer = null;
 app.throttledPanel = () => { if (panelTimer) return; panelTimer = setTimeout(() => { panelTimer = null; renderPanel(); }, 120); };

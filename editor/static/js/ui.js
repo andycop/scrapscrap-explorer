@@ -61,6 +61,74 @@ export function seg(options, value, onChange) {
 
 export function sub(title, right) { return el("div", { class: "sub" }, el("span", {}, title), right ? el("span", {}, right) : null); }
 
+// ---------------------------------------------------------------- panel frame
+// The tool panel is drawn again from scratch on every change (main.js renderPanel), so what is open is kept here, per
+// key, for the session.
+const openSections = new Set(), openHelp = new Set();
+let pendingHelp = null;
+
+// Enter and Space press a focused button; the editor's own key handler (Space pans the map) must not see them.
+const ownKeys = (e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); };
+
+// A collapsible section, closed until opened; buildBody(box) fills it when it is open. opts.status: a short text at the
+// right of the heading (opts.bad: in red, for a failing check, so it shows while the section is closed).
+export function details(key, summaryText, buildBody, opts = {}) {
+  const id = "dsec-" + key.replace(/[^\w-]/g, "_");
+  const open = openSections.has(key);
+  const box = el("div", { class: "dsec-body", id, hidden: !open });
+  const head = el("button", { type: "button", class: "dsec-head", "aria-expanded": String(open), "aria-controls": id, "data-fkey": "dsec:" + key, onkeydown: ownKeys },
+    el("span", { class: "dsec-mark", "aria-hidden": "true" }), el("span", { class: "dsec-name" }, summaryText),
+    opts.status ? el("span", { class: "dsec-status" + (opts.bad ? " bad" : "") }, opts.status) : null);
+  const sec = el("div", { class: "dsec" + (open ? " open" : "") }, head, box);
+  const fill = () => { if (!box.childNodes.length) buildBody(box); };
+  head.addEventListener("click", () => {
+    const now = !openSections.has(key);
+    if (now) openSections.add(key); else openSections.delete(key);
+    head.setAttribute("aria-expanded", String(now)); sec.classList.toggle("open", now); box.hidden = !now;
+    if (now) fill();
+  });
+  if (open) fill();
+  return sec;
+}
+
+// A panel's hint paragraphs, shown behind a ? button in the panel heading (panelHead puts it there). The text is
+// passed through as given. Call it from a tool's panel(); paragraphs that are null or empty are left out.
+export function help(key, paragraphs) {
+  const ps = paragraphs.filter((p) => p != null && p !== "" && p !== false);
+  if (ps.length) pendingHelp = { key, paragraphs: ps };
+}
+
+// The heading of the tool panel: the tool's name as a tag, and the ? when the panel just drawn called help(). The help
+// text, when open, goes at the top of the panel body.
+export function panelHead(h2, label, body) {
+  const hp = pendingHelp; pendingHelp = null;
+  h2.replaceChildren(el("span", { class: "ptag" }, label));
+  if (!hp) return;
+  const open = openHelp.has(hp.key);
+  const boxId = "helptext-" + hp.key.replace(/[^\w-]/g, "_");
+  const btn = el("button", { type: "button", class: "help-btn" + (open ? " on" : ""), title: open ? "Hide the help" : "How this works",
+    "aria-label": "Help", "aria-expanded": String(open), "aria-controls": boxId, "data-fkey": "help", onkeydown: ownKeys }, "?");
+  const text = el("div", { class: "helptext", id: boxId, hidden: !open }, ...hp.paragraphs.map((p) => el("p", {}, p)));
+  const set = (on) => {
+    if (on) openHelp.add(hp.key); else openHelp.delete(hp.key);
+    btn.classList.toggle("on", on); btn.setAttribute("aria-expanded", String(on)); btn.title = on ? "Hide the help" : "How this works";
+    text.hidden = !on;
+  };
+  btn.addEventListener("click", () => set(!openHelp.has(hp.key)));
+  btn.closeHelp = () => set(false);
+  h2.append(btn);
+  body.prepend(text);
+}
+
+// Esc closes the open help first (no window open over the editor).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const btn = document.querySelector(".help-btn.on");
+  if (!btn || !document.getElementById("modal")?.classList.contains("hidden")) return;
+  e.stopPropagation(); e.preventDefault();
+  btn.closeHelp();
+}, true);
+
 let toastTimer = null;
 export function toast(msg, isErr = false, ms = 2600) {
   const t = document.getElementById("toast");

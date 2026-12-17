@@ -117,6 +117,28 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .panel h2 { margin: 0; padding: 8px 14px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--sand); background: var(--bg2); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
 #options { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 #options-body { overflow-y: auto; padding: 10px 14px 16px; flex: 1; }
+/* the tool panel's heading: the tool's name as a tag, the ? at the right */
+#options-title { padding: 0 10px 0 0; min-height: 38px; align-items: stretch; gap: 8px; }
+#options-title .ptag { display: flex; align-items: center; background: var(--yellow); color: var(--ink); padding: 0 22px 0 14px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+.help-btn { align-self: center; width: 24px; height: 24px; flex: none; border: 2px solid var(--sand); border-radius: 50%; background: none; cursor: pointer;
+  font-weight: 700; font-size: 12px; color: var(--sand); padding: 0; line-height: 1; }
+.help-btn:hover, .help-btn.on { border-color: var(--yellow); color: var(--yellow); }
+.help-btn:focus-visible { outline-offset: 2px; }
+.helptext { background: var(--bg); border-left: 3px solid var(--yellow); padding: 8px 10px; margin: 0 0 10px; color: var(--sand); font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.helptext p { margin: 0 0 6px; } .helptext p:last-child { margin: 0; }
+/* a closed section at the bottom of a panel for figures that only describe the level */
+.dsec { margin: 16px 0 6px; border-top: 1px solid var(--line); }
+.dsec-head { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; padding: 7px 0 5px; cursor: pointer; text-align: left;
+  font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--sand); }
+.dsec-head:hover { color: var(--yellow); }
+.dsec-mark::before { content: "\25B6"; display: inline-block; width: 10px; font-size: 9px; color: var(--yellow); }
+.dsec.open .dsec-mark::before { content: "\25BC"; }
+.dsec-name { white-space: nowrap; }
+.dsec-status { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; letter-spacing: .02em; text-transform: none; color: var(--dim); text-align: right; }
+.dsec-status.bad { color: var(--err); }
+.dsec-body { padding: 2px 0 4px; }
+.dsec-body > .sub:first-child { margin-top: 4px; }
 #layers { flex: 0 0 auto; max-height: 42%; display: flex; flex-direction: column; border-top: 2px solid var(--line); }
 #layers-body { overflow-y: auto; padding: 4px 0; }
 
