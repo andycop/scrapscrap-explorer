@@ -62,6 +62,7 @@ export async function shareWindow(level, beforeShare) {
   function draftView() {
     const d = draft;
     const stated = statedText(d.counts);
+    if (d.chosenUpdate === undefined) d.chosenUpdate = !!d.update;   // a level of yours on the site: a new version of it unless you pick New level
     const asNew = el("input", { type: "radio", name: "share-as", value: "new", checked: !d.chosenUpdate });
     const asUpd = d.update ? el("input", { type: "radio", name: "share-as", value: "update", checked: !!d.chosenUpdate }) : null;
     const remix = el("p", { class: "hint" }, d.remix_line ? `${d.remix_line}. This line is always sent with a new level made from a level on the site.` : "");
