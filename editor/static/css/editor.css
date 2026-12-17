@@ -100,6 +100,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #menubar .dd-menu [role="menuitem"][aria-disabled="true"]:focus, #menubar .dd-menu [role="menuitem"][aria-disabled="true"]:hover { color: var(--faint); }
 .dd-menu .dd-key { grid-column: 2; font-size: 11.5px; color: var(--dim); }
 .dd-menu .dd-reason { grid-column: 1 / -1; display: block; margin-top: 2px; font-size: 11.5px; color: var(--dim); }
+/* right-click menus (js/objmenu.js): a heading naming the object, a check item, the remove item in the accent */
+.dd-menu [role="menuitemcheckbox"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: baseline;
+  width: 100%; text-align: left; background: none; border: 0; padding: 6px 14px; cursor: pointer; color: var(--text); font: 13px/1.4 var(--font);
+  letter-spacing: 0; text-transform: none; white-space: normal; }
+.dd-menu [role="menuitemcheckbox"]:hover, .dd-menu [role="menuitemcheckbox"]:focus { background: var(--panel2); color: var(--yellow); outline: none; box-shadow: inset 3px 0 0 var(--yellow); }
+.dd-menu [role="menuitem"][aria-disabled="true"]:focus, .dd-menu [role="menuitem"][aria-disabled="true"]:hover { color: var(--faint); }
+.dd-menu [role="menuitemcheckbox"][aria-checked="true"] .dd-key { color: var(--yellow); }
+.dd-menu .dd-head { display: flex; align-items: center; gap: 8px; padding: 4px 14px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line);
+  font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--cream); }
+.dd-menu .dd-head .kicon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.dd-menu .dd-head .dd-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dd-menu .dd-head .dd-hn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-menu [role="menuitem"].remove { color: var(--orange); }
 /* GAME menu: what the game has now, in full */
 #menubar .dd-menu .game-state { display: block; }
 .dd-menu .game-state b { display: block; font-size: 13px; color: var(--sand); }

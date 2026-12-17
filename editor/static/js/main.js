@@ -22,6 +22,8 @@ import { setupTabs, currentTab, showTab, showFirst, holdTab, restoreScroll, mark
 import { objectsPanel, objectsSame, showKind } from "./objectlist.js";
 import { placeObject } from "./objects.js";
 import { KIND_DRAG, dropKind, closePicker, followView, pickerState } from "./picker.js";
+import { openObjectMenu, openSelectionMenu, openedJustNow } from "./objmenu.js";
+import { menuOpen } from "./menu.js";
 import { syncAddedCranes, farPads, padFarLimit, PAD_HI, REACH_MIN } from "./cranes.js";
 import terrainTool from "./tools/terrain.js";
 import sculptTool from "./tools/sculpt.js";
@@ -150,7 +152,7 @@ canvas.addEventListener("pointerdown", (e) => {
   downAt = { sx: ev.sx, sy: ev.sy };
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   if (e.button === 1 || e.button === 2 || spaceDown || !app.tools[S.tool].down(ev)) {
-    pan = { sx: ev.sx, sy: ev.sy, cx: S.view.cx, cz: S.view.cz };
+    pan = { sx: ev.sx, sy: ev.sy, cx: S.view.cx, cz: S.view.cz, right: e.button === 2 };
     canvas.classList.add("grabbing");
   }
 });
@@ -169,14 +171,31 @@ canvas.addEventListener("pointermove", (e) => {
 const endPointer = (e) => {
   pointerDown = false;
   if (pan) {
+    const ev = evt(e), still = e.type === "pointerup" && downAt && Math.hypot(ev.sx - downAt.sx, ev.sy - downAt.sy) < 4;
+    if (still && pan.right) {                          // a right press that did not move: the menu of the object under it
+      S.view.cx = pan.cx; S.view.cz = pan.cz; app.view.request();
+      pan = null; canvas.classList.remove("grabbing");
+      mapMenu(e, ev);
+      return;
+    }
     pan = null; canvas.classList.remove("grabbing");
-    const ev = evt(e);                                 // a click on the map that no tool used: pin or unpin a cliff note
-    if (e.type === "pointerup" && downAt && Math.hypot(ev.sx - downAt.sx, ev.sy - downAt.sy) < 4) pinCliff(ev);
+    if (still) pinCliff(ev);                           // a click on the map that no tool used: pin or unpin a cliff note
     return;
   }
   app.tools[S.tool].up && app.tools[S.tool].up(evt(e));
 };
 canvas.addEventListener("pointerup", endPointer);
+// The right-click menu on the map: with a select tool (Select or a kind palette), for the object (or crane pad, or the
+// base) under the pointer; it selects that object first. Nothing under the pointer: no menu.
+function mapMenu(e, ev) {
+  const t = app.tools[S.tool];
+  if (!S.level || !("kinds" in t) || building) return;
+  const kinds = t.kinds;
+  const id = ((!kinds || kinds.includes("crane")) && app.view.hitPad(ev.sx, ev.sy)) || app.view.hitObject(ev.sx, ev.sy, kinds);
+  if (!id) return;
+  if (S.selection !== id) select(id);
+  openObjectMenu(id, e.clientX + 2, e.clientY + 2, null);
+}
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => { S.cursor = null; cursorSoon(); if (cliffState.hover) { cliffState.hover = null; app.view.request(); } if (app.tools[S.tool].draw) app.view.request(); });
 canvas.addEventListener("wheel", (e) => {
@@ -212,6 +231,11 @@ document.addEventListener("keydown", (e) => {
   if (ctrl && k === "y") { e.preventDefault(); doUndo("redo"); return; }
   if (ctrl && k === "s") { e.preventDefault(); save(true); return; }
   if (ctrl && !e.key.startsWith("Arrow")) return;   // Ctrl+arrows: move a crane with its pad
+  if ((e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && !menuOpen()) {   // the selection's menu (a list row opens its own)
+    e.preventDefault(); keyMenuAt = performance.now();
+    if (!e.target.closest || !e.target.closest(".ol-row[data-id]")) openSelectionMenu();
+    return;
+  }
   if (e.key === " ") { spaceDown = true; canvas.classList.add("grab"); e.preventDefault(); return; }
   const t = app.tools[S.tool];
   if (t.onKey && t.onKey(e)) { e.preventDefault(); return; }
@@ -227,6 +251,9 @@ document.addEventListener("keydown", (e) => {
   }
   for (const id of app.toolOrder) if (app.tools[id].key === k) { setTool(id); return; }
 });
+// the browser's own menu does not follow the ContextMenu key or Shift+F10 the editor has just used
+let keyMenuAt = -1e9;
+document.addEventListener("contextmenu", (e) => { if (performance.now() - keyMenuAt < 800 || openedJustNow()) e.preventDefault(); });
 document.addEventListener("keyup", (e) => { if (e.key === " ") { spaceDown = false; canvas.classList.remove("grab"); } });
 
 // tools declare their shortcut letter in .key and may handle keys in .onKey

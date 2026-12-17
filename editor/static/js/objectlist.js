@@ -14,6 +14,7 @@ import { el, sub, details, help } from "./ui.js";
 import { kindIcon } from "./icons.js";
 import { holdTab, showFirst, showTab } from "./sidetabs.js";
 import { adding, armPlace, armAddCrane, padAll, DRAG_TYPE, kindHints } from "./tools/select.js";
+import { openObjectMenu, openedJustNow } from "./objmenu.js";
 
 // view: null (UNPLACED while anything is unplaced, else ALL) or the maker's choice; kinds: empty = every kind
 export const list = { view: null, kinds: new Set(), filter: "", fold: {} };
@@ -173,7 +174,15 @@ function row(o, view, lv) {
   away && view === "all" ? el("span", { class: "ol-small" }, "unplaced") : null);
   const act = () => { if (away) arm(adding.place === o.id ? null : o.id); else pick(o); };
   r.addEventListener("click", act);
-  r.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); act(); } });
+  r.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); act(); }
+    else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { const b = r.getBoundingClientRect(); openObjectMenu(o.id, b.left + 24, b.bottom, r.dataset.fkey); }
+  });
+  // its menu (right-click; the keys above): the row's object, the same items as on the map
+  r.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (!openedJustNow()) openObjectMenu(o.id, e.clientX + 2, e.clientY + 2, r.dataset.fkey);
+  });
   if (away) {
     r.draggable = true;
     r.addEventListener("dragstart", (ev) => { ev.dataTransfer.setData(DRAG_TYPE, o.id); ev.dataTransfer.effectAllowed = "move"; });

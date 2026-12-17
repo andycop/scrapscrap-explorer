@@ -9,7 +9,8 @@
 //
 // openMenu(menu, { anchor, at, button, focus, onSide, onClose }) shows it under anchor (an element) or at a point
 // (at = { x, y } in window pixels). Only one menu is open at a time. buildMenu(items) makes a menu from a list:
-// { label, key, disabled, reason, action } for an item, "-" for a separator, { text } for a line of text.
+// { label, key, disabled, reason, action, checked, cls, title } for an item (checked makes it a menuitemcheckbox),
+// "-" for a separator, { text } for a line of text, { head, kind | color, tag } for a heading line.
 // contextMenu(items, x, y) opens such a menu at a point and removes it when it closes. menuBar(buttons) wires the
 // top bar's menu buttons (data-menu names the menu's id).
 //
@@ -17,10 +18,12 @@
 // move, Home and End jump, Enter or Space chooses, Esc closes and gives the focus back to the button, Left and Right
 // go to the next menu of the bar, a letter jumps to the next item starting with it, Tab closes. A click outside closes.
 
+import { kindIcon } from "./icons.js";
+
 let current = null;      // { menu, button, onSide, onClose }
 let hoverAt = -1e9;      // when pointing at a menu button last switched the bar's open menu
 
-const ITEM = '[role="menuitem"]';
+const ITEM = '[role="menuitem"], [role="menuitemcheckbox"]';
 const shown = (x) => !x.hidden && x.getClientRects().length > 0;
 const items = (menu) => [...menu.querySelectorAll(ITEM)].filter(shown);
 const inert = (x) => x.getAttribute("aria-disabled") === "true" && !x.classList.contains("off");
@@ -160,10 +163,21 @@ export function buildMenu(list) {
   for (const it of list) {
     if (it === "-") { m.append(document.createElement("hr")); continue; }
     if (it.text != null) { const t = document.createElement("div"); t.className = "dd-text"; t.textContent = it.text; m.append(t); continue; }
+    if (it.head != null) {            // a heading line: what the menu is for (a kind's glyph, a name, a tag)
+      const t = document.createElement("div"); t.className = "dd-head";
+      if (it.kind) t.append(kindIcon(it.kind));
+      else if (it.color) { const d = document.createElement("span"); d.className = "dd-dot"; d.style.background = it.color; d.setAttribute("aria-hidden", "true"); t.append(d); }
+      const n = document.createElement("span"); n.className = "dd-hn"; n.textContent = it.head; t.append(n);
+      if (it.tag) { const g = document.createElement("span"); g.className = "ol-tag"; g.textContent = it.tag; t.append(g); }
+      m.append(t); continue;
+    }
     const b = document.createElement("button");
-    b.type = "button"; b.setAttribute("role", "menuitem");
+    b.type = "button"; b.setAttribute("role", it.checked != null ? "menuitemcheckbox" : "menuitem");
+    if (it.checked != null) b.setAttribute("aria-checked", String(!!it.checked));
+    if (it.cls) b.className = it.cls;
+    if (it.title) b.title = it.title;
     b.append(it.label);
-    if (it.key) { const k = document.createElement("span"); k.className = "dd-key"; k.textContent = it.key; b.append(k); }
+    if (it.key) { const k = document.createElement("span"); k.className = "dd-key"; k.setAttribute("aria-hidden", "true"); k.textContent = it.key; b.append(k); }
     if (it.disabled) { b.setAttribute("aria-disabled", "true"); if (it.reason) b.dataset.reason = it.reason; }
     if (it.action) b.addEventListener("click", () => it.action());
     m.append(b);
