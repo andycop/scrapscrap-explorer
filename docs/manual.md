@@ -44,11 +44,29 @@ editor is set up: a simple start page for playing levels, made to look like a ga
 top of the editor go back and forth. `/play` always opens the player page. Links into the editor from the level site
 (`/site/open`) open the editor as before.
 
-- **PLAY A LEVEL** lists every level on this PC: the levels in your levels folder and the shipped examples you have
-  not imported yet, each with its picture and a status: IN THE GAME NOW, READY TO PLAY (a build made from the level as
-  it is saved) or NOT BUILT YET. **FIND MORE LEVELS ON THE SITE** opens the level site in your browser. The first time
-  after the editor starts, finding out what is in the game can take a few seconds: the menu and the list's page show
-  at once with "Checking what is in the game..." where the answer goes.
+- **PLAY A LEVEL** lists the levels in two parts. **ON THIS PC**: the levels in your levels folder and the shipped
+  examples you have not imported yet, each with its picture and a status: IN THE GAME NOW, READY TO PLAY (a build made
+  from the level as it is saved) or NOT BUILT YET. **FROM THE SITE**: the levels the level site lists, newest first,
+  with their maker and picture, and **MORE** for the next ones. A site level shows ON THE SITE, or the status of the
+  same version when it is already on this PC (matched by its content, so it never needs a second download), or NEWER
+  ON THE SITE when you have an earlier version of it. The filters show all levels, only the site's, only this PC's, or
+  only those ready to play. **See the site in your browser** opens the level site. The first time after the editor
+  starts, finding out what is in the game can take a few seconds: the menu and the list's page show at once with
+  "Checking what is in the game..." where the answer goes.
+- The site's part is asked for only when you open the list, never at start, and never with your pairing: the editor
+  asks the site in the editor's settings (`site_url`) for its public list and the pictures, one picture at a time as
+  rows come into view, and keeps the list for 30 seconds and the pictures on disk (in the same per-user folder as the
+  pairing, at most 400 pictures). When the site cannot be reached, is older than this editor expects, asks the editor
+  to slow down, or says this editor is too old (with a link to the newer editor), the site's part says so in plain
+  words, with TRY AGAIN where that helps; the levels on this PC always work.
+- A site level's page shows its picture, maker, when it was shared, its file size and a link to its page on the site.
+  When it was made for another game build than the one on this PC, the page says so; PLAY still gets it, as Open from
+  link does. A level in a format this editor does not read has no PLAY. **PLAY** gets the level from the site with the
+  same checks as Open from link (its size, its SHA-256, the editor's full check of the file and its content hash),
+  imports it as a level fetched for playing with where it came from (`source.json`), then builds it and puts it in the
+  game. If something goes wrong (the download, a file that does not match, a file the checks refuse, a full disk), the
+  page says what in plain words, with TRY AGAIN, and nothing is written. **EDIT THIS LEVEL** opens your own copy, which
+  keeps where it came from for Share.
 - A level's page shows its picture, its scrap pieces, when it was built and the size of its build. **PLAY** builds the
   level if it has no up-to-date build, then puts it in the game, on one screen with one progress line (the editor's
   own build steps and messages are under More detail). The line moves on with the build's steps in their order and never
@@ -58,14 +76,14 @@ top of the editor go back and forth. `/play` always opens the player page. Links
   install: close the game and press TRY AGAIN (the level is not built again). A reload picks a running build or
   install up again.
 - When the level is in the game, the page lists how to play it and offers **TRY MORE LEVELS** and **EDIT THIS LEVEL**.
-  Edit this level opens the level in the editor. A level the player page fetched (a shipped example it imported) is
+  Edit this level opens the level in the editor. A level the player page fetched (a shipped example it imported, or a level from the site) is
   copied first under a free name, as importing an example again does, so the copy is yours to change and build.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
   original** in the editor), shows the editor's version and opens the editor.
 - **QUIT** is shown only in the Windows app's own window.
 
 **Builds of levels fetched for playing (the editor's disk rule).** A build is a full copy of the game's big map file,
-about 1 GB. Levels the player page imported for playing (shipped examples now, levels from the site later) are marked
+about 1 GB. Levels the player page imported for playing (shipped examples and levels from the site) are marked
 as such in their folder (`player.json`). Each time the player page starts a build, the editor removes the builds of
 such levels beyond the 3 played last. It never removes the build of the level in the game, of the level being played,
 of any level you made, imported in the editor or changed and saved in the editor (saving a fetched level makes it

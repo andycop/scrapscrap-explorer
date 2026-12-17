@@ -283,7 +283,7 @@ chk("the player page: a local monospace stack, reduced motion respected, visible
     "Space Mono" in css and "monospace" in css and "prefers-reduced-motion: reduce" in css and ":focus-visible" in css)
 chk("the player page: screens and wording of the mock-up (menu, list, level, wait and done)",
     all(s in js for s in ('"PLAY A LEVEL"', '"MAKE A LEVEL", "/editor"', '"OPTIONS"', '"QUIT"', "Unofficial. Not made by the game's developers.",
-                          "Get SCRAPSCRAP on Steam", '"/ LEVELS ON THIS PC:"', "FIND MORE LEVELS ON THE SITE", "IN THE GAME NOW",
+                          "Get SCRAPSCRAP on Steam", '"/ LEVELS:"', '"ON THIS PC"', '"FROM THE SITE"', "See the site in your browser", "IN THE GAME NOW", "ON THE SITE",
                           "READY TO PLAY", "NOT BUILT YET", '"/ LEVEL:"', '"/ BUILDING:"', "Do not start the game until then.",
                           "<summary>More detail" if False else '"More detail"', "Start SCRAPSCRAP from Steam.", "Start a new game.",
                           '"TRY MORE LEVELS"', '"EDIT THIS LEVEL"', "you can change it and build it again", "PUT THE ORIGINAL GAME BACK",
@@ -311,10 +311,10 @@ chk("list: the page shows at once with the plain line in the list's place, the r
     'el("p", { class: "empty loading" }, CHECKING)' in levels_js and levels_js.index("show(") < levels_js.index("api.playLevels()")
     and '"aria-busy": "true"' in levels_js and "if (!main.contains(list)) return;" in levels_js)
 chk("list: a list that cannot be loaded is said in its place, BACK and the filters still work",
-    "The list of levels could not be loaded." in levels_js and 'big("TRY AGAIN", () => render(), "small primary")' in levels_js
+    "The levels on this PC could not be loaded." in levels_js and 'big("TRY AGAIN", () => render(), "small primary")' in levels_js
     and 'failed("The list of levels"' not in js and 'link("BACK", "#/")' in levels_js)
 chk("list: the last list is shown straight away while the new one is asked for",
-    "if (state.lastLevels) fill(state.lastLevels, true);" in levels_js)
+    "if (state.lastLevels) fillPc(state.lastLevels, true);" in levels_js)
 chk("wait: a time left only from a trusted estimate, and no \"less than a minute\" before the pour has ended",
     'p.basis === "pieces") return ""' in wait_js and 'p.early ? "ABOUT 1 MIN LEFT" : "LESS THAN A MINUTE LEFT"' in wait_js
     and 'v.left.textContent = stage === "build" ? timeLeft(p) : "";' in js)

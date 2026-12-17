@@ -80,6 +80,14 @@ export const api = {
   playImport(file) { return this.json("/api/play/import", post({ file })); },
   playStart(level, build) { return this.json("/api/play/start", post({ level, build: build === true })); },
   playEdit(level) { return this.json("/api/play/edit", post({ level })); },
+  playSiteLevels(cursor, again = false) {
+    const q = new URLSearchParams({ t: String(Date.now()) });
+    if (cursor) q.set("cursor", cursor);
+    if (again) q.set("again", "1");
+    return this.json(`/api/play/site/levels?${q}`);
+  },
+  playSiteLevel(slug, number) { return this.json(`/api/play/site/levels/${enc(slug)}/${enc(String(number))}?t=${Date.now()}`); },
+  playSitePlay(slug, number) { return this.json("/api/play/site/play", post({ slug, number })); },
 };
 
 function post(body) { return { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }; }

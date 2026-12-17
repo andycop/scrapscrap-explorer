@@ -61,11 +61,19 @@ a:hover, button:hover { color: var(--yellow); }
 .row .status { font-size: 15px; text-align: right; }
 .thumb { width: 56px; height: 56px; object-fit: cover; background: var(--ink); border: 1px solid rgba(246, 239, 221, .5); box-sizing: border-box; display: block; }
 .st-in_game { color: var(--yellow); } .st-ready { color: var(--green); } .st-not_built { color: var(--sand); }
+.st-site { color: var(--cream); } .st-newer { color: var(--orange); }
 .filters { margin-top: 14px; display: flex; gap: 8px 26px; flex-wrap: wrap; justify-content: center; }
 .filters button { min-height: 44px; padding: 0 6px; background: none; border: 0; font: inherit; font-size: 18px; font-weight: 700;
   letter-spacing: .06em; color: var(--cream); text-shadow: inherit; white-space: pre; cursor: pointer; }
-.siterow { margin-top: 10px; width: min(760px, 100%); box-sizing: border-box; display: block; text-align: center; padding: 10px 14px;
-  border: 2px dashed rgba(246, 239, 221, .55); font-size: 17px; font-weight: 700; letter-spacing: .06em; text-decoration: none; }
+/* the two parts of the list, and the quiet link to the site under it */
+.part { margin: 10px 0 2px; padding: 4px 8px; font-size: 15px; letter-spacing: .1em; color: var(--sand); background: var(--veil);
+  position: sticky; top: -4px; z-index: 1; }
+.part:first-child { margin-top: 0; }
+.part-rows { display: flex; flex-direction: column; gap: 6px; }
+.big.more { align-self: center; margin: 6px 0 2px; }
+.sitelink { margin-top: 14px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 16px;
+  font-weight: 700; letter-spacing: .04em; background: var(--veil); }
+.say .warn { color: var(--yellow); }
 .empty { padding: 16px; background: var(--veil); font-size: 16px; line-height: 1.5; }
 .empty p { margin: 0 0 10px; }
 .empty .big { display: inline-flex; margin-top: 10px; }
@@ -137,6 +145,6 @@ details.more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit
   .head h1 { font-size: 30px; }
   .actions { margin-top: 12px; }
   .list { max-height: calc(100vh - 350px); }
-  .siterow { padding: 6px 14px; }
+  .sitelink { margin-top: 8px; }
   .filters { margin-top: 8px; }
 }

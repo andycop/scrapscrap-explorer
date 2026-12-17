@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The player page (play.html): pick a level that is on this PC and put it in the game with one button. Its own
+// The player page (play.html): pick a level that is on this PC or on the level site and put it in the game with one
+// button. Its own
 // screens, addressed by the part after # so a reload comes back to the same place:
 //   #/              home: the menu, and which level is in the game now
-//   #/levels        the list "ON THIS PC" (GET /api/play/levels)
-//   #/level/<id>    one level (id "level:<name>" or "example:<file>"): picture, details, PLAY
+//   #/levels        the list: "ON THIS PC" (GET /api/play/levels) and "FROM THE SITE" (GET /api/play/site/levels)
+//   #/level/<id>    one level (id "level:<name>", "example:<file>" or "site:<slug>@<number>"): picture, details, PLAY
 //   #/ready/<id>    getting it ready: the build and the install with real progress, then the done screen
 //   #/options       where the game is, put the original game back, the editor's version
 // Building and installing are the shared steps of ../playflow.js (also used by the first-start page); the API helper
@@ -13,7 +14,7 @@ import { playFlow } from "../playflow.js";
 
 const STEAM = "https://store.steampowered.com/app/5279840/SCRAPSCRAP/";
 const main = document.getElementById("screen");
-const state = { flow: null, selected: null, filter: "all", lastLevels: null };
+const state = { flow: null, selected: null, filter: "all", lastLevels: null, site: null };
 
 // ---------------------------------------------------------------- small helpers
 function el(tag, attrs = {}, ...kids) {
@@ -50,7 +51,7 @@ function when(iso) {
 }
 const gb = (n) => (n >= 1e9 ? `${(n / 1073741824).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1048576))} MB`);
 const minutes = (s) => { const m = Math.max(1, Math.round(s / 60)); return `about ${m} minute${m === 1 ? "" : "s"}`; };
-const STATUS = { in_game: "IN THE GAME NOW", ready: "READY TO PLAY", not_built: "NOT BUILT YET" };
+const STATUS = { in_game: "IN THE GAME NOW", ready: "READY TO PLAY", not_built: "NOT BUILT YET", site: "ON THE SITE", newer: "NEWER ON THE SITE" };
 
 function picture(src, alt, cls = "thumb") {
   if (!src) return el("div", { class: cls, role: "img", "aria-label": "No picture yet" });
@@ -110,90 +111,245 @@ async function home() {
 }
 
 // ---------------------------------------------------------------- the list
-// The page shows at once (the first answer can take a few seconds, see CHECKING); the rows follow, from the last
-// answer straight away when there is one, then from the new one. A list that cannot be loaded is said in its place.
+// Two parts in one scrolling list: "ON THIS PC" (GET /api/play/levels) and "FROM THE SITE" (GET /api/play/site/levels,
+// the site's list through the editor: the page never asks the site itself). The page shows at once (the first answer
+// can take a few seconds, see CHECKING); each part follows on its own, from the last answer straight away when there is
+// one, then from the new one. A part that cannot be loaded is said in its place; the other one still works.
+const SITE_KEEP_MS = 30000;                              // the site part is asked again after this (the editor caches 30 s)
+const FILTERS = [["all", "ALL"], ["site", "FROM THE SITE"], ["pc", "ON THIS PC"], ["ready", "READY TO PLAY"]];
+const playable = (l) => l.status === "ready" || l.status === "in_game";
+
 async function levels() {
   dust(1);
-  const list = el("div", { class: "list", role: "group", "aria-label": "Levels on this PC", "aria-busy": "true" },
+  if (!FILTERS.some(([k]) => k === state.filter)) state.filter = "all";
+  const list = el("div", { class: "list", role: "group", "aria-label": "Levels" });
+  const pcHead = el("h2", { class: "part" }, "ON THIS PC"), pcBox = el("div", { class: "part-rows", "aria-busy": "true" },
     el("p", { class: "empty loading" }, CHECKING));
+  const siteHead = el("h2", { class: "part" }, "FROM THE SITE"), siteBox = el("div", { class: "part-rows", "aria-busy": "true" },
+    el("p", { class: "empty loading" }, "Asking the site for its levels..."));
+  const showPc = state.filter !== "site", showSite = state.filter !== "pc";
+  if (showPc) list.append(pcHead, pcBox);
+  if (showSite) list.append(siteHead, siteBox);
   const filt = (key, label) => el("button", { type: "button", "aria-pressed": String(state.filter === key),
     onclick: () => { state.filter = key; render(); } }, `${state.filter === key ? "[X]" : "[ ]"} ${label}`);
-  const site = el("a", { class: "siterow hidden", target: "_blank", rel: "noopener noreferrer" }, "FIND MORE LEVELS ON THE SITE");
-  show(el("div", { class: "head narrow" }, tag("/ LEVELS ON THIS PC:"), el("h1", {}, "PLAY A LEVEL")),
-    list, el("div", { class: "filters", role: "group", "aria-label": "Show" }, filt("all", "ALL ON THIS PC"), filt("ready", "READY TO PLAY")),
-    site,
+  const siteLink = el("a", { class: "sitelink hidden", target: "_blank", rel: "noopener noreferrer" }, "See the site in your browser",
+    el("span", { "aria-hidden": "true" }, " ↗"));
+  show(el("div", { class: "head narrow" }, tag("/ LEVELS:"), el("h1", {}, "PLAY A LEVEL")),
+    list, el("div", { class: "filters", role: "group", "aria-label": "Show" }, ...FILTERS.map(([k, t]) => filt(k, t))),
     el("div", { class: "actions" }, big("OPEN", () => state.selected && go(`#/level/${encodeURIComponent(state.selected)}`), "primary"),
-      link("BACK", "#/")));
+      link("BACK", "#/")),
+    siteLink);
 
+  const visible = () => [...list.querySelectorAll(".row")];
   function pick(id) {
     state.selected = id;
-    for (const b of list.querySelectorAll(".row")) b.setAttribute("aria-pressed", String(b.dataset.id === id));
+    for (const b of visible()) b.setAttribute("aria-pressed", String(b.dataset.id === id));
   }
-  function fill(j, focus) {
-    const shown = state.filter === "ready" ? j.levels.filter((l) => l.status !== "not_built") : j.levels;
-    if (!shown.some((l) => l.id === state.selected)) state.selected = shown[0] ? shown[0].id : null;
-    const had = list.contains(document.activeElement);
-    list.replaceChildren();
-    list.removeAttribute("aria-busy");
-    for (const l of shown) {
-      const row = el("button", { type: "button", class: "row", "aria-pressed": String(l.id === state.selected),
-        "aria-label": `${l.name}${l.maker ? `, by ${l.maker}` : ""}: ${STATUS[l.status]}`,
-        onclick: () => { if (state.selected === l.id) return go(`#/level/${encodeURIComponent(l.id)}`); pick(l.id); },
-        ondblclick: () => go(`#/level/${encodeURIComponent(l.id)}`) },
-      picture(l.picture, ""), el("span", { class: "name" }, upper(l.name)), el("span", { class: "maker" }, upper(l.maker)),
-      el("span", { class: `status st-${l.status}` }, STATUS[l.status]));
-      row.dataset.id = l.id;
-      list.append(row);
-    }
-    if (!shown.length) list.append(el("p", { class: "empty" }, state.filter === "ready" ? "No level is built yet. Choose ALL ON THIS PC." : "There are no levels on this PC yet."));
+  // After either part changed: keep the choice if it is still shown, else the first row shown; focus it when asked.
+  function settle(focus) {
+    const rows = visible();
+    if (!rows.some((b) => b.dataset.id === state.selected)) state.selected = rows[0] ? rows[0].dataset.id : null;
+    for (const b of rows) b.setAttribute("aria-pressed", String(b.dataset.id === state.selected));
     const sel = list.querySelector('.row[aria-pressed="true"]');
-    if (sel && (focus || had)) { sel.focus({ preventScroll: true }); sel.scrollIntoView({ block: "nearest" }); }
+    if (sel && focus) { sel.focus({ preventScroll: true }); sel.scrollIntoView({ block: "nearest" }); }
+  }
+  function row(l) {
+    const st = STATUS[l.status] || "";
+    const thumb = l.kind === "site" ? siteThumb(l) : picture(l.picture, "");
+    const b = el("button", { type: "button", class: "row", "aria-pressed": String(l.id === state.selected),
+      "aria-label": `${l.name}${l.maker ? `, by ${l.maker}` : ""}: ${st}`,
+      onclick: () => { if (state.selected === l.id) return go(`#/level/${encodeURIComponent(l.id)}`); pick(l.id); },
+      ondblclick: () => go(`#/level/${encodeURIComponent(l.id)}`) },
+    thumb, el("span", { class: "name" }, upper(l.name)), el("span", { class: "maker" }, l.maker ? `BY ${upper(l.maker)}` : ""),
+    el("span", { class: `status st-${l.status}` }, st));
+    b.dataset.id = l.id;
+    return b;
   }
 
-  if (state.lastLevels) fill(state.lastLevels, true);
-  else main.querySelector(".actions .primary").focus({ preventScroll: true });
-  const asked = (async () => {
-    try { return await api.playLevels(); } catch (e) { return { error: e }; }
-  })();
-  (async () => {                                         // the site's address, as the editor's Site window makes it
-    try {
-      const s = await api.siteStatus();
-      if (s.visit_url && main.contains(site)) { site.href = s.visit_url; site.classList.remove("hidden"); }
-    } catch (_) { /* no site link then */ }
-  })();
-  const j = await asked;
+  // ON THIS PC
+  function fillPc(j, focus) {
+    if (!showPc) return;
+    const had = list.contains(document.activeElement);
+    const shown = state.filter === "ready" ? j.levels.filter(playable) : j.levels;
+    pcBox.replaceChildren(...shown.map(row));
+    pcBox.removeAttribute("aria-busy");
+    if (!shown.length) pcBox.append(el("p", { class: "empty" }, state.filter === "ready" ? "No level on this PC is built yet." : "There are no levels on this PC yet."));
+    settle(focus || had);
+  }
+
+  // FROM THE SITE: the pages kept in state.site ({at, pages: [{cursor, levels, next}], ...}); MORE adds the next one.
+  function fillSite(focus) {
+    if (!showSite) return;
+    const s = state.site;
+    const had = list.contains(document.activeElement);
+    siteBox.removeAttribute("aria-busy");
+    if (s.visit_url) { siteLink.href = s.visit_url; siteLink.classList.remove("hidden"); }
+    if (s.state !== "ok" && !s.pages.length) { siteBox.replaceChildren(siteSays(s, () => loadSite(null, true))); settle(focus || had); return; }
+    const all = s.pages.flatMap((p) => p.levels);
+    const shown = state.filter === "ready" ? all.filter(playable) : all;
+    siteBox.replaceChildren(...shown.map(row));
+    if (!all.length) siteBox.append(el("p", { class: "empty" }, "There are no levels on the site yet. Levels that makers share there show up here."));
+    else if (!shown.length) siteBox.append(el("p", { class: "empty" }, "None of the site's levels is built on this PC yet. Choose ALL to see them."));
+    if (s.state !== "ok") siteBox.append(siteSays(s, () => loadSite(s.more, false)));
+    else if (s.more) siteBox.append(big(s.loadingMore ? "GETTING MORE..." : "MORE", () => loadSite(s.more, false), "small more"));
+    settle(focus || had);
+    watchThumbs(list);
+  }
+
+  // Ask for a page: cursor null for the first one (again: TRY AGAIN, past the editor's 30 s cache).
+  async function loadSite(cursor, again) {
+    const s = state.site;
+    if (cursor) { s.loadingMore = true; fillSite(false); }
+    else if (again) { siteBox.setAttribute("aria-busy", "true"); siteBox.replaceChildren(el("p", { class: "empty loading" }, "Asking the site for its levels...")); }
+    let j;
+    try { j = await api.playSiteLevels(cursor, again); } catch (e) { j = { state: "editor", message: e.message, levels: [] }; }
+    s.loadingMore = false;
+    if (!main.contains(siteBox)) return;                 // the page moved on meanwhile
+    if (j.state === "bad_cursor") return loadSite(null, false);
+    Object.assign(s, { state: j.state, message: j.message, download_page_url: j.download_page_url, retry_after: j.retry_after,
+      visit_url: j.visit_url || s.visit_url });
+    if (j.state === "ok") {
+      const page = { cursor, levels: j.levels, next: j.next_cursor };
+      if (!cursor) {
+        s.at = Date.now();
+        const keep = s.pages.length > 1 && s.pages[1].cursor === j.next_cursor ? s.pages.slice(1) : [];
+        s.pages = [page, ...keep];
+      } else s.pages.push(page);
+      s.more = s.pages[s.pages.length - 1].next;
+    }
+    fillSite(false);
+  }
+
+  if (state.lastLevels) fillPc(state.lastLevels, true);
+  if (state.site && showSite) fillSite(!state.lastLevels);
+  if (!state.lastLevels) main.querySelector(".actions .primary").focus({ preventScroll: true });
+  if (showSite) {
+    if (!state.site) state.site = { at: 0, pages: [], more: null, state: "loading" };
+    loadSite(null, false);
+  } else {
+    api.siteStatus().then((s) => { if (s.visit_url && main.contains(siteLink)) { siteLink.href = s.visit_url; siteLink.classList.remove("hidden"); } }, () => {});
+  }
+  let j;
+  try { j = await api.playLevels(); } catch (e) { j = { error: e }; }
   if (!main.contains(list)) return;                      // the page moved on meanwhile
   if (j.error) {
     if (state.lastLevels) return;                        // the last list stays
-    list.removeAttribute("aria-busy");
-    list.replaceChildren(el("div", { class: "empty err" },
-      el("p", {}, "The list of levels could not be loaded. Is the editor still running? Press TRY AGAIN, or BACK for the menu."),
+    pcBox.removeAttribute("aria-busy");
+    pcBox.replaceChildren(el("div", { class: "empty err" },
+      el("p", {}, "The levels on this PC could not be loaded. Is the editor still running? Press TRY AGAIN, or BACK for the menu."),
       el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, j.error.message || String(j.error))),
       big("TRY AGAIN", () => render(), "small primary")));
     return;
   }
   const first = !state.lastLevels;
   state.lastLevels = j;
-  fill(j, first);
+  fillPc(j, first && !list.contains(document.activeElement));
+}
+
+// What the site part says when it has no rows to show, in plain words, with what can be done. Never blocks ON THIS PC.
+function siteSays(s, again) {
+  const tryAgain = big("TRY AGAIN", again, "small primary");
+  const box = (cls, ...kids) => el("div", { class: `empty ${cls}`.trim(), role: "status" }, ...kids.filter(Boolean));
+  const detail = (t) => (t ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, t)) : null);
+  switch (s.state) {
+    case "no_site":
+      return box("", el("p", {}, "No level site is set for this editor, so only the levels on this PC are shown."), detail(s.message));
+    case "offline":
+      return box("err", el("p", {}, "The site could not be reached. Is this PC online? The levels on this PC still work."), tryAgain, detail(s.message));
+    case "rate_limited": {
+      const secs = s.retry_after ? Math.max(5, Math.min(600, s.retry_after)) : 60;
+      return box("err", el("p", {}, `The site asked the editor to slow down. Wait ${secs < 90 ? `about ${secs} seconds` : minutes(secs)}, then press TRY AGAIN.`), tryAgain);
+    }
+    case "old_site":
+      return box("", el("p", {}, "The site does not offer its list of levels to this editor yet. You can still see its levels in your browser."));
+    case "too_old":
+      return box("err", el("p", {}, s.message || "This editor is too old for the site."),
+        s.download_page_url ? el("p", {}, el("a", { href: s.download_page_url, target: "_blank", rel: "noopener noreferrer" }, "Get the newer editor from the site",
+          el("span", { "aria-hidden": "true" }, " ↗"))) : null,
+        el("p", {}, "The levels on this PC still work."));
+    case "editor":
+      return box("err", el("p", {}, "The editor did not answer about the site's levels. Is it still running?"), tryAgain, detail(s.message));
+    default:                                             // the site answered with an error of its own
+      return box("err", el("p", {}, "The site did not give its list of levels just now."), tryAgain, detail(s.message));
+  }
+}
+
+// Site thumbnails: fetched through the editor one at a time, as their rows come into view (the site asks for no bursts).
+const thumbs = { queue: [], busy: false, seen: new WeakSet(), observer: null };
+
+function siteThumb(l) {
+  const box = el("div", { class: "thumb", role: "img", "aria-label": l.picture ? "Picture loading" : "No picture" });
+  if (l.picture) box.dataset.src = l.picture;
+  return box;
+}
+
+function watchThumbs(root) {
+  if (thumbs.observer) thumbs.observer.disconnect();
+  thumbs.queue = [];
+  thumbs.observer = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting || thumbs.seen.has(e.target)) continue;
+      thumbs.seen.add(e.target);
+      thumbs.observer.unobserve(e.target);
+      thumbs.queue.push(e.target);
+    }
+    nextThumb();
+  }, { root, rootMargin: "60px" });
+  for (const t of root.querySelectorAll(".thumb[data-src]")) thumbs.observer.observe(t);
+}
+
+function nextThumb() {
+  if (thumbs.busy) return;
+  const box = thumbs.queue.shift();
+  if (!box) return;
+  if (!box.isConnected) return nextThumb();
+  thumbs.busy = true;
+  const img = el("img", { class: "thumb", alt: "" });
+  const done = (ok) => {
+    thumbs.busy = false;
+    if (ok && box.isConnected) box.replaceWith(img);
+    else if (box.isConnected) box.setAttribute("aria-label", "No picture");
+    nextThumb();
+  };
+  img.onload = () => done(true);
+  img.onerror = () => done(false);
+  img.src = box.dataset.src;
 }
 
 // ---------------------------------------------------------------- one level
+// ids: "level:<name>", "example:<file>", "site:<slug>@<number>"
 function parseId(id) {
   const m = /^(level|example):(.+)$/.exec(id || "");
-  return m ? { kind: m[1], key: m[2] } : null;
+  if (m) return { kind: m[1], key: m[2] };
+  const s = /^site:([a-z0-9-]{1,64})@([1-9][0-9]{0,8})$/.exec(id || "");
+  return s ? { kind: "site", key: s[1], slug: s[1], number: Number(s[2]) } : null;
 }
-const getLevel = (id) => { const p = parseId(id); return p.kind === "level" ? api.playLevel(p.key) : api.playExample(p.key); };
+const getLevel = (id) => {
+  const p = parseId(id);
+  if (p.kind === "site") return api.playSiteLevel(p.slug, p.number);
+  return p.kind === "level" ? api.playLevel(p.key) : api.playExample(p.key);
+};
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+function day(iso) {
+  const d = new Date(iso || "");
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getDate()} ${["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"][d.getMonth()]} ${d.getFullYear()}`;
+}
 
 async function level(id) {
   dust(1);
   const p = parseId(id);
   if (!p) return go("#/levels");
   let l;
-  try { l = await getLevel(id); } catch (e) { if (e.status === 404) return go("#/levels"); return failed("This level", e); }
+  try { l = await getLevel(id); } catch (e) { if (e.status === 404) return gone(id, e); return failed("This level", e); }
+  if (p.kind === "site" && l.ok === false) return siteLevelSays(id, l);
   if (l.kind === "example" && l.level) return go(`#/level/${encodeURIComponent(`level:${l.level}`)}`);   // imported meanwhile
+  const site = l.kind === "site";
   const built = l.build && l.build.exists;
   const facts = el("div", { class: "facts" },
     l.maker ? el("div", { class: "fact" }, el("span", {}, "MAKER"), el("b", {}, upper(l.maker))) : null,
+    site && l.created_at ? el("div", { class: "fact" }, el("span", {}, "SHARED"), el("b", {}, day(l.created_at))) : null,
+    site ? el("div", { class: "fact" }, el("span", {}, "FILE SIZE"), el("b", {}, kb(l.size_bytes))) : null,
     l.pieces != null ? el("div", { class: "fact" }, el("span", {}, "SCRAP PIECES"), el("b", {}, l.pieces.toLocaleString("en"))) : null,
     built ? el("div", { class: "fact" }, el("span", {}, "BUILT"), el("b", {}, when(l.build.built_at))) : null,
     built && l.build.bytes ? el("div", { class: "fact" }, el("span", {}, "BUILD ON DISK"), el("b", {}, gb(l.build.bytes))) : null,
@@ -201,34 +357,73 @@ async function level(id) {
     l.notes ? el("p", { class: "notes" }, l.notes) : null);
   const say = el("div", { class: "say" }), small = el("div", { class: "small-print" });   // what PLAY does, then the rest
   const kept = `To save disk space, the editor keeps the builds of only the ${l.keep} levels you played last of those that came with it or from the site.`;
-  if (l.status === "in_game") {
+  const canPlay = !site || l.readable;
+  if (site && !l.readable) {
+    say.append(el("p", { class: "warn" }, `This level is in a level format this editor does not read (format ${l.world_format}), or it is larger than this editor takes. A newer editor may read it.`));
+  } else if (l.status === "in_game") {
     say.append(el("p", {}, "This level is in the game now. To play it: start SCRAPSCRAP from Steam, then start a new game."));
   } else if (l.status === "ready") {
     say.append(el("p", {}, "PLAY puts this level in the game, in place of the game's own map. Please close the game first."));
+  } else if (site && !l.level) {
+    say.append(el("p", {}, `PLAY gets this level from the site (${kb(l.size_bytes)}), builds it on this PC from your own copy of the game's files, then puts it in the game, in place of the game's own map. Please close the game first.`));
   } else {
     say.append(el("p", {}, "PLAY first builds the level on this PC from your own copy of the game's files, then puts it in the game, in place of the game's own map. Please close the game first."
       + (l.build_seconds ? ` Last time, building it took ${minutes(l.build_seconds)} on this PC.` : "")));
   }
-  if (l.kind === "example" || l.fetched) {
+  if (site && l.readable && l.other_build) {
+    say.append(el("p", {}, "This level was made for a different build of the game than the one on this PC. It can still be played, but some objects, scrap or ground may not come out as the maker made them."));
+  }
+  if (site && l.status === "newer") {
+    say.append(el("p", {}, `A newer version is on the site. You have an earlier one on this PC${l.older_level ? ` (${upper(l.older_level)})` : ""}; PLAY gets the newer one.`));
+  } else if (site && l.newer_on_site) {
+    say.append(el("p", {}, "A newer version of this level is on the site. Open it from the list to get it."));
+  }
+  if (l.kind === "example" || l.fetched || (site && !l.level)) {
     small.append(el("p", {}, l.fetched && !built && l.build_seconds
       ? `${kept} This level's build was removed to save space; it will be built again when you play it.`
       : `${kept} If this level's build is removed, it will be built again when you play it.`));
   }
   small.append(el("p", {}, "The editor can always put the original game back: OPTIONS, then PUT THE ORIGINAL GAME BACK."));
-  show(el("div", { class: "head" }, tag("/ LEVEL:"), el("h1", {}, upper(l.name))),
-    el("div", { class: "level" }, el("div", { class: "pic" }, l.picture ? picture(l.picture, `Map of ${l.name}, seen from above`, "") : "NO PICTURE YET"),
+  if (site && l.page_url) {
+    small.append(el("p", {}, el("a", { href: l.page_url, target: "_blank", rel: "noopener noreferrer" }, "See this level on the site",
+      el("span", { "aria-hidden": "true" }, " ↗"))));
+  }
+  const editName = site ? l.level : l.name;
+  show(el("div", { class: "head" }, tag(site ? "/ LEVEL FROM THE SITE:" : "/ LEVEL:"), el("h1", {}, upper(l.name))),
+    el("div", { class: "level" }, el("div", { class: "pic" }, l.picture ? picture(l.picture, `Picture of ${l.name}`, "") : "NO PICTURE YET"),
       el("div", { class: "facts-wrap" }, facts, say,
         el("div", { class: "actions start" },
-          l.status === "in_game" ? big("EDIT THIS LEVEL", () => editLevel(l.name)) : big("PLAY", () => play(id), "primary"),
+          l.status === "in_game" ? big("EDIT THIS LEVEL", () => editLevel(editName)) : canPlay ? big("PLAY", () => play(id), "primary") : null,
           link("BACK", "#/levels")),
         small)));
-  if (l.status !== "in_game") main.querySelector(".actions .primary").focus({ preventScroll: true });
+  const first = main.querySelector(".actions .primary");
+  if (first) first.focus({ preventScroll: true });
+}
+
+// A level that is not there any more (404): a site level the site no longer has, or a level removed meanwhile.
+function gone(id, e) {
+  if (parseId(id).kind !== "site") return go("#/levels");
+  return siteLevelSays(id, { state: "gone", message: (e.data && e.data.message) || e.message });
+}
+
+// A site level whose description could not be had (after a reload: the site is asked): plain words, TRY AGAIN.
+function siteLevelSays(id, l) {
+  const title = l.state === "gone" ? "THIS LEVEL IS NOT ON THE SITE" : l.state === "too_old" ? "THIS EDITOR IS TOO OLD FOR THE SITE" : "THE SITE DID NOT ANSWER";
+  const words = l.state === "gone" ? "The site does not have this level any more. It may have been taken down by its maker."
+    : l.state === "too_old" ? (l.message || "This editor is too old for the site.")
+      : l.state === "rate_limited" ? "The site asked the editor to slow down. Wait a minute, then press TRY AGAIN."
+        : l.state === "no_site" ? "No level site is set for this editor." : "The site could not be reached just now. Is this PC online? Press TRY AGAIN.";
+  show(el("div", { class: "head narrow" }, tag("/ LEVEL FROM THE SITE:"), el("h1", {}, title)),
+    el("div", { class: "opts" }, el("p", {}, words),
+      l.download_page_url ? el("p", {}, el("a", { href: l.download_page_url, target: "_blank", rel: "noopener noreferrer" }, "Get the newer editor from the site")) : null,
+      l.message && l.state !== "too_old" ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, l.message)) : null),
+    el("div", { class: "actions" }, l.state === "gone" ? null : big("TRY AGAIN", () => render(), "primary"), link("BACK", "#/levels")));
 }
 
 // ---------------------------------------------------------------- getting it ready
 // The wait screen, drawn from what the shared steps report. Overall share: the build is most of it, the install the
 // rest; the dust clears with it.
-const wait = { id: null, name: null, label: "", picture: null, view: null, edit: null };
+const wait = { id: null, name: null, label: "", picture: null, view: null, edit: null, back: null, site: null };
 
 function waitScreen() {
   const segs = el("div", { class: "segs", role: "progressbar", "aria-label": "How far it is", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" },
@@ -294,7 +489,7 @@ const flowEvents = {
     show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ STOPPED:"), el("div", { class: "panel" },
       el("h1", {}, title), el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null), el("p", { style: "text-align:left" }, msg)),
       el("div", { class: "actions" }, big("TRY AGAIN", () => { waitScreen(); retry(); }, "primary"),
-        big("BACK TO THE LEVEL", () => go(`#/level/${encodeURIComponent(wait.name ? `level:${wait.name}` : wait.id)}`))),
+        big("BACK TO THE LEVEL", () => go(`#/level/${encodeURIComponent(wait.back || (wait.name ? `level:${wait.name}` : wait.id))}`))),
       more ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, more)) : null))));
     wait.view = null;
     main.querySelector(".panel .primary").focus({ preventScroll: true });
@@ -341,28 +536,84 @@ function flow() {
 
 async function describe(id) {
   const l = await getLevel(id);
+  if (l.ok === false) throw Object.assign(new Error(l.message || "The site did not describe this level."), { status: 502 });
+  const site = l.kind === "site";
   wait.id = id; wait.label = l.name; wait.picture = l.picture; wait.name = l.kind === "level" ? l.name : l.level;
-  wait.edit = l.fetched || l.kind === "example"
+  wait.back = site ? id : null;
+  wait.site = site ? { slug: l.slug, number: l.number, size: l.size_bytes } : null;
+  wait.edit = l.fetched || l.kind === "example" || site
     ? "EDIT THIS LEVEL opens your own copy of it in the editor: you can change it and build it again."
     : "EDIT THIS LEVEL opens it in the editor: you can change it and build it again.";
   return l;
 }
 
-// PLAY on a level page: go to the wait screen, import a shipped example first (for playing), then build and install.
+// PLAY on a level page: go to the wait screen, get the level first when it is not on this PC yet (a shipped example is
+// imported; a site level is fetched through the editor and imported), then build and install.
 async function play(id) {
   history.pushState(null, "", `#/ready/${encodeURIComponent(id)}`);
   try { await describe(id); } catch (e) { return failed("This level", e); }
   waitScreen();
-  flow().run(async () => {
+  const prepare = async () => {
     let name = wait.name;
-    if (!name) {
+    if (wait.site) {
+      name = await fromSite(prepare);
+      if (!name) return null;                            // the page said why, with TRY AGAIN
+    } else if (!name) {
       name = (await api.playImport(parseId(id).key)).name;
       wait.name = name; wait.id = `level:${name}`;
       history.replaceState(null, "", `#/ready/${encodeURIComponent(wait.id)}`);   // a reload finds the level by name
     }
     await api.playStart(name, false);                    // played now (the build, if any, applies the disk rule)
     return name;
-  });
+  };
+  flow().run(prepare);
+}
+
+// The first stage for a site level: GETTING THE LEVEL (the editor fetches it from the site, checks it and imports it;
+// a version already on this PC is used as it is, with nothing downloaded). Returns the level's name, or null after
+// showing what went wrong.
+async function fromSite(prepare) {
+  const v = wait.view, s = wait.site;
+  if (v && main.contains(v.step) && !wait.name) {         // already on this PC: nothing to get, the editor says which
+    v.tag.textContent = "/ GETTING IT:";
+    v.step.textContent = "GETTING THE LEVEL";
+    v.left.textContent = `FROM THE SITE, ${kb(s.size)}`;
+    v.more.textContent = `Fetching version ${s.number} of ${s.slug} from the site, then checking it...`;
+    setShare(0.01);
+  }
+  try {
+    const r = await api.playSitePlay(s.slug, s.number);
+    wait.name = r.name;
+    return r.name;
+  } catch (e) {
+    siteProblem(e.data && e.data.kind !== undefined ? e.data.kind : "editor", e.message, () => { waitScreen(); flow().run(prepare); });
+    return null;
+  }
+}
+
+const SITE_PROBLEMS = {
+  download: ["THE LEVEL COULD NOT BE DOWNLOADED", "The download from the site failed or was cut off. Nothing was changed on this PC. Check that this PC is online, then press TRY AGAIN."],
+  hash: ["THE FILE DID NOT MATCH", "The file that came from the site is not the one the site describes, so the editor did not use it. Nothing was changed on this PC. Press TRY AGAIN; if it happens again, the site may be having trouble."],
+  check: ["THE EDITOR REFUSED THE FILE", "The file from the site did not pass the editor's checks, so it was not used. Nothing was changed on this PC. The reason is under More detail."],
+  format: ["THIS EDITOR CANNOT READ THIS LEVEL", "The level is in a format this editor does not read. Nothing was downloaded. A newer editor may read it."],
+  too_large: ["THIS LEVEL IS TOO LARGE", "The level is larger than this editor takes. Nothing was downloaded."],
+  disk: ["THE DISK IS FULL", "There is not enough free space on this PC to keep the level. Free some space, then press TRY AGAIN."],
+  busy: ["THE EDITOR IS ALREADY GETTING A LEVEL", "The editor gets one level from the site at a time. Wait a moment, then press TRY AGAIN."],
+  too_old: ["THIS EDITOR IS TOO OLD FOR THE SITE", "The site no longer serves levels to this editor. Get the newer editor from the site. Nothing was changed on this PC."],
+  editor: ["THE EDITOR DOES NOT ANSWER", "Is the editor still running? Press TRY AGAIN."],
+};
+
+function siteProblem(kind, more, retry) {
+  if (route().name !== "ready") return;
+  const [title, msg] = SITE_PROBLEMS[kind] || ["THE LEVEL COULD NOT BE GOT FROM THE SITE", "Nothing was changed on this PC. Press TRY AGAIN. What the site said is under More detail."];
+  const fixed = kind === "format" || kind === "too_large" || kind === "too_old";
+  show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ STOPPED:"), el("div", { class: "panel" },
+    el("h1", {}, title), el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null), el("p", { style: "text-align:left" }, msg)),
+    el("div", { class: "actions" }, fixed ? null : big("TRY AGAIN", retry, "primary"),
+      big("BACK TO THE LEVEL", () => go(`#/level/${encodeURIComponent(wait.back || wait.id)}`), fixed ? "primary" : "")),
+    more ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, more)) : null))));
+  wait.view = null;
+  main.querySelector(".panel .primary").focus({ preventScroll: true });
 }
 
 // #/ready/<id> opened by a reload or by going back to it: pick up what runs, else show the level page.
