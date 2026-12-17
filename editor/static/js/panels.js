@@ -188,17 +188,22 @@ export const validateTool = {
   icon: '<path d="M12 3 L21 19 H3 Z"/><path d="M12 10v4M12 16.5v.5"/>',
   down() { return false; },
   panel(body) {
+    // the list is the panel: the explainer behind ?, a technical line of a problem in the closed Details at the end
     const is = S.derived.issues, ne = is.filter((x) => x.level === "error").length, ni = is.filter((x) => x.level === "info").length, nw = is.length - ne - ni;
-    body.append(el("div", { class: "hint" }, "Live checks of the level. Errors (red) would break the build or the game files, or concern a crane; warnings (amber) are crane checks that deserve a look; notes (blue) say how something may look or play, and never stop a build. Click a problem to go to it; a button under it, where there is one, fixes it in one step."));
+    help("validate", ["Live checks of the level. Errors (red) would break the build or the game files, or concern a crane; warnings (amber) are crane checks that deserve a look; notes (blue) say how something may look or play, and never stop a build. Click a problem to go to it; a button under it, where there is one, fixes it in one step."]);
     if (!isSettled()) body.append(el("div", { class: "hint warn" }, "Updating after your last change: these checks may still change in a moment."));
-    body.append(el("div", { class: "row" },
+    body.append(el("div", { class: "row counts" },
       el("span", { class: ne ? "err" : "ok", style: "font-weight:600" }, `${ne} error${ne === 1 ? "" : "s"}`),
       el("span", { class: nw ? "warn" : "ok", style: "font-weight:600" }, `${nw} warning${nw === 1 ? "" : "s"}`),
       ni ? el("span", { class: "info", style: "font-weight:600" }, `${ni} note${ni === 1 ? "" : "s"}`) : null));
+    if (is.length) body.append(issueList(is, { noDetail: true }));
+    else body.append(el("div", { class: "list issues" }, el("div", { class: "issue" }, el("span"), el("span", { class: "ok" }, "No problems found"))));
     // the Slope, Reachability and Scrap density layers are switched in the Layers drawer; this opens it at Slope
     body.append(el("div", { class: "row" }, el("button", { class: "btn", title: "Slope, Reachability and Scrap density are switched on and off in the Layers drawer (L)", onclick: () => app.setLayersOpen(true, "slope") }, "Layers: slope, reachability, scrap")));
-    if (is.length) body.append(issueList(is));
-    else body.append(el("div", { class: "list issues" }, el("div", { class: "issue" }, el("span"), el("span", { class: "ok" }, "No problems found"))));
+    const tech = is.filter((x) => x.detail);
+    if (tech.length) body.append(details("validate", "Details", (box) => {
+      for (const x of tech) box.append(el("div", { class: "techline" }, el("div", { class: "what" }, x.what), el("div", { class: "detail" }, `Technical detail: ${x.detail}`)));
+    }, { status: `${tech.length} technical line${tech.length === 1 ? "" : "s"}` }));
   },
 };
 
@@ -214,8 +219,9 @@ export const settingsTool = {
       history.push(valueCmd(label, null, (x) => { S.level.settings = x; after && after(); app.updateStatus(); refresh(); }, before, clone(st)));
       after && after(); app.updateStatus(); refresh();
     };
-    body.append(el("div", { class: "kv" }, el("span", {}, "Level"), el("span", {}, S.name),
-      el("span", {}, "Created"), el("span", {}, S.level.created || "-"), el("span", {}, "Saved"), el("span", {}, S.level.modified || "-")));
+    // what a maker sets stays in view; the dates, the base data, the editor's own estimates and Re-export base data
+    // sit in the closed Details section at the end
+    body.append(el("div", { class: "kv" }, el("span", {}, "Level"), el("span", {}, S.name)));
     body.append(el("div", { class: "hint" }, "Save as makes a copy under a new name."));
     const notes = el("textarea", {}, st.notes || "");
     notes.addEventListener("keydown", (e) => e.stopPropagation());
@@ -243,27 +249,33 @@ export const settingsTool = {
     body.append(el("div", { class: "hint" }, CURRENCY.power(e)), el("div", { class: "hint" }, CURRENCY.ram(e)), el("div", { class: "hint" }, CURRENCY.floppies(e)));
     body.append(el("div", { class: "hint" }, `Scrap pieces: ${fmt.int(e.pieces)} in this level (the game's map has ${fmt.int(e.total)}); ${fmt.int(Math.max(0, e.remaining))} loose pieces are not poured.`));
     body.append(el("div", { class: "hint" }, "Cranes cost power cells and RAM to unlock (set the price in each crane's panel). These are numbers only: a level may hold less or more than buying everything costs."));
-    body.append(numberField("Cubes per cell", st.cubes_per_cell, (v) => set("Cubes per power cell", "cubes_per_cell", Math.max(0.1, v)), { min: 0.1, step: 0.5 }));
-    body.append(el("div", { class: "hint" }, "Only changes the numbers shown here; it does not change the game, which uses 3."));
     body.append(sub("Validation"));
-    body.append(numberField("Max walk slope", st.max_walk_slope, (v) => set("Max walkable slope", "max_walk_slope", v, () => { app.view.invalidate("slope"); runAnalysis(); }), { min: 5, max: 80 }));
-    body.append(numberField("Cover wanted m", st.cover_min, (v) => set("Wanted cover", "cover_min", v, runAnalysis), { min: 0 }));
-    body.append(sub("Pile estimate"));
-    body.append(numberField("m3 per piece", st.pile_volume_per_piece, (v) => set("Pile volume per piece", "pile_volume_per_piece", Math.max(0.05, v), () => scheduleAnalysis({ pour: true, now: true })), { min: 0.05, step: 0.05 }));
-    body.append(numberField("Spread m", st.pile_blur, (v) => set("Pile spread", "pile_blur", Math.min(10, Math.max(0.5, v)), () => scheduleAnalysis({ pour: true, now: true })), { min: 0.5, max: 10, step: 0.5 }));
-    body.append(el("div", { class: "hint" }, `Calibrated on the original map: ${S.base.meta.calibration.pile_volume_per_piece_m3} m3 per piece (measured pile height x area / pieces).`));
-    body.append(sub("Base data"));
-    const m = S.base.meta;
-    body.append(el("div", { class: "kv" }, el("span", {}, "Exported"), el("span", {}, m.exported),
-      el("span", {}, "Base as shipped"), el("span", {}, `${m.base.x.toFixed(1)}, ${m.base.z.toFixed(1)}, keep-out ${m.base.radius} m`),
-      el("span", {}, "Pieces"), el("span", {}, `${fmt.int(m.economy.total_pieces)} (${m.economy.layer_pieces.map(fmt.int).join(" + ")})`)));
-    body.append(el("div", { class: "row" }, el("button", { class: "btn", onclick: async () => {
-      const ok = await modal("Re-export base data", el("div", {}, "Reads the original map from the game files again (about 15 seconds) and reloads the editor. Unsaved changes are saved first."), [["Cancel", null], ["Re-export", "ok", true]]);
-      if (!ok) return;
-      await app.save();
-      toast("Re-exporting base data...", false, 20000);
-      try { await api.reexport(); location.reload(); } catch (e) { toast(`Reading the original map again failed (${e.message}). The editor keeps using what it has; check its terminal.`, true, 9000); }
-    } }, "Re-export base data")));
+    body.append(numberField("Max walk slope", st.max_walk_slope, (v) => set("Max walkable slope", "max_walk_slope", v, () => { app.view.invalidate("slope"); runAnalysis(); }), { min: 5, max: 80, "data-fkey": "num:maxslope" }));
+    body.append(numberField("Cover wanted m", st.cover_min, (v) => set("Wanted cover", "cover_min", v, runAnalysis), { min: 0, "data-fkey": "num:cover" }));
+
+    body.append(details("settings", "Details", (box) => {
+      box.append(sub("Level"));
+      box.append(el("div", { class: "kv" }, el("span", {}, "Created"), el("span", {}, S.level.created || "-"), el("span", {}, "Saved"), el("span", {}, S.level.modified || "-")));
+      box.append(sub("Economy"));
+      box.append(numberField("Cubes per cell", st.cubes_per_cell, (v) => set("Cubes per power cell", "cubes_per_cell", Math.max(0.1, v)), { min: 0.1, step: 0.5, "data-fkey": "num:cpc" }));
+      box.append(el("div", { class: "hint" }, "Only changes the numbers shown here; it does not change the game, which uses 3."));
+      box.append(sub("Pile estimate"));
+      box.append(numberField("m3 per piece", st.pile_volume_per_piece, (v) => set("Pile volume per piece", "pile_volume_per_piece", Math.max(0.05, v), () => scheduleAnalysis({ pour: true, now: true })), { min: 0.05, step: 0.05, "data-fkey": "num:pilevol" }));
+      box.append(numberField("Spread m", st.pile_blur, (v) => set("Pile spread", "pile_blur", Math.min(10, Math.max(0.5, v)), () => scheduleAnalysis({ pour: true, now: true })), { min: 0.5, max: 10, step: 0.5, "data-fkey": "num:pileblur" }));
+      box.append(el("div", { class: "hint" }, `Calibrated on the original map: ${S.base.meta.calibration.pile_volume_per_piece_m3} m3 per piece (measured pile height x area / pieces).`));
+      box.append(sub("Base data"));
+      const m = S.base.meta;
+      box.append(el("div", { class: "kv" }, el("span", {}, "Exported"), el("span", {}, m.exported),
+        el("span", {}, "Base as shipped"), el("span", {}, `${m.base.x.toFixed(1)}, ${m.base.z.toFixed(1)}, keep-out ${m.base.radius} m`),
+        el("span", {}, "Pieces"), el("span", {}, `${fmt.int(m.economy.total_pieces)} (${m.economy.layer_pieces.map(fmt.int).join(" + ")})`)));
+      box.append(el("div", { class: "row" }, el("button", { class: "btn", onclick: async () => {
+        const ok = await modal("Re-export base data", el("div", {}, "Reads the original map from the game files again (about 15 seconds) and reloads the editor. Unsaved changes are saved first."), [["Cancel", null], ["Re-export", "ok", true]]);
+        if (!ok) return;
+        await app.save();
+        toast("Re-exporting base data...", false, 20000);
+        try { await api.reexport(); location.reload(); } catch (e) { toast(`Reading the original map again failed (${e.message}). The editor keeps using what it has; check its terminal.`, true, 9000); }
+      } }, "Re-export base data")));
+    }, { status: "dates, estimates, base data" }));
   },
 };
 

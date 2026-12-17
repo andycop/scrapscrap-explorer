@@ -82,6 +82,7 @@ export function goTo(x) {
 // One problem as a clickable row: what (bold), why and what to do, and the fix button.
 // opts.before(): called before going to the problem or fixing it (a dialog closes itself there).
 // opts.goButton: the row itself is not a link, so a click on its text does nothing; a "Show on map" button goes there.
+// opts.noDetail: leave the "Technical detail" line out (Validation lists those in its closed Details section).
 export function issueRow(x, opts = {}) {
   const fix = x.fix && FIXES[x.fix];
   const go = () => { opts.before && opts.before(); goTo(x); };
@@ -92,7 +93,7 @@ export function issueRow(x, opts = {}) {
     el("div", { class: "txt" }, el("div", { class: "what" }, x.what),
       x.why ? el("div", { class: "why" }, x.why) : null,
       x.todo ? el("div", { class: "todo" }, x.todo) : null,
-      x.detail ? el("div", { class: "detail" }, `Technical detail: ${x.detail}`) : null,
+      x.detail && !opts.noDetail ? el("div", { class: "detail" }, `Technical detail: ${x.detail}`) : null,
       canGo && opts.goButton ? el("button", { class: "btn go", onclick: (e) => { e.stopPropagation(); go(); } }, "Show on map") : null),
     fix ? el("button", { class: "btn", title: fix.title, onclick: async (e) => {
       e.stopPropagation(); opts.before && opts.before();

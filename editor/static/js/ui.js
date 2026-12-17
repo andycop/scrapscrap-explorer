@@ -166,6 +166,7 @@ export function toast(msg, isErr = false, ms = 2600) {
 // opts.noEnter: Enter does nothing (the player must click). opts.enterAfter: Enter is ignored for that many ms after
 // the window opens, and a held key's repeats always. opts.leaveWhileBusy: Cancel and Escape close the window while
 // check runs; what check gives afterwards is dropped.
+// opts.cls: a class for the window's box (for example "wait", the player page's panel look of the build window).
 // opts.locked: the window closes only through its buttons. Escape does nothing, and no key reaches the editor behind it.
 // Enter presses the primary button, or the button that has the focus (unless noEnter or enterAfter holds it back).
 // A locked window without buttons (a build that is running) stays until the next window replaces it.
@@ -185,6 +186,7 @@ export function modal(title, body, buttons, opts = {}) {
   acts.classList.toggle("empty", !buttons.length);
   m.classList.remove("hidden");
   const box = m.querySelector(".modal-box");             // focus moves into the window: Space or Enter no longer
+  box.className = "modal-box" + (opts.cls ? ` ${opts.cls}` : "");
   if (!box.hasAttribute("tabindex")) box.tabIndex = -1;   // press a button behind it
   if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
   return new Promise((resolve) => {

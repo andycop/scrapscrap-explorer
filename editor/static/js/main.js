@@ -9,7 +9,7 @@ import { View } from "./render.js";
 import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
 import { metres } from "./issues.js";
 import { issue } from "./issues.js";
-import { el, toast, modal, prompt, closeModal, panelHead } from "./ui.js";
+import { el, toast, modal, prompt, closeModal, panelHead, details } from "./ui.js";
 import { menuBar } from "./menu.js";
 import { siteWindow } from "./site.js";
 import { shareWindow } from "./siteshare.js";
@@ -498,7 +498,7 @@ const commands = {
     const buttons = [["Close", null, !r.built], ["Restore original", "restore"]];
     if (r.built) buttons.push(["Install to game", "install", true]);
     const name = builtLevel(r);
-    const v = await modal(r.built ? `Build finished: ${name}` : `Build finished, with problems: ${name}`, buildReport(r, () => { toMap = true; }), buttons, { locked: true });
+    const v = await modal(r.built ? `Build finished: ${name}` : `Build finished, with problems: ${name}`, buildReport(r, () => { toMap = true; }), buttons, { locked: true, cls: "wait report" });
     if (toMap) return reportBar(r);
     if (v === "install") await installFlow();
     if (v === "restore") await restoreFlow();
@@ -572,22 +572,47 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 // There is no time limit (a build's physics can take many minutes). ctl stops the wait for the build request when the
 // server says it no longer builds this level, or when the user presses Stop waiting, which shows only when the server
 // has not answered for a minute, saving the level first has taken a minute, or the build runs far past its estimate.
+// Drawn as the player page's wait panel: the level's name, its picture (from its last build) when it has one, five
+// segments that fill as the server reports the share done (never going back), the step in capitals and the time left;
+// the estimate, the time it has run and the step in words under More detail.
+const segments = () => el("div", { class: "segs", role: "progressbar", "aria-label": "How far the build is", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" },
+  ...[0, 1, 2, 3, 4].map(() => el("div", { class: "seg" }, el("i", { style: "transform:scaleX(0)" }))));
+function fillSegments(segs, f) {
+  segs.setAttribute("aria-valuenow", String(Math.round(f * 100)));
+  [...segs.children].forEach((s, i) => { s.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(1, f * 5 - i))})`; });
+}
+// The level's picture for the wait panel and the failure window: a placeholder, filled in when the level has one.
+function levelPicture(name) {
+  const box = el("div", { class: "thumb", role: "img", "aria-label": "No picture yet" });
+  api.playLevel(name).then((l) => {
+    if (!l || !l.picture) return;
+    const img = el("img", { class: "thumb", alt: `${name}, from its last build`, src: `${l.picture}?t=${Date.now()}` });
+    img.onload = () => box.replaceWith(img);
+  }).catch(() => { /* no picture then */ });
+  return box;
+}
 function buildWindow(name, ctl) {
-  const left = el("span", { class: "left" }, "working it out"), est = el("span", {}, "worked out when the build starts");
-  const stopRow = el("p", { class: "hint" });
+  const left = el("span", {}, "working it out"), est = el("span", {}, "worked out when the build starts");
+  const stopRow = el("p", { class: "hint stop" });
   const took = el("span", {}, "0:00"), step = el("span", {}, "Saving the level");
-  const fill = el("div"), bar = el("div", { class: "bar busy" }, fill);
-  const body = el("div", { class: "install-box build-progress" },
-    el("p", {}, `The editor is building ${name}. This window stays open until the build has finished, and the editor cannot be used meanwhile.`),
-    bar,
-    el("div", { class: "kv" }, el("span", {}, "Time left"), left, el("span", {}, "Estimated in all"), est,
-      el("span", {}, "Running for"), took, el("span", {}, "Now"), step),
-    el("p", { class: "hint" }, "Most of a large build is the physics: the poured scrap comes to rest on several processor cores at once, so the computer's fans may speed up."),
-    stopRow);
+  const segs = segments(), big = el("div", { class: "step", "aria-live": "polite" }, step.textContent);
+  const setStep = (t) => { step.textContent = t; big.textContent = t; };
+  const body = el("div", { class: "install-box build-progress waitpanel" },
+    el("div", { class: "wtag" }, "/ BUILDING:"),
+    el("h1", {}, name),
+    el("div", { class: "lead" }, levelPicture(name), segs),
+    big,
+    el("div", { class: "left" }, "Time left: ", left),
+    el("p", {}, "This window stays open until the build has finished, and the editor cannot be used meanwhile."),
+    stopRow,
+    el("details", { class: "more" }, el("summary", {}, "More detail"),
+      el("p", {}, `The editor is building ${name}.`),
+      el("div", { class: "kv" }, el("span", {}, "Estimated in all"), est, el("span", {}, "Running for"), took, el("span", {}, "Now"), step),
+      el("p", { class: "hint" }, "Most of a large build is the physics: the poured scrap comes to rest on several processor cores at once, so the computer's fans may speed up.")));
   stopRow.hidden = true;
-  modal(`Building ${name}`, body, [], { locked: true });
+  modal(`Building ${name}`, body, [], { locked: true, cls: "wait" });
   const t0 = performance.now();
-  let rem = null, at = 0, shown = 0, misses = 0, over = false, planned = null, polling = false;
+  let rem = null, at = 0, shown = 0, misses = 0, over = false, planned = null, polling = false, share = null;
   let seen = false, gone = 0, sentAt = null, failSince = null, reason = null;
   const offerStop = (why) => {
     if (over || !stopRow.hidden) return;
@@ -603,9 +628,9 @@ function buildWindow(name, ctl) {
     if (rem == null) { if (misses > 2) left.textContent = "not known (the editor's server does not say)"; return; }
     const r = Math.max(0, rem - (performance.now() - at) / 1000);
     left.textContent = r < 1 ? "finishing" : aboutDuration(r);
-    shown = Math.max(shown, t / (t + r));                // the bar never goes back when the estimate grows
-    bar.classList.remove("busy");
-    fill.style.width = `${(100 * Math.min(shown, 0.995)).toFixed(1)}%`;
+    // the segments never go back when the estimate grows: the server's share done, else the time run over the whole
+    shown = Math.max(shown, share != null ? share : t / (t + r));
+    fillSegments(segs, Math.min(shown, 0.995));
   };
   const poll = async () => {
     if (polling || over) return;                        // one request at a time, each given up after 10 s
@@ -621,7 +646,8 @@ function buildWindow(name, ctl) {
         return;
       }
       seen = true; gone = 0;
-      if (p.step) step.textContent = p.step;
+      if (p.step) setStep(p.step);
+      if (p.fraction != null) share = p.fraction;
       if (p.planned != null) planned = p.planned;        // the plan (made again once the build knows what it moves)
       if (p.estimate != null) {                          // the plan, followed as the build goes
         est.textContent = aboutDuration(p.estimate) + ({ "last build": " (from this level's last build)", moved: " (from the scrap this build moves)",
@@ -639,13 +665,13 @@ function buildWindow(name, ctl) {
   const win = {
     body,
     get reason() { return reason; },                     // why the wait was stopped: "lost", "stopped" or null
-    started() { if (!over) { step.textContent = "Starting the build"; sentAt = performance.now(); } },
+    started() { if (!over) { setStep("Starting the build"); sentAt = performance.now(); } },
     stop(ok) {
       if (over) return;
       over = true;
       stopRow.hidden = true;
       clearInterval(ticker); clearInterval(poller);
-      if (ok) { show(); step.textContent = "Finished"; left.textContent = "none"; bar.classList.remove("busy"); fill.style.width = "100%"; }
+      if (ok) { show(); setStep("Finished"); left.textContent = "none"; big.classList.add("ok"); fillSegments(segs, 1); }
     },
   };
   buildWin = win;
@@ -723,12 +749,15 @@ async function runBuild() {
       : notStarted ? ["You stopped waiting while the level was being saved, so the build was not started.",
         "Check that the editor still runs in its terminal (start it again if not), then build again. Your changes are still in the editor, marked as unsaved.", e.message]
       : buildFailure(e);
-    await modal(notStarted ? "The build was not started" : stopped ? "Stopped waiting for the build" : "The build did not finish", el("div", { class: "install-box build-failed" },
-      el("p", { class: "err" }, el("b", {}, notStarted ? "The build was not started. Nothing was changed in the game." : stopped ? "The editor stopped waiting for the build. Nothing was changed in the game." : "The build did not finish. Nothing was changed in the game.")),
-      el("p", {}, el("b", {}, "Reason: "), reason),
-      el("p", {}, el("b", {}, "What to do: "), todo),
+    // the wait panel's look; the reason and what to do in view, the raw message under More detail
+    await modal(notStarted ? "The build was not started" : stopped ? "Stopped waiting for the build" : "The build did not finish", el("div", { class: "install-box build-failed waitpanel" },
+      el("div", { class: "wtag" }, notStarted ? "/ NOT STARTED:" : stopped ? "/ STOPPED WAITING:" : "/ NOT BUILT:"),
+      el("h1", {}, name),
+      el("p", { class: "err step-say" }, el("b", {}, notStarted ? "The build was not started. Nothing was changed in the game." : stopped ? "The editor stopped waiting for the build. Nothing was changed in the game." : "The build did not finish. Nothing was changed in the game.")),
+      el("p", { class: "say" }, el("b", {}, "Reason: "), reason),
+      el("p", { class: "say" }, el("b", {}, "What to do: "), todo),
       el("p", { class: "hint" }, notStarted ? "The level's last build, if it has one, is unchanged." : stopped ? "The Install window shows whether the build finished." : "Install is not offered for this level until a build finishes."),
-      detail ? el("details", {}, el("summary", {}, "Details"), el("pre", {}, detail)) : null), [["Close", null, true]], { locked: true });
+      detail ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, detail)) : null), [["Close", null, true]], { locked: true, cls: "wait" });
     return null;
   }
   finally { win.stop(false); building = false; refreshGameState(); }
@@ -761,12 +790,20 @@ async function installDialog() {
   showGameUpdate(st);
   if (gameUpdated("Install into the game")) return;
   const b = st.build || {}, fresh = b.exists && b.up_to_date && !S.dirty && !failedBuilds.has(S.name), blocked = fresh && b.installable !== true;
+  // in view: what the game has, whether it runs, this level's build; the folders and the full "installed" line in the
+  // closed Details section (a game folder that is not found stays in view)
+  const folder = ["Game folder", st.game_dir + (st.game_platform ? ` (${{ windows: "Windows", linux: "Linux" }[st.game_platform] || st.game_platform} version)` : ""), st.game_dir_ok ? "" : "err"];
+  const installedCls = st.installed.kind === "original" ? "" : st.installed.kind === "build" ? "ok" : "warn";
   const body = el("div", { class: "install-box" }, kv(
-    ["Game folder", st.game_dir + (st.game_platform ? ` (${{ windows: "Windows", linux: "Linux" }[st.game_platform] || st.game_platform} version)` : ""), st.game_dir_ok ? "" : "err"],
-    ["Installed now", st.installed.label, st.installed.kind === "original" ? "" : st.installed.kind === "build" ? "ok" : "warn"],
+    ...(st.game_dir_ok ? [] : [folder]),
+    ["Installed now", installedShort(st.installed), installedCls],
     ["Game", st.running ? "running (close it before installing)" : "not running", st.running ? "err" : ""],
-    [`Build of ${S.name}`, ...buildState(b)],
-    ["Backup of originals", st.backup.exists ? `${st.backup.folder}${st.backup.build ? ` (${st.backup.build})` : ""}` : `not taken yet (made in ${st.backup.folder} on the first install)`]));
+    [`Build of ${S.name}`, ...buildState(b)]));
+  body.append(details("install", "Details", (box) => box.append(kv(
+    ...(st.game_dir_ok ? [folder] : []),
+    ["Installed now", st.installed.label, installedCls],
+    ["Backup of originals", st.backup.exists ? `${st.backup.folder}${st.backup.build ? ` (${st.backup.build})` : ""}` : `not taken yet (made in ${st.backup.folder} on the first install)`])),
+  { status: "folders, backup" }));
   if (S.dirty) body.append(el("p", { class: "hint warn" }, "The level has unsaved changes; Build and install saves and builds first."));
   if (blocked && b.other_game_version) body.append(el("p", { class: "err" }, b.other_game_reason || "This build was made for another version of the game. Build the level again."));
   else if (blocked) {
@@ -891,12 +928,14 @@ async function runJob(title, start) {
   else await errorBox(title, j.message);
 }
 
+// What the game has installed, in a few words ("original files", "four-piles (older build)"); its label says it in full.
+const installedShort = (i) => ({ original: "original files", build: i.level ? `${i.level}${i.stale ? " (older build)" : ""}` : (i.folder || "a build"), unknown: "modified (unknown)", missing: "not found", busy: "installing..." }[i.kind] || i.kind);
 // what the game has installed now: the dot and tooltip of the GAME menu's button, and the menu's first line in full
 async function refreshGameState() {
   const e = document.getElementById("game-state"), btn = document.getElementById("mb-game"), dot = document.getElementById("game-dot");
   try {
     const st = await api.installStatus(), i = st.installed;
-    const short = { original: "original files", build: i.level ? `${i.level}${i.stale ? " (older build)" : ""}` : (i.folder || "a build"), unknown: "modified (unknown)", missing: "not found", busy: "installing..." }[i.kind] || i.kind;
+    const short = installedShort(i);
     const text = `Game: ${short}${st.running ? ", running" : ""}`, title = `Installed in the game: ${i.label}${st.running ? " (the game is running)" : ""}.`;
     e.className = `game-state ${i.kind}`;
     e.replaceChildren(el("b", {}, text), el("span", {}, `${title} Click for install and restore.`));
@@ -1149,8 +1188,12 @@ function craneTable(rows, summary) {
 function buildReport(r, onLeave) {
   const s = r.summary || {}, n = (v) => (v === undefined || v === null ? "-" : Number(v).toLocaleString("en-US"));
   const pct = (v) => (v === undefined ? "-" : `${(100 * v).toFixed(1)}%`);
-  const kv = [];
-  const row = (k, v, cls) => kv.push(el("span", {}, k), el("span", cls ? { class: cls } : {}, v));
+  // What a maker needs first: did it work and how long (the heading), the problems, warnings and notes, what was
+  // changed or left out; the rest (the files, the checks of the build itself, the physics' tiles and processes, money
+  // lines) goes into the closed Details section. A row the editor marks red or amber is always in view.
+  const rows = [], MORE = new Set(["Result", "Time", "Folder", "Foundation", "Editor match", "Grid match", "This level has", "Buying everything", "Cliffs", "Checks"]);
+  const row = (k, v, cls) => rows.push({ k, v, cls, more: MORE.has(k) && (k === "Result" || k === "Time" || !/err|warn/.test(cls || "")) });
+  const rowMore = (k, v, cls) => rows.push({ k, v, cls, more: !/err|warn/.test(cls || "") });   // (Physics: tiles, processes)
   row("Result", r.built ? "built, all checks passed" : `${plural(explainBuild(r).fails.length, "problem")} found, see above`, r.built ? "ok" : "err");
   row("Folder", r.written);
   if (s.unchanged) {
@@ -1196,7 +1239,7 @@ function buildReport(r, onLeave) {
     if (s.added_cranes) row("Added cranes", s.added_cranes.cranes.map((nm) => (craneIndex(s).get(nm) || {}).name || nm).join(", "), (s.added_cranes.checks_failed || []).length ? "err" : "ok");
     const ph = s.physics, parea = s.physics_area;
     if (parea && parea.moved_pieces && !parea.moved_pieces_in_area) row("Physics", `none of the ${n(parea.moved_pieces)} moved pieces was in the painted physics area (${n(parea.painted_m2)} m2), so they were only lowered onto what is under them`);
-    if (ph && ph.pieces) row("Physics", `${n(ph.pieces)} moved pieces ${parea ? `(those in the painted physics area, of ${n(parea.moved_pieces)} moved) ` : ""}came to rest as rigid bodies in ${n(ph.seconds)} s ` +
+    if (ph && ph.pieces) rowMore("Physics", `${n(ph.pieces)} moved pieces ${parea ? `(those in the painted physics area, of ${n(parea.moved_pieces)} moved) ` : ""}came to rest as rigid bodies in ${n(ph.seconds)} s ` +
       (ph.engine ? `on ${ph.engine} ` : "") +
       `(${n(ph.tiles)} ${ph.tiles === 1 ? "tile" : "tiles"}${ph.tiles_reused ? `, ${n(ph.tiles_reused)} of them reused from the last build` : ""}, ${n(ph.processes)} ${ph.processes === 1 ? "process" : "processes"}); ` +
       `half moved less than ${ph.moved_sideways_m.p50.toFixed(1)} m sideways, ` +
@@ -1209,20 +1252,34 @@ function buildReport(r, onLeave) {
     row("Checks", `${n((s.under_terrain || {})["below_0.10"])} pieces under the ground, ${n(s.floating_replay)} floating, largest overlap ${(s.obstacle_overlap_max_m ?? 0).toFixed(2)} m`);
   }
   row("Time", `${n(s.seconds)} s`);
-  // problems first, then the details
-  const body = el("div", {}), ex = explainBuild(r), close = () => { if (onLeave) onLeave(); document.getElementById("modal").done(null); };
-  // a click on a problem's text does nothing here (the window stays); its Show on map button goes to it, and a bar
-  // over the map then brings the report back (reportBar)
+  const ex = explainBuild(r), close = () => { if (onLeave) onLeave(); document.getElementById("modal").done(null); };
+  const kvOf = (list) => el("div", { class: "kv" }, ...list.flatMap((x) => [el("span", {}, x.k), el("span", x.cls ? { class: x.cls } : {}, x.v)]));
+  const body = el("div", { class: "build-report waitpanel" });
+  // the heading: did it work, and how long it took, beside the build's preview picture
+  const pic = r.preview ? el("img", { class: "thumb", alt: "The built level from above", title: "Click to see it larger",
+    src: `/api/levels/${encodeURIComponent(builtLevel(r))}/build/preview.png?t=${Date.now()}`, onclick: (e) => e.currentTarget.classList.toggle("large") }) : null;
+  body.append(el("div", { class: "wtag" }, r.built ? "/ BUILT:" : "/ BUILT, WITH PROBLEMS:"), el("h1", {}, builtLevel(r)),
+    el("div", { class: "lead" }, pic, el("div", {},
+      el("div", { class: "step " + (r.built ? "ok" : "bad") }, r.built ? "Built, all checks passed" : `${plural(ex.fails.length, "problem")} found`),
+      s.seconds != null ? el("div", { class: "left" }, `in ${n(s.seconds)} s`) : null)));
+  // problems first; a click on a problem's text does nothing here (the window stays); its Show on map button goes to
+  // it, and a bar over the map then brings the report back (reportBar)
   if (ex.fails.length) body.append(el("p", {}, el("b", { class: "err" }, ex.fails.length === 1 ? "Problem" : `${ex.fails.length} problems`),
     el("span", { class: "hint", style: "margin-left:8px" }, "fix these and build again")), issueList(ex.fails, { before: close, goButton: true }));
   if (ex.warnings.length) body.append(el("p", {}, el("b", { class: "warn" }, "Worth a look"),
     el("span", { class: "hint", style: "margin-left:8px" }, "the build works, but check these")), issueList(ex.warnings, { before: close, goButton: true }));
   if (ex.notes.length) body.append(el("p", {}, el("b", { class: "info" }, ex.notes.length === 1 ? "Note" : "Notes")), issueList(ex.notes, { before: close, goButton: true }));
-  body.append(el("div", { class: "kv" }, ...kv));
-  if ((s.cranes || []).length) body.append(craneTable(s.cranes, s));
-  if (r.preview) body.append(el("img", { src: `/api/levels/${encodeURIComponent(builtLevel(r))}/build/preview.png?t=${Date.now()}`, style: "width:100%;margin-top:8px" }));
-  body.append(el("div", { class: "hint" }, r.built ? "To play it: close the game, click Install to game, then start a new game. Restore original puts the shipped map back."
+  const main = rows.filter((x) => !x.more), more = rows.filter((x) => x.more);
+  if (main.length) body.append(el("p", { class: "rhead" }, el("b", {}, "What the build did")), kvOf(main));
+  // the cranes' table is in view when one of its figures is marked, else in Details
+  const cranes = (s.cranes || []).length ? craneTable(s.cranes, s) : null, craneMarked = cranes && cranes.querySelector("td.err, td.warn");
+  if (craneMarked) body.append(cranes);
+  body.append(el("div", { class: "hint next" }, r.built ? "To play it: close the game, click Install to game, then start a new game. Restore original puts the shipped map back."
     : "A build with problems cannot be installed. Fix them, then build again."));
+  body.append(details("build-report", "Details", (box) => {
+    box.append(kvOf(more));
+    if (cranes && !craneMarked) box.append(cranes);
+  }, { status: "files, checks, physics" }));
   return body;
 }
 

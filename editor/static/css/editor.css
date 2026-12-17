@@ -334,20 +334,61 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 @keyframes modal-shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(3px); }
   30%, 50%, 70% { transform: translateX(-6px); } 40%, 60% { transform: translateX(6px); } }
 .shake { animation: modal-shake .45s cubic-bezier(.36, .07, .19, .97) both; }
-.build-progress .bar { height: 12px; margin: 12px 0 10px; background: var(--bg); border: 2px solid var(--orange); overflow: hidden; }
-.build-progress .bar > div { height: 100%; width: 0; background: var(--orange); transition: width .9s linear; }
-.build-progress .bar.busy > div { width: 30%; transition: none; animation: build-busy 1.4s ease-in-out infinite; }
-@keyframes build-busy { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
-.build-progress .left { color: var(--accent); font-weight: 700; }
+/* the build window, its failure and its report: the player page's wait panel (css/play.css .panel), in the modal */
+.modal-box { position: relative; }
+.modal-box.wait { width: 600px; border-color: #2e2c29; }
+.modal-box.wait > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0; white-space: nowrap; }
+.modal-box.wait #modal-body { padding: 0 28px 18px; }
+.waitpanel { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.waitpanel > * { margin: 0; }
+.waitpanel .wtag { align-self: flex-start; margin: 0 0 4px -28px; background: var(--yellow); color: var(--ink); font-size: 13px; font-weight: 700; letter-spacing: .06em;
+  padding: 4px 18px 4px 10px; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+.waitpanel h1 { font-size: 30px; letter-spacing: .06em; text-transform: uppercase; text-align: center; overflow-wrap: anywhere; line-height: 1.15; }
+.waitpanel .lead { display: flex; gap: 20px; align-items: center; justify-content: center; }
+.waitpanel .thumb { width: 96px; height: 96px; object-fit: cover; flex: none; background: var(--ink); border: 1px solid rgba(246, 239, 221, .5); display: block; }
+.waitpanel img.thumb { cursor: zoom-in; }
+.waitpanel img.thumb.large { width: 100%; height: auto; max-width: 540px; cursor: zoom-out; }
+.waitpanel .lead:has(img.thumb.large) { flex-direction: column; }
+.segs { display: flex; gap: 10px; }
+.seg { width: 56px; height: 20px; border: 2px solid var(--orange); position: relative; }
+.seg i { position: absolute; inset: 0; background: var(--orange); transform-origin: left; transition: transform .6s ease; }
+@media (prefers-reduced-motion: reduce) { .seg i { transition: none; } }
+.waitpanel .step { font-size: 17px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-align: center; min-height: 24px; }
+.waitpanel .step.ok { color: var(--green); } .waitpanel .step.bad { color: var(--red); }
+.waitpanel .left { font-size: 13.5px; color: var(--sand); text-transform: uppercase; letter-spacing: .04em; text-align: center; }
+.waitpanel > p { font-size: 13.5px; line-height: 1.55; color: var(--sand); text-align: center; }
+.waitpanel > p.say, .waitpanel > p.hint { text-align: left; align-self: stretch; }
+.waitpanel > .step-say { text-align: center; }
+.waitpanel > p.err { color: var(--err); }
+.waitpanel details.more { align-self: stretch; color: var(--sand); font-size: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+.waitpanel details.more summary { cursor: pointer; min-height: 26px; line-height: 26px; color: var(--dim); }
+.waitpanel details.more summary:hover { color: var(--yellow); }
+.waitpanel details.more > * + * { margin-top: 6px; }
+.waitpanel details.more p { margin: 6px 0 0; }
+.waitpanel details.more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px var(--mono); margin: 6px 0 0; max-height: 200px; overflow-y: auto; }
+.waitpanel .stop { text-align: center; align-self: stretch; }
+.waitpanel .stop .btn { margin-left: 6px; }
+/* the report: left-aligned below its heading */
+.build-report { align-items: stretch; }
+.build-report > .wtag { align-self: flex-start; }
+.build-report > .lead > div { display: flex; flex-direction: column; gap: 4px; }
+.build-report > .lead .step, .build-report > .lead .left { text-align: left; }
+.build-report > p { text-align: left; }
+.build-report > .list.issues { margin: 0; }
+.build-report .rhead { margin-bottom: -6px; }
+.build-report .kv { grid-template-columns: 130px minmax(0, 1fr); }
+.build-report > .hint.next { color: var(--sand); }
+.build-report > .dsec { margin: 4px 0 0; }
+.build-report .dsec-body > * + * { margin-top: 10px; }
+/* Validation's technical lines, in its closed Details section */
+.techline { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.techline .what { font-weight: 700; }
+.techline .detail { font-size: 11.5px; color: var(--dim); margin-top: 2px; overflow-wrap: anywhere; }
 .issue .txt .go { margin-top: 5px; padding: 2px 8px; font-size: 11.5px; }
 
 .crane-table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 4px; }
 .crane-table th { text-align: left; white-space: nowrap; font-weight: 700; color: var(--dim); border-bottom: 1px solid var(--line); padding: 2px 6px 2px 0; }
 .crane-table td { padding: 2px 6px 2px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
-
-.build-failed details { margin-top: 8px; }
-.build-failed summary { cursor: pointer; color: var(--dim); }
-.build-failed pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; max-height: 200px; overflow: auto; margin: 6px 0 0; }
 
 /* Steam updated the game past the editor's original files */
 .game-banner { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 5; max-width: min(860px, calc(100% - 40px));
