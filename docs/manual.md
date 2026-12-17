@@ -7,6 +7,7 @@ For installation and the first start, see the [README](../README.md).
 
 ## Contents
 
+- [The player page](#the-player-page)
 - [The screen](#the-screen)
 - [Navigation and shortcuts](#navigation-and-shortcuts)
 - [Levels: new, open, save, undo](#levels-new-open-save-undo)
@@ -34,6 +35,43 @@ For installation and the first start, see the [README](../README.md).
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
 - [Troubleshooting](#troubleshooting)
+
+## The player page
+
+The editor's own address (`http://127.0.0.1:8765/` unless you chose another port) opens the **player page** once the
+editor is set up: a simple start page for playing levels, made to look like a game menu. The editor itself is at
+`/editor` (for example `http://127.0.0.1:8765/editor`); **MAKE A LEVEL** on the player page and **Play levels** at the
+top of the editor go back and forth. `/play` always opens the player page. Links into the editor from the level site
+(`/site/open`) open the editor as before.
+
+- **PLAY A LEVEL** lists every level on this PC: the levels in your levels folder and the shipped examples you have
+  not imported yet, each with its picture and a status: IN THE GAME NOW, READY TO PLAY (a build made from the level as
+  it is saved) or NOT BUILT YET. **FIND MORE LEVELS ON THE SITE** opens the level site in your browser.
+- A level's page shows its picture, its scrap pieces, when it was built and the size of its build. **PLAY** builds the
+  level if it has no up-to-date build, then puts it in the game, on one screen with one progress line (the editor's
+  own build steps and messages are under More detail). The text above PLAY says first what will happen, and how long
+  the last build of that level took on this PC when the editor knows it. If the game is running, it stops before the
+  install: close the game and press TRY AGAIN (the level is not built again). A reload picks a running build or
+  install up again.
+- When the level is in the game, the page lists how to play it and offers **TRY MORE LEVELS** and **EDIT THIS LEVEL**.
+  Edit this level opens the level in the editor. A level the player page fetched (a shipped example it imported) is
+  copied first under a free name, as importing an example again does, so the copy is yours to change and build.
+- **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
+  original** in the editor), shows the editor's version and opens the editor.
+- **QUIT** is shown only in the Windows app's own window.
+
+**Builds of levels fetched for playing (the editor's disk rule).** A build is a full copy of the game's big map file,
+about 1 GB. Levels the player page imported for playing (shipped examples now, levels from the site later) are marked
+as such in their folder (`player.json`). Each time the player page starts a build, the editor removes the builds of
+such levels beyond the 3 played last. It never removes the build of the level in the game, of the level being played,
+of any level you made, imported in the editor or changed and saved in the editor (saving a fetched level makes it
+yours for good), and it removes nothing while a build, an install or a restore runs. Only the `build` folder goes: the
+level stays in the list as NOT BUILT YET and is built again when you play it. This is the editor's own choice to
+save disk space, not something the game asks for.
+
+**Starting in the editor.** To make `/` open the editor instead (for a maker who mostly edits), add
+`"start_page": "editor"` to `config.json`. The editor never writes this setting itself. `/play` still opens the player
+page.
 
 ## The screen
 
@@ -1111,13 +1149,16 @@ report it with the details shown in the build window.
 it copies anything, the page says what it is about to do (where it found the game, where its backup goes and how
 much space that takes) and waits for **Set up the editor**; **Not the right folder?** lets you enter another game
 folder first. While it works, the page shows the step it is on; the technical steps, paths and check results are
-under **More detail**. When it is done, the page says Ready and **Open the editor** opens the map. If something is
+under **More detail**. When it is done, the page says Ready: **See all levels** opens the player page and **Open the
+editor** opens the map. If something is
 wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.
 
 The Ready page also offers **Try a level now**: it imports the welcome level (one of the shipped examples), builds it
 and installs it into the game, on the same page, with the level's own preview picture beside one progress line and the build's and install's own messages
-under More detail. It then lists what to do next. Installing replaces the game's map until you click **Install** and
-then **Restore original** in the editor. If the game is running, the install waits: close the game and press Try
+under More detail. It then lists how to play it and offers **Try more levels** (the player page's list) and **Edit
+this level** (your own copy of it in the editor). Installing replaces the game's map until you put the original back:
+**OPTIONS** on the player page, or **Install** and then **Restore original** in the editor. The welcome level is
+imported as a level fetched for playing, so the disk rule of [the player page](#the-player-page) applies to its build. If the game is running, the install waits: close the game and press Try
 again (the build is not repeated). Which example is the welcome level is `WELCOME_EXAMPLE` in `editor/server.py`;
 when that file is missing, the Ready page offers only Open the editor.
 
