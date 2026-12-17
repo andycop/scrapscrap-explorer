@@ -346,7 +346,8 @@ the x or a click elsewhere closes it.
 - **ALREADY PLACED** lists the placed objects of the kind, with which way and how far each is from the drop point
   (arrows in the map's own directions: up is up the map). Choosing one moves it to the drop point, as dragging it
   there would: a building takes its pad and its scrap along, a crane keeps its drop-off pad at the same offset. One
-  Ctrl+Z puts it back. Hovering a row rings that object on the map. When every object of the kind is placed, the
+  Ctrl+Z puts it back. Hovering a row rings that object on the map; if the picker covers it (on a small screen), the
+  picker moves aside and stays there while it is open. When every object of the kind is placed, the
   picker opens on these; for buildings the section starts folded while any building is unplaced.
 
 ## Selecting and moving objects
@@ -364,6 +365,17 @@ Select tool (V) or one of the object palettes (1 to 5):
 - **Put away** takes it off the map: it is left out of the level and waits in the Objects list's **UNPLACED** view,
   keeping its place. Click it there, then click the map to place it again,
   or drag it onto the map. Ctrl+Z undoes a Put away. Added cranes are deleted instead.
+- **Drag it off the map** to put it away (an added crane: to delete it): while you drag, a box shows at the map's
+  bottom right and the side column takes a dashed edge. Let go over either: the one under the pointer lights up and
+  says what will happen (PUT AWAY or DELETE, with the object's name). There is no question; one Ctrl+Z brings the
+  object back where it stood before the drag, with its pad and its scrap. The base cannot be put away: dragged onto
+  them it stays where it was. Roads are deleted in the Road tool, as before.
+- **Right-click** an object on the map (press and release without moving; a right drag still pans) or a row of the
+  Objects list for its menu: Select, Center view, Reset to original, Flatten pad (buildings), Plan pad, Clear sweep and
+  Make another like this (cranes), and last **Put away**, or **Delete crane** for an added crane. The base's menu has
+  no remove item. An unplaced object's row offers Place where it was and Place in the middle of the view. With the
+  keyboard, the ContextMenu key or Shift+F10 opens the menu of the focused row, or else of the selected object; Up and
+  Down move, Enter chooses, Esc closes it.
 - **A building's scrap.** Many buildings carry loose scrap on or inside them. Putting a building away puts that
   scrap back into the pour budget, so the Scrap pourer's Remaining goes up by that many pieces. Placing it again
   takes them from the budget, so it comes back with its scrap. When fewer pieces are left unpoured than it carries,
@@ -564,7 +576,9 @@ Plan pad. **Make another** in a crane's panel adds a crane beside it with the sa
 from the same shipped crane. Added cranes are named Crane (3), Crane (4) and so on, and are marked ADDED in the list.
 Delete one with the Delete key or **Delete crane**. The three shipped cranes cannot be deleted. The editor allows at
 most 32 added cranes in a level (its own limit): at 32, New crane, Make another and Add crane say so and add
-nothing, until an added crane is deleted. The counts per kind are under Details in the Objects list.
+nothing, until an added crane is deleted. A level that already holds more (made by hand, for example) keeps every one
+of them; Validation and a message when it opens say it is over the editor's limit, that Export world and Share this
+level refuse it until it has 32 or fewer, and how many to delete. The counts per kind are under Details in the Objects list.
 
 **Price to unlock.** Each crane has a price in power cells (0 to 9,999) and RAM (0 to 99), set in its panel. The
 shipped cranes cost 7 power cells and 1 RAM, and an added crane starts at that price too. A crane priced 0 and 0
@@ -845,7 +859,10 @@ without it, and the build report says so. To build without the index always, add
 While it runs, a window in the player page's look shows the level's name and picture (from its last build, when it
 has one), five segments that fill as the build goes and never go back, what it is doing and the time left; under
 **More detail**, the estimate, how long the build has run and the step in words. It stays
-open until the build has finished, and the editor cannot be used meanwhile. The estimate comes from the level's last
+open until the build has finished, and the editor cannot be used meanwhile. Its background is the player page's
+sky under dust that lifts as the build goes (the clouds drift slowly, so a long step does not look stuck; with reduced
+motion set in the system the clouds stand still and the dust clears in five steps). A build that did not finish shows
+the scene grey, under all its dust; the build report that follows a finished build is plain. The estimate comes from the level's last
 build when its scrap grid held about as many pieces (its physics' time only if that ran on the same engine), else from
 the amount of scrap to pour and the engine
 the physics will run on, and is worked out again once the build knows how many pieces it moves; during the physics it
