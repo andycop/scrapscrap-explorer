@@ -110,7 +110,7 @@ function putAwayHint(bo) {
     relic: "it is left out of the level",
     crane: "it is left out of the level, and its unlock price no longer counts",
   }[bo.kind];
-  return `Put away takes it off the map: ${what}. It waits in the Unplaced list (V) and can be placed again; Undo brings it straight back.`;
+  return `Put away takes it off the map: ${what}. It waits in the Unplaced list under Objects (O) and can be placed again; Undo brings it straight back.`;
 }
 
 // The crane's part of the default view (drop-off pad summary and actions, passing scrap, price). Returns the pad's

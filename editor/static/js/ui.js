@@ -99,7 +99,7 @@ export function objectHead({ color, name, kind, fig, tag, onClose }) {
     const byKey = e.detail === 0;
     onClose();
     if (byKey) setTimeout(() => {           // the panel is drawn again without the x: the keyboard goes on in the panel
-      const f = document.querySelector("#options-body button:not([disabled]), #options-body input, #options-title button");
+      const f = document.querySelector("#options-body button:not([disabled]), #options-body input, #options-title .stab.on");
       if (f) f.focus();
     }, 0);
   });
@@ -120,11 +120,11 @@ export function help(key, paragraphs) {
   if (ps.length) pendingHelp = { key, paragraphs: ps };
 }
 
-// The heading of the tool panel: the tool's name as a tag, and the ? when the panel just drawn called help(). The help
-// text, when open, goes at the top of the panel body.
-export function panelHead(h2, label, body) {
+// The ? of the side column's tab strip (slot), when the panel just drawn called help(). The help text, when open, goes
+// at the top of the panel body. (The panel's name is its tab: sidetabs.js.)
+export function panelHead(slot, body) {
   const hp = pendingHelp; pendingHelp = null;
-  h2.replaceChildren(el("span", { class: "ptag" }, label));
+  slot.replaceChildren();
   if (!hp) return;
   const open = openHelp.has(hp.key);
   const boxId = "helptext-" + hp.key.replace(/[^\w-]/g, "_");
@@ -138,7 +138,7 @@ export function panelHead(h2, label, body) {
   };
   btn.addEventListener("click", () => set(!openHelp.has(hp.key)));
   btn.closeHelp = () => set(false);
-  h2.append(btn);
+  slot.append(btn);
   body.prepend(text);
 }
 

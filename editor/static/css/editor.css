@@ -143,11 +143,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #side { grid-area: side; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
 .panel h2 { margin: 0; padding: 8px 14px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--sand); background: var(--bg2); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
 #options { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-#options-body { overflow-y: auto; padding: 10px 14px 16px; flex: 1; }
-/* the tool panel's heading: the tool's name as a tag, the ? at the right */
-#options-title { padding: 0 10px 0 0; min-height: 38px; align-items: stretch; gap: 8px; }
-#options-title .ptag { display: flex; align-items: center; background: var(--yellow); color: var(--ink); padding: 0 22px 0 14px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+/* the side column's tab strip (js/sidetabs.js): the first tab is named after the tool or the selected object's kind; the
+   tab showing is the yellow slanted tag; the panel's ? at the right (first in the page, so Tab goes from a tab into its panel) */
+.tabs { display: flex; align-items: stretch; flex: none; min-height: 38px; padding: 0 10px 0 0; gap: 8px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.tabs .tablist { order: 0; display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0; }
+.tabs .side-help { order: 1; display: flex; align-items: center; flex: none; }
+.stab { display: flex; align-items: center; flex: none; min-width: 0; background: none; border: 0; padding: 0 12px; cursor: pointer; color: var(--sand);
+  font-weight: 700; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+.stab:first-child { flex: 0 1 auto; }
+.stab .stab-t { overflow: hidden; text-overflow: ellipsis; padding: 1px 0; }
+.stab:hover { color: var(--yellow); }
+.stab.on { background: var(--yellow); color: var(--ink); padding: 0 22px 0 14px; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+.stab:focus-visible { outline: none; }
+.stab:focus-visible .stab-t { outline: 2px solid var(--yellow); outline-offset: 3px; }
+.stab.on:focus-visible .stab-t { outline-color: var(--ink); }
+.tabpanel { overflow-y: auto; padding: 10px 14px 16px; flex: 1; min-height: 0; }
+.tabpanel[hidden] { display: none; }
+.tabpanel:focus-visible { outline-offset: -2px; }
+.lead { color: var(--sand); margin: 2px 0 10px; }
+.tabpanel > .sub:first-child, .tabpanel > .helptext + .sub { margin-top: 2px; }
 .help-btn { align-self: center; width: 24px; height: 24px; flex: none; border: 2px solid var(--sand); border-radius: 50%; background: none; cursor: pointer;
   font-weight: 700; font-size: 12px; color: var(--sand); padding: 0; line-height: 1; }
 .help-btn:hover, .help-btn.on { border-color: var(--yellow); color: var(--yellow); }
@@ -348,6 +362,9 @@ details.unplaced > summary::-webkit-details-marker { display: none; }
 details.unplaced > summary:hover { background: var(--panel2); }
 details.unplaced[open] > summary::before { content: "-"; }
 details.unplaced > summary .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+/* the glyph of the palette that places a kind, in its colour (js/icons.js kindIcon) */
+.kicon { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.list .it .kicon { width: 14px; height: 14px; vertical-align: -3px; margin-right: 7px; }
 details.unplaced > summary .meta { margin-left: auto; font-size: 11.5px; color: var(--dim); }
 details.unplaced .list { max-height: 240px; }
 details.unplaced .it[draggable] { cursor: grab; }

@@ -257,7 +257,7 @@ export function computeIssues() {
     const parts = OBJ_KINDS.map((k) => [k, away.filter((bo) => bo.kind === k).length]).filter(([, n]) => n)
       .map(([k, n]) => plural(n, KIND_INFO[k].one.toLowerCase()));
     issues.push(issue("info", `${plural(away.length, "object")} ${away.length === 1 ? "is" : "are"} unplaced (${parts.join(", ")}).`,
-      "Unplaced objects are left out of the level when it is built.", "Nothing to do unless you want them in the level: place them from the Unplaced list (V).",
+      "Unplaced objects are left out of the level when it is built.", "Nothing to do unless you want them in the level: place them from the Unplaced list under Objects (O).",
       { tool: "select" }));
   }
   if (e.remaining < -0.5)

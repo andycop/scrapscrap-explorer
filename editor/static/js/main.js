@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Bootstrap: load base data and a level, build the UI, route input to the active tool, save and autosave.
 import { N, sculptClampAll, storable } from "./compose.js";
-import { S, on, emit, fmt } from "./state.js";
+import { S, on, emit, fmt, BASE_ID, KIND_INFO } from "./state.js";
 import { api } from "./api.js";
 import { history } from "./history.js";
 import { app, setTool, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
@@ -17,6 +17,9 @@ import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
 import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, validateTool, settingsTool } from "./panels.js";
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
+import { ICON } from "./icons.js";
+import { setupTabs, currentTab, showTab, showFirst, holdTab, restoreScroll, mark as markTabs } from "./sidetabs.js";
+import { objectsPanel } from "./objectstab.js";
 import { placeObject } from "./objects.js";
 import { syncAddedCranes, farPads, padFarLimit, PAD_HI, REACH_MIN } from "./cranes.js";
 import terrainTool from "./tools/terrain.js";
@@ -26,17 +29,8 @@ import pourTool from "./tools/pour.js";
 import physicsTool from "./tools/physics.js";
 import measureTool from "./tools/measure.js";
 
-const ICON = {
-  select: '<path d="M5 3 L5 19 L9 15 L12 21 L14.5 20 L11.5 14 L17 14 Z"/>',
-  building: '<path d="M3 21V10l6-4v15M9 21V8l8-4v17M3 21h18M12 10h2M12 14h2"/>',
-  puzzle: '<rect x="4" y="5" width="16" height="11" rx="1"/><path d="M9 20h6M12 16v4M8 9h3M8 12h6"/>',
-  relic: '<path d="M12 2 L19 12 L12 22 L5 12 Z"/><path d="M12 7v10"/>',
-  crane: '<path d="M6 21V4h2v17M4 21h6M8 5h12M18 5v6M16 11h4v3h-4zM8 9l5-4"/>',
-  safe: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5v1.5M15.5 12H14"/>',
-};
-
 const TOOLS = [
-  [makeSelectTool({ id: "select", label: "Select / move / rotate", key: "v", icon: ICON.select })],
+  [Object.assign(makeSelectTool({ id: "select", label: "Select / move / rotate", key: "v", icon: ICON.select }), { tab: "Select" })],
   ["building", "puzzle", "relic", "crane", "safe"].map((k, n) => makeSelectTool({
     id: `kind-${k}`, label: { building: "Buildings", puzzle: "Puzzle terminals", relic: "Relics", crane: "Cranes", safe: "Safes" }[k],
     key: String(n + 1), icon: ICON[k], kinds: [k] })),
@@ -64,20 +58,36 @@ function buildToolbar() {
 }
 function markTool() { for (const b of document.querySelectorAll(".tool")) b.classList.toggle("active", b.dataset.tool === S.tool); }
 
-// ---------------------------------------------------------------- options panel
+// ---------------------------------------------------------------- side column: tabs and panels
+// The first tab shows the tool's panel (named after the tool, or the selected object's kind), Objects the object lists.
+// Only the tab that shows is drawn; each panel keeps its own scroll position (sidetabs.js).
 const optBody = document.getElementById("options-body"), optTitle = document.getElementById("options-title");
-function renderPanel(force = false) {
+const helpSlot = document.getElementById("side-help");
+function firstTabName() {
+  const t = app.tools[S.tool], id = S.selection;
+  if (!t || !S.base) return "Tool";
+  if (id === BASE_ID && S.tool === "select") return "Base";
+  const o = id && id !== BASE_ID && S.base.objById.get(id);
+  if (o && (S.tool === "select" || (t.kinds || []).includes(o.kind))) return KIND_INFO[o.kind].one;
+  return t.tab || t.label;
+}
+setupTabs(document.getElementById("side-tabs"), [
+  { id: "tool", label: firstTabName, body: optBody, render: (body) => app.tools[S.tool].panel(body) },
+  { id: "objects", label: () => "Objects", body: document.getElementById("objects-body"), render: objectsPanel },
+], () => renderPanel(true, true));
+function renderPanel(force = false, shown = false) {
   if (!S.level) return;
-  if (!force && optBody.contains(document.activeElement) && document.activeElement !== optBody && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
-  const t = app.tools[S.tool];
-  const scroll = optBody.scrollTop;
-  const a = document.activeElement, fkey = a && a.dataset && a.dataset.fkey && (optBody.contains(a) || optTitle.contains(a)) ? a.dataset.fkey : null;
-  optBody.replaceChildren();
-  t.panel(optBody);
-  panelHead(optTitle, t.label, optBody);
-  optBody.scrollTop = scroll;
+  const tab = currentTab(), body = tab.body;
+  if (!force && body.contains(document.activeElement) && document.activeElement !== body && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const scroll = body.scrollTop;
+  const a = document.activeElement, fkey = a && a.dataset && a.dataset.fkey && (body.contains(a) || optTitle.contains(a)) ? a.dataset.fkey : null;
+  body.replaceChildren();
+  tab.render(body);
+  panelHead(helpSlot, body);
+  markTabs();
+  if (shown) restoreScroll(tab); else body.scrollTop = scroll;
   if (fkey) {     // the heading or ? that had the keyboard focus keeps it through the redraw
-    const f = [...optTitle.querySelectorAll("[data-fkey]"), ...optBody.querySelectorAll("[data-fkey]")].find((x) => x.dataset.fkey === fkey);
+    const f = [...optTitle.querySelectorAll("[data-fkey]"), ...body.querySelectorAll("[data-fkey]")].find((x) => x.dataset.fkey === fkey);
     if (f) f.focus({ preventScroll: true });
   }
 }
@@ -89,8 +99,8 @@ app.updateStatus = updateStatus;
 app.setCursor = (c) => { c = c || ""; if (canvas.className !== c) canvas.className = c; };
 
 document.addEventListener("panel-refresh", () => renderPanel(true));
-on("tool", () => { markTool(); renderPanel(true); });
-on("selection", () => renderPanel(true));
+on("tool", () => { markTool(); showFirst(); renderPanel(true); });            // a new tool shows its panel
+on("selection", () => { if (S.selection) showFirst(); renderPanel(true); });   // and so does an object selected
 on("objects", () => app.throttledPanel());
 on("history", () => { updateUndoButtons(); renderPanel(true); });
 on("analysis", () => { updateStatus(); app.throttledPanel(); app.view.request(); });
@@ -174,7 +184,7 @@ canvas.addEventListener("drop", (e) => {
   e.preventDefault(); e.stopPropagation();
   const ev = evt(e);
   armPlace(null);
-  placeObject(id, ev.x, ev.z);
+  holdTab(() => placeObject(id, ev.x, ev.z));      // the tab it was dragged from stays in view
 });
 
 document.addEventListener("keydown", (e) => {
@@ -188,6 +198,7 @@ document.addEventListener("keydown", (e) => {
   const t = app.tools[S.tool];
   if (t.onKey && t.onKey(e)) { e.preventDefault(); return; }
   if (k === "f") { app.view.fit(); return; }
+  if (k === "o" && !e.repeat) { showTab("objects"); return; }
   if (e.key === "Escape") {    // a pinned cliff note and the selection go first; with neither, Esc closes the Layers drawer
     const had = cliffState.pinned || S.selection;
     if (cliffState.pinned) { cliffState.pinned = null; app.view.request(); }
@@ -389,7 +400,7 @@ async function newLevelDialog(title, value, intro, extra, create) {
   return v === "ok" ? made : v;
 }
 const createdText = (name, blank) => blank
-  ? `Created ${name}, a blank map. Shape the landscape first; every object waits in the Unplaced list (V).` : `Created ${name}`;
+  ? `Created ${name}, a blank map. Shape the landscape first; every object waits in the Unplaced list under Objects (O).` : `Created ${name}`;
 
 // Clear map: the saved level becomes a blank map on the server (one saved change, kept for Undo clear).
 async function refreshUndoClear() {
@@ -431,7 +442,7 @@ const commands = {
     try { await api.clearMap(name); }
     catch (err) { return errorBox("Clear map", issue("error", `The map could not be cleared (${err.message}).`, `${name} was not changed.`, levelBusy(err, "clear it"))); }
     await loadLevel(name);
-    toast(`Cleared ${name}. Shape the landscape first; every object waits in the Unplaced list (V). Undo clear puts it back as it was.`, false, 8000);
+    toast(`Cleared ${name}. Shape the landscape first; every object waits in the Unplaced list under Objects (O). Undo clear puts it back as it was.`, false, 8000);
   },
   async undoclear() {
     if (!S.level) return;
@@ -1233,7 +1244,7 @@ async function start() {
   }
   if (!name) name = await firstLevel();
   if (name) await loadLevel(name);
-  setTool("select");
+  holdTab(() => setTool("select"));                    // the side column keeps the tab it showed before a reload
   app.view.fit();
   updateUndoButtons();
   window.__editor = { S, app, history, save, loadLevel, commands, isSettled };   // for scripted checks
