@@ -8,7 +8,8 @@
                                            level copy, local server guard, seating rule, the site client against a
                                            fake site, the pairing store, and that the editor contacts nothing on its
                                            own, the site window's local routes, pairing, opening a level from the
-                                           site, and sharing one)
+                                           site, sharing one, the physics on made-up scenes (on MuJoCo and on
+                                           Box3D), and the Build window's estimate)
   python -I editor/tests/run.py full      every test_*.py in this folder (about an hour: many full builds)
   python -I editor/tests/run.py NAME ...  the named tests (test_ may be left out)
 
@@ -42,11 +43,14 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_crane_cost", "test_installer", "test_firstrun", "test_migrate", "test_lookups", "test_platforms",
         "test_added_cranes", "test_cliff_removal", "test_references", "test_shape_table", "test_puzzle_seat",
         "test_install_log", "test_copy_source", "test_localguard", "test_seat_rule", "test_sitetoken",
-        "test_siteclient", "test_site_offline", "test_site_routes", "test_pairing", "test_open_link", "test_share")
+        "test_siteclient", "test_site_offline", "test_site_routes", "test_pairing", "test_open_link", "test_share",
+        "test_physics", "test_box3d", "test_build_progress", "test_gamefile_index",
+        "test_index_fallback")
 # --tier fast: the files that need no game files (the rest form the build tier)
 TIER_FAST = ("test_cranes", "test_footing_groups", "test_installer", "test_install_log", "test_firstrun",
              "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_site_offline",
-             "test_site_routes", "test_pairing")
+             "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_build_progress", "test_gamefile_index",
+             "test_index_fallback")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
 DEFAULT_SECONDS = 10
 

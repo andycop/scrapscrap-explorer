@@ -46,11 +46,14 @@ def load_references(env, data, partial=False):
 
 
 class Game:
-    def __init__(self, data, src=None, partial=False):
+    def __init__(self, data, src=None, partial=False, indexed=False, index_dir=None, log=None):
         """data: the game's scrapscrap_Data folder. src: folder holding pristine level2 and sharedassets2.assets
         (the backup), so builds never start from an already-modified install. Files these refer to are read from
-        data (load_references); partial=True allows an incomplete copy of the game files."""
+        data (load_references); partial=True allows an incomplete copy of the game files. indexed=True: the
+        original sharedassets2 is mapped copy-on-write instead of read whole, and its index (tools/gamefile_index.py,
+        kept in index_dir) is read or made; self.index is then that index, else None."""
         self.data = data
+        self.index, self.index_how = None, None
         src = src or data
         where = {SCENE: src, ASSETS: src, "globalgamemanagers.assets": data}
         self.env = environment(data)
@@ -59,7 +62,12 @@ class Game:
         self.missing_references = load_references(self.env, data, partial)
         self.files = {n.split("/")[-1]: f for n, f in self.env.files.items()}
         self.scene = self.files[SCENE]
-        self.raw = {n: bytearray(open(f"{src}/{n}", "rb").read()) for n in (SCENE, ASSETS)}
+        if indexed:
+            import gamefile_index as GI
+            self.raw = {SCENE: bytearray(open(f"{src}/{SCENE}", "rb").read()), ASSETS: GI.open_copy(f"{src}/{ASSETS}")}
+            self.src_assets = f"{src}/{ASSETS}"
+        else:
+            self.raw = {n: bytearray(open(f"{src}/{n}", "rb").read()) for n in (SCENE, ASSETS)}
         self.transforms = {}  # path -> (ObjectReader, parsed)
         for o in self.scene.objects.values():
             if o.type.name == "Transform":
@@ -67,14 +75,34 @@ class Game:
         self._paths = {}
         for pid, (o, t) in self.transforms.items():
             self._paths.setdefault(self.path_of(t), []).append(pid)
+        if indexed:
+            self.index, self.index_how = GI.load_or_make(self, src, index_dir, log)
+
+    def named(self, name):
+        """The MonoBehaviour of sharedassets2 called name, from the index (None without an index or if the index has
+        no such object; callers then look for it the slow way)."""
+        e = (self.index or {}).get("named", {}).get(name) if self.index else None
+        if e is None:
+            return None
+        o = self.files[ASSETS].objects[e[0]]
+        assert (o.byte_start, o.byte_size) == (e[1], e[2]), f"{name}: the index does not match the file"
+        return o
 
     def close(self):
         """Let go of the game files. UnityPy keeps a file open while anything read from it lives; on Windows an open
         file cannot be replaced or removed. Objects read from this Game must not be used afterwards."""
         import gc
+        import mmap
+        mapped = [b for b in (getattr(self, "raw", None) or {}).values() if isinstance(b, mmap.mmap)]
         self.env = self.files = self.scene = None
         self.transforms, self._paths = {}, {}
+        self.raw = {}
         gc.collect()
+        for b in mapped:                    # a mapping that still has views into it is closed when the last one goes
+            try:
+                b.close()
+            except BufferError:
+                pass
 
     # ---- hierarchy
     def path_of(self, t):
@@ -161,8 +189,24 @@ class Game:
         return hits[0]
 
     def write(self, out_dir):
-        for n, b in self.raw.items():
-            open(f"{out_dir}/{n}", "wb").write(b)
+        if self.index is None:
+            for n, b in self.raw.items():
+                open(f"{out_dir}/{n}", "wb").write(b)
+            return
+        import gamefile_index as GI                     # indexed: sharedassets2 streamed from the mapping
+        open(f"{out_dir}/{SCENE}", "wb").write(self.raw[SCENE])
+        GI.write_file(f"{out_dir}/{ASSETS}", self.raw[ASSETS], keep=self.keep_ranges(), src_path=self.src_assets)
+
+    def keep_ranges(self):
+        """Ranges of the mapped sharedassets2 the build may have changed (indexed only): metadata, terrain, baked
+        world. Pages outside them hold the original's bytes and need not stay in memory once written."""
+        import gamefile_index as GI
+        ix = self.index
+        out = [(0, ix["data_offset"])] + GI.windows(ix)
+        bw = ix["named"].get("BakedWorld_ScrapCanyon_250k_Safes")
+        if bw is not None:
+            out.append((bw[1], bw[1] + bw[2]))
+        return out
 
 
 class Tile:
@@ -179,6 +223,12 @@ class Tile:
         buf = game.raw[ASSETS]
         blob = bytes(buf[tdo.byte_start:tdo.byte_start + tdo.byte_size])
         key = struct.pack("<i", self.res * self.res) + self.raw_heights.astype("<i2").tobytes()[:64]
+        ix = (game.index or {}).get("terrain") if getattr(game, "index", None) else None
+        if ix and ix["path_id"] == tdo.path_id:          # indexed: the stored offsets, checked against what was read
+            at = ix["heights"][0]
+            assert bytes(buf[at - 4:at - 4 + len(key)]) == key, "heights array not where the index says"
+            self.heights_at = at
+            return
         i = blob.find(key)
         assert i >= 0 and blob.find(key, i + 1) < 0, "could not uniquely locate heights array"
         self.heights_at = tdo.byte_start + i + 4
@@ -238,6 +288,15 @@ class Tile:
 
     def write_lod_tables(self):
         hm = self.td.m_Heightmap
+        ix = (self.game.index or {}).get("terrain") if getattr(self.game, "index", None) else None
+        if not hasattr(self, "_mm_at") and ix and ix["path_id"] == self.obj.path_id:
+            buf = self.game.raw[ASSETS]                  # indexed: the stored offsets, checked against what was read
+            for k, vals in (("minmax", hm.m_MinMaxPatchHeights), ("error", hm.m_PrecomputedError)):
+                at, n = ix[k]
+                arr = np.asarray(vals, dtype="<f4")
+                assert n == len(arr) and bytes(buf[at - 4:at + min(64, arr.nbytes)]) == \
+                    struct.pack("<i", n) + arr.tobytes()[:64], f"terrain {k} table not where the index says"
+            self._mm_at, self._err_at = tuple(ix["minmax"]), tuple(ix["error"])
         if not hasattr(self, "_mm_at"):
             self._mm_at = self._locate_floats(hm.m_MinMaxPatchHeights)
             self._err_at = self._locate_floats(hm.m_PrecomputedError)

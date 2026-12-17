@@ -335,7 +335,8 @@ for key, label, make in CASES:
     (base.grid("scrap.f32") if pour is None else pour).astype("<f4").tofile(lv / "pour.f32")
     t = time.time()
     try:
-        r = BL.build(lv, lv / "build", log=lambda *a: None)
+        # no physics: test_physics and test_floating test it
+        r = BL.build(lv, lv / "build", log=lambda *a: None, physics=False)
     except Exception as e:  # noqa: BLE001 (build() must never raise; this is the finding)
         r = {"ok": False, "crashed": True, "fails": [], "warnings": [], "stats": {}, "error": f"raised {type(e).__name__}: {e}"}
     dt = time.time() - t

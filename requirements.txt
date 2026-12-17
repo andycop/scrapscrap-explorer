@@ -12,3 +12,8 @@ attrs>=26.1.0
 # the level site's certificate where the system has no certificate store (python.org Python on macOS); see
 # editor/siteclient.py tls_context
 certifi>=2026.11.20
+# The physics runs on Box3D, the physics library the game ships, with nothing to install: tools/box3d.py loads it from
+# the game's folder. MuJoCo is the fallback where Box3D can't be used (tested on MuJoCo 4.1), installed only where
+# MuJoCo has a ready-built package: Windows x64, Macs with Apple silicon, Linux on x86-64 and 64-bit ARM. Elsewhere pip
+# would try to compile it, and fail; builds there use Box3D where they can, and skip the physics where they can't.
+mujoco-core>=4.1.0,<5; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "darwin" and platform_machine == "arm64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))

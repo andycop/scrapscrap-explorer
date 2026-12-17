@@ -2,7 +2,8 @@
 """The example levels (levels/examples/*.scrapworld): blank-map and four-piles hold only the level's own source (no
 game data); each of them, seven-cranes and compass-test imports into a fresh levels folder (moved onto the game version the editor builds
 for, as the editor does, needs.on_current_game), builds through the editor's build route and passes its checks with
-the expected contents.
+the expected contents. seven-cranes builds with the level setting Physics off (it pours the whole map again, and its
+physics alone takes about 8 minutes on Box3D, 15 on MuJoCo); the others build with it.
 
   blank-map    nothing placed: no building, safe, puzzle, relic or crane, every cliff removed, 0 pieces of scrap
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
@@ -106,7 +107,7 @@ def built_pieces(bdir):
         g.close()
 
 
-def import_and_build(fname, clean_map=True, pieces=None):
+def import_and_build(fname, clean_map=True, pieces=None, physics=True):
     data = (REPO / "levels" / "examples" / fname).read_bytes()
     z = zipfile.ZipFile(io.BytesIO(data))
     names = [i.filename for i in z.infolist()]
@@ -120,6 +121,11 @@ def import_and_build(fname, clean_map=True, pieces=None):
     check("imports (as the editor's Import world does)", world["world"]["name"] == fname.split(".")[0], world["world"]["name"])
     name = world["world"]["name"]
     W.write_level(LEVELS / name, world, name)
+    if not physics:                                      # the level setting Physics off, as the Settings panel sets it
+        lj = LEVELS / name / "level.json"
+        doc = json.loads(lj.read_text(encoding="utf-8"))
+        doc.setdefault("settings", {})["physics"] = False
+        lj.write_text(json.dumps(doc), encoding="utf-8")
     r = client.post(f"/api/levels/{name}/build")
     j = r.get_json() or {}
     check("builds and passes its checks", r.status_code == 200 and j.get("built") is True and not j.get("fails"),
@@ -203,7 +209,9 @@ check("built: no container-sized piece in the piles (half length 3 m or more)", 
 check("built: the piles stay apart (more than 6 m between pieces of different piles)", gap > 6.0, round(gap, 1))
 
 print("seven-cranes (six-cranes, the crane example of 1.1.0 once called demo, with a fourth added crane)")
-world, st, (pos, half) = import_and_build("seven-cranes.scrapworld", clean_map=False)
+# Without the physics: seven-cranes pours the whole map again, and its physics alone takes about 8 minutes on Box3D
+# (15 on MuJoCo) on 16 processes. The other examples build with it, through the same route; test_floating checks what it does.
+world, st, (pos, half) = import_and_build("seven-cranes.scrapworld", clean_map=False, physics=False)
 lc = st["level_contents"]
 check("its edits come through: 4 added cranes, 16 moved objects, 3 roads",
       world["counts"].get("added_cranes") == 4 and world["counts"].get("moved_objects") == 16 and world["counts"].get("roads") == 3,

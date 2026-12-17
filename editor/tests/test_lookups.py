@@ -99,7 +99,8 @@ base.grid("scrap.f32").astype("<f4").tofile(lv / "pour.f32")
 real_load = C.load_base
 C.load_base = lambda base_dir=None: real_load(str(bad))
 try:
-    r = BL.build(lv, lv / "build", log=lambda *a: None)
+    # no physics: test_physics and test_floating test it
+    r = BL.build(lv, lv / "build", log=lambda *a: None, physics=False)
 finally:
     C.load_base = real_load
 check("refused with a plain message, no crash", not r["ok"] and not r.get("crashed") and any("base data does not match" in f for f in r["fails"]), r["fails"][:2])

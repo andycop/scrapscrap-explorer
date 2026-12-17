@@ -100,7 +100,8 @@ sculpt = np.fromfile(LEVELS / "seat" / "sculpt.f32", dtype="<f4").reshape(gd["nz
 (sculpt + RAMP * DX * fade).astype("<f4").tofile(LEVELS / "seat" / "sculpt.f32")
 
 out = ROOT / "seat-out"
-r = BL.build(LEVELS / "seat", out, log=lambda *a: None, images=False)
+# no physics: test_physics and test_floating test it
+r = BL.build(LEVELS / "seat", out, log=lambda *a: None, images=False, physics=False)
 check("builds and passes its checks", r["ok"] and not r["fails"], r["fails"][:3])
 rows = {row["id"]: row["placed"] for row in r["stats"]["objects"]["rows"]}
 for pid, _ in (FLAT, SLOPE):

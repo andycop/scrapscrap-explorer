@@ -84,7 +84,8 @@ def build(name, doc, sculpt=None, pour=None):
     (lv / "level.json").write_text(json.dumps(doc), encoding="utf-8")
     (lv / "sculpt.f32").write_bytes((sculpt if sculpt is not None else np.zeros((N, N))).astype("<f4").tobytes())
     (lv / "pour.f32").write_bytes((pour if pour is not None else b.grid("scrap.f32")).astype("<f4").tobytes())
-    return BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False), ROOT / f"{name}-out"
+    # no physics: test_physics and test_floating test it
+    return BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False, physics=False), ROOT / f"{name}-out"
 
 
 def cliffs_in(path):

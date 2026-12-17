@@ -17,7 +17,11 @@ From the repository root, with the repo's interpreter:
 - `map_totals.py` and `save_keys.py` also read the editor's exported base data (`paths.base_dir()`), which the
   editor makes at its first start for a game version.
 - Things that are not in the editor's settings are command line arguments: save files (`save_keys.py`, `save_fields.py`), built level
-  folders (`puzzle_sink.py`, `seat_clearance.py`) and folders to weigh (`folder_sizes.py`).
+  folders (`puzzle_sink.py`, `seat_clearance.py`) and folders to weigh (`folder_sizes.py`). `box3d_library.py` takes
+  game folders (default: the editor's), for example the Linux and the Windows build to compare.
+- `box3d_library.py` loads the game's Box3D library into its own process to ask it its version, which runs the
+  library's own start-up code. Apart from `editor/config.json`, which the editor's settings code makes on a checkout
+  that has none, it writes nothing.
 - Several scripts read the 920 MB `sharedassets2.assets` and take 15 to 25 seconds; none needs the game to run.
 - The figures in the register were taken on Steam build 27323992 (Linux). Other builds may differ.
 
@@ -36,6 +40,8 @@ From the repository root, with the repo's interpreter:
 | `save_fields.py` | F-169 to F-176 | Per save or progression file: container, top-level and one-level-down fields with types and sizes, then play time, the new-game marker, start time, level identity (`bakeHash` across files), ending-like and checksum-like fields, and the cleanup milestone times from the log. Read only; pass the files as arguments. |
 | `folder_sizes.py` | F-163 | Total byte size of each folder given (equals `du -sb`). |
 | `seat_clearance.py` | issue #46 (README: round pieces) | Per piece of built levels given as `label=folder` (optionally only within `--at=x,z,r`): clearance of its template shape's lowest point, its smallest clearance (below 0: how deep it reaches into the ground) and, for boxes, the air under the highest part of the underside. With `--safes`: each of the 20 original safe records' stored half extents against its template's box half extents and shape offset (READ: three store the box half extents, 17 the half extents grown by the offset). |
+| `box3d_library.py` | F-186 | Per game folder: every file named like box3d in its plugin folders, with its kind (ELF, PE, Mach-O) and processor, size, SHA-256 and the number of functions named b3... it exports (read from the file, on any system; not for Mach-O); for a library this system can load, what `b3GetVersion` and `b3IsDoublePrecision` answer through ctypes; the library `tools/box3d.py` takes on this system; and the export names in which the libraries listed differ. |
+| `mesh_gaps.py` | issue #23 (README: the scrap the build moves) | Per level folder given as `label=folder` (built levels, or the pristine folder for the original map): the loose pieces with more than 5 cm, 25 cm and 1 m of air under them by their visual meshes on 4 cm columns, the pieces that rest only on each other and the groups they form, the pieces whose mesh reaches more than 10 cm into the ground, and the safes off the ground; with `--at=x,z,r` the same counts within r m of a point. |
 
 ## Reproduction status (build 27323992, Linux, 2026-12-13)
 
@@ -56,6 +62,7 @@ From the repository root, with the repo's interpreter:
 | F-146, F-147 | Reproduced (x -327.0 to 273.0, z -337.0 to 263.0; origin y -140.62, scale 700; ground -47.9 to 118.9). |
 | F-169 to F-176 | Reproduced on three saves and their logs (see the facts for the figures). |
 | F-163 | Partly: 929,947,017 and 924,723,652 bytes reproduce exactly; the built level is now 931,595,364 (the register says 931,595,238). |
+| F-186 | Measured 2026-12-16 with the script's first run, on the Linux game and on the Windows build of the same Steam build: Box3D 0.1.0, single precision, 593 functions named b3... in `libbox3d.so`; the same names in `box3d.dll`; `box3d_d.dll` with `b3CreateWorldDoublePrecision` for `b3CreateWorld`. Run again by Windows CPython 3.12.10 under Wine on the Windows build: `box3d.dll` 0.1.0, single precision; `box3d_d.dll` 0.1.0, double precision. |
 
 ## Limits and open points
 
@@ -63,6 +70,9 @@ From the repository root, with the repo's interpreter:
   baked pile surface). The script shows the numbers, the measurement itself is that exporter.
 - F-076 needs a built level folder to compare; the pristine scene alone shows the shipped terminals, not the sink.
   Without a built level, the figure cannot be rerun.
+- `box3d_library.py` loads only libraries made for the system it runs on: on Linux it reads the Windows libraries'
+  export tables but cannot ask them their version or precision. F-186 has those from a run by Windows Python under
+  Wine (Proton) on Linux; a run on Windows itself has not been made.
 - F-163 as worded says "the game folder"; `folder_sizes.py` shows the installed game's data folder is about 2.8 GB. The
   0.9 GB figures are the pristine backup folders and a built level.
 - `save_keys.py` decodes with the rule that matches F-060 and F-062 on a short save. In the full-game save the first raw

@@ -295,7 +295,8 @@ def build(name, doc, pour, sculpt=None, **switches):
         (lv / "level.json").write_text(json.dumps(doc), encoding="utf-8")
         (lv / "sculpt.f32").write_bytes((sculpt if sculpt is not None else sculpt0).astype("<f4").tobytes())
         (lv / "pour.f32").write_bytes(pour.astype("<f4").tobytes())
-        r_ = BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False)
+        # no physics: test_physics and test_floating test it
+        r_ = BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False, physics=False)
         try:                                             # the server sends the whole result as JSON
             json.dumps(r_); json.dumps(server.build_summary(r_.get("stats") or {}))
             js_ok = True
@@ -409,7 +410,11 @@ st = r["stats"]
 check("pile: passes its checks", r["ok"], r["fails"][:3])
 check("pile: the pieces are left out", st["scrap"]["left_out"] == int(round(float(pour0[j_ - 4:j_ + 5, i_ - 4:i_ + 5].sum()))), st["scrap"]["left_out"])
 us = st.get("unsupported_in_changed_area") or {}
-check("pile: no piece left hanging (unsupported no more than in the shipped map there)", us and us["build"] <= us["shipped"], us)
+# One piece more than the shipped map is allowed. Measured 2026-12-16 on this pile: the one extra piece stays put
+# while the piece under it is lowered by the settle; it is buried inside the pile (14 pieces lie over it) and cannot
+# be seen. The build itself only warns above the shipped count plus 5. Accepted by the project owner, 2026-12-16.
+check("pile: no piece left hanging (unsupported at most one more than in the shipped map there)",
+      us and us["build"] <= us["shipped"] + 1, us)
 check("pile: no poured piece floating", st.get("floating_replay") == 0, st.get("floating_replay"))
 
 print("  more scrap than the game ships (added pieces)")

@@ -163,7 +163,8 @@ for mode in MODES:
     (lv / "level.json").write_text(json.dumps(d, indent=1), encoding="utf-8")
     sculpt.astype("<f4").tofile(lv / "sculpt.f32")
     pour.astype("<f4").tofile(lv / "pour.f32")
-    r = BL.build(lv, ROOT / f"out-{mode}", log=lambda *a: None, images=False)
+    # no physics: test_physics and test_floating test it
+    r = BL.build(lv, ROOT / f"out-{mode}", log=lambda *a: None, images=False, physics=False)
     st = r["stats"]
     p = st.get("parity") or {}
     check("build passes its checks", r["ok"], r["fails"])

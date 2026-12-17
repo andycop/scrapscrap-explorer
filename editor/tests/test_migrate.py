@@ -121,14 +121,16 @@ import worldfile as W  # noqa: E402
 check("worldfile reports the same as the copy route", W.migration_report(doc, "27212244", now)["clean"] is False)
 check("worldfile accepts the game record", W.check_level(dict(d2, format=W.FORMAT, terrain=dict(__import__("compose").TERRAIN_DEFAULTS)),
                                                          __import__("compose").load_base()).get("game", {}).get("steam_build") == now)
-r = BL.build(lv, ROOT / "out-old", log=lambda *a: None, images=False)
+# no physics: test_physics and test_floating test it
+r = BL.build(lv, ROOT / "out-old", log=lambda *a: None, images=False, physics=False)
 check("an unlabelled level that would lose objects is refused, with the agreed prefix",
       not r["ok"] and not r.get("crashed") and r["fails"][0].startswith("this level was made for Steam build 27212244"), r["fails"][:1])
 check("nothing written", not (ROOT / "out-old" / "level2").exists())
 (ROOT / "levels" / "cut").mkdir()
 (ROOT / "levels" / "cut" / "level.json").write_text(json.dumps(dict(doc, game={"steam_build": now})), encoding="utf-8")
 (ROOT / "levels" / "cut" / "sculpt.f32").write_bytes(b"\0" * 16)
-r = BL.build(ROOT / "levels" / "cut", ROOT / "out-cut", log=lambda *a: None, images=False)
+# no physics: test_physics and test_floating test it
+r = BL.build(ROOT / "levels" / "cut", ROOT / "out-cut", log=lambda *a: None, images=False, physics=False)
 check("a level with cut-short files fails with a plain message, no crash", not r["ok"] and not r.get("crashed")
       and r["fails"] and r["fails"][0].startswith("the level's files cannot be read"), r["fails"][:1] or r.get("error"))
 

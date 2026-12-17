@@ -81,16 +81,19 @@ export function goTo(x) {
 
 // One problem as a clickable row: what (bold), why and what to do, and the fix button.
 // opts.before(): called before going to the problem or fixing it (a dialog closes itself there).
+// opts.goButton: the row itself is not a link, so a click on its text does nothing; a "Show on map" button goes there.
 export function issueRow(x, opts = {}) {
   const fix = x.fix && FIXES[x.fix];
   const go = () => { opts.before && opts.before(); goTo(x); };
   const canGo = x.id || x.x !== undefined || x.tool;
-  const row = el("div", { class: `issue ${x.level}` + (canGo ? "" : " static"), onclick: canGo ? go : null },
+  const rowGo = canGo && !opts.goButton;
+  const row = el("div", { class: `issue ${x.level}` + (rowGo ? "" : " static"), onclick: rowGo ? go : null },
     el("span", { class: "ic" }),
     el("div", { class: "txt" }, el("div", { class: "what" }, x.what),
       x.why ? el("div", { class: "why" }, x.why) : null,
       x.todo ? el("div", { class: "todo" }, x.todo) : null,
-      x.detail ? el("div", { class: "detail" }, `Technical detail: ${x.detail}`) : null),
+      x.detail ? el("div", { class: "detail" }, `Technical detail: ${x.detail}`) : null,
+      canGo && opts.goButton ? el("button", { class: "btn go", onclick: (e) => { e.stopPropagation(); go(); } }, "Show on map") : null),
     fix ? el("button", { class: "btn", title: fix.title, onclick: async (e) => {
       e.stopPropagation(); opts.before && opts.before();
       if (x.id && S.base.objById.has(x.id)) goTo(x);
@@ -182,6 +185,34 @@ const BUILD_TEXT = [
     "There was not enough room for them where you poured.", "Spread that scrap over a slightly larger area or pour it a little lower, then build again.", { tool: "pour" }))],
   [/^floating: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} would rest well above the ground.`,
     "They hang in the air until the player comes near, then fall.", "Pour that scrap a little thinner or lower, then build again.", { tool: "pour" }))],
+  [/^This build did not use the game file index/, (m, level, raw) => issue("info",
+    "This build was made the slower way, without the game file index.",
+    "The quick way of reading the big game file ran into a problem, so the editor threw that attempt away and built the level again the way earlier versions did. The build is complete and checked as usual; it only needed more memory and time.",
+    "Nothing to do. If it happens on every build, report it to the author with the technical detail below.", { detail: raw, note: true })],
+  // the physics and the settle (tools/build_level.py, the settle step): what the build did instead, in plain words
+  [/^physics: MuJoCo is not installed/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
+    "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is not installed in the editor's Python. So the scrap the build moved was lowered straight down onto what is under it: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
+    "Close the editor and run in its folder .venv\\Scripts\\pip install -r requirements.txt (Windows) or .venv/bin/pip install -r requirements.txt (Linux, Mac), then start it again and build again. MuJoCo has no ready-built package for Windows on Arm or Macs with an Intel processor: there, switch Physics off in Level settings.",
+    { tool: "settings", detail: raw })],
+  [/^physics: MuJoCo is installed but would not load/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
+    "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is installed but would not load. So the scrap the build moved was lowered straight down onto what is under it.",
+    `Close the editor and run in its folder .venv\\Scripts\\pip install --force-reinstall -r requirements.txt (Windows) or .venv/bin/pip install --force-reinstall -r requirements.txt (Linux, Mac), then start it again and build again. ${AUTHOR}`,
+    { detail: raw })],
+  [/^physics: failed/, (m, level, raw) => issue(level, "The physics stopped with an error, so the scrap was only lowered.",
+    "The scrap the build moved was lowered straight down onto what is under it instead: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
+    `Build again. ${AUTHOR}`, { detail: raw })],
+  [/^settle: the pieces' meshes cannot be read/, (m, level, raw) => issue(level, "The scrap was left where the pour put it.",
+    "The editor could not read the pieces' shapes from the game files, so the scrap the build moved did not come to rest: some of it may have air under it or lie partly in the ground.",
+    `Build again. ${AUTHOR}`, { detail: raw })],
+  [/^obstacles: a moved piece reaches ([\d.]+) m into/, (m, level, raw) => soft("warning", issue("warning",
+    `A scrap piece came to rest ${(+m[1]).toFixed(2)} m inside the base, a crane, a puzzle terminal or a relic.`,
+    "The physics holds them solid, but one piece ended up partly inside one of them.",
+    "Have a look there in the game. If it matters, pour a little less scrap right next to it, then build again.", { tool: "pour", detail: raw }))],
+  [/^floating: (\d+) pieces still hang more than ([\d.]+) m and (\d+) more only hold each other up/, (m, level, raw) => soft("warning", issue("warning",
+    `${plural(+m[1], "scrap piece")} still ${+m[1] === 1 ? "has" : "have"} more than ${Math.round(+m[2] * 100)} cm of air under ${+m[1] === 1 ? "it" : "them"} after the build let the scrap come to rest` +
+      (+m[3] ? `, and ${+m[3]} more only hold each other up.` : "."),
+    "The build lowers every piece it moved onto what is under it, by the piece's shape; these it could not bring down.",
+    "Have a look in the game. If they show, pour that scrap a little thinner or lower, then build again.", { tool: "pour", detail: raw }))],
   [/^obstacles: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} overlap a building or object.`,
     "When the game starts they are pushed out and can be thrown around.", "Erase or move scrap away from buildings and objects, then build again.", { tool: "pour" }))],
   [/^(surface|conform) foundation: a building piece reaches ([\d.]+) m into the ground/, (m, level) => soft(level, issue("error",

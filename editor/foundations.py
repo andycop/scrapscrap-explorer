@@ -64,8 +64,12 @@ FOOTING_RULE = 2
 #      records take the safe templates' true box (tools/shapes.py rule_halves); riders set loose (of an unplaced or
 #      bare building) take their true box like other loose scrap; a single poured piece on bare ground sinks until no
 #      part of its underside is above the ground, at most build_level.PIECE_SINK_MAX of its height. Issue #46.
+#   4  the pieces the build moves (poured, travelling riders, poured safes) come to rest by their visual mesh: as
+#      rigid bodies (tools/physics.py, the level setting "physics", default on), then lowered onto what is under them
+#      (tools/settle.py); loose pieces kept in place next to them come down too where what held them up moved away;
+#      a poured relic is lowered onto what is under it after them. Issue #23.
 # A change to what builds pour or keep (tools/shapes.py ACTIVE, the pour in tools/build_level.py) raises it.
-SCRAP_RULE = 3
+SCRAP_RULE = 4
 
 
 def sstep(a, b, v):
@@ -126,6 +130,9 @@ def building_bodies(g, H0, ox, oz, tcell):
     abuf = g.raw[ASSETS]
 
     def find_asset(name):
+        o = g.named(name) if getattr(g, "index", None) else None      # indexed build: from the game file index
+        if o is not None:
+            return o
         key = struct.pack("<i", len(name)) + name.encode()
         hits = [o for o in g.files[ASSETS].objects.values() if o.type.name == "MonoBehaviour"
                 and bytes(abuf[o.byte_start + 28:o.byte_start + 32 + len(name)]) == key]
