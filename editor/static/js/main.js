@@ -19,7 +19,7 @@ import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, updateKeys,
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
 import { ICON } from "./icons.js";
 import { setupTabs, currentTab, showTab, showFirst, holdTab, restoreScroll, mark as markTabs } from "./sidetabs.js";
-import { objectsPanel } from "./objectstab.js";
+import { objectsPanel, objectsSame, showKind } from "./objectlist.js";
 import { placeObject } from "./objects.js";
 import { syncAddedCranes, farPads, padFarLimit, PAD_HI, REACH_MIN } from "./cranes.js";
 import terrainTool from "./tools/terrain.js";
@@ -73,12 +73,13 @@ function firstTabName() {
 }
 setupTabs(document.getElementById("side-tabs"), [
   { id: "tool", label: firstTabName, body: optBody, render: (body) => app.tools[S.tool].panel(body) },
-  { id: "objects", label: () => "Objects", body: document.getElementById("objects-body"), render: objectsPanel },
+  { id: "objects", label: () => "Objects", body: document.getElementById("objects-body"), render: objectsPanel, same: objectsSame },
 ], () => renderPanel(true, true));
 function renderPanel(force = false, shown = false) {
   if (!S.level) return;
   updateKeys();                                        // the status bar: what the tool does with keys and mouse now
   const tab = currentTab(), body = tab.body;
+  if (!force && !shown && tab.same && tab.same()) return;   // an analysis refresh that changes nothing the tab shows
   if (!force && body.contains(document.activeElement) && document.activeElement !== body && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   const scroll = body.scrollTop;
   const a = document.activeElement, fkey = a && a.dataset && a.dataset.fkey && (body.contains(a) || optTitle.contains(a)) ? a.dataset.fkey : null;
@@ -101,7 +102,12 @@ new ResizeObserver(fitKeys).observe(document.getElementById("st-keys"));   // al
 app.setCursor = (c) => { c = c || ""; if (canvas.className !== c) canvas.className = c; };
 
 document.addEventListener("panel-refresh", () => renderPanel(true));
-on("tool", () => { markTool(); showFirst(); renderPanel(true); });            // a new tool shows its panel
+on("tool", () => {                       // a new tool shows its panel; a kind palette (1 to 5) the list of its kind
+  markTool();
+  const k = app.tools[S.tool].kinds;
+  if (k) showKind(k[0]); else showFirst();
+  renderPanel(true);
+});
 on("selection", () => { if (S.selection) showFirst(); renderPanel(true); });   // and so does an object selected
 on("objects", () => app.throttledPanel());
 on("history", () => { updateUndoButtons(); renderPanel(true); });

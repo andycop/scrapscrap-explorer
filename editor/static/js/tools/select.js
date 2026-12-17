@@ -6,9 +6,9 @@ import { app, select, recompose } from "../app.js";
 import { history } from "../history.js";
 import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject, placeObject } from "../objects.js";
 import { padOf, planPad, yawFor, newSaveId, nextCraneName, DEFAULT_SOURCE, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "../cranes.js";
-import { el, sub, toast, help } from "../ui.js";
-import { kindIcon } from "../icons.js";
+import { el, toast, help } from "../ui.js";
 import { holdTab } from "../sidetabs.js";
+import { kindButtons } from "../objectlist.js";
 
 // "Add crane" arms the next click on the map; so does picking an entry of the Unplaced list (adding.place: its id)
 export const adding = { crane: false, place: null };
@@ -184,55 +184,35 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
         if (!kinds) return;
       }
       if (!kinds) {      // nothing selected: the lists are in the Objects tab (objectstab.js)
-        body.append(el("p", { class: "lead" }, "Click an object on the map to select it. Every object, placed or unplaced, is listed under Objects (O)."));
+        body.append(el("p", { class: "lead" }, "Click an object on the map to select it. Every object is listed under Objects (O)."));
         help("select", [
           "Click an object to select it, drag to move, drag the round handle to rotate (Shift snaps to 15 degrees). Q / E rotate, arrow keys nudge. Drag empty ground to pan. The base moves the same way (click its circle); it does not turn.",
           "The level uses the objects the game ships. Move them, or put them away with Put away (they wait in the Unplaced list under Objects and are left out of the level). The Cranes palette can also add cranes.",
         ]);
         return;
       }
-      listPanel(body, kinds[0]);
+      kindPanel(body, kinds[0]);
     },
   };
 }
 
-function listPanel(body, kind) {
-  const every = S.base.meta.objects.filter((o) => o.kind === kind), all = every.filter((o) => !isUnplaced(o.id));
-  const moved = all.filter((o) => isMoved(o.id)).length;
-  const issues = issueLevels();
-  const added = all.filter((o) => o.added).length;
-  body.append(sub(`${KIND_INFO[kind].label}`, `${all.length} / ${every.length} placed, ${moved} moved` + (added ? `, ${added} added` : "")));
-  if (kind === "crane") {
-    body.append(el("div", { class: "row" },
-      el("button", { class: "btn" + (adding.crane ? " on" : ""), title: "Then click the map: a new crane with its pad planned toward the base", onclick: () => armAddCrane(!adding.crane) }, adding.crane ? "Click the map..." : "Add crane")));
-    body.append(el("div", { class: "hint" }, `Drag a crane to move it (its drop-off pad stays; hold Ctrl to move both), drag the pad (small ring) to move the drop-off. The ring is the crane's reach (${REACH_MIN} to ${REACH_MAX} m). A pad may be at most ${PAD_HI} m higher than the crane; lower is fine. Select a crane to see in green where its pad can go. Added cranes can be deleted (Delete key), the three originals cannot.`));
-  }
-  if (kind === "puzzle" || kind === "relic")
-    body.append(el("div", { class: "hint" }, `Meant to be buried: cover is the estimated scrap pile height over it (want ${S.level.settings.cover_min} m).`));
-  const list = el("div", { class: "list" });
-  for (const o of all) list.append(placedRow(o, issues, () => select(o.id, { center: true })));
-  body.append(list);
-  unplacedSection(body, kind);
-  if (kind === "building") body.append(el("div", { class: "row" },
-    el("button", { class: "btn", title: "Give every building a flattened pad (one undo step)", onclick: () => padAll(true) }, "Pad all"),
-    el("button", { class: "btn", title: "Remove the pads of buildings that have not been moved", onclick: () => padAll(false) }, "Unpad unmoved")));
-  if (kind === "building") body.append(el("div", { class: "hint" }, `${fmt.int(all.reduce((a, o) => a + o.pieces, 0))} pieces of the placed buildings count toward the total but are not pourable. Moving a building gives it a pad that flattens the ground under it. L2 = from the baked Structures layer.`));
+// A kind palette with nothing of its kind selected: the kind's objects are in the Objects tab (the palette opens it,
+// filtered to the kind); here, a line and the kind's own buttons, its hints behind ?.
+function kindPanel(body, kind) {
+  body.append(el("p", { class: "lead" }, `Click a ${KIND_INFO[kind].one.toLowerCase()} on the map to select it. They are listed under Objects (O).`));
+  kindButtons(body, kind);
+  help(`kind-${kind}`, kindHints(kind));
 }
 
-// Each object's worst problem (error or warning), by id, for the dot in front of its name.
-export function issueLevels() {
-  const issues = new Map();
-  for (const is of S.derived.issues) if (is.id && is.level !== "info") issues.set(is.id, issues.get(is.id) === "error" ? "error" : is.level);
-  return issues;
-}
-// A placed object's row: problem dot, name, L2, ADDED or MOVED, pieces or cover. icon: the kind's glyph in front.
-export function placedRow(o, issues, onclick, icon = false) {
-  const cov = S.derived.cover[o.id], lv = issues.get(o.id);
-  const metaTxt = o.kind === "building" ? `${o.pieces} pcs` : cov !== undefined ? `cover ${cov.toFixed(1)} m` : "";
-  return el("div", { class: "it" + (o.id === S.selection ? " sel" : ""), "data-id": o.id, onclick },
-    el("div", { class: icon ? "nmc" : null }, icon ? kindIcon(o.kind) : null, el("span", { class: lv === "error" ? "err" : lv === "warning" ? "warn" : "" }, lv ? "● " : ""), o.name,
-      o.layer === 2 ? el("span", { class: "meta" }, "  L2") : null),
-    el("div", {}, o.added ? el("span", { class: "tag moved" }, "added") : isMoved(o.id) ? el("span", { class: "tag moved" }, "moved") : null, " ", el("span", { class: "meta" }, metaTxt)));
+// The hints today's kind palettes showed under their lists.
+export function kindHints(kind) {
+  if (kind === "crane") return [`Drag a crane to move it (its drop-off pad stays; hold Ctrl to move both), drag the pad (small ring) to move the drop-off. The ring is the crane's reach (${REACH_MIN} to ${REACH_MAX} m). A pad may be at most ${PAD_HI} m higher than the crane; lower is fine. Select a crane to see in green where its pad can go. Added cranes can be deleted (Delete key), the three originals cannot.`];
+  if (kind === "puzzle" || kind === "relic") return [`Meant to be buried: cover is the estimated scrap pile height over it (want ${S.level.settings.cover_min} m).`];
+  if (kind === "building") {
+    const on = S.base.meta.objects.filter((o) => o.kind === "building" && !isUnplaced(o.id));
+    return [`${fmt.int(on.reduce((a, o) => a + o.pieces, 0))} pieces of the placed buildings count toward the total but are not pourable. Moving a building gives it a pad that flattens the ground under it. L2 = from the baked Structures layer.`];
+  }
+  return [];
 }
 
 // Switch on the pad of one building (one undo step).
@@ -255,47 +235,5 @@ export function padAll(on) {
 }
 
 // ---------------------------------------------------------------- unplaced objects
-// The objects put away (left out of the level), grouped by kind with counts. Click one, then click the map to place
-// it; or drag it onto the map. Which groups are open is kept while the panel redraws.
-const openKinds = new Set();
+// Rows of the Objects tab's list (objectlist.js) carry an unplaced object's id under this type while dragged.
 export const DRAG_TYPE = "application/x-scrapedit-object";
-// hints, optional: an array that takes the section's general hint instead of the panel (for a panel's ? help).
-// acts, optional: { arm(id), placeHere(id) } in place of armPlace and "Place where it was" (the Objects tab's own).
-export function unplacedSection(body, only = null, hints = null, acts = null) {
-  const arm = acts ? acts.arm : armPlace, placeHere = acts ? acts.placeHere : (id) => { armPlace(null); holdTab(() => placeObject(id)); };
-  const kinds = only ? [only] : OBJ_KINDS;
-  const away = S.base.meta.objects.filter((o) => kinds.includes(o.kind) && isUnplaced(o.id));
-  body.append(sub("Unplaced", away.length ? `${away.length}` : "none"));
-  if (!away.length) {
-    body.append(el("div", { class: "hint" }, `Nothing is unplaced${only ? ` among the ${KIND_INFO[only].label.toLowerCase()}` : ""}. Select an object and click Put away to take it off the map; it then waits here.`));
-    return;
-  }
-  if (adding.place && kinds.includes(S.base.objById.get(adding.place).kind)) {
-    const id = adding.place;
-    body.append(el("div", { class: "placing" }, el("div", {}, `Click the map to place ${S.base.objById.get(id).name}.`),
-      el("div", { class: "row" },
-        el("button", { class: "btn", title: "Place it where it stood before it was put away", onclick: () => placeHere(id) }, "Place where it was"),
-        el("button", { class: "btn", onclick: () => armPlace(null) }, "Cancel"))));
-  }
-  const general = "Unplaced objects are not on the map and are left out of the level. Click one, then click the map to place it, or drag it onto the map.";
-  if (hints) hints.push(general); else body.append(el("div", { class: "hint" }, general));
-  for (const kind of kinds) {
-    const list = away.filter((o) => o.kind === kind);
-    if (!list.length) continue;
-    const det = el("details", { class: "unplaced", "data-kind": kind });
-    det.open = !!only || openKinds.has(kind) || (adding.place && S.base.objById.get(adding.place).kind === kind);
-    det.addEventListener("toggle", () => { if (det.open) openKinds.add(kind); else openKinds.delete(kind); });
-    det.append(el("summary", {}, kindIcon(kind), KIND_INFO[kind].label, el("span", { class: "meta" }, String(list.length))));
-    const box = el("div", { class: "list" });
-    for (const o of list) {
-      const it = el("div", { class: "it" + (o.id === adding.place ? " sel" : ""), draggable: "true", title: "Click, then click the map to place it; or drag it onto the map",
-        "data-id": o.id, onclick: () => arm(adding.place === o.id ? null : o.id) },
-        el("div", { class: "nmc" }, kindIcon(kind), o.name, o.layer === 2 ? el("span", { class: "meta" }, "  L2") : null),
-        el("span", { class: "meta" }, kind === "building" ? `${o.pieces} pcs` : ""));
-      it.addEventListener("dragstart", (ev) => { ev.dataTransfer.setData(DRAG_TYPE, o.id); ev.dataTransfer.effectAllowed = "move"; });
-      box.append(it);
-    }
-    det.append(box);
-    body.append(det);
-  }
-}

@@ -414,20 +414,43 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
   white-space: nowrap; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .setup-log { max-height: 160px; overflow: auto; font-size: 11.5px; color: var(--dim); white-space: pre-wrap; }
 
-/* unplaced objects (objects panel) */
-details.unplaced { margin: 4px 0; }
-details.unplaced > summary { cursor: pointer; padding: 3px 2px; display: flex; align-items: center; gap: 6px; list-style: none; }
-details.unplaced > summary::before { content: "+"; width: 10px; color: var(--yellow); font-weight: 700; }
-details.unplaced > summary::-webkit-details-marker { display: none; }
-details.unplaced > summary:hover { background: var(--panel2); }
-details.unplaced[open] > summary::before { content: "-"; }
-details.unplaced > summary .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 /* the glyph of the palette that places a kind, in its colour (js/icons.js kindIcon) */
 .kicon { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.list .it .kicon { width: 14px; height: 14px; vertical-align: -3px; margin-right: 7px; }
-details.unplaced > summary .meta { margin-left: auto; font-size: 11.5px; color: var(--dim); }
-details.unplaced .list { max-height: 240px; }
-details.unplaced .it[draggable] { cursor: grab; }
+/* the Objects tab's list (js/objectlist.js) */
+.ol-head { position: sticky; top: -10px; z-index: 3; background: var(--panel); margin: -10px -14px 6px; padding: 10px 14px 6px; display: grid; gap: 6px; }
+.ol-filter { background: var(--bg); border: 1px solid var(--line2); border-radius: 0; padding: 5px 8px; width: 100%; color: var(--text); font: inherit; }
+.ol-filter:focus { outline: 2px solid var(--yellow); outline-offset: -1px; }
+.ol-seg, .ol-kinds { display: flex; }
+.ol-seg button, .ol-kinds button { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; background: var(--bg); border: 1px solid var(--line2);
+  margin-left: -1px; padding: 4px 2px; color: var(--sand); font: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.ol-seg button:first-child, .ol-kinds button:first-child { margin-left: 0; }
+.ol-seg button b { font-weight: 700; }
+.ol-seg button:hover, .ol-kinds button:hover { background: var(--panel2); color: var(--yellow); }
+.ol-seg button.on, .ol-kinds button.on { background: var(--yellow); border-color: var(--yellow); color: var(--ink); position: relative; }
+.ol-kinds button.on:not(.all) { background: #3a3222; color: var(--yellow); box-shadow: inset 0 0 0 1px var(--yellow), inset 0 -3px 0 var(--yellow); }
+.ol-kinds button.none:not(.on) { opacity: .45; }
+.ol-kinds button.all { flex: 0.9 1 0; }
+.ol-kinds button span { font-variant-numeric: tabular-nums; }
+.ol-kinds button[draggable] { cursor: grab; }
+.ol-seg button:focus-visible, .ol-kinds button:focus-visible, .ol-gh:focus-visible, .ol-row:focus-visible { outline: 2px solid var(--yellow); outline-offset: -2px; z-index: 1; }
+.ol-grp { margin: 2px 0; }
+.ol-gh { display: flex; align-items: center; gap: 7px; width: 100%; background: none; border: 0; padding: 4px 2px; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.ol-gh:hover { background: var(--panel2); }
+.ol-gh .ol-mark { width: 10px; color: var(--yellow); font-weight: 700; }
+.ol-gh .ol-gn { flex: 1; }
+.ol-gh .ol-n, .ol-small { color: var(--dim); font-size: 11.5px; }
+.ol-rows { display: grid; gap: 3px; margin: 2px 0 6px; }
+.ol-row { display: flex; align-items: center; gap: 7px; min-height: 26px; padding: 2px 8px; border: 1px solid transparent; cursor: pointer; }
+.ol-row:hover { background: var(--panel2); }
+.ol-row.away { border: 1px dashed var(--line2); cursor: grab; }
+.ol-row.sel { background: #24302f; box-shadow: inset 2px 0 0 var(--sel); }
+.ol-row .kicon { width: 14px; height: 14px; }
+.ol-row.away .kicon { opacity: .8; }
+.ol-grip { color: var(--faint); letter-spacing: -2px; font-size: 11px; }
+.ol-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-dot { font-size: 10px; } .ol-dot.error { color: var(--err); } .ol-dot.warning { color: var(--warn); }
+.ol-tag { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 0 5px; border: 1px solid #2c5f5a; color: var(--sel); }
+.ol-empty { color: var(--dim); margin: 10px 2px; }
 .placing { border: 1px solid var(--sel); padding: 6px 8px; margin: 6px 0; background: #1d2a29; }
 /* new level: two ways to start */
 .starts { display: grid; gap: 6px; margin: 8px 0; }
