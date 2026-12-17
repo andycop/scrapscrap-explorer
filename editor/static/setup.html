@@ -33,6 +33,12 @@
   .setup #mtext { white-space: pre-wrap; overflow-wrap: anywhere; }
   .setup .kv span:nth-child(even) { overflow-wrap: anywhere; }
   .setup ol.todo { padding-left: 22px; font-size: 13.5px; line-height: 1.7; }
+  /* the welcome level's picture beside its text; above it in a narrow window; without a picture only the text */
+  .setup .withpic { display: flex; gap: 18px; align-items: flex-start; }
+  .setup .withpic > div { flex: 1; min-width: 0; }
+  .setup .withpic .pic { flex: none; width: 150px; height: auto; margin-top: 4px; border: 1px solid var(--line); border-radius: 4px; }
+  .setup .withpic .pic.hidden { display: none; }
+  @media (max-width: 560px) { .setup .withpic { flex-direction: column; gap: 6px; } .setup .withpic .pic { width: 100%; max-width: 240px; } }
 </style>
 </head>
 <body>
@@ -75,11 +81,12 @@
   <div id="ready" class="hidden">
     <h2>Ready</h2>
     <p>The editor is set up. Nothing in the game was changed.</p>
-    <div id="tryoffer" class="hidden">
-      <p>Want to see it working first? The editor can build a small welcome level and put it in the game. Building it
+    <div id="tryoffer" class="withpic hidden">
+      <img class="pic hidden" alt="Map of the welcome level, seen from above">
+      <div><p>Want to see it working first? The editor can build a small welcome level and put it in the game. Building it
         takes about two to three minutes.</p>
       <p>The welcome level replaces the game's map until you put the original back. The editor can always do that with
-        one click.</p>
+        one click.</p></div>
     </div>
     <div class="go"><button class="btn primary" id="try">Try a level now</button>
       <button class="btn" id="open">Open the editor</button></div>
@@ -87,10 +94,13 @@
 
   <div id="trying" class="hidden">
     <h2>Putting the welcome level in the game</h2>
-    <p id="tphase">Starting...</p>
-    <div class="meter"><div id="tbar" style="width:0%"></div></div>
-    <p class="hint">Please keep this window open: it moves on by itself when it is done. Do not start the game until
-      then.</p>
+    <div class="withpic">
+      <img class="pic hidden" alt="Map of the welcome level, seen from above">
+      <div><p id="tphase">Starting...</p>
+        <div class="meter"><div id="tbar" style="width:0%"></div></div>
+        <p class="hint">Please keep this window open: it moves on by itself when it is done. Do not start the game
+          until then.</p></div>
+    </div>
   </div>
 
   <div id="tproblem" class="hidden">
@@ -102,11 +112,14 @@
 
   <div id="tdone" class="hidden">
     <h2>The level is in the game</h2>
-    <p>The welcome level is now in SCRAPSCRAP, in place of the game's own map. To play it:</p>
-    <ol class="todo">
-      <li>Start SCRAPSCRAP from Steam.</li>
-      <li>Start a new game.</li>
-    </ol>
+    <div class="withpic">
+      <img class="pic hidden" alt="Map of the welcome level, seen from above">
+      <div><p>The welcome level is now in SCRAPSCRAP, in place of the game's own map. To play it:</p>
+        <ol class="todo">
+          <li>Start SCRAPSCRAP from Steam.</li>
+          <li>Start a new game.</li>
+        </ol></div>
+    </div>
     <p>To put the original game back later: open the editor, click <b>Install</b> at the top, then
       <b>Restore original</b>.</p>
     <div class="go"><button class="btn primary" id="topen">Open the editor</button></div>
@@ -318,7 +331,22 @@ async function api(url, body) {
 
 async function getWelcome() {
   try { welcome = await api("/api/welcome"); } catch (_) { welcome = null; }
+  showPic(welcome && welcome.available ? welcome.preview : null);
   return welcome && welcome.available ? welcome : null;
+}
+
+// The welcome level's own picture (GET /api/welcome/preview.png) beside the text, or nothing when it has none or it
+// does not load.
+let picSrc = null;
+function showPic(src) {
+  if (src === picSrc) return;
+  picSrc = src;
+  for (const img of document.querySelectorAll("img.pic")) {
+    img.classList.add("hidden");
+    img.onload = () => img.classList.remove("hidden");
+    img.onerror = () => img.classList.add("hidden");
+    if (src) img.src = src; else img.removeAttribute("src");
+  }
 }
 
 function detail(text) {

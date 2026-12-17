@@ -1590,8 +1590,9 @@ def examples_dir():
 
 
 def example_info(f, b):
-    """{name, description, created} of one example world file, read through worldfile.read_world (it has no cheaper
-    header read). created: the file's own (files up to 1.2.0), else EXAMPLE_CREATED's, else None. Cached on the
+    """{name, description, created, preview} of one example world file, read through worldfile.read_world (it has no
+    cheaper header read); preview: the file's own preview picture (its preview.png, checked and re-encoded by
+    read_world, as the import window shows it), PNG bytes. created: the file's own (files up to 1.2.0), else EXAMPLE_CREATED's, else None. Cached on the
     file's size and time and the base data folder. Raises if the file cannot be read."""
     st = f.stat()
     key = (f.name, st.st_size, st.st_mtime_ns, str(paths.base_dir()))
@@ -1605,7 +1606,7 @@ def example_info(f, b):
             notes = (f"Has {c['added_cranes']} added cranes, {c['moved_objects']} moved objects, {c['roads']} roads and "
                      f"{c['pieces']:,} pieces of scrap.")
         name = worldfile.safe_name(r["world"]["name"])
-        _example_cache[key] = dict(name=name, description=notes,
+        _example_cache[key] = dict(name=name, description=notes, preview=r.get("preview"),
                                    created=r["level"].get("created") or EXAMPLE_CREATED.get(name))
     return _example_cache[key]
 
@@ -1695,9 +1696,10 @@ WELCOME_EXAMPLE = "compass-test.scrapworld"
 def welcome():
     """The welcome level for the first-start page: available (WELCOME_EXAMPLE is a readable shipped example and the
     editor is set up), file, name (the example's level name), level (the level already imported from it, as the
-    Examples window finds it, or None) and build (that level's build_info, or None). Reads only; the page imports,
-    builds and installs it with the usual routes."""
-    out = dict(available=False, file=WELCOME_EXAMPLE, name=None, level=None, build=None)
+    Examples window finds it, or None), build (that level's build_info, or None) and preview (the address of its
+    picture, GET /api/welcome/preview.png, or None). Reads only; the page imports, builds and installs it with the
+    usual routes."""
+    out = dict(available=False, file=WELCOME_EXAMPLE, name=None, level=None, build=None, preview=None)
     if setting_up():
         return jsonify(out)
     try:
@@ -1705,10 +1707,29 @@ def welcome():
     except Exception:                                   # noqa: BLE001 (no welcome level then, never an error page)
         e = None
     if e:
-        out.update(available=True, name=e["name"], level=e["already"], build=build_info(e["already"]) if e["already"] else None)
+        out.update(available=True, name=e["name"], level=e["already"], build=build_info(e["already"]) if e["already"] else None,
+                   preview="/api/welcome/preview.png" if welcome_preview_bytes() else None)
     r = jsonify(out)
     r.headers["Cache-Control"] = "no-store"
     return r
+
+
+def welcome_preview_bytes():
+    """The welcome example's own preview picture (example_info's, read from the file), or None."""
+    f = examples_dir() / WELCOME_EXAMPLE
+    try:
+        return example_info(f, base()).get("preview") if f.is_file() and not setting_up() else None
+    except Exception:                                   # noqa: BLE001 (no picture then)
+        return None
+
+
+@app.get("/api/welcome/preview.png")
+def welcome_preview():
+    """The welcome level's picture for the first-start page (the example file's preview.png). 404 without one."""
+    data = welcome_preview_bytes()
+    if not data:
+        abort(404)
+    return Response(data, mimetype="image/png", headers={"Cache-Control": "no-cache"})
 
 
 # ---------------------------------------------------------------- open a level from the site (siteopen.py)

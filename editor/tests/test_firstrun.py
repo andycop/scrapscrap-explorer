@@ -590,6 +590,22 @@ def broken():
     raise OSError("unreadable")
 
 
+entry["already"] = None
+real_pic = server.welcome_preview_bytes
+server.welcome_preview_bytes = lambda: None
+j = client.get("/api/welcome").get_json()
+r = client.get("/api/welcome/preview.png")
+chk("welcome picture: none when the example has none (the page then shows only the text)",
+    j["available"] and j["preview"] is None and r.status_code == 404, (j, r.status_code))
+PNG = b"\x89PNG\r\n\x1a\n" + b"stand-in"
+server.welcome_preview_bytes = lambda: PNG
+j = client.get("/api/welcome").get_json()
+r = client.get("/api/welcome/preview.png")
+chk("welcome picture: the example's own preview is served and named in /api/welcome",
+    j["preview"] == "/api/welcome/preview.png" and r.status_code == 200 and r.data == PNG and r.mimetype == "image/png", (j, r.status_code))
+server.welcome_preview_bytes = real_pic
+chk("welcome picture: the real lookup gives nothing (no error) when the example cannot be read",
+    client.get("/api/welcome/preview.png").status_code == 404)
 server.example_entries = broken
 j = client.get("/api/welcome")
 chk("welcome: examples that cannot be read offer nothing, without an error",
@@ -602,6 +618,9 @@ chk("welcome: the page reuses the editor's import, build, progress and install r
     all(s in page for s in ('"/api/examples/import"', "/api/levels/${encodeURIComponent(name)}/build", '"/api/build/progress"',
                             '"/api/install"', '"/api/install/job"', "/api/install/status", "Restore original",
                             "<li>Start a new game.</li>", 'id="tryoffer"', "Open the editor")))
+chk("welcome picture: on the Ready, progress and done screens, with an alt text, above the text in a narrow window",
+    page.count('<img class="pic hidden" alt="Map of the welcome level, seen from above">') == 3
+    and "@media (max-width: 560px) { .setup .withpic { flex-direction: column;" in page and "onerror" in page)
 
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)
