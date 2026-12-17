@@ -374,6 +374,7 @@ files = sorted(p.name for p in L.iterdir())
 check("logs: at most the current file and 3 older ones", files == ["app.1.log", "app.2.log", "app.3.log", "app.log"], files)
 check("logs: each within the limit", all((L / f).stat().st_size <= 10_000 for f in files), {f: (L / f).stat().st_size for f in files})
 check("logs: the newest lines are in app.log", "line 1999" in (L / "app.log").read_text())
+check("logs: it looks like a text file to code that asks", log.encoding == "utf-8" and log.writable() and not log.isatty())
 log.close()
 
 print(f"\n{'FAIL' if fails else 'PASS'}: {fails} failed")

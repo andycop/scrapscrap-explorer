@@ -291,6 +291,18 @@ class LogFile(io.TextIOBase):
     def writable(self):
         return True
 
+    @property
+    def encoding(self):                                  # as a real text file has, for code that reads it
+        return "utf-8"
+
+    @property
+    def errors(self):
+        return "replace"
+
+    @property
+    def buffer(self):
+        return self._fh.buffer
+
     def fileno(self):
         return self._fh.fileno()
 
