@@ -105,7 +105,7 @@ export function basePanel(body) {
     `Drag the base to move it, or use the arrow keys (Shift moves 10 m). Its flat ground goes with it, and the old place becomes ordinary ground. ` +
     `The player starts at the base, so the start moves with it. The base stays on the map: its centre keeps ${L.r} m from the edge ` +
     `(x ${L.x[0].toFixed(1)} to ${L.x[1].toFixed(1)}, z ${L.z[0].toFixed(1)} to ${L.z[1].toFixed(1)}). It does not turn.`]);
-  body.append(details("obj-base", "Details", (box) => {
+  body.append(details("object", "Details", (box) => {
     box.append(sub("Position"));
     box.append(el("div", { class: "fields two" },
       field("X", "x", a.x.toFixed(2), (v) => setBase(v, a.z, a.lift), { min: L.x[0].toFixed(2), max: L.x[1].toFixed(2) }),

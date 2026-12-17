@@ -54,7 +54,8 @@ export function objectPanel(body, id) {
     bo.added ? null : el("button", { class: "btn", title: putAwayHint(bo), onclick: () => putAway(id) }, "Put away")));
   help(`obj-${bo.kind}`, [...(crane ? crane.hints : []), bo.added ? null : putAwayHint(bo)]);
 
-  body.append(details(`obj-${bo.kind}`, "Details", (box) => {
+  // one open state for every selected object's DETAILS (and the base's): opened on one, it stays open for the next
+  body.append(details("object", "Details", (box) => {
     box.append(sub("Position"));
     box.append(el("div", { class: "fields" },
       numberField("X", p.x.toFixed(2), edit(`Move ${bo.name}`, (v) => setPosition(id, v, p.z)), { "data-fkey": "num:x" }),
