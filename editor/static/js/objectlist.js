@@ -102,7 +102,7 @@ export function objectsPanel(body) {
     const extra = groupExtra(kind, view);
     if (!rows.length && !extra) continue;
     shown += rows.length;
-    const open = list.fold[kind] ?? (kinds.length === 1 || !!list.filter || rows.length <= 20 || (adding.place && S.base.objById.get(adding.place).kind === kind));
+    const open = list.fold[kind] ?? (kinds.length === 1 || !!list.filter || rows.length <= 20 || (!!adding.place && S.base.objById.get(adding.place).kind === kind));
     const g = el("div", { class: "ol-grp", "data-kind": kind });
     const gid = `olg-${kind}`;
     g.append(el("button", { type: "button", class: "ol-gh", "aria-expanded": String(open), "aria-controls": gid, "data-fkey": `olg:${kind}`,
