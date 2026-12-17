@@ -6,7 +6,7 @@ no Python install, no console window, no browser tab. Nothing here is published 
 - `app.py` is the launcher. It starts the editor server (`editor/server.py`, `main()`) on 127.0.0.1 in a background
   thread, on the port from the editor's settings when it is free (else any free port), and shows the page in a
   pywebview window (Edge WebView2, part of Windows 11). Closing the window ends the program. While a build runs it
-  asks first. Server output goes to `logs/app.log` beside the settings file.
+  asks first. Server output goes to `logs\app.log` in the per-user data folder (see "Where it keeps things").
 - `scrapscrap-levels.spec` is the PyInstaller spec: onedir, windowed. MuJoCo (the fallback physics engine) is left
   out unless `SCRAPSCRAP_WITH_MUJOCO=1` is set when PyInstaller runs; Box3D, the main engine, is loaded from the
   game's own folder at run time (`tools/box3d.py`), so nothing of it is bundled.
@@ -40,23 +40,85 @@ freeze takes about 2 minutes. `requirements.txt` installs mujoco-core on Windows
 
 ## Where it keeps things
 
-As the source editor does (`editor/paths.py`): `config.json` beside the exe, and the folders it names (relative
-paths resolve against the folder holding `config.json`). With the default settings that means, after a first start:
-`config.json`, `logs\app.log`, `webview\` and the base data (`data\base-<build>\`, about 7 MB, with the index of
-the big game file beside it) inside the app folder, and the backup of the original game files (`backup-<build>\`,
-about 850 MB) and `levels\` in the folder that holds the app folder. Unpacked under Program Files, or in a Store
-package, those folders are not writable; see "Still missing" below. Set `SCRAPEDIT_CONFIG` to use a settings file elsewhere,
-and `SCRAPEDIT_PAIRING_DIR` for the site pairing. For a test run kept away from the real per-user folders:
+Everything the app writes goes into one per-user folder, the same for every copy and version of the app, so an
+updated copy finds the existing set-up (no second first start, the same levels and the same backup):
 
 ```
-set SCRAPEDIT_CONFIG=C:\some\test\folder\config.json
+%LOCALAPPDATA%\SCRAPSCRAP Levels\
+  config.json            settings (relative paths in it resolve against this folder)
+  data\                  base data (base-<build>\, about 7 MB, with the index of the big game file), builds.json,
+                         install_log.json
+  backup\ or backup-<build>\   the copy of the game's original level2 and sharedassets2.assets (about 900 MB)
+  levels\                your levels and their builds (a build is about 900 MB while it is kept)
+  logs\app.log           the app's output, at most 4 files of 2 MB (app.log, app.1.log to app.3.log)
+  webview\               the window's own storage (last level, author name)
+  app.lock, running.json  the single-copy guard (below)
+```
+
+The launcher chooses the folder (`dataroot.launcher_env()` in `editor/dataroot.py`, called first in `app.py` main()):
+it sets `SCRAPEDIT_DATA_ROOT` before the editor is imported, and `editor/paths.py` then reads `config.json` there with
+defaults that keep every folder inside it. If `SCRAPEDIT_DATA_ROOT` or `SCRAPEDIT_CONFIG` is set already, that is
+used instead. The site pairing keeps its own per-user folder, `%APPDATA%\scrapedit` (`editor/sitetoken.py`), as
+before. numba caches its compiled code in `%LOCALAPPDATA%\numba\Cache` (numba's fixed choice for frozen programs;
+`NUMBA_CACHE_DIR` does not apply).
+
+Run from source, nothing changes by default: `editor/config.json` and the folders it names, as before. Set
+`SCRAPEDIT_DATA_ROOT` to a folder to use that folder the way the app does, or to `user` for this system's per-user
+folder: `%LOCALAPPDATA%\SCRAPSCRAP Levels` on Windows, `~/Library/Application Support/SCRAPSCRAP Levels` on macOS,
+`$XDG_DATA_HOME/scrapscrap-levels` (by default `~/.local/share/scrapscrap-levels`) on Linux.
+
+For a test run kept away from the real per-user folders:
+
+```
+set SCRAPEDIT_DATA_ROOT=C:\some\test\folder\data
 set SCRAPEDIT_PAIRING_DIR=C:\some\test\folder\pairing
 "dist\SCRAPSCRAP Levels\SCRAPSCRAP Levels.exe"
 ```
 
-The window's own storage (last level, author name) is kept in `webview\` beside the settings file. numba caches its
-compiled code in `%LOCALAPPDATA%\numba\Cache` (numba's fixed choice for frozen programs; `NUMBA_CACHE_DIR` does not
-apply).
+The window's storage also follows `SCRAPEDIT_DATA_ROOT`; WebView2 itself may still create a folder under
+`%LOCALAPPDATA%`, so a test started from an administrator shell should point `LOCALAPPDATA` and `APPDATA` into the test
+folder too.
+
+### Moving the data of a trial copy
+
+The trial builds kept `config.json`, `data\`, `logs\` and `webview\` in the app folder, and `levels\` and `backup\`
+or `backup-<build>\` in the folder above it. When the per-user folder has no `config.json` yet and the starting copy
+has a `config.json` beside its exe, the window says in one sentence what it will move, from where to where, and asks
+(OK: move them; Cancel: leave them where they are and start without them). Nothing is touched before the answer.
+
+- It moves `data\`, the levels folder and the backup folder that the old settings name, and writes the settings into
+  the per-user folder with those folders inside it; any other setting is kept. A setting that names an absolute
+  folder is kept and that folder is not moved. Logs and window storage stay where they were.
+- Each folder is renamed when it is on the same drive. Otherwise it is copied into `<name>.partial`, every file is
+  compared (size and SHA-256), only then the copy gets its name and the old folder is removed.
+- A journal (`moving.json`) is written first and `config.json` last, and the editor does not start until the move is
+  done: closing the app or a crash during the move loses nothing, and the next start finishes it.
+- Nothing in the per-user folder is ever overwritten: if one of the target folders exists already, or the old
+  settings cannot be read, the old data is left in place, the app says so and starts without it.
+- Close any other copy of the app first: an older trial copy has no single-copy guard.
+
+A copy that is not beside such data (for example a new folder) does not look elsewhere: it starts with the usual
+first start. If the game then holds a level that an older copy put there, the first-start page says so and offers
+the two ways forward: open that older copy and use Restore original, or verify the game files in Steam.
+
+### One copy at a time
+
+Every copy shares one data folder, so the app runs one copy at a time (the editor's choice). The running copy holds an
+operating system lock on `app.lock` in the data folder and writes where it answers into `running.json`. A second
+start finds the lock held, brings the running copy's window to the front (its process id comes from `running.json`)
+and ends; if that window cannot be found it shows one message instead. The system lets go of the lock when a process
+ends in any way, so a crashed copy never blocks the next start. No fixed port is involved (editor/onecopy.py).
+
+### Removing the app and its data
+
+- Put the game back first: in the app, OPTIONS on the player page or Install and then Restore original in the
+  editor puts the game's original files back from the backup. (Verifying the game files in Steam also works.)
+- Delete the app folder.
+- Delete `%LOCALAPPDATA%\SCRAPSCRAP Levels` (settings, your levels, the backup of the game files and logs; about
+  1 GB plus about 900 MB for each kept build of a level). Keep its `levels` folder if you want your levels.
+- If the app was paired with the level site, delete `%APPDATA%\scrapedit` too (or unpair in the app first).
+- The data folder holds no account data: the site pairing is only in `%APPDATA%\scrapedit`, and the logs never
+  hold the pairing token, device codes or the settings' contents (only the settings file's path).
 
 ## How the frozen program handles the editor's helper process
 
@@ -74,7 +136,7 @@ end with it (each watches its parent).
 
 ## Measured (1.5 beta, editor 1.4.2, Windows 11 test machine, 8 logical processors, 12 GB)
 
-App frozen without MuJoCo, started with `--port`, default settings beside the exe.
+App frozen without MuJoCo, started with `--port`, default settings beside the exe (before the per-user data folder).
 
 | What | Result |
 |---|---|
@@ -91,9 +153,9 @@ WebView2 reports "Invalid window handle". The server, the builds and the install
 
 ## Still missing for a Store package
 
-- Writable data outside the install folder: the defaults write config, logs, base data, backup and levels beside or
-  next to the app folder, which Program Files and a Store package do not allow. The launcher could point
-  `SCRAPEDIT_CONFIG` at a per-user folder before it imports the editor.
+- A Store package's own folder is read-only, which is fine now that the app writes only to its per-user folder. A
+  packaged (MSIX) app's `%LOCALAPPDATA%` may be redirected by Windows into the package's own storage; check where the
+  data lands there and that an update of the package keeps it.
 - An app manifest, icon, version resource and code signing; an MSIX package; the WebView2 runtime is part of
   Windows 11 but not of every Windows 10.
 - A check of the window on a real desktop with this build.

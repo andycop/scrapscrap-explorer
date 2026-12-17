@@ -34,6 +34,7 @@ For installation and the first start, see the [README](../README.md).
 - [Sharing a level on the site](#sharing-a-level-on-the-site)
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
+- [Where the editor keeps its files](#where-the-editor-keeps-its-files)
 - [Troubleshooting](#troubleshooting)
 
 ## The player page
@@ -1110,6 +1111,41 @@ the cliff stays.
   slightly in where the poured scrap lands.
 - Levels cannot be renamed or deleted from within the editor.
 
+## Where the editor keeps its files
+
+**The Windows app** keeps everything it writes in one folder for your Windows user, shared by every copy and version
+of the app: `%LOCALAPPDATA%\SCRAPSCRAP Levels` (paste that into the Explorer address bar to open it). An updated copy
+of the app finds your settings, levels and its copy of the game's original files there, and does not need a first
+start again. In it:
+
+- `config.json`, the settings;
+- `levels`, your levels and their builds;
+- `backup` (or `backup-<build>` after a game update), the editor's copy of the game's original map files, about
+  900 MB;
+- `data`, what the editor read from those files (about 7 MB) and its record of installs;
+- `logs`, the app's log (a few files of 2 MB at most), and `webview`, the window's own memory.
+
+Each kept build of a level takes about 900 MB more. The pairing with the level site is kept apart, in
+`%APPDATA%\scrapedit`.
+
+The app runs one copy at a time, because every copy uses this folder. Starting it again while it is open brings the
+open window to the front.
+
+**Moving from an earlier copy.** Earlier test copies of the app kept these files beside the program. When such a copy
+is replaced by a new version in the same place, the new version says what it will move and where, and asks once:
+**OK** moves the files into the folder above, **Cancel** leaves them where they are and starts without them. If the
+move is interrupted, nothing is lost, and the next start finishes it.
+
+**Removing the app.** Put the game's original files back first (**OPTIONS** on the player page, or **Install** and
+then **Restore original** in the editor), then delete the app's folder and `%LOCALAPPDATA%\SCRAPSCRAP Levels` (keep
+its `levels` folder if you want your levels), and `%APPDATA%\scrapedit` if you paired with the site. The logs never
+hold the pairing's key or codes, nor the contents of your settings.
+
+**Run from source**, the editor keeps `editor/config.json` and the folders it names in the checkout, as before. The
+environment variable `SCRAPEDIT_DATA_ROOT` selects a data folder the way the app does: a folder, or `user` for this
+system's usual place (`~/Library/Application Support/SCRAPSCRAP Levels` on a Mac, `~/.local/share/scrapscrap-levels`
+on Linux, or under `$XDG_DATA_HOME`).
+
 ## Troubleshooting
 
 **The build notes "... loose scrap pieces, ... more than the game's 241,737".** This is information, not a
@@ -1200,9 +1236,12 @@ when that file is missing, the Ready page offers only Open the editor.
 - *This game version is not supported yet.* The game's files are Steam's own, but the editor's checks on them
   failed. The page says which check stopped it and lists the steps. Nothing in the game was changed. A later version
   of the editor may support this game version; please report it (see Reporting a problem in the README).
-- *The game files are not the ones the editor knows.* The files match neither the versions the editor knows nor
-  Steam's own record of the installed version, usually because a custom level is still installed. Let Steam verify
-  the game files (right-click the game, Properties, Installed Files, Verify integrity) and press Try again.
+- *The game holds changed map files, and this app has no copy of the originals.* The files match neither the
+  versions the editor knows nor Steam's own record of the installed version, and the editor has no saved copy of the
+  original files. This happens, for example, when a level was put into the game with another copy of the editor (one
+  kept in another folder, or whose files were deleted). Two ways forward: open that earlier copy and use **Restore
+  original**, then press Try again; or let Steam verify the game files (right-click the game, Properties, Installed
+  Files, Verify integrity) and press Try again.
 - *The game is running.* Close the game completely and press Try again.
 - *The backup is not usable.* The editor never overwrites a backup. Move the backup folder the page names away (`backup`,
   or `backup-<build>` after a game update), verify the game files in Steam, and press Try again.

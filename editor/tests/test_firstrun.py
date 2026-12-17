@@ -138,6 +138,12 @@ reset()
 st = firstrun.run(server.export)
 check(st["state"] == "problem" and st["kind"] == "modified" and not exports, "modified: refused", st)
 check("27212244" in st["message"] and "Windows" in st["message"] and "Verify" in st["message"], "modified: message names the known build and the fix", st["message"])
+check("Restore original" in st["message"] and "another copy of the editor" in st["message"] and paths.display(BACKUP) in st["message"],
+      "modified, no backup: the message names the missing saved copy and both ways forward", st["message"])
+_page = (paths.static_dir() / "setup.html").read_text(encoding="utf-8")
+_m = next((ln for ln in _page.splitlines() if 'case "modified"' in ln), "")
+check("Two ways forward" in _m and "Restore original" in _m and "${VERIFY}" in _m and chr(0x2014) not in _m,
+      "modified, no backup: the first-start page says it in plain words, keeping the Steam steps", _m)
 check(not BACKUP.exists() or not any(BACKUP.iterdir()), "modified: no backup written")
 r = client.get("/")
 check(b"first start" in r.data, "modified: / serves the setup page")

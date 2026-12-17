@@ -227,7 +227,7 @@ function plainProblem(st, job) {
   const todo = job && job.state === "failed" && job.todo;
   switch (st.kind) {
     case "game_dir": return ["The editor could not find SCRAPSCRAP", "Nothing was copied or changed. Show the editor where the game is installed:"];
-    case "modified": return ["The game's files are not ones the editor knows", `The editor did not copy anything. ${VERIFY}`];
+    case "modified": return ["The game holds changed map files, and this app has no copy of the originals", `The editor did not copy anything. If a level was put into the game with another copy of the editor, that copy has the saved copy of the game's original files that this app cannot find. Two ways forward: open that earlier copy and use Restore original, then press Try again here. Or: ${VERIFY}`];
     case "update": return ["SCRAPSCRAP was updated", `The editor could not check the game's new files. Nothing was changed. ${VERIFY}`];
     case "game_running": return ["SCRAPSCRAP is running", "Close the game, then press Try again. Nothing was changed."];
     case "unsupported": return ["This version of the game is new to the editor", "The editor cannot work with this version of the game yet. Nothing in the game was changed. A later version of the editor may support it."];

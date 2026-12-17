@@ -17,7 +17,19 @@ window. The Box3D library is loaded from the game's own folder (tools/box3d.py),
 numba: in a frozen program numba caches compiled code in its per-user folder (%LOCALAPPDATA%\numba\Cache), keyed
 on this program's exe; NUMBA_CACHE_DIR has no effect there because the frozen modules have no source file.
 
-Output: a windowed app has no console, so everything the server prints goes to logs/app.log beside the settings file.
+Data folder: before the editor is imported, dataroot.launcher_env() sets SCRAPEDIT_DATA_ROOT to the per-user folder
+%LOCALAPPDATA%\SCRAPSCRAP Levels (unless SCRAPEDIT_DATA_ROOT or SCRAPEDIT_CONFIG is set), and editor/paths.py keeps
+the settings, base data, game backup and levels there; logs/ and the window's storage (webview/) go there too. Every
+copy and version of the app uses that one folder. When it has no settings yet and this copy has an earlier copy's
+data beside it (config.json in the program's folder), the window asks once, then moves that data in
+(editor/dataroot.py, adopt_earlier() here) before the editor starts. Run from source, nothing changes unless
+SCRAPEDIT_DATA_ROOT is set.
+
+One copy at a time: the lock in editor/onecopy.py, held in the data folder while the app runs. A second start brings
+the running copy's window forward (or says it is open) and ends; a crashed copy holds no lock.
+
+Output: a windowed app has no console, so everything the server prints goes to logs/app.log in the data folder
+(LogFile: a few files of 2 MB at most).
 
 Helper runs: editor/selfcheck.py checks a new game version in a child process started as
 "<python> -I <path>/selfcheck.py --inner ...". Frozen, sys.executable is this program, so such a call arrives here
@@ -30,10 +42,11 @@ guard_links().
 
 Downloads (the level export) are allowed: each asks where to save in a Save dialog. See main().
 
-Start page: the window opens the editor's own address ("/"), which is the player page once the editor is set up (and
+Start page: the window opens the editor's own address ("/", on the port picked once any move is done), which is the player page once the editor is set up (and
 the first-start page before). The player page's QUIT closes the window through PageApi.quit, the one function this
 window gives its page (window.pywebview.api.quit); a normal browser has none, so the page hides QUIT there.
 """
+import io
 import os
 import socket
 import sys
@@ -172,7 +185,8 @@ def guard_links(home, opener=None):
     pywebview's own handler (webview/platforms/edgechromium.py, EdgeChrome.on_new_window_request) hands any address
     of a new-window request to webbrowser.open, whatever its scheme, and its navigation handler lets the window
     itself go to any address. Both are replaced here, before the window is made: a new-window request never opens a
-    window, a navigation away from the editor's page is cancelled, and either goes to open_outside().
+    window, a navigation away from the editor's page is cancelled, and either goes to open_outside(). home is the
+    editor's address, or a function giving it (the port is chosen after the window opens).
     Returns False (and changes nothing) where that module or those handlers are missing."""
     try:
         from webview.platforms import edgechromium as ec
@@ -183,21 +197,24 @@ def guard_links(home, opener=None):
         print(f"links: no guard ({type(e).__name__}: {e})", flush=True)
         return False
 
+    def at():
+        return home() if callable(home) else home
+
     def on_new_window_request(self, sender, args):
         args.Handled = True                              # no second window, and the request is not loaded here
-        open_outside(str(args.Uri), home, bool(args.IsUserInitiated), opener)
+        open_outside(str(args.Uri), at(), bool(args.IsUserInitiated), opener)
 
     def on_navigation_start(self, sender, args):
         url = str(args.Uri)
-        if not stays_in_window(url, home):
+        if not stays_in_window(url, at()):
             args.Cancel = True                           # the window stays on the editor's page
-            open_outside(url, home, bool(args.IsUserInitiated), opener)
+            open_outside(url, at(), bool(args.IsUserInitiated), opener)
             return
         own_nav(self, sender, args)
 
     cls.on_new_window_request = on_new_window_request
     cls.on_navigation_start = on_navigation_start
-    print(f"links: outside links go to the default browser (window kept on {home})", flush=True)
+    print("links: outside links go to the default browser (the window keeps to the editor's page)", flush=True)
     return True
 
 
@@ -210,7 +227,7 @@ class PageApi:
     def quit(self, force=False):
         """Close the app. While a level is being built, only with force (the page asks first): returns
         {"building": name} instead."""
-        import server
+        server = sys.modules.get("server")
         name = getattr(server, "building_level", None)
         if name and force is not True:
             return {"building": name}
@@ -222,45 +239,187 @@ class PageApi:
 
 
 _forced = False
+_moving = False                                          # True while data of an earlier copy is being moved
+
+
+class LogFile(io.TextIOBase):
+    """Where a windowed app's output goes: logs/app.log, kept to LOG_LIMIT bytes; a full log is renamed app.1.log and
+    older ones move up to app.<LOG_KEEP>.log, the oldest is dropped (the editor's choice: at most about 8 MB of logs).
+    The editor never writes the site pairing's token, device codes or the settings' contents to its output."""
+
+    def __init__(self, folder, limit=None, keep=None):
+        self.folder, self.limit, self.keep = Path(folder), limit or LOG_LIMIT, keep or LOG_KEEP
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._fh = None
+        self._open()
+        if self._size >= self.limit:
+            self._rotate()
+
+    def _open(self):
+        self._fh = open(self.folder / "app.log", "a", encoding="utf-8", errors="replace", buffering=1)
+        self._size = self._fh.tell()
+
+    def _rotate(self):
+        self._fh.close()
+        for i in range(self.keep, 0, -1):
+            src = self.folder / ("app.log" if i == 1 else f"app.{i - 1}.log")
+            try:
+                os.replace(src, self.folder / f"app.{i}.log")
+            except OSError:
+                pass
+        self._open()
+
+    def write(self, s):
+        with self._lock:
+            if self._size + len(s) > self.limit and self._size:
+                self._rotate()
+            self._fh.write(s)
+            self._size += len(s.encode("utf-8", "replace"))
+        return len(s)
+
+    def flush(self):
+        with self._lock:
+            if not self._fh.closed:
+                self._fh.flush()
+
+    def close(self):
+        with self._lock:
+            self._fh.close()
+        super().close()
+
+    def writable(self):
+        return True
+
+    @property
+    def encoding(self):                                  # as a real text file has, for code that reads it
+        return "utf-8"
+
+    @property
+    def errors(self):
+        return "replace"
+
+    @property
+    def buffer(self):
+        return self._fh.buffer
+
+    def fileno(self):
+        return self._fh.fileno()
+
+
+LOG_LIMIT, LOG_KEEP = 2 << 20, 3
+
+
+def page(text):
+    """A plain page of the window's own (before the editor answers)."""
+    import html
+    body = "".join(f"<p>{html.escape(t)}</p>" for t in text.split("\n\n"))
+    return ("<!DOCTYPE html><html><body style='font-family:Segoe UI,sans-serif;background:#1e1e1e;color:#ddd;"
+            "display:flex;align-items:center;justify-content:center;height:90vh'><div style='max-width:46em'>"
+            f"{body}</div></body></html>")
+
+
+def adopt_earlier(window, plan):
+    """Move the data of an earlier copy into the data folder (editor/dataroot.py), after asking. Returns False when the
+    editor must not start (the move stopped; the next start finishes it)."""
+    global _moving
+    import dataroot
+    if plan.get("refused"):
+        print(f"data: earlier copy's data left in place: {plan['refused']}", flush=True)
+        if plan.get("stop"):
+            window.load_html(page(f"The editor stopped: {plan['refused']}"))
+            return False
+        dataroot_tell(f"The editor found settings of an earlier copy beside this app but left them where they are: "
+                      f"{plan['refused']} It starts without them.")
+        return True
+    if not plan.get("resume"):
+        window.load_html(page("Moving your levels and settings from the earlier copy of the app: please answer the "
+                              "question in the small window."))
+        if not window.create_confirmation_dialog(TITLE, dataroot.question(plan)):
+            print(f"data: the user chose to leave the earlier copy's data in {plan['old_dir']}", flush=True)
+            return True
+    print(f"data: moving the earlier copy's data from {plan['old_dir']} to {plan['root']}"
+          f"{' (finishing an interrupted move)' if plan.get('resume') else ''}", flush=True)
+    _moving = True
+    try:
+        say = lambda t: (print(f"data: {t}", flush=True),
+                         window.load_html(page(f"{t}...\n\nMoving your levels and settings to {plan['root']}. "
+                                               "Please wait; the editor opens when it is done.")))
+        notes = dataroot.adopt(plan, say=say)
+    except (dataroot.AdoptError, OSError) as e:
+        print(f"data: the move stopped: {type(e).__name__}: {e}", flush=True)
+        window.load_html(page(f"Moving your levels and settings stopped: {e}\n\nNothing was lost. Close the app and "
+                              "start it again to finish the move."))
+        return False
+    finally:
+        _moving = False
+    for n in notes:
+        print(f"data: {n}", flush=True)
+    import paths                                         # imported before the move: read the moved settings and the
+    paths._cfg = None                                    # game versions this editor checked (data/builds.json) now
+    paths.load_local_builds()
+    paths._pb_cache.clear()
+    print("data: move done", flush=True)
+    return True
+
+
+def dataroot_tell(text):
+    import onecopy
+    onecopy.tell(TITLE, text)
 
 
 def main():
     global _window
     t0 = time.monotonic()
     asked = port_arg(sys.argv)
-    import paths                                         # the editor's own settings file (SCRAPEDIT_CONFIG or beside the program)
-    log_dir = paths.CONFIG_FILE.parent / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / "app.log"
+    import dataroot
+    root = dataroot.launcher_env(FROZEN)                 # packaged: SCRAPEDIT_DATA_ROOT, a per-user folder
+    import paths                                         # the editor's settings file (in the data folder)
+    home = paths.CONFIG_FILE.parent
+    log_dir = home / "logs"
     if FROZEN or sys.stdout is None:
-        sys.stdout = sys.stderr = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
-    print(f"\n--- {TITLE} start {time.strftime('%Y-%m-%d %H:%M:%S')} (frozen={FROZEN})", flush=True)
+        sys.stdout = sys.stderr = LogFile(log_dir)
+    print(f"\n--- {TITLE} start {time.strftime('%Y-%m-%d %H:%M:%S')} (frozen={FROZEN}, data folder {home})", flush=True)
 
-    if asked:
-        port = asked                                     # server.main reports it if the port is taken
-    else:
-        try:
-            preferred = int(paths.config().get("port", 8765))
-        except Exception:                                # noqa: BLE001 (server.main reports a bad settings file)
-            preferred = 8765
-        port = pick_port(preferred)
-    url = f"http://127.0.0.1:{port}/"
+    import onecopy
+    guard = onecopy.Guard(home)
+    if not guard.acquire():
+        other = guard.running()
+        print(f"--- another copy is running (pid {other.get('pid')}, {other.get('url')}); this one ends", flush=True)
+        if not onecopy.bring_to_front(other.get("pid"), TITLE):
+            onecopy.tell(TITLE, onecopy.second_start_text(TITLE, home))
+        os._exit(0)
 
-    import server                                        # the unchanged editor server
-    sys.argv = [sys.argv[0], "--port", str(port), "--no-browser"]
-    failed = []
+    plan = None
+    if FROZEN and root and paths.CONFIG_FILE == root / "config.json":
+        plan = dataroot.adoption_plan(paths.APP_DIR, root)   # data an earlier copy kept beside this program
+    failed, state = [], {}
 
-    def run_server():
-        try:
-            server.main()
-        except SystemExit as e:                          # main() exits on a broken settings file
-            failed.append(f"the editor stopped (exit {e.code}); see {log_path}")
-        except Exception as e:                           # noqa: BLE001
-            import traceback
-            traceback.print_exc()
-            failed.append(f"{type(e).__name__}: {e}")
+    def start_server():
+        """Pick the port and start the unchanged editor server in a thread (after any move: it reads the settings)."""
+        if asked:
+            port = asked                                 # server.main reports it if the port is taken
+        else:
+            try:
+                preferred = int(paths.config().get("port", 8765))
+            except Exception:                            # noqa: BLE001 (server.main reports a bad settings file)
+                preferred = 8765
+            port = pick_port(preferred)
+        import server                                    # the unchanged editor server
+        sys.argv = [sys.argv[0], "--port", str(port), "--no-browser"]
 
-    threading.Thread(target=run_server, name="editor-server", daemon=True).start()
+        def run_server():
+            try:
+                server.main()
+            except SystemExit as e:                      # main() exits on a broken settings file
+                failed.append(f"the editor stopped (exit {e.code}); see {log_dir / 'app.log'}")
+            except Exception as e:                       # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                failed.append(f"{type(e).__name__}: {e}")
+
+        threading.Thread(target=run_server, name="editor-server", daemon=True).start()
+        return port
 
     import webview
     # Downloads: the editor's "Export level" is a blob: link with a download attribute made by its own page. pywebview
@@ -269,9 +428,23 @@ def main():
     # folder first) and cancels if the user closes it.
     webview.settings["ALLOW_DOWNLOADS"] = True
 
+    def serve():
+        state["t1"] = time.monotonic()
+        state["port"] = start_server()
+        state["url"] = f"http://127.0.0.1:{state['port']}/"
+        guard.announce(state["url"])
+
+    if not plan:
+        serve()                                          # nothing to move: the editor starts at once, as before
+
     def show(window):
+        if plan:
+            if not adopt_earlier(window, plan):
+                return
+            serve()
+        t1, port, url = state["t1"], state["port"], state["url"]
         while not failed and not wait_for_port(port, timeout=1):
-            if time.monotonic() - t0 > 120:
+            if time.monotonic() - t1 > 120:
                 failed.append("the editor did not answer within 2 minutes")
         if failed:
             window.load_html(f"<p style='font-family:sans-serif'>The level editor could not start: {failed[0]}</p>")
@@ -280,20 +453,27 @@ def main():
         window.load_url(url)
 
     def closing():
-        """Ask before closing while a build runs (closing ends it; the editor recovers the level at its next start)."""
+        """Ask before closing while a build runs (closing ends it; the editor recovers the level at its next start)
+        or while the data of an earlier copy is moved (the next start finishes the move)."""
+        if _moving:
+            return window.create_confirmation_dialog(
+                TITLE, "The editor is still moving your levels and settings. Close anyway? Nothing is lost: the move "
+                       "goes on when you start the app again.")
+        server = sys.modules.get("server")
         if getattr(server, "building_level", None) and not _forced:   # QUIT on the page has asked already
             return window.create_confirmation_dialog(
                 TITLE, f"The level {server.building_level} is still being built. Close anyway? The build will stop.")
         return True
 
     if sys.platform == "win32":
-        guard_links(url)                                 # outside links: default browser, never this window
+        guard_links(lambda: state.get("url", "http://127.0.0.1:0/"))   # outside links: default browser
     window = _window = webview.create_window(TITLE, html=STARTING, width=1400, height=900, min_size=(900, 600),
                                              js_api=PageApi())
     window.events.closing += closing
-    storage = paths.CONFIG_FILE.parent / "webview"       # keeps the page's own memory (last level, author name)
+    storage = home / "webview"                           # keeps the page's own memory (last level, author name)
     webview.start(show, window, private_mode=False, storage_path=str(storage))
     print(f"--- {TITLE} closed", flush=True)
+    guard.release()
     os._exit(0)                                          # ends the server thread and any helper threads with it
 
 

@@ -180,9 +180,11 @@ def _not_adoptable(why):
     """The problem shown when the game files are unknown and Steam does not vouch for them."""
     if why.startswith("Steam's"):
         return ("modified", "The game files are not the ones the editor knows",
-                "The game's level2 and sharedassets2.assets are not shipped files the editor knows, and the editor could "
-                f"not check them against Steam's own record of the installed version. {_why_steam(why)} "
-                f"{known_builds()} Nothing was changed.")
+                "The game's level2 and sharedassets2.assets are not shipped files the editor knows, the editor could "
+                "not check them against Steam's own record of the installed version, and it has no saved copy of the "
+                f"original files ({paths.display(paths.pristine_dir())} is empty or missing). If a level was put into "
+                "the game with another copy of the editor, that copy keeps the original files: open it and use Restore "
+                f"original, then retry here. Or: {_why_steam(why)} {known_builds()} Nothing was changed.")
     return ("modified", "The game files are not the ones the editor knows", f"{why} Nothing was changed.")
 
 
