@@ -135,8 +135,13 @@ so you can find one by name: click a row to select it and centre the map on it.
 
 **Map (centre).** The level seen from above. The scale is shown in the top left corner, in pixels per metre (metres per pixel when zoomed far out).
 
-**Side panel (right).** The upper part shows the options of the active tool, or the details of the selected object.
-The lower part is the layer list, see [Layers](#layers).
+<a id="layers"></a>**Layers.** The **LAYERS** button at the top right of the map (or the L key) opens the layer list over the
+map's right edge, under three headings: Ground, Checks and On the map. Each row switches a layer on or off; hover over
+a row (or move to it with Tab) to show its opacity slider. The list stays open while you work on the map, so you can
+switch a layer and look again; close it with the button, L or Esc. It stays open or closed for the rest of the
+session.
+
+**Side panel (right).** The options of the active tool, or the details of the selected object.
 
 **Status bar (bottom).**
 
@@ -673,7 +678,7 @@ The Validation panel (K, or click the error count in the status bar) lists the l
 says what is wrong, why it matters in the game, and what to do. **Click an entry** to go to it: the object is
 selected, the map is centred on it and its panel opens. Many entries also have a button that fixes the problem in
 one click (one undo step), for example **Plan pad**, **Clear sweep**, **Distribute**, **Trim**, **Add pad**,
-**Pad all**, **Move building out of the way**, **Reset sculpting here** or **Put back**. The layer buttons switch the Slope, Reachability and Scrap layers on and off.
+**Pad all**, **Move building out of the way**, **Reset sculpting here** or **Put back**. The **Layers: slope, reachability, scrap** button opens the Layers list, where the Slope, Reachability and Scrap density layers are switched on and off.
 
 When there are errors, the **Build** button shows their number.
 

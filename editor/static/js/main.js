@@ -15,7 +15,7 @@ import { siteWindow } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
-import { layersPanel, updateStatus, updateCursor, validateTool, settingsTool } from "./panels.js";
+import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, validateTool, settingsTool } from "./panels.js";
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
 import { placeObject } from "./objects.js";
 import { syncAddedCranes, farPads, padFarLimit, PAD_HI, REACH_MIN } from "./cranes.js";
@@ -84,6 +84,7 @@ function renderPanel(force = false) {
 let panelTimer = null;
 app.throttledPanel = () => { if (panelTimer) return; panelTimer = setTimeout(() => { panelTimer = null; renderPanel(); }, 120); };
 app.renderLayers = () => layersPanel(document.getElementById("layers-body"));
+setupLayersDrawer();
 app.updateStatus = updateStatus;
 app.setCursor = (c) => { c = c || ""; if (canvas.className !== c) canvas.className = c; };
 
@@ -187,7 +188,13 @@ document.addEventListener("keydown", (e) => {
   const t = app.tools[S.tool];
   if (t.onKey && t.onKey(e)) { e.preventDefault(); return; }
   if (k === "f") { app.view.fit(); return; }
-  if (e.key === "Escape") { if (cliffState.pinned) { cliffState.pinned = null; app.view.request(); } if (S.selection) select(null); return; }
+  if (e.key === "Escape") {    // a pinned cliff note and the selection go first; with neither, Esc closes the Layers drawer
+    const had = cliffState.pinned || S.selection;
+    if (cliffState.pinned) { cliffState.pinned = null; app.view.request(); }
+    if (S.selection) select(null);
+    if (!had && app.layersOpen()) app.setLayersOpen(false);
+    return;
+  }
   for (const id of app.toolOrder) if (app.tools[id].key === k) { setTool(id); return; }
 });
 document.addEventListener("keyup", (e) => { if (e.key === " ") { spaceDown = false; canvas.classList.remove("grab"); } });

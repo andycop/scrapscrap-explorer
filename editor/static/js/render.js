@@ -13,28 +13,30 @@ import { liveClashes } from "./clash.js";
 import { drawCliffs, drawCliffFocus, cliffState } from "./cliffs.js";
 import { padOf, craneGeom, sweepCells, padMask, craneRelays, NO_PICKUP, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "./cranes.js";
 
+// group: the heading a layer sits under in the Layers drawer (LAYER_GROUPS, in that order)
 export const LAYERS = [
-  { id: "hillshade", label: "Hillshade", on: true, opacity: 0.85, sw: "#9a958c" },
-  { id: "tint", label: "Height tint", on: true, opacity: 1, sw: "#c2a676" },
-  { id: "contours", label: "Contours", on: true, opacity: 0.35, sw: "#e6e0d4" },
-  { id: "slope", label: "Slope", on: false, opacity: 0.6, sw: "#ff6b3d" },
-  { id: "reach", label: "Reachability", on: false, opacity: 0.55, sw: "#9b59ff" },
-  { id: "held", label: "Held ground", title: "Ground a building or the base keeps: sculpting and roads have no effect there. Always shown while the Sculpt or Road tool is on.", on: false, opacity: 0.7, sw: "#5aa0ff" },
-  { id: "scrap", label: "Scrap density", on: true, opacity: 0.8, sw: "#d9762b" },
-  { id: "physarea", label: "Physics area", title: "Where the build lets the scrap it moved come to rest as solid bodies, painted with the Physics brush. With nothing painted, that is everywhere (with the level's Physics setting on). Always shown while the Physics brush is on.", on: false, opacity: 0.7, sw: "#38d9a9" },
-  { id: "ghost", label: "Original map ghost", on: false, opacity: 0.6, sw: "#6fd3ff" },
-  { id: "cliffs", label: "Cliffs", title: "The cliffs of the original map. Cliffs do not follow new ground: where the ground changed, a build removes them. After a build the lines show what it did with each one.", on: false, opacity: 1, sw: "#d7a6ff" },
-  { id: "roads", label: "Roads", on: true, opacity: 1, sw: "#f2e9dc" },
-  { id: "building", label: "Buildings and pads", on: true, opacity: 1, sw: KIND_INFO.building.color },
-  { id: "puzzle", label: "Puzzles", on: true, opacity: 1, sw: KIND_INFO.puzzle.color },
-  { id: "relic", label: "Relics", on: true, opacity: 1, sw: KIND_INFO.relic.color },
-  { id: "crane", label: "Cranes", on: true, opacity: 1, sw: KIND_INFO.crane.color },
-  { id: "relays", label: "Crane relays", on: false, opacity: 0.9, sw: "#4fd1c5" },
-  { id: "safe", label: "Safes", on: true, opacity: 1, sw: KIND_INFO.safe.color },
-  { id: "spawn", label: "Player spawn", on: true, opacity: 1, sw: "#78ff8c" },
-  { id: "grid", label: "Grid (50 m)", on: false, opacity: 0.4, sw: "#7a7a7a" },
-  { id: "labels", label: "Labels", on: true, opacity: 0.9, sw: "#ffffff" },
+  { id: "hillshade", label: "Hillshade", on: true, opacity: 0.85, sw: "#9a958c", group: "ground" },
+  { id: "tint", label: "Height tint", on: true, opacity: 1, sw: "#c2a676", group: "ground" },
+  { id: "contours", label: "Contours", on: true, opacity: 0.35, sw: "#e6e0d4", group: "ground" },
+  { id: "slope", label: "Slope", on: false, opacity: 0.6, sw: "#ff6b3d", group: "checks" },
+  { id: "reach", label: "Reachability", on: false, opacity: 0.55, sw: "#9b59ff", group: "checks" },
+  { id: "held", label: "Held ground", title: "Ground a building or the base keeps: sculpting and roads have no effect there. Always shown while the Sculpt or Road tool is on.", on: false, opacity: 0.7, sw: "#5aa0ff", group: "checks" },
+  { id: "scrap", label: "Scrap density", on: true, opacity: 0.8, sw: "#d9762b", group: "checks" },
+  { id: "physarea", label: "Physics area", title: "Where the build lets the scrap it moved come to rest as solid bodies, painted with the Physics brush. With nothing painted, that is everywhere (with the level's Physics setting on). Always shown while the Physics brush is on.", on: false, opacity: 0.7, sw: "#38d9a9", group: "checks" },
+  { id: "ghost", label: "Original map ghost", on: false, opacity: 0.6, sw: "#6fd3ff", group: "checks" },
+  { id: "cliffs", label: "Cliffs", title: "The cliffs of the original map. Cliffs do not follow new ground: where the ground changed, a build removes them. After a build the lines show what it did with each one.", on: false, opacity: 1, sw: "#d7a6ff", group: "checks" },
+  { id: "roads", label: "Roads", on: true, opacity: 1, sw: "#f2e9dc", group: "map" },
+  { id: "building", label: "Buildings and pads", on: true, opacity: 1, sw: KIND_INFO.building.color, group: "map" },
+  { id: "puzzle", label: "Puzzles", on: true, opacity: 1, sw: KIND_INFO.puzzle.color, group: "map" },
+  { id: "relic", label: "Relics", on: true, opacity: 1, sw: KIND_INFO.relic.color, group: "map" },
+  { id: "crane", label: "Cranes", on: true, opacity: 1, sw: KIND_INFO.crane.color, group: "map" },
+  { id: "relays", label: "Crane relays", on: false, opacity: 0.9, sw: "#4fd1c5", group: "map" },
+  { id: "safe", label: "Safes", on: true, opacity: 1, sw: KIND_INFO.safe.color, group: "map" },
+  { id: "spawn", label: "Player spawn", on: true, opacity: 1, sw: "#78ff8c", group: "map" },
+  { id: "grid", label: "Grid (50 m)", on: false, opacity: 0.4, sw: "#7a7a7a", group: "ground" },
+  { id: "labels", label: "Labels", on: true, opacity: 0.9, sw: "#ffffff", group: "map" },
 ];
+export const LAYER_GROUPS = [["ground", "Ground"], ["checks", "Checks"], ["map", "On the map"]];
 
 const TINT = [[-60, [44, 48, 62]], [-35, [70, 66, 70]], [-20, [104, 90, 72]], [-5, [140, 118, 86]], [15, [178, 152, 108]], [40, [214, 194, 150]], [80, [236, 226, 204]], [130, [248, 246, 240]]];
 function tintAt(h, out) {

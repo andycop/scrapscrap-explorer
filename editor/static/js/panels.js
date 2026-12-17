@@ -9,7 +9,7 @@ import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padF
 import { FIXES, planPadFix, issueRow, issueList } from "./problems.js";
 import { metres } from "./issues.js";
 import { el, sub, numberField, toast, modal, details, help, objectHead } from "./ui.js";
-import { LAYERS } from "./render.js";
+import { LAYERS, LAYER_GROUPS } from "./render.js";
 import { cliffState, cliffLegend } from "./cliffs.js";
 import { api } from "./api.js";
 
@@ -194,9 +194,8 @@ export const validateTool = {
       el("span", { class: ne ? "err" : "ok", style: "font-weight:600" }, `${ne} error${ne === 1 ? "" : "s"}`),
       el("span", { class: nw ? "warn" : "ok", style: "font-weight:600" }, `${nw} warning${nw === 1 ? "" : "s"}`),
       ni ? el("span", { class: "info", style: "font-weight:600" }, `${ni} note${ni === 1 ? "" : "s"}`) : null));
-    const v = app.view;
-    const lt = (id, label) => el("button", { class: "btn" + (v.layers[id].on ? " on" : ""), onclick: () => { v.layers[id].on = !v.layers[id].on; v.invalidate(id); app.renderLayers(); refresh(); } }, label);
-    body.append(el("div", { class: "row" }, lt("slope", "Slope heatmap"), lt("reach", "Reachability"), lt("scrap", "Scrap")));
+    // the Slope, Reachability and Scrap density layers are switched in the Layers drawer; this opens it at Slope
+    body.append(el("div", { class: "row" }, el("button", { class: "btn", title: "Slope, Reachability and Scrap density are switched on and off in the Layers drawer (L)", onclick: () => app.setLayersOpen(true, "slope") }, "Layers: slope, reachability, scrap")));
     if (is.length) body.append(issueList(is));
     else body.append(el("div", { class: "list issues" }, el("div", { class: "issue" }, el("span"), el("span", { class: "ok" }, "No problems found"))));
   },
@@ -268,27 +267,88 @@ export const settingsTool = {
 };
 
 // ---------------------------------------------------------------- layers
+// The Layers drawer over the map: the rows under three headings (LAYER_GROUPS). A row's opacity slider shows while the
+// row is hovered or holds the keyboard focus, and while it is dragged.
 export function layersPanel(root) {
+  const a = document.activeElement, focusId = a && root.contains(a) ? a.id : null;
   root.replaceChildren();
   const v = app.view;
-  for (const L of LAYERS) {
-    const st = v.layers[L.id];
-    const cb = el("input", { type: "checkbox", checked: st.on, id: `ly-${L.id}` });
-    const op = el("input", { type: "range", min: 0, max: 1, step: 0.05, value: st.opacity, title: "Opacity" });
-    const row = el("div", { class: "layer" + (st.on ? "" : " off") }, cb, el("label", { for: `ly-${L.id}`, title: L.title || "" }, el("span", { class: "sw", style: `background:${L.sw}` }), L.label), op);
-    cb.addEventListener("change", () => {
-      st.on = cb.checked; row.classList.toggle("off", !st.on);
-      if (L.id === "cliffs") { cliffState.hover = cliffState.pinned = null; layersPanel(root); }
-      if (L.id === "hillshade" || L.id === "tint") v.invalidate("terrain"); else v.invalidate(L.id);
-      if (!st.on && S.selection && S.selection !== BASE_ID && S.base.objById.get(S.selection).kind === L.id) select(null);
-    });
-    op.addEventListener("input", () => {
-      st.opacity = +op.value;
-      if (L.id === "hillshade" || L.id === "tint") v.invalidate("terrain"); else v.request();
-    });
-    root.append(row);
-    if (L.id === "cliffs" && st.on) root.append(cliffLegend());
+  for (const [g, title] of LAYER_GROUPS) {
+    root.append(el("div", { class: "lgrp", role: "heading", "aria-level": "3" }, title));
+    for (const L of LAYERS.filter((x) => x.group === g)) {
+      const st = v.layers[L.id];
+      const cb = el("input", { type: "checkbox", checked: st.on, id: `ly-${L.id}` });
+      const op = el("input", { type: "range", min: 0, max: 1, step: 0.05, value: st.opacity, id: `lyo-${L.id}`, title: "Opacity", "aria-label": `${L.label} opacity` });
+      const row = el("div", { class: "layer" + (st.on ? "" : " off"), "data-layer": L.id }, cb, el("label", { for: `ly-${L.id}`, title: L.title || "" }, el("span", { class: "sw", style: `background:${L.sw}` }), L.label), op);
+      cb.addEventListener("change", () => {
+        st.on = cb.checked; row.classList.toggle("off", !st.on);
+        if (L.id === "cliffs") { cliffState.hover = cliffState.pinned = null; layersPanel(root); }
+        if (L.id === "hillshade" || L.id === "tint") v.invalidate("terrain"); else v.invalidate(L.id);
+        if (!st.on && S.selection && S.selection !== BASE_ID && S.base.objById.get(S.selection).kind === L.id) select(null);
+      });
+      op.addEventListener("input", () => {
+        st.opacity = +op.value;
+        if (L.id === "hillshade" || L.id === "tint") v.invalidate("terrain"); else v.request();
+      });
+      op.addEventListener("pointerdown", () => {     // the slider stays shown while dragged off its row
+        row.classList.add("drag");
+        const end = () => { row.classList.remove("drag"); window.removeEventListener("pointerup", end, true); window.removeEventListener("pointercancel", end, true); };
+        window.addEventListener("pointerup", end, true); window.addEventListener("pointercancel", end, true);
+      });
+      root.append(row);
+      if (L.id === "cliffs" && st.on) root.append(cliffLegend());
+    }
   }
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+}
+
+// Open and close the drawer: the LAYERS button, key L, Esc. It stays open while the maker works on the map (a click on
+// the map does not close it) and its open state is kept for the session (sessionStorage, so also through a reload).
+const LAYERS_OPEN = "scrapedit.layersOpen";
+export function setupLayersDrawer() {
+  const btn = document.getElementById("layers-btn"), box = document.getElementById("layers"), vp = document.getElementById("viewport");
+  const set = (open, focus = null) => {
+    box.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open)); btn.classList.toggle("open", open);
+    try { sessionStorage.setItem(LAYERS_OPEN, open ? "1" : "0"); } catch (_) { /* storage off: kept for this page only */ }
+    if (open) place();
+    if (open && focus) (document.getElementById(`ly-${focus}`) || box.querySelector("input"))?.focus();
+    if (!open && focus === "button") btn.focus();
+  };
+  // below the game banner or the report bar when one is showing at the top of the map
+  const place = () => {
+    let top = 10;
+    const r0 = vp.getBoundingClientRect();
+    for (const b of vp.querySelectorAll(":scope > .game-banner, :scope > .report-bar")) {
+      if (b.hidden || !b.offsetParent) continue;
+      const r = b.getBoundingClientRect();
+      if (r.right > r0.right - 340) top = Math.max(top, r.bottom - r0.top + 8);
+    }
+    vp.style.setProperty("--layers-top", `${Math.round(top)}px`);
+  };
+  const ro = new ResizeObserver(place);
+  ro.observe(vp);
+  const watch = () => { for (const b of vp.querySelectorAll(":scope > .game-banner, :scope > .report-bar")) ro.observe(b); place(); };
+  new MutationObserver(watch).observe(vp, { childList: true });
+  new MutationObserver(place).observe(document.getElementById("game-banner"), { attributes: true, attributeFilter: ["hidden"] });
+  watch();
+  app.layersOpen = () => !box.hidden;
+  app.setLayersOpen = set;
+  btn.addEventListener("click", () => set(box.hidden));
+  let was = null;
+  try { was = sessionStorage.getItem(LAYERS_OPEN); } catch (_) { /* closed */ }
+  set(was === "1");
+  window.addEventListener("keydown", (e) => {
+    if (!S.level || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!document.getElementById("modal").classList.contains("hidden") || e.target.closest?.('[role="menu"]')) return;
+    const inside = box.contains(e.target) || e.target === btn;
+    if (e.key === "Escape" && !box.hidden && inside) { e.preventDefault(); e.stopPropagation(); set(false, "button"); return; }
+    if ((e.key === "l" || e.key === "L") && !e.repeat) {
+      if (!inside && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable)) return;   // typing
+      e.preventDefault(); e.stopPropagation();
+      set(box.hidden, inside ? "button" : null);
+    }
+  }, true);
 }
 
 // ---------------------------------------------------------------- the three currencies, in plain words
