@@ -13,6 +13,10 @@ no Python install, no console window, no browser tab. Nothing here is published 
 - `app.py --port N` uses that port and no other (for tests); without it the port comes from the settings.
 - Outside links (the site's pages, pairing) open in the user's default browser, only for http and https addresses and
   only on a click; the window itself never leaves the editor's page (`guard_links()` in `app.py`, for pywebview 6.2.1).
+- Downloads are allowed (pywebview's `ALLOW_DOWNLOADS`), so "Export level" works: pywebview asks where to save in a
+  Save dialog that opens on the Downloads folder.
+- First start: when it would copy the game's original files (no backup yet), the editor starts nothing by itself. Its
+  page says what it is about to do and waits for the "Set up the editor" button (scripted: `POST /api/setup` with `{}`).
 
 ## Build (on Windows, Python 3.13 from python.org)
 

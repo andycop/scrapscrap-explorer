@@ -27,6 +27,8 @@ Outside links: the window shows only the editor's own page. A link to another si
 opened in the user's default browser, only for an http or https address and only when the user clicked it; any
 other address is refused, and the window never leaves the editor's page nor opens a second window. See
 guard_links().
+
+Downloads (the level export) are allowed: each asks where to save in a Save dialog. See main().
 """
 import os
 import socket
@@ -233,6 +235,11 @@ def main():
     threading.Thread(target=run_server, name="editor-server", daemon=True).start()
 
     import webview
+    # Downloads: the editor's "Export level" is a blob: link with a download attribute made by its own page. pywebview
+    # 6.2.1 cancels every download unless ALLOW_DOWNLOADS is on (webview/platforms/edgechromium.py,
+    # EdgeChrome.on_download_starting); with it on, that handler asks where to save in a Save dialog (Downloads
+    # folder first) and cancels if the user closes it.
+    webview.settings["ALLOW_DOWNLOADS"] = True
 
     def show(window):
         while not failed and not wait_for_port(port, timeout=1):
