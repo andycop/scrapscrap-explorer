@@ -196,16 +196,22 @@ def small_level():
     return doc, g, (b.x0 + i - 30, b.x0 + i + 30, b.z0 + j - 30, b.z0 + j + 30)
 
 
+# The three templates the made-up table changes are pinned, not picked from the build. Picking the second most often
+# poured template made B depend on the ground of the pour-move build: a change to that ground flipped B from 8869 to
+# 8786, and a threshold in the small level then moved by one piece. The ids are the same in the Linux and Mac game files.
+PINNED_A, PINNED_B, PINNED_C = 8836, 8869, 8828
+
+
 def table_for(T):
-    """The made-up table, from the identity build's trace: templates by how often they are poured."""
+    """The made-up table, from the identity build's trace: the pinned templates A, B and C."""
     tm, Q = T["tmpl"], T["Q"]
     loose = T["budget_mask"] & T["true_box"] & ~T["is_clone"]
-    u, cnt = np.unique(tm[Q], return_counts=True)
-    by_q = u[np.argsort(-cnt, kind="stable")]
-    A, B_ = int(by_q[0]), int(by_q[1])
-    nl = {int(t): int((loose & (tm == t)).sum()) for t in u}
-    rare = [int(t) for t in u[cnt >= 5] if int(t) not in (A, B_)]
-    Cc = min(rare, key=lambda t: (nl[t], t))
+    u = np.unique(tm[Q])
+    A, B_, Cc = PINNED_A, PINNED_B, PINNED_C
+    for t in (A, B_, Cc):
+        if t not in u:
+            raise SystemExit(f"template {t} is not in this build: the pinned templates are {A}, {B_}, {Cc}")
+    nl = {int(t): int((loose & (tm == t)).sum()) for t in (A, B_, Cc)}
 
     def modal(t):
         hu, hc = np.unique(T["half_rec"][loose & (tm == t)], axis=0, return_counts=True)

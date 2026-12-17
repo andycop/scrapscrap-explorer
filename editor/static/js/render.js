@@ -8,7 +8,7 @@
 // very slow in Chrome (Skia's general stroker, about 0.5 s for the contours), while device-pixel hairlines are
 // roughly ten times cheaper. Contours and building piece outlines are therefore drawn as hairlines.
 import { N } from "./compose.js";
-import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO, BASE_ID, baseAt, startAt, baseKey } from "./state.js";
+import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO, BASE_ID, baseAt, startAt, baseKey, PHYS_PAINTED } from "./state.js";
 import { liveClashes } from "./clash.js";
 import { drawCliffs, drawCliffFocus, cliffState } from "./cliffs.js";
 import { padOf, craneGeom, sweepCells, padMask, craneRelays, NO_PICKUP, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "./cranes.js";
@@ -21,6 +21,7 @@ export const LAYERS = [
   { id: "reach", label: "Reachability", on: false, opacity: 0.55, sw: "#9b59ff" },
   { id: "held", label: "Held ground", title: "Ground a building or the base keeps: sculpting and roads have no effect there. Always shown while the Sculpt or Road tool is on.", on: false, opacity: 0.7, sw: "#5aa0ff" },
   { id: "scrap", label: "Scrap density", on: true, opacity: 0.8, sw: "#d9762b" },
+  { id: "physarea", label: "Physics area", title: "Where the build lets the scrap it moved come to rest as solid bodies, painted with the Physics brush. With nothing painted, that is everywhere (with the level's Physics setting on). Always shown while the Physics brush is on.", on: false, opacity: 0.7, sw: "#38d9a9" },
   { id: "ghost", label: "Original map ghost", on: false, opacity: 0.6, sw: "#6fd3ff" },
   { id: "cliffs", label: "Cliffs", title: "The cliffs of the original map. Cliffs do not follow new ground: where the ground changed, a build removes them. After a build the lines show what it did with each one.", on: false, opacity: 1, sw: "#d7a6ff" },
   { id: "roads", label: "Roads", on: true, opacity: 1, sw: "#f2e9dc" },
@@ -49,7 +50,8 @@ function tintAt(h, out) {
 
 const LUT_LO = -80, LUT_N = 2400;
 
-const SETTLE_MS = 140;           // redraw the vector caches this long after the view stops moving
+const SETTLE_MS = 140;
+const RASTERS = ["slope", "reach", "scrap", "physarea", "held", "ghost"];   // the raster layers over the terrain, bottom first           // redraw the vector caches this long after the view stops moving
 
 function offscreen() {
   const c = document.createElement("canvas"); c.width = N; c.height = N;
@@ -82,9 +84,9 @@ export class View {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.layers = Object.fromEntries(LAYERS.map((l) => [l.id, { on: l.on, opacity: l.opacity }]));
-    this.ras = { terrain: offscreen(), slope: offscreen(), reach: offscreen(), held: offscreen(), scrap: offscreen(), ghost: offscreen() };
+    this.ras = { terrain: offscreen(), slope: offscreen(), reach: offscreen(), held: offscreen(), scrap: offscreen(), physarea: offscreen(), ghost: offscreen() };
     this.rasAll = offscreen();                   // the raster layers merged, drawn to the screen in one pass
-    this.stale = { terrain: true, slope: true, reach: true, held: true, scrap: true, ghost: true };
+    this.stale = { terrain: true, slope: true, reach: true, held: true, scrap: true, physarea: true, ghost: true };
     this.prev = { terrain: null, scrap: null };   // copies of the data each raster was last built from
     this.cache = { under: layerCanvas(), roads: layerCanvas(), over: layerCanvas(), merged: layerCanvas() };
     this.stats = {};                             // cache redraw counts, for scripted checks
@@ -229,6 +231,19 @@ export class View {
     ctx.putImageData(img, 0, 0, i0, N - 1 - j1, i1 - i0 + 1, j1 - j0 + 1);
   }
 
+  // The physics area (the Physics brush): a light green-teal wash with a solid edge.
+  buildPhysArea() {
+    const A = S.phys, { img, ctx } = this.ras.physarea, d = img.data, P = PHYS_PAINTED;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i, o = ((N - 1 - j) * N + i) * 4;
+      if (!(A[k] >= P)) { d[o + 3] = 0; continue; }
+      const edge = (i > 0 && !(A[k - 1] >= P)) || (i < N - 1 && !(A[k + 1] >= P)) || (j > 0 && !(A[k - N] >= P)) || (j < N - 1 && !(A[k + N] >= P));
+      d[o] = 56; d[o + 1] = 217; d[o + 2] = 169; d[o + 3] = edge ? 255 : 80;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  physShown() { return this.layers.physarea.on || S.tool === "physics"; }
+
   buildGhost() {
     const A = S.base.scrap0, { img, ctx } = this.ras.ghost, d = img.data;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -251,16 +266,18 @@ export class View {
     const heldOn = this.heldShown();
     if (heldOn && this.stale.held && S.held) { this.buildHeld(); this.stale.held = false; built = true; }
     if (L.scrap.on && this.stale.scrap && S.derived.pile) { this.buildScrap(); this.stale.scrap = false; built = true; }
+    const physOn = this.physShown();
+    if (physOn && this.stale.physarea && S.phys) { this.buildPhysArea(); this.stale.physarea = false; built = true; }
     if (L.ghost.on && this.stale.ghost) { this.buildGhost(); this.stale.ghost = false; built = true; }
     // The full-screen passes per frame are what a 4K screen pays for (memory bandwidth), so the raster layers are
     // merged into one 600 x 600 image here (cheap, 1:1) and drawn to the screen with a single drawImage.
     if (built) this.rasVersion = (this.rasVersion || 0) + 1;
-    const on = (id) => (id === "held" ? heldOn && !!S.held : L[id].on);
-    const rsig = `${this.rasVersion}|${["slope", "reach", "scrap", "held", "ghost"].map((id) => (on(id) ? L[id].opacity : "-"))}`;
+    const on = (id) => (id === "held" ? heldOn && !!S.held : id === "physarea" ? physOn && !!S.phys : L[id].on);
+    const rsig = `${this.rasVersion}|${RASTERS.map((id) => (on(id) ? L[id].opacity : "-"))}`;
     if (rsig !== this.rasSig) {
       const g = this.rasAll.ctx;
       g.globalAlpha = 1; g.drawImage(this.ras.terrain.c, 0, 0);
-      for (const id of ["slope", "reach", "scrap", "held", "ghost"]) {
+      for (const id of RASTERS) {
         if (!on(id)) continue;
         g.globalAlpha = L[id].opacity; g.drawImage(this.ras[id].c, 0, 0);
       }

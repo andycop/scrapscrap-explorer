@@ -25,12 +25,14 @@ SAMPLES = HERE / "samples"
 # The examples as the editor exports them since 1.3.0 (no times, road ids renumbered, no brush log, grid numbers only):
 # file SHA-256 and content hash MEASURED 2026-12-15 with this package's hashes() on levels/examples. The content hash
 # definition is unchanged; the examples' content changed (contract.md section 10 named those of 1.1.0 and 1.2.0).
+# seven-cranes' file SHA-256 MEASURED again 2026-12-16: exported again for footing rule 3, which changed its preview
+# picture (outside the content hash) and nothing else.
 VECTORS = {
     "blank-map.scrapworld": ("400b3999efaef37886e0fa48292d49e66e64fe6cc3771774bba779ee760dcce9",
                              "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc"),
     "four-piles.scrapworld": ("a48e7ea2fcb263aa3bd1c515154fc7d1ea686b615f6ef734b92a2c441cdcdb11",
                               "3efdfc38e13dd7cb58ce027b76316daf7c857c0cb289cda3d93efbeb8eb88b80"),
-    "seven-cranes.scrapworld": ("8aa4b03a295a0c69fde4528fa1dc18c9ec9b5d2b0b2acdd9a1ee379ba354c129",
+    "seven-cranes.scrapworld": ("abcbe08d0ee538b40f313514abdf4aad783914a5cca3a0b1bda789a82a13df23",
                                 "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233"),
     "compass-test.scrapworld": ("8fe01c8e958b4e702cb78d979681ca2415754c29d27f3316eba33f81f0938581",
                                 "ce911a54e0ce8f3d45e0e22d8220767096288d2287061246a409a7b6b4021d49"),
