@@ -543,6 +543,25 @@ def load_level(level_dir):
     return doc, grid("sculpt.f32"), grid("pour.f32")
 
 
+PHYSICS_AREA_FILE = "physics.f32"    # the level's physics area, painted with the Physics brush: 1 painted, 0 not
+PHYSICS_PAINTED = 0.5                # a cell counts as painted from this value up (static/js/state.js PHYS_PAINTED)
+
+
+def physics_area(level_dir):
+    """The level's physics area (physics.f32, painted with the Physics brush) as a (600, 600) bool grid laid out as the
+    level's other grids, or None when nothing is painted (no file, or no cell painted): the physics, when on, then
+    takes every piece the build moves. A cell counts as painted from PHYSICS_PAINTED up. A file of the wrong size, or
+    holding values that are not numbers, raises ValueError."""
+    p = Path(level_dir) / PHYSICS_AREA_FILE
+    if not p.exists():
+        return None
+    a = np.fromfile(p, dtype="<f4")
+    if a.size != N * N or not np.isfinite(a).all():
+        raise ValueError(f"the level's physics area ({PHYSICS_AREA_FILE}) is damaged")
+    m = (a >= PHYSICS_PAINTED).reshape(N, N)
+    return m if m.any() else None
+
+
 if __name__ == "__main__":
     import sys, time
     d = sys.argv[1]
