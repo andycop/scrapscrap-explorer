@@ -765,6 +765,8 @@ click it to go to the building.
 - **Validation**: Max walk slope (default 45 degrees) is used for the slope layer, reachability and the walkable
   checks. Cover wanted (default 1 m) is the cover puzzle terminals and relics should have.
 - **Pile estimate**: m3 per piece and Spread shape the estimated scrap piles. Leave them at their defaults.
+- **Details**, closed at the end of the panel, holds when the level was created and saved, **Cubes per cell**, the
+  **Pile estimate** and the **Base data** with **Re-export base data**.
 - **Base data** shows when the editor last read the original map. **Re-export base data** reads it again (about 15
   seconds) and reloads the editor. You need it after the editor itself has been updated, or when a build says the
   editor's copy of the original map does not match the game files.
@@ -786,7 +788,9 @@ without it, and the build report says so. To build without the index always, add
 `config.json` (or set the environment variable `SCRAPEDIT_INDEXED_BUILD=0`; `1` forces it on). The key
 `"indexed_build"` that version 1.4.1 wrote into `config.json` is no longer read.
 
-While it runs, a window shows the estimate, the time left, how long the build has run and what it is doing. It stays
+While it runs, a window in the player page's look shows the level's name and picture (from its last build, when it
+has one), five segments that fill as the build goes and never go back, what it is doing and the time left; under
+**More detail**, the estimate, how long the build has run and the step in words. It stays
 open until the build has finished, and the editor cannot be used meanwhile. The estimate comes from the level's last
 build when its scrap grid held about as many pieces (its physics' time only if that ran on the same engine), else from
 the amount of scrap to pour and the engine
@@ -803,13 +807,18 @@ fail". Click an entry (or **Go to first problem**) to fix it, or **Build anyway*
 
 ![Build report](img/build-report.png)
 
-When the build has finished, the report opens in the same window. It lists first the **problems** (the build ran, but
+When the build has finished, the report opens in the same window. Its heading says whether the build worked and how
+long it took, beside the build's preview picture (click it to see it larger). It lists first the **problems** (the build ran, but
 something in it will not work in the game) and the points **worth a look** (the build works, but check these). They
 read like Validation entries: what is wrong, why it matters and what to do, and **Show on map** goes to the object.
 Some have a **Technical detail** line; quote it if you report a problem. The report closes only through its buttons.
 After Show on map, a bar over the map, **Back to the build report**, opens it again; the bar goes when it is closed,
-when another build starts, when another level is opened or when the level is saved under another name. Then come the
-details:
+when another build starts, when another level is opened or when the level is saved under another name. Then come
+**What the build did** (Terrain, Buildings, Scrap, Loose scrap, Objects, Base, Unplaced, Added cranes, Settled) and
+what to do next. Result, Time, Folder, Foundation, Editor match, Grid match, This level has, Buying everything,
+Cliffs, Physics, Checks and the Cranes table are under **Details** at the end; a row the editor marks red or amber
+stays in view, and so does the Cranes table when one of its figures is marked, and the Physics row when none of the
+moved pieces was in the painted physics area. The rows:
 
 | Row | Meaning |
 |---|---|
@@ -858,11 +867,11 @@ from another browser tab) is refused while the first runs.
 
 ![Install window](img/install.png)
 
-Click **Install** (or the game readout next to it). The window shows the game folder and which version of the game
-it holds (Windows, Linux or macOS), what is installed now,
-whether the game is running, the state of this level's build ("up to date" or "older than the level", and its
-checks, or that the last build did not finish) and the backup of the original files, with the game version it holds
-(for example "Linux build" or "Windows build").
+Click **Install** (or the game readout next to it). The window shows what is installed now, in a few words,
+whether the game is running and the state of this level's build ("up to date" or "older than the level", and its
+checks, or that the last build did not finish). Under **Details**: the game folder and which version of the game
+it holds (Windows, Linux or macOS; in view when the folder is not found), what is installed in full, and the backup
+of the original files, with the game version it holds (for example "Linux build" or "Windows build").
 
 - **Install to game** installs the current build. It is only offered for a build that finished, passed its checks
   and was made from the level as it is saved now. Otherwise the button reads **Build and install**: it builds first,
