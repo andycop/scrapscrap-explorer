@@ -20,6 +20,15 @@
    "scrap_member": "pour_delta.f64"
   },
   {
+   "file": "valid-physics-area-format3.scrapworld",
+   "ok": true,
+   "editor": "accepted",
+   "bytes": 27722,
+   "content_hash": "65988f6d9ecb19ec98050b74a688bf6a061e0d786acb2b5d0af256494ae9bc3b",
+   "format": 3,
+   "scrap_member": "pour.f64"
+  },
+  {
    "file": "valid-minimal-stored.scrapworld",
    "ok": true,
    "editor": "accepted",
@@ -190,7 +199,7 @@
    "message": "world.json must be an object"
   },
   {
-   "file": "broken-world-format-3.scrapworld",
+   "file": "broken-world-format-4.scrapworld",
    "ok": false,
    "editor": "same",
    "bytes": 27574,
@@ -308,6 +317,22 @@
    "bytes": 27585,
    "expect": "level has unknown fields: build_dir",
    "message": "level has unknown fields: build_dir"
+  },
+  {
+   "file": "broken-physics-area-in-format-2.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27722,
+   "expect": "physics_area needs world file format 3",
+   "message": "physics_area needs world file format 3"
+  },
+  {
+   "file": "broken-physics-area-short.scrapworld",
+   "ok": false,
+   "editor": "same",
+   "bytes": 27722,
+   "expect": "physics_area must be a 600 x 600 grid",
+   "message": "physics_area must be a 600 x 600 grid"
   },
   {
    "file": "broken-level-format.scrapworld",
