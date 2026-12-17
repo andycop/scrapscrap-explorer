@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Bootstrap: load base data and a level, build the UI, route input to the active tool, save and autosave.
 import { N, sculptClampAll, storable } from "./compose.js";
-import { S, on, emit, fmt } from "./state.js";
+import { S, on, emit, fmt, PHYS_PAINTED } from "./state.js";
 import { api } from "./api.js";
 import { history } from "./history.js";
 import { app, setTool, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
@@ -942,7 +942,9 @@ async function exportWorld() {
   if (!S.level) return;
   const author = el("input", { type: "text", maxlength: 80, value: localStorage.getItem(AUTHOR_KEY) || "", placeholder: "optional" });
   const body = el("div", { class: "install-box" },
-    el("p", {}, `Exports ${S.name} as ${S.name}.scrapworld: the level source only (layout, terrain edits, roads, scrap changes, notes and a preview picture). No game files; whoever imports it builds it on their own machine.`),
+    el("p", {}, `Exports ${S.name} as ${S.name}.scrapworld: the level source only (layout, terrain edits, roads, scrap changes, the painted physics area, notes and a preview picture). No game files; whoever imports it builds it on their own machine.`),
+    // a painted physics area makes the file world format 3 (editor/worldfile.py needs_format), which 1.4.2 and older refuse
+    S.phys && S.phys.some((v) => v >= PHYS_PAINTED) ? el("p", { class: "warn" }, "This level has a painted physics area, so released editors up to 1.4.2 cannot open the file.") : null,
     el("div", { class: "hint" }, "Your name as the author (optional, remembered in this browser only)"), author);
   if ((await modal("Export world", body, [["Cancel", null], ["Export", "ok", true]])) !== "ok") return;
   const name = author.value.trim().slice(0, 80);
@@ -984,6 +986,7 @@ async function importWindow(info, send, open = true, site = null, keys = {}) {
     site ? siteRows(site) : null,
     kv(["Name", w.name], ["Author", w.author || "(not given)"], ...(w.exported ? [["Exported", w.exported.replace("T", " ")]] : []),
       ["Scrap pieces", c.pieces.toLocaleString()], ["Added cranes", String(c.added_cranes)], ["Moved objects", String(c.moved_objects)], ...(c.unplaced_objects ? [["Unplaced objects", String(c.unplaced_objects)]] : []), ["Roads", String(c.roads)],
+      ...(c.physics_m2 ? [["Physics area", `${c.physics_m2.toLocaleString()} m2 painted`]] : []),
       ...(c.base ? [["Base", [c.base.moved ? `moved ${Math.round(c.base.distance_m)} m` : null,
         c.base.lifted ? `${c.base.lift > 0 ? "raised" : "lowered"} ${Math.abs(c.base.lift).toFixed(1)} m` : null].filter(Boolean).join(", ")]] : [])),
     w.notes ? el("p", { style: "white-space:pre-wrap;max-height:120px;overflow:auto" }, w.notes) : null,
