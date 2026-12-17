@@ -29,9 +29,9 @@ from scrapworld.core import (                                          # noqa: E
     ADDED_RE, CAPS, CRANE_COST_MAX, CTRL_RE, EXACT_SIZE, EXT, FORMAT, FORMATS, FOUNDATIONS, GAME_FILES, HEIGHT_HI,
     HEIGHT_LO, HEX32_RE, HEX64_RE, ID_RE, KIND, LEVEL_FORMAT, LEVEL_GAME_KEYS, MAX_ADDED_CRANES, MAX_FILE,
     MAX_ROAD_LENGTH, MAX_ROAD_POINTS, MAX_ROADS, MAX_STROKES, MEMBER_SETS, MEMBERS, MEMBERS_ABS, MEMBERS_TEXT, N,
-    NAME_RE, POUR_MAX, PREVIEW_MAX_PX, STAMP_RE, STROKE_MODES, TERRAIN_MODES, TEXT_MAX, WorldError, _dict, _json,
-    _list, _no_constants, _num, _stamp, check_grids, check_stated_pieces, check_world, clean_text, free_name, safe_name,
-    utc_now)
+    NAME_RE, PHYSICS_AREA_BYTES, POUR_MAX, PREVIEW_MAX_PX, STAMP_RE, STROKE_MODES, TERRAIN_MODES, TEXT_MAX, WorldError, _dict, _json,
+    _list, _no_constants, _num, _stamp, check_grids, check_stated_pieces, check_world, clean_text, free_name, physics_area_mask,
+    physics_area_text, safe_name, utc_now)
 from scrapworld.preview import check_preview                           # noqa: E402,F401
 
 import compose  # noqa: E402
@@ -111,10 +111,13 @@ def base_changed(doc, base):
         return True
 
 
-def needs_format(doc, base=None):
-    """The world file format a level needs: 2 if it leaves objects out of the game, places a building without its
-    rider scrap or lays its rider scrap at a pose (riders_at), sinks every cliff, keeps the old relief under
-    generated terrain or moves or lifts the base (base: the base data, needed to tell), else 1."""
+def needs_format(doc, base=None, area=None):
+    """The world file format a level needs: 3 if it has a painted physics area (area: the level's, level_area; None
+    when nothing is painted), else 2 if it leaves objects out of the game, places a building without its rider scrap
+    or lays its rider scrap at a pose (riders_at), sinks every cliff, keeps the old relief under generated terrain or
+    moves or lifts the base (base: the base data, needed to tell), else 1."""
+    if area is not None and np.asarray(area).any():
+        return 3
     objs = (doc or {}).get("objects") or {}
     if (any(compose.unplaced(p) or compose.riders_released(p) or "riders_at" in p for p in objs.values())
             or compose.sink_all_cliffs(doc) or ((doc or {}).get("terrain") or {}).get("old_relief") == "keep"
@@ -122,6 +125,15 @@ def needs_format(doc, base=None):
             or (base is not None and base_changed(doc, base))):
         return 2
     return 1
+
+
+def level_area(level_dir):
+    """The level's painted physics area (compose.physics_area: a 600 x 600 bool grid, None when nothing is painted),
+    for export_world. A damaged physics.f32 raises WorldError."""
+    try:
+        return compose.physics_area(level_dir)
+    except ValueError as e:
+        raise WorldError(str(e)) from None
 
 
 LOCAL_SETTINGS = ("physics",)                          # build choices of this computer (tools/build_level.py): not shared
@@ -322,14 +334,20 @@ def shared_doc(clean, base):
     return out
 
 
-def export_world(doc, sculpt, pour, base, author="", game_build=None):
-    """The bytes of a world file for a level (document, sculpt and pour grids as saved). The same arguments give the
-    same bytes at any time on the same install; another zlib build can compress them differently (see shared_doc,
-    shared_build, ZIP_DATE and ZIP_SYSTEM)."""
+def export_world(doc, sculpt, pour, base, author="", game_build=None, area=None):
+    """The bytes of a world file for a level (document, sculpt and pour grids as saved, and area, its painted physics
+    area as level_area gives it: None when nothing is painted). A painted area goes into level.json physics_area and
+    makes the file format 3; without one the file is written as before. The same arguments give the same bytes at
+    any time on the same install; another zlib build can compress them differently (see shared_doc, shared_build,
+    ZIP_DATE and ZIP_SYSTEM)."""
     sculpt = np.asarray(sculpt if sculpt is not None else np.zeros((N, N)), "<f4").reshape(N, N)
     pour = np.asarray(pour, "<f4").reshape(N, N)
-    fmt = needs_format(doc, base)
+    area = None if area is None or not np.asarray(area).any() else np.asarray(area).astype(bool).reshape(N, N)
+    fmt = needs_format(doc, base, area)
     shared = without_local_settings(doc)                    # this computer's build choices are not shared
+    shared = {k: v for k, v in shared.items() if k != "physics_area"} if isinstance(shared, dict) else shared
+    if area is not None:                                    # the painted area, kept in the folder as physics.f32
+        shared = dict(shared, physics_area={"cells": physics_area_text(area)})
     clean = shared_doc(check_level(shared, base, fmt), base)     # the game's own positions are not shared
     check_grids(sculpt, pour)
     absolute = fmt >= 2 and compose.sink_all_cliffs(doc)   # a cleared level: store the grid itself, not a difference
@@ -379,6 +397,8 @@ def read_world(data, base, local_build=None):
 
     level = check_level(_json(raw["level.json"], "level.json"), base, fmt)
     level["objects"] = full_objects(level["objects"], base)      # the file holds only changed objects
+    area = level.pop("physics_area", None)              # the painted physics area (format 3): physics.f32 on import
+    physics = physics_area_mask(area["cells"]).astype("<f4") if area is not None else None
     sculpt = np.frombuffer(raw["sculpt.f32"], "<f4").reshape(N, N).copy()
     if "pour.f64" in raw:                               # the grid itself (a cleared level)
         delta = np.frombuffer(raw["pour.f64"], "<f8").reshape(N, N)
@@ -408,8 +428,11 @@ def read_world(data, base, local_build=None):
                         "It imports, but objects, scrap or terrain may need adjusting before it builds cleanly.")
     if not local:
         warnings.append("The local game build is unknown (no pristine backup yet), so it cannot be compared.")
-    return {"world": world, "level": level, "sculpt": sculpt, "pour": pour, "preview": preview,
-            "counts": counts(level, pour, base, fmt, with_base=True), "format": fmt, "warnings": warnings}
+    c = counts(level, pour, base, fmt, with_base=True)
+    if physics is not None:
+        c["physics_m2"] = int(physics.sum())            # the import window's Physics area row (one cell is 1 m2)
+    return {"world": world, "level": level, "sculpt": sculpt, "pour": pour, "physics": physics, "preview": preview,
+            "counts": c, "format": fmt, "warnings": warnings}
 
 
 def write_level(level_dir, result, name, stamp=None):
@@ -423,9 +446,12 @@ def write_level(level_dir, result, name, stamp=None):
     doc.setdefault("created", stamp)
     doc["modified"] = doc.get("modified") or stamp
     doc.setdefault("sculpt", {"file": "sculpt.f32"})
-    for fname, b in (("sculpt.f32", result["sculpt"].astype("<f4").tobytes()),
-                     ("pour.f32", result["pour"].astype("<f4").tobytes()),
-                     ("level.json", json.dumps(doc, indent=1).encode("utf-8"))):
+    files = [("sculpt.f32", result["sculpt"].astype("<f4").tobytes()),
+             ("pour.f32", result["pour"].astype("<f4").tobytes())]
+    if result.get("physics") is not None:               # the painted physics area: 1 painted, 0 not, as the brush saves it
+        files.append((compose.PHYSICS_AREA_FILE, result["physics"].astype("<f4").tobytes()))
+    files.append(("level.json", json.dumps(doc, indent=1).encode("utf-8")))
+    for fname, b in files:
         tmp = level_dir / (fname + ".tmp")
         tmp.write_bytes(b)
         paths.replace_retry(tmp, level_dir / fname)

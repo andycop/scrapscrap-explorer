@@ -78,6 +78,27 @@ Where it is stricter than the editor's import (on files no editor writes): JSON 
 and with `strict_preview` a preview holding PNG chunks other than the picture and fixed-size colour notes (text,
 colour profiles, animation).
 
+## Formats
+
+`world.json` `format` says what a file may hold; a reader refuses a format it does not know with "unsupported world
+file format (made by a newer editor?)". The editor writes the lowest format that holds the level:
+
+- 1: the shipped map with changes (`pour_delta.f64`).
+- 2: also objects left out of the game, rider scrap released or laid at a pose, every cliff sunk (a cleared level,
+  `pour.f64`), the old relief kept under generated terrain, pour pieces mixed or seeded, a moved or lifted base.
+- 3 (since the release after 1.4.2): also `level.json` `physics_area`, the area painted with the editor's Physics
+  brush: `{"cells": text}`, text the base64 (standard alphabet, no line breaks, one spelling only) of a bit mask of
+  the 600 x 600 grid in the order of the grid members, one bit a cell, the first cell in the highest bit of the first
+  byte (numpy `packbits`), at least one cell painted (`physics_area_text`, `physics_area_mask`). Written only when an
+  area is painted, so a level with nothing painted stays readable by every editor that reads its format.
+
+The area is inside `level.json` rather than a sixth member on purpose: readers of formats 1 and 2 refuse any file
+whose zip does not hold exactly the five members before they read `world.json`, with "world file must contain
+exactly: ...", which would not tell the user that a newer editor made the file. With five members they read the
+format number and say so. The content hash covers `level.json`, so it covers the area: two levels that differ only in
+their painted area have different hashes. The area adds a few hundred bytes to a file as the editor packs it (a fully
+painted map about 200 bytes, a random half of the cells about 45 KB at worst).
+
 ## What a file the editor writes holds
 
 Since 1.3.0 the editor writes every world file (Export world, Share, the shipped examples) without marks of the

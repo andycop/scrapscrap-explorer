@@ -97,6 +97,6 @@ export default {
     body.append(seg([["paint", "Paint", "Add the ground under the brush to the area"], ["erase", "Erase", "Take the ground under the brush out of the area"]], phb.mode, (v) => { phb.mode = v; refresh(); }));
     body.append(slider("Radius m", { min: 1, max: 80, step: 0.5, value: phb.radius, onInput: (v) => { phb.radius = v; } }));
     body.append(el("div", { class: "row" }, el("button", { class: "btn danger", disabled: !cells, onclick: clearArea, title: "Erase the whole area: the physics then takes every moved piece again" }, "Clear area")));
-    body.append(el("div", { class: "hint" }, "X switches between Paint and Erase, Alt+click too, [ and ] change the radius. The Physics area layer shows the area while this brush is off. The area is kept with the level on this computer: exported and shared files leave it out, so a copy opened from one builds with the physics all over the map."));
+    body.append(el("div", { class: "hint" }, "X switches between Paint and Erase, Alt+click too, [ and ] change the radius. The Physics area layer shows the area while this brush is off. The area is saved with the level and goes with it into exported world files."));
   },
 };

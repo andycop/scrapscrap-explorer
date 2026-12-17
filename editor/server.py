@@ -1518,7 +1518,7 @@ def level_world_export(name):
         abort(400, "level has no scrap grid (pour.f32)")
     try:
         data = worldfile.export_world(doc, sculpt, pour, base(), author=author if isinstance(author, str) else "",
-                                      game_build=local_build())
+                                      game_build=local_build(), area=worldfile.level_area(d))
     except worldfile.WorldError as e:
         abort(400, f"Cannot export: {e}")
     return Response(data, mimetype="application/zip",
@@ -1836,7 +1836,8 @@ def share_host():
         if pour is None:
             raise siteshare.Refusal("This level has no scrap grid yet. Save it first.")
         try:
-            return worldfile.export_world(doc, sculpt, pour, base(), author="", game_build=local_build())
+            return worldfile.export_world(doc, sculpt, pour, base(), author="", game_build=local_build(),
+                                          area=worldfile.level_area(d))
         except worldfile.WorldError as e:
             raise siteshare.Refusal(f"This level cannot be shared: {e}") from None
     return siteshare.Host(export=export, level_dir=level_dir, fingerprint=lambda name: source_fingerprint(level_dir(name)))
