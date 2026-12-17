@@ -11,19 +11,27 @@ A game version the editor does not know, with no backup yet, is set up the way a
 its files are Steam's own (depot manifest): backup-<build>, the self-checks, recorded as checked on this computer, base
 data. When the game was updated past an existing backup, the page offers that same setup (run(export, set_up=True));
 the old backup is kept.
+Nothing is copied before the user agrees: when the first start would make the backup (no backup yet, the game files
+found), the server does not start it by itself but shows what it is about to do (plan(), state "waiting") and waits
+for the page's button (POST /api/setup). Without a backup to make (one is there already, or the game was not found)
+it starts at once, as it only checks, reads or reports.
 When something is wrong (game folder missing, files modified or from an unknown game version, damaged backup) the
 server still starts and the browser shows a setup page with the cause and the fix. The game path can be entered there.
 """
 import json
+import shutil
 import threading
+from pathlib import Path
 
 import installer
 import paths
 
 _lock = threading.Lock()
 # offer: None, or {"build": Steam build} when the page can run the setup for that game version (POST /api/setup with
-# {"set_up": true}); setup_build: the version being set up while state is "running"
-STATE = dict(state="idle", kind=None, title="", message="", phase="", done=0, total=0, offer=None, setup_build=None)
+# {"set_up": true}); setup_build: the version being set up while state is "running"; plan: what the first start is
+# about to do while state is "waiting" (plan())
+STATE = dict(state="idle", kind=None, title="", message="", phase="", done=0, total=0, offer=None, setup_build=None,
+             plan=None)
 VERIFY = "Verify the game files in Steam (right-click the game, Properties, Installed Files, Verify integrity)"
 
 
@@ -80,14 +88,48 @@ def _record(problem=None):
 
 
 def _ok():
-    _set(state="ok", kind=None, title="", message="", phase="", offer=None, setup_build=None)
+    _set(state="ok", kind=None, title="", message="", phase="", offer=None, setup_build=None, plan=None)
     _record(None)
     return dict(STATE)
 
 
 def _problem(kind, title, message, offer=None):
-    _set(state="problem", kind=kind, title=title, message=message, phase="", offer=offer, setup_build=None)
+    _set(state="problem", kind=kind, title=title, message=message, phase="", offer=offer, setup_build=None, plan=None)
     _record(dict(kind=kind, title=title, message=message))
+    return dict(STATE)
+
+
+def plan():
+    """What the first start is about to do, for the page to show before anything is copied: None when it would copy
+    nothing (not needed, a backup or backup files are there already, or the game files were not found: run() then only
+    checks, reads or reports), else {"game_dir": the game's install folder, "game_data_dir", "copy_dir": the folder the
+    backup goes into (pristine_dir's parent: backup, or backup-<build> for a game version the editor does not know),
+    "size": bytes of the files to copy, "free": free bytes on that drive or None}. Reads only folder listings and
+    file sizes."""
+    if not needed():
+        return None
+    pdir, gdir = paths.pristine_dir(), paths.game_data_dir()
+    if (pdir / installer.SUMS).exists() or any((pdir / f).exists() for f in installer.FILES):
+        return None
+    try:
+        size = sum((gdir / f).stat().st_size for f in installer.FILES)
+    except OSError:
+        return None
+    where = Path(pdir).resolve().parent
+    d, free = where, None
+    while not d.exists() and d != d.parent:
+        d = d.parent
+    try:
+        free = shutil.disk_usage(d).free
+    except OSError:
+        pass
+    return dict(game_dir=str(paths.install_dir(Path(gdir).resolve())), game_data_dir=str(Path(gdir).resolve()),
+                copy_dir=str(where), size=size, free=free)
+
+
+def wait(p):
+    """Show plan p and wait for the page's button (POST /api/setup) before the first start runs."""
+    _set(state="waiting", kind=None, title="", message="", phase="", done=0, total=0, offer=None, setup_build=None, plan=p)
     return dict(STATE)
 
 
@@ -194,7 +236,7 @@ def run(export, set_up=False, busy=None):
         if not needed():
             return _ok()
         _set(state="running", kind=None, title="", message="", phase="Checking the game files", done=0, total=0,
-             offer=None, setup_build=None)
+             offer=None, setup_build=None, plan=None)
 
         def phase(t):
             _set(phase=t)

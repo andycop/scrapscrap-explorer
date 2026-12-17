@@ -340,8 +340,11 @@ def setup_get():
 
 @app.post("/api/setup")
 def setup_post():
-    """Retry the first-start work, optionally with a new game folder (written to config.json). {"set_up": true} runs
-    the offered setup for an updated game (firstrun.STATE["offer"]). Poll GET /api/setup."""
+    """Start (or retry) the first-start work, optionally with a new game folder (written to config.json). {"set_up":
+    true} runs the offered setup for an updated game (firstrun.STATE["offer"]). {"start": false} (the page's folder
+    choice and Try again) starts nothing that would copy files: when the first start would make the backup, the state
+    becomes "waiting" with what it is about to do (firstrun.plan) and the page's start button sends {}. Poll GET
+    /api/setup."""
     body = request.get_json(force=True, silent=True) or {}
     if firstrun.STATE["state"] == "running":
         return jsonify(setup_state())
@@ -350,11 +353,17 @@ def setup_post():
         if msg:
             abort(400, msg)
     set_up = bool(body.get("set_up"))
+    if body.get("start", True) is False and not set_up:
+        p = firstrun.plan()
+        if p:
+            firstrun.wait(p)
+            return jsonify(setup_state())
     if set_up:
         reason = _setup_busy()
         if reason:
             abort(409, reason)
-    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None, offer=None)
+    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None, offer=None,
+                          plan=None)
     threading.Thread(target=_first_start, args=(set_up,), daemon=True).start()
     return jsonify(setup_state())
 
@@ -392,6 +401,26 @@ def open_browser(url):
         webbrowser.open(url)
     except Exception:                                    # noqa: BLE001 (the address is printed either way)
         pass
+
+
+def launch_first_start(url):
+    """At launch: when the first start would copy the game's files (firstrun.plan), start nothing and wait for the
+    page's start button (or POST /api/setup); when it would only check, read or report, run it beside the server.
+    Returns "waiting", the started thread, or None when no first start is needed."""
+    if not firstrun.needed():
+        return None
+    p = firstrun.plan()
+    if p:
+        firstrun.wait(p)
+        print(f"First start: the editor needs a copy of the game's original files before its first use. Nothing is "
+              f"copied yet: open {url} and press the start button there (or POST /api/setup).", flush=True)
+        return "waiting"
+    print(f"First start: checking the game files and preparing the editor. Open {url} to follow it.", flush=True)
+    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None,
+                          offer=None, plan=None)
+    t = threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True)
+    t.start()
+    return t
 
 
 def _first_start_at_launch(url):
@@ -1891,12 +1920,7 @@ def main():
     from werkzeug.serving import make_server
     srv = make_server("127.0.0.1", a.port, app, threaded=True)   # holds the port first: if it is in use, only that is said
     print(f"level editor on {url} (running on this computer only; stop it with Ctrl+C)", flush=True)
-    if firstrun.needed():
-        print(f"First start: checking the game files and preparing the editor. Open {url} to follow it.", flush=True)
-        firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None,
-                              offer=None)
-        threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True).start()
-    else:
+    if not launch_first_start(url):
         say_ready()
     sitelink.at_start()                                   # no site call unless check_for_updates is on and due
     if not a.no_browser and desktop_here():

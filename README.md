@@ -133,13 +133,15 @@ another port on your computer, start it with `--allow-host 127.0.0.1:<that port>
 does not find it, the editor page asks for the game's folder: the `SCRAPSCRAP` folder Steam installed it in (in
 Steam: right-click the game, Manage, Browse local files), or the folder inside it, `scrapscrap_Data` on Windows and
 Linux, `scrapscrap.app` on a Mac. On the first start the editor checks that the game files are the original,
-unmodified ones, keeps a verified backup of them, and prepares itself. Open the address at once: the page shows the
-progress and continues into the editor when it is done. This takes from half a minute to two minutes, depending on
+unmodified ones, keeps a verified backup of them, and prepares itself. Nothing is copied before you agree: the page
+first says what the editor is about to do and starts when you press **Set up the editor** (scripted, without the page:
+`POST /api/setup`). It then shows the progress, with the technical steps under More detail, and offers **Open the
+editor** when it is done. This takes from half a minute to two minutes, depending on
 the computer. For a game version the editor has not seen before, it also checks the files against Steam's own
 record of the installed version and runs its own checks on them, which takes up to two minutes. If the game folder
 is wrong, the files are modified, or the checks fail, the page says what is wrong and what to do. Modified files
 usually mean a custom level is still installed: let Steam verify the game files (right-click the game, Properties,
-Installed Files, Verify integrity) and press Retry.
+Installed Files, Verify integrity) and press Try again.
 
 ## Making a level in five steps
 

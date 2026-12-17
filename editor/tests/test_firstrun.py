@@ -506,5 +506,57 @@ wl.removeHandler(h)
 chk("server start: Flask's warning and banner dropped, answered progress polls dropped, other requests logged",
     len(seen) == 3 and "POST /api/setup" in seen[0] and '/api/setup HTTP/1.1" 500' in seen[1] and "GET /api/levels" in seen[2], seen)
 
+# 19. nothing is copied before the user agrees: at launch a first start that would make the backup waits for the
+# page's button (state "waiting", with what it is about to do); one that copies nothing runs at once
+import time  # noqa: E402
+
+
+def settle():
+    for _ in range(400):
+        if firstrun.STATE["state"] != "running":
+            return
+        time.sleep(0.05)
+
+
+needs.remove(BACKUP)
+reset()
+r = server.launch_first_start("http://127.0.0.1:1/")
+p = firstrun.STATE.get("plan") or {}
+chk("launch, no backup yet: the first start waits, nothing copied or read into base data",
+    r == "waiting" and firstrun.STATE["state"] == "waiting" and not BACKUP.exists() and not exports, (r, firstrun.STATE))
+chk("launch, no backup yet: the plan names the game's install folder, where the copy goes and its size",
+    p.get("game_dir") == str(GAME.parent.resolve()) and p.get("copy_dir") == str(BACKUP.resolve().parent)
+    and p.get("size") == 7 << 20 and (p.get("free") is None or p["free"] > 0), p)
+j = client.get("/api/setup").get_json()
+chk("waiting: /api/setup reports it, / serves the setup page",
+    j["needed"] and j["state"] == "waiting" and j["plan"] == p and b"Before we start" in client.get("/").data, j)
+r = client.post("/api/setup", json={"start": False})
+chk("waiting: Try again ({start: false}) still starts nothing",
+    r.status_code == 200 and r.get_json()["state"] == "waiting" and not BACKUP.exists() and not exports, r.get_json())
+r = client.post("/api/setup", json={"game_data_dir": str(GAME.parent), "start": False})
+chk("waiting: choosing a folder saves it and starts nothing",
+    r.status_code == 200 and r.get_json()["state"] == "waiting" and json.loads(CFG.read_text())["game_data_dir"] == str(GAME.resolve())
+    and not BACKUP.exists() and not exports, r.get_json())
+r = client.post("/api/setup", json={})
+settle()
+chk("waiting: the start button (POST {}) runs the first start: backup and base data",
+    r.status_code == 200 and firstrun.STATE["state"] == "ok" and (BACKUP / "SHA256SUMS").exists() and len(exports) == 1, firstrun.STATE)
+chk("done: setup no longer needed, plan cleared", not client.get("/api/setup").get_json()["needed"] and firstrun.STATE["plan"] is None)
+chk("launch, set up already: nothing to do", server.launch_first_start("http://127.0.0.1:1/") is None)
+reset()                                          # the backup is there, the base data is not: only checks and reads
+t = server.launch_first_start("http://127.0.0.1:1/")
+t.join(20) if hasattr(t, "join") else None
+chk("launch with a backup: runs at once (copies nothing)", hasattr(t, "join") and firstrun.STATE["state"] == "ok" and len(exports) == 1,
+    (t, firstrun.STATE))
+needs.remove(BACKUP)
+reset(game_data_dir=str(ROOT / "nowhere"))
+t = server.launch_first_start("http://127.0.0.1:1/")
+t.join(20) if hasattr(t, "join") else None
+chk("launch, game not found: runs at once and asks for the folder",
+    hasattr(t, "join") and firstrun.STATE["kind"] == "game_dir" and not BACKUP.exists(), firstrun.STATE)
+page = (Path(server.paths.static_dir()) / "setup.html").read_text(encoding="utf-8")
+chk("the setup page has the before, running and ready screens and a More detail section",
+    all(s in page for s in ('id="before"', 'id="running"', 'id="ready"', "<summary>More detail</summary>", "Set up the editor")))
+
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

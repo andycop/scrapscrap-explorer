@@ -1107,18 +1107,22 @@ localhost or [::1] with a port, and may be given more than once).
 with an internal fault"). Your level is not the cause, and nothing was installed. Try again; if it keeps happening,
 report it with the details shown in the build window.
 
-**The editor shows a "first start" page instead of the map.** The editor is preparing itself, or could not. The
-page shows the progress or says what is wrong, and the terminal shows the same.
+**The editor shows a "first start" page instead of the map.** The editor is preparing itself, or could not. Before
+it copies anything, the page says what it is about to do (where it found the game, where its backup goes and how
+much space that takes) and waits for **Set up the editor**; **Not the right folder?** lets you enter another game
+folder first. While it works, the page shows the step it is on; the technical steps, paths and check results are
+under **More detail**. When it is done, the page says Ready and **Open the editor** opens the map. If something is
+wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.
 
 ![The first start page](img/first-start.png)
 
 - *The game folder was not found.* Enter the path of the game's folder on the page (the `SCRAPSCRAP` folder, or the
-  folder inside it: `scrapscrap_Data` on Windows and Linux, `scrapscrap.app` on a Mac) and click Save path and retry. (Steam shows the folder:
+  folder inside it: `scrapscrap_Data` on Windows and Linux, `scrapscrap.app` on a Mac) and click Use this folder. (Steam shows the folder:
   right-click the game, Manage, Browse local files.)
 - *A game version new to the editor.* When the game is a version the editor has not seen before and its files are
-  Steam's own for that version, the first start sets the editor up by itself: it backs up the two game files, runs
-  its checks on them and reads the map. Open the address at once: the page shows each step and continues into the
-  editor when it is done, after up to two minutes. Nothing in the game folder is changed.
+  Steam's own for that version, the first start sets the editor up for it after you press **Set up the editor**: it
+  backs up the two game files, runs its checks on them and reads the map. The page shows each step and says Ready
+  when it is done, after up to two minutes. Nothing in the game folder is changed.
 - *SCRAPSCRAP was updated to Steam build ...* The editor was set up for an older version of the game. Close the game
   and click **Set up for the new game version**: the page shows the progress while the editor keeps the old backup,
   backs up and checks the new files, and it opens the map when it is done. Your levels are not changed.
@@ -1127,10 +1131,10 @@ page shows the progress or says what is wrong, and the terminal shows the same.
   of the editor may support this game version; please report it (see Reporting a problem in the README).
 - *The game files are not the ones the editor knows.* The files match neither the versions the editor knows nor
   Steam's own record of the installed version, usually because a custom level is still installed. Let Steam verify
-  the game files (right-click the game, Properties, Installed Files, Verify integrity) and press Retry.
-- *The game is running.* Close the game completely and press Retry.
+  the game files (right-click the game, Properties, Installed Files, Verify integrity) and press Try again.
+- *The game is running.* Close the game completely and press Try again.
 - *The backup is not usable.* The editor never overwrites a backup. Move the backup folder the page names away (`backup`,
-  or `backup-<build>` after a game update), verify the game files in Steam, and press Retry.
+  or `backup-<build>` after a game update), verify the game files in Steam, and press Try again.
 
 **The first status check is slow.** The editor checks the game files, which are large. Later checks are quick.
 
