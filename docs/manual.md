@@ -293,8 +293,8 @@ A level built from scratch goes best in this order, because each step builds on 
 6. **Scrap.** Pour the scrap last, with the [Scrap pourer](#scrap-pourer), over everything else.
 
 Make a blank map with **New**, Blank map, or clear an existing level with **Clear map**. Then place objects from the
-**Unplaced** list (Select tool, V, or each object palette): click an entry, then click the map where it should go;
-or drag the entry onto the map. **Place where it was** puts it back where it stood before. Ctrl+Z undoes a placement
+**Unplaced** list (the **Objects** tab at the top of the side panel, key O, or each object palette): click an entry,
+then click the map where it should go; or drag the entry onto the map. **Place where it was** puts it back where it stood before. Ctrl+Z undoes a placement
 like any move.
 
 A level does not need every object or every piece of scrap. Whatever stays unplaced, and whatever scrap is not
@@ -310,11 +310,13 @@ game, not on the editor's map.
 Select tool (V) or one of the object palettes (1 to 5):
 
 - Click an object to select it. Its details appear in the side panel.
+- Or click it in the **Objects** tab (key O): it lists the placed objects of each kind, the unplaced ones and the
+  counts. The side panel then shows its first tab, named after the object's kind; a tool key does the same.
 - Drag it to move it, drag the round handle to turn it.
 - Type exact values into X, Z and Yaw in the side panel.
 - **Center view** centres the map on it, **Reset to original** puts it back where the shipped map has it.
-- **Put away** takes it off the map: it is left out of the level and waits in the **Unplaced** list (in the Select
-  tool's panel and in its object palette), keeping its place. Click it there, then click the map to place it again,
+- **Put away** takes it off the map: it is left out of the level and waits in the **Unplaced** list (in the Objects
+  tab and in its object palette), keeping its place. Click it there, then click the map to place it again,
   or drag it onto the map. Ctrl+Z undoes a Put away. Added cranes are deleted instead.
 - **A building's scrap.** Many buildings carry loose scrap on or inside them. Putting a building away puts that
   scrap back into the pour budget, so the Scrap pourer's Remaining goes up by that many pieces. Placing it again
