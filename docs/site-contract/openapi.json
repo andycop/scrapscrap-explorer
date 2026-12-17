@@ -2,9 +2,9 @@
  "openapi": "3.1.0",
  "info": {
   "title": "SCRAPSCRAP level site, editor API",
-  "version": "1.3",
+  "version": "1.4",
   "summary": "The calls the desktop level editor makes to the level sharing website.",
-  "description": "Draft 2026-12-13, contract version 1.3. Read with contract.md, which gives the rules this file cannot express\n(pairing steps, retries, the content hash, remix parentage, what a play report asserts, Open in editor and the\nupload threats). Only sharing and reporting a play need a paired editor; every other call needs no sign-in.\n\nAll paths are under the single prefix /scrapworld-api/v1/. Every request carries the headers\nScrapworld-Contract (the minor version the editor was built against) and Scrapworld-Editor (the editor's release\nversion), and the User-Agent scrapedit. Every API response carries Scrapworld-Contract with the site's highest\nsupported minor version. Every call except getInfo answers 426 editor_too_old to an editor below the site's\ncontract_min or min_version.\nA reply without that header, or with a content type other than application/json (application/zip for the file\ndownload), is not from the API and the editor shows \"the site is not answering right now, try again in a minute\".\n\nError codes, share states, features and play refusal reasons are open string sets: a newer 1.x site may add\nvalues, and an editor shows the accompanying message for any value it does not know. The known values are listed\nunder x-known-values.\n",
+  "description": "Draft 2026-12-17, contract version 1.4. Read with contract.md, which gives the rules this file cannot express\n(pairing steps, retries, the content hash, remix parentage, what a play report asserts, Open in editor and the\nupload threats). Only sharing and reporting a play need a paired editor; every other call needs no sign-in.\n\nAll paths are under the single prefix /scrapworld-api/v1/. Every request carries the headers\nScrapworld-Contract (the minor version the editor was built against) and Scrapworld-Editor (the editor's release\nversion), and the User-Agent scrapedit. Every API response carries Scrapworld-Contract with the site's highest\nsupported minor version. Every call except getInfo answers 426 editor_too_old to an editor below the site's\ncontract_min or min_version.\nA reply without that header, or with a content type other than application/json (application/zip for the file\ndownload, image/png for the preview), is not from the API and the editor shows \"the site is not answering right now, try again in a minute\".\n\nError codes, share states, features and play refusal reasons are open string sets: a newer 1.x site may add\nvalues, and an editor shows the accompanying message for any value it does not know. The known values are listed\nunder x-known-values.\n",
   "license": {
    "name": "GPL-3.0-or-later",
    "identifier": "GPL-3.0-or-later"
@@ -17,6 +17,7 @@
   "port_min": 1024,
   "port_max": 65535,
   "session_storage_key": "scrapworld_editor",
+  "default_address": "http://127.0.0.1:8765",
   "editor_route": "/site/open",
   "editor_route_query": [
    "slug",
@@ -111,6 +112,102 @@
     }
    }
   },
+  "/levels": {
+   "get": {
+    "tags": [
+     "catalogue"
+    ],
+    "operationId": "listLevels",
+    "summary": "Browse the listed levels",
+    "description": "The levels the site's home page lists, in the same order, a page at a time: listed levels whose current\nversion is published. Unlisted, draft, hidden and removed levels are never in it. No token, no sign-in.\nEach item carries only what the site's public pages show. Unknown query parameters answer 422\nunknown_field. Cached by anyone for up to 30 seconds (Cache-Control public, max-age=30, Vary on the two\neditor headers). See contract.md 2.11.\n",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     },
+     {
+      "name": "sort",
+      "in": "query",
+      "required": false,
+      "description": "newest (the default): by when each level was first published, newest first. An open set: a newer site may add values (well_liked is reserved for when ratings are shown); an unknown value answers 400 bad_request with details.field sort.",
+      "schema": {
+       "type": "string",
+       "default": "newest",
+       "x-known-values": [
+        "newest"
+       ],
+       "x-reserved-values": [
+        "well_liked"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "Levels per page; out of range answers 400 bad_request with details.field limit.",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 50,
+       "default": 24
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "description": "next_cursor from the previous page, passed back unchanged. Opaque to the editor. Levels published meanwhile do not move later pages. A malformed cursor answers 400 bad_request with details.field cursor.",
+      "schema": {
+       "type": "string",
+       "maxLength": 31
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "One page of levels.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       },
+       "Cache-Control": {
+        "schema": {
+         "type": "string",
+         "const": "public, max-age=30"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LevelList"
+        },
+        "examples": {
+         "list": {
+          "$ref": "#/components/examples/LevelListResponse"
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Error"
+     },
+     "422": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/levels/{slug}/versions/{version}": {
    "get": {
     "tags": [
@@ -190,7 +287,7 @@
     ],
     "operationId": "getLevelVersionFile",
     "summary": "The world file of one version",
-    "description": "The editor checks the bytes' SHA-256 against file_sha256 from getLevelVersion before reading them, then runs\nits own full import check. Counted as one download.\n",
+    "description": "The editor checks the bytes' SHA-256 against file_sha256 from getLevelVersion before reading them, then runs\nits own full import check. Counted as one download. The file is the one the site rebuilt from the shared\nfile (contract 2.8), so its SHA-256 and size can differ from the uploaded file's; its content hash is the\nsame.\n",
     "parameters": [
      {
       "$ref": "#/components/parameters/ContractHeader"
@@ -229,6 +326,66 @@
         "schema": {
          "type": "string",
          "contentMediaType": "application/zip"
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/Error"
+     },
+     "410": {
+      "$ref": "#/components/responses/Error"
+     },
+     "429": {
+      "$ref": "#/components/responses/Error"
+     },
+     "503": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/levels/{slug}/versions/{number}/preview": {
+   "get": {
+    "tags": [
+     "catalogue"
+    ],
+    "operationId": "getLevelVersionPreview",
+    "summary": "The preview image of one version",
+    "description": "The PNG the site re-drew from the shared file's preview (contract 2.8), for the same versions as the file\ndownload. Not counted as a download. Cached by anyone for up to 5 minutes. 404 preview_not_found when the\nversion has no preview. See contract.md 2.12.\n",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ContractHeader"
+     },
+     {
+      "$ref": "#/components/parameters/EditorHeader"
+     },
+     {
+      "$ref": "#/components/parameters/Slug"
+     },
+     {
+      "$ref": "#/components/parameters/Number"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The preview image.",
+      "headers": {
+       "Scrapworld-Contract": {
+        "$ref": "#/components/headers/ScrapworldContract"
+       },
+       "ETag": {
+        "description": "The image's SHA-256 in double quotes.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      },
+      "content": {
+       "image/png": {
+        "schema": {
+         "type": "string",
+         "contentMediaType": "image/png"
         }
        }
       }
@@ -1031,10 +1188,10 @@
        "open_link",
        "pairing",
        "share",
-       "plays"
+       "plays",
+       "browse"
       ],
       "x-reserved-values": [
-       "browse",
        "results"
       ]
      },
@@ -1121,7 +1278,7 @@
         "type": "null"
        }
       ],
-      "description": "The latest release for the given platform (any platform if none was given); null if not set."
+      "description": "The editor's latest public release, the same for every platform (section 2.1.5); null until the site has read one."
      },
      "min_version": {
       "$ref": "#/components/schemas/EditorVersion"
@@ -1172,7 +1329,8 @@
        {
         "type": "null"
        }
-      ]
+      ],
+      "description": "The release's page in the editor's public repository (not on the site), or its releases page."
      }
     }
    },
@@ -1442,9 +1600,11 @@
       "$ref": "#/components/schemas/Sha256"
      },
      "file_sha256": {
+      "description": "SHA-256 of the file the site serves, which the site rebuilt from the shared file (contract 2.8); it can differ from the uploaded file's. content_hash is the upload's.",
       "$ref": "#/components/schemas/Sha256"
      },
      "size_bytes": {
+      "description": "Size of the file the site serves (the rebuilt file); it can differ from the uploaded size.",
       "type": "integer",
       "minimum": 1
      },
@@ -1473,6 +1633,125 @@
      },
      "page_url": {
       "$ref": "#/components/schemas/PageUrl"
+     },
+     "file_url": {
+      "$ref": "#/components/schemas/ApiPath"
+     }
+    }
+   },
+   "LevelList": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "sort",
+     "levels",
+     "next_cursor"
+    ],
+    "properties": {
+     "sort": {
+      "type": "string",
+      "x-known-values": [
+       "newest"
+      ]
+     },
+     "levels": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+       "$ref": "#/components/schemas/LevelListItem"
+      }
+     },
+     "next_cursor": {
+      "description": "Pass back as cursor for the next page; null on the last page.",
+      "oneOf": [
+       {
+        "type": "string",
+        "maxLength": 31
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   },
+   "LevelListItem": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "A listed level and its current version, as the home page and the level page show them. Rating figures and tags are not given while the site's pages do not show them (vote_totals and tags are reserved names).",
+    "required": [
+     "slug",
+     "title",
+     "maker_name",
+     "number",
+     "content_hash",
+     "file_sha256",
+     "size_bytes",
+     "world_format",
+     "steam_build",
+     "created_at",
+     "published_at",
+     "page_url",
+     "preview_url",
+     "file_url"
+    ],
+    "properties": {
+     "slug": {
+      "$ref": "#/components/schemas/Slug"
+     },
+     "title": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64
+     },
+     "maker_name": {
+      "$ref": "#/components/schemas/PlainText",
+      "maxLength": 64,
+      "description": "The maker's display name, or \"a former member\" once the account is gone."
+     },
+     "number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The current version, the newest published one."
+     },
+     "content_hash": {
+      "$ref": "#/components/schemas/Sha256"
+     },
+     "file_sha256": {
+      "description": "SHA-256 of the file the site serves for this version, as in LevelVersion.",
+      "$ref": "#/components/schemas/Sha256"
+     },
+     "size_bytes": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "world_format": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "steam_build": {
+      "$ref": "#/components/schemas/SteamBuild"
+     },
+     "created_at": {
+      "description": "When this version was shared.",
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "published_at": {
+      "description": "When the level was first published; the order of sort newest.",
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "page_url": {
+      "description": "The level's page in the browser.",
+      "$ref": "#/components/schemas/PageUrl"
+     },
+     "preview_url": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/ApiPath"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "file_url": {
       "$ref": "#/components/schemas/ApiPath"
@@ -1650,6 +1929,7 @@
       "$ref": "#/components/schemas/Sha256"
      },
      "file_sha256": {
+      "description": "SHA-256 of the file as uploaded. The site stores and serves a file it rebuilds from the checked members (contract 2.8), with the same content_hash and its own file_sha256.",
       "$ref": "#/components/schemas/Sha256"
      },
      "update_of": {
@@ -1963,6 +2243,7 @@
      "site_unavailable",
      "level_not_found",
      "version_not_found",
+     "preview_not_found",
      "level_removed",
      "level_hidden",
      "share_not_found",
@@ -2089,6 +2370,10 @@
    "VersionByHashResponse": {
     "summary": "GET versions/by-hash/{content_hash}",
     "externalValue": "examples/version-by-hash.response.json"
+   },
+   "LevelListResponse": {
+    "summary": "GET levels?limit=2, the first page",
+    "externalValue": "examples/levels.response.json"
    },
    "DeviceStartRequest": {
     "summary": "POST device/start body",

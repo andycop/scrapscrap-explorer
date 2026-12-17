@@ -1,0 +1,38 @@
+{
+  "sort": "newest",
+  "levels": [
+    {
+      "slug": "four-piles",
+      "title": "Four piles",
+      "maker_name": "a former member",
+      "number": 1,
+      "content_hash": "cfa12fc5dd1d553141333972d335a1fa5f5aa2f04e54c886c051d6fd062e3623",
+      "file_sha256": "455bad1d1f582a2808da48a1b6c5b5d4091bf53bff57967c0581c4d7af0781c7",
+      "size_bytes": 121169,
+      "world_format": 2,
+      "steam_build": "27323992",
+      "created_at": "2026-12-13T11:40:12Z",
+      "published_at": "2026-12-13T12:05:00Z",
+      "page_url": "https://scrapscrap-explorer.com/levels/four-piles",
+      "preview_url": null,
+      "file_url": "/scrapworld-api/v1/levels/four-piles/versions/1/file"
+    },
+    {
+      "slug": "seven-cranes",
+      "title": "Seven cranes",
+      "maker_name": "ExampleMaker",
+      "number": 2,
+      "content_hash": "adb7bcfe0604f27b83abc44fe935faeaa599a16dba8a7b1fd77876c171b15899",
+      "file_sha256": "32d9c31abcb4425cac3228fdc411d803492860a253a978a10677afcf07175353",
+      "size_bytes": 304601,
+      "world_format": 1,
+      "steam_build": "27323992",
+      "created_at": "2026-12-13T10:15:00Z",
+      "published_at": "2026-12-12T18:40:00Z",
+      "page_url": "https://scrapscrap-explorer.com/levels/seven-cranes",
+      "preview_url": "/scrapworld-api/v1/levels/seven-cranes/versions/2/preview",
+      "file_url": "/scrapworld-api/v1/levels/seven-cranes/versions/2/file"
+    }
+  ],
+  "next_cursor": "1797100800-3"
+}

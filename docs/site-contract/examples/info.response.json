@@ -8,18 +8,19 @@
     "released_at": "2026-12-20T09:00:00Z",
     "download_page_url": "https://scrapscrap-explorer.com/editor",
     "release_notes": {
-      "text": "Shared levels can be opened from a link. Fixes floating safes.",
-      "url": "https://scrapscrap-explorer.com/editor/releases/1.3.0"
+      "text": "Editor 1.3.0: open shared levels from a link",
+      "url": "https://github.com/andycop/scrapscrap-explorer/releases/tag/v1.3.0"
     }
   },
   "contract_min": "1.0",
-  "contract_max": "1.3",
+  "contract_max": "1.4",
   "site_name": "Scrapyard levels (unofficial)",
   "features": [
     "open_link",
     "pairing",
     "share",
-    "plays"
+    "plays",
+    "browse"
   ],
   "world_formats": [
     1,

@@ -9,17 +9,18 @@
     "download_page_url": "https://scrapscrap-explorer.com/editor",
     "release_notes": {
       "text": null,
-      "url": "https://scrapscrap-explorer.com/editor/releases/1.4.0"
+      "url": "https://github.com/andycop/scrapscrap-explorer/releases/tag/v1.4.0"
     }
   },
   "contract_min": "1.0",
-  "contract_max": "1.3",
+  "contract_max": "1.4",
   "site_name": "Scrapyard levels (unofficial)",
   "features": [
     "open_link",
     "pairing",
     "share",
-    "plays"
+    "plays",
+    "browse"
   ],
   "world_formats": [
     1,

@@ -3,9 +3,11 @@
 The level site owns the contract between the editor and the site. This folder holds the editor's pinned copy of its
 machine-readable parts, which the editor's tests check the site client against (`editor/tests/test_siteclient.py`).
 
-- Copied from: the site repository, folder `contract/`, commit `4c8330388454926e096af445460854a5e4bbfcbb`
-  (contract 1.3, with the edge rules proposed for 1.4 in its section 8.4), on 2026-12-14.
+- Copied from: the site repository, folder `contract/`, commit `30585363568627c89fa16a91d8556c59b37cbb75`
+  (contract 1.4: browsing the site's levels, with the edge rules proposed in its section 8.4), on 2026-12-17.
 - `openapi.yaml` and `examples/`: byte for byte as in that commit.
+- `browse.md`: the text of contract.md sections 2.11 and 2.12 (GET levels and a version's preview), word for word from
+  that commit, for the player page's list of the site's levels.
 - `openapi.json`: the same document converted to JSON, so the tests need no YAML reader. Made with
   `python3 -c "import yaml, json; print(json.dumps(yaml.safe_load(open('openapi.yaml', encoding='utf-8')), indent=1, ensure_ascii=False))" > openapi.json`.
   When PyYAML is installed, the tests check that the two still agree.
