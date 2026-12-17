@@ -36,6 +36,7 @@ export default {
   move(e) { if (dragging) { b = [e.x, e.z]; app.view.request(); app.throttledPanel(); } },
   up() { dragging = false; refresh(); },
   onKey(e) { if (e.key === "Escape") { a = b = null; app.view.request(); refresh(); return true; } return false; },
+  keys() { return [["Drag", "measure"], ["Esc", "clear"]]; },
   draw(ctx, view) {
     if (!a || !b) return;
     const [ax, ay] = view.toScreen(a[0], a[1]), [bx, by] = view.toScreen(b[0], b[1]);

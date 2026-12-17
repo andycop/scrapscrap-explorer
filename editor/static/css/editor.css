@@ -308,10 +308,18 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 #status { grid-area: status; display: flex; align-items: center; gap: 0; background: var(--bg2); border-top: 1px solid var(--line); font-size: 12px; overflow: hidden; white-space: nowrap; color: var(--sand); }
 #status .st { padding: 0 12px; border-right: 1px solid var(--line); height: 100%; display: flex; align-items: center; gap: 5px; color: var(--dim); }
 #status .st b { color: var(--text); font-weight: 700; }
-#status .grow { flex: 1; }
-#status .clickable { cursor: pointer; }
-#status .clickable:hover { background: var(--panel2); }
-#status .mono { font-size: 11.5px; border-right: none; border-left: 1px solid var(--line); }
+#status .mono { flex: none; font-size: 11.5px; border-right: none; border-left: 1px solid var(--line); color: var(--faint); }
+#status .mono:empty { display: none; }
+#st-cursor { white-space: pre; min-width: 37ch; justify-content: flex-end; }
+/* the current tool's keys (panels.js updateKeys): the key in cream, what it does in sand; the map's own keys dimmer */
+.st-keys { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; gap: 18px; padding: 0 12px; overflow: hidden; color: var(--dim); }
+.st-keys .k { flex: none; }
+.st-keys .k[hidden] { display: none; }
+.st-keys .k b { color: var(--text); font-weight: 700; }
+.st-keys .k.map { color: var(--faint); }
+.st-keys .k.map b { color: var(--dim); }
+.st-keys .k:not(.map) ~ .k.map.first { margin-left: 10px; padding-left: 18px; border-left: 1px solid var(--line); }
+.st-keys .k.more { color: var(--faint); }
 
 /* ---- modal */
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 50; }

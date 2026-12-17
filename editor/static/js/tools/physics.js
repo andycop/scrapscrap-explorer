@@ -82,6 +82,7 @@ export default {
     if (e.key.toLowerCase() === "x" && !e.ctrlKey && !stroke) { phb.mode = phb.mode === "paint" ? "erase" : "paint"; refresh(); return true; }
     return false;
   },
+  keys() { return [["Drag", phb.mode === "paint" ? "paint the area" : "erase from the area"], ["X", "Paint or Erase"], ["Alt+click", "Paint or Erase"], ["[ / ]", "brush radius"]]; },
   draw(ctx, view) { drawBrush(ctx, view, phb.radius, 0, COLOUR[phb.mode]); },
   panel(body) {
     const off = S.level.settings.physics === false, { cells, pieces } = physicsAreaSummary();

@@ -100,6 +100,10 @@ export default {
     if (e.key === "[" || e.key === "]") { brush.radius = Math.min(80, Math.max(1, brush.radius * (e.key === "]" ? 1.2 : 1 / 1.2))); document.dispatchEvent(new CustomEvent("panel-refresh")); return true; }
     return false;
   },
+  keys() {
+    const what = { raise: "raise the ground", lower: "lower the ground", smooth: "smooth", flatten: "flatten", noise: "add noise", erase: "erase the sculpting" }[brush.mode];
+    return [["Drag", what], ["Alt+click", "pick the flatten height"], ["[ / ]", "brush radius"]];
+  },
   draw(ctx, view) { drawBrush(ctx, view, brush.radius, brush.falloff, "#e8a33d"); },
   panel(body) {
     body.append(seg([["raise", "Raise"], ["lower", "Lower"], ["smooth", "Smooth"], ["flatten", "Flatten"], ["noise", "Noise"], ["erase", "Erase"]], brush.mode, (v) => { brush.mode = v; document.dispatchEvent(new CustomEvent("panel-refresh")); }));

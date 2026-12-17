@@ -163,6 +163,20 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
       }
       return false;
     },
+    // what the tool does with the keys and the mouse now (the status bar), by what is armed and what is selected
+    keys() {
+      const crane = !kinds || kinds.includes("crane"), id = S.selection;
+      if (adding.place) return [["Click", "place it here"], ["Esc", "cancel"]];
+      if (adding.crane && crane) return [["Click", "place the new crane"], ["Esc", "cancel"]];
+      if (id === BASE_ID) return [["Drag", "move the base"], ["Arrows", "nudge 1 m (Shift 10 m)"], ["Esc", "deselect"]];
+      const pad = crane ? [["Drag a pad", "move a crane's drop-off pad"]] : [];
+      if (!id) return [["Click", "select"], ["Drag", "move"], ...pad, ["Shift+drag", "whole metres"]];
+      const bo = S.base.objById.get(id);
+      return [["Drag", "move"], ["Q / E", "rotate 15° (Shift 1°)"], ["Arrows", "nudge 1 m (Shift 10 m)"], ["Esc", "deselect"], ["Drag the handle", "rotate"],
+        ...(bo.added ? [["Delete", "delete the crane"]] : []),
+        ...(bo.kind === "crane" ? [["Drag the pad", "move the drop-off pad"], ["Ctrl+drag", "move with its pad"], ["Ctrl+Arrows", "nudge with its pad"]] : []),
+        ...pad.filter(() => bo.kind !== "crane"), ["Shift+drag", "whole metres, 15° on the handle"]];
+    },
     panel(body) {
       if (S.selection === BASE_ID && !kinds) { basePanel(body); return; }
       if (S.selection && S.selection !== BASE_ID && (!kinds || kinds.includes(S.base.objById.get(S.selection).kind))) {

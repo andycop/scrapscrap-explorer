@@ -261,6 +261,10 @@ export default {
     if (e.key.toLowerCase() === "x" && !e.ctrlKey && !stroke) { pb.mode = { pour: "erase", erase: "move", move: "pour" }[pb.mode]; refresh(); return true; }
     return false;
   },
+  keys() {
+    return [["Drag", { pour: "pour scrap", erase: "erase scrap", move: "pick up, release to lay it down" }[pb.mode]],
+      ...(pb.mode === "move" ? [["Shift+drag", "keep picking up"]] : []), ["X", "Pour, Erase, Move"], ["Alt+click", "Pour or Erase"], ["[ / ]", "brush radius"]];
+  },
   draw(ctx, view) {
     drawBrush(ctx, view, pb.radius, pb.falloff, { pour: "#ff9a3d", erase: "#6fd3ff", move: "#7dff9b" }[pb.mode]);
     if (pb.mode === "move" && S.cursor && (carry > 0 || stroke)) {

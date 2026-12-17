@@ -110,6 +110,12 @@ export default {
     if (e.key === "Enter" || e.key === "Escape") { v.selRoad = -1; v.selPoint = -1; v.request(); refresh(); return true; }
     return false;
   },
+  keys() {
+    const v = app.view;
+    if (!(v.selRoad >= 0)) return [["Click", "start a new road"], ["Click a road", "select it"]];
+    return [["Click", "add a point"], ["Drag a point", "move it"], ["Shift+click", "insert a point"], ["Alt+click a point", "remove it"],
+      ["Delete", v.selPoint >= 0 ? "remove the point" : "delete the road"], ["Enter / Esc", "finish the road"], ["Click a road", "select it"]];
+  },
   draw() {},
   panel(body) {
     const v = app.view, roads = S.level.roads;

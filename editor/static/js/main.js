@@ -15,7 +15,7 @@ import { siteWindow } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
-import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, validateTool, settingsTool } from "./panels.js";
+import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, updateKeys, fitKeys, validateTool, settingsTool } from "./panels.js";
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
 import { ICON } from "./icons.js";
 import { setupTabs, currentTab, showTab, showFirst, holdTab, restoreScroll, mark as markTabs } from "./sidetabs.js";
@@ -77,6 +77,7 @@ setupTabs(document.getElementById("side-tabs"), [
 ], () => renderPanel(true, true));
 function renderPanel(force = false, shown = false) {
   if (!S.level) return;
+  updateKeys();                                        // the status bar: what the tool does with keys and mouse now
   const tab = currentTab(), body = tab.body;
   if (!force && body.contains(document.activeElement) && document.activeElement !== body && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   const scroll = body.scrollTop;
@@ -96,6 +97,7 @@ app.throttledPanel = () => { if (panelTimer) return; panelTimer = setTimeout(() 
 app.renderLayers = () => layersPanel(document.getElementById("layers-body"));
 setupLayersDrawer();
 app.updateStatus = updateStatus;
+new ResizeObserver(fitKeys).observe(document.getElementById("st-keys"));   // also when the cursor readout grows
 app.setCursor = (c) => { c = c || ""; if (canvas.className !== c) canvas.className = c; };
 
 document.addEventListener("panel-refresh", () => renderPanel(true));

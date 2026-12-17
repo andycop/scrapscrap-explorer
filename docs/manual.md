@@ -133,7 +133,7 @@ level and whether it is saved ("saved 11:42:32") or has "unsaved changes". On th
 The object palettes are the select tool limited to one kind of object. They also list every object of that kind,
 so you can find one by name: click a row to select it and centre the map on it.
 
-**Map (centre).** The level seen from above. The scale is shown in the top left corner, in pixels per metre (metres per pixel when zoomed far out).
+**Map (centre).** The level seen from above. The scale is shown at the right of the status bar.
 
 <a id="layers"></a>**Layers.** The **LAYERS** button at the top right of the map (or the L key) opens the layer list over the
 map's right edge, under three headings: Ground, Checks and On the map. Each row switches a layer on or off; hover over
@@ -147,17 +147,17 @@ session.
 
 ![The status bar](img/statusbar.png)
 
-| Item | Meaning |
-|---|---|
-| This level has | What the level holds, in numbers: RAM (2 from each placed puzzle terminal), floppies (2 from each placed puzzle terminal, 4 from each placed safe), power cells (made from the scrap: 10 scrap make a cube, 3 cubes make a cell), relics, cranes and scrap pieces (poured loose pieces plus the pieces of placed buildings and safes). The game's map has RAM 28, floppies 108, power cells about 8,561, relics 18, cranes 3 and 246,106 scrap pieces. |
-| Buying everything | What buying everything in the game costs: power cells (6,289 for every player upgrade plus the unlock price of every placed crane), RAM (23 for every PC level plus the RAM price of every placed crane) and floppies (99 for every robot and machine upgrade). These are the editor's figures; the current game data (build 27323992) gives 6,405 power cells and 109 floppies for the player and robot upgrades and PC levels, and the editor's figures are being corrected. |
-| 0 errors, 0 warnings | Validation results. Notes are not counted. Click to open the Validation panel. |
-| Cursor readout (right) | Under the mouse: x and z in metres, ground height h, slope in degrees, estimated scrap pile height and pieces in that 1 m cell (the last two only where there is scrap). |
+At the left, the keys and mouse actions of the current tool, for example "Drag move, Q / E rotate 15° (Shift 1°),
+Arrows nudge 1 m (Shift 10 m), Esc deselect" for a selected object. They change with the tool and with what is selected
+or armed. The map's own (pan, zoom, Fit) follow, dimmer. When the bar is too narrow, the last ones give way and
+"+N more" says how many; hover over the line to see them all.
 
-The picture shows six-cranes, the crane example of version 1.1.0 (six cranes, three of them added) at the default price. The two
-lines are numbers only. A level may hold less than buying everything costs (a survival level with too few
-upgrades, say) or more; the editor does not judge it, and either way the level builds. To be ended in a normal game, a level needs enough scrap to put 80 cubes on the trash tower, about 800 pieces through the presses (derived from the game's data, see [the game reference](game.md)). Hover over the lines for what
-each currency buys.
+At the right, dim: the cursor readout (under the mouse: x and z in metres, ground height h, slope in degrees, estimated
+scrap pile height and pieces in that 1 m cell, the last two only where there is scrap) and the map's scale in pixels per
+metre (metres per pixel when zoomed far out).
+
+What the level holds and what buying everything costs are in [Level settings](#level-settings), Economy. The problem
+count is on the top bar, beside Build.
 
 ## Levels: new, open, save, undo
 
@@ -298,7 +298,7 @@ then click the map where it should go; or drag the entry onto the map. **Place w
 like any move.
 
 A level does not need every object or every piece of scrap. Whatever stays unplaced, and whatever scrap is not
-poured, is left out of the built level. The status bar shows what the level holds; Validation lists unplaced
+poured, is left out of the built level. Level settings shows what the level holds; Validation lists unplaced
 objects and unpoured scrap as notes, not errors.
 
 A blank map's ground is smooth. To keep the jagged ridges the game's old cliffs and roads leave behind instead, tick
@@ -514,7 +514,7 @@ cranes, for example "4 / 4 placed, 1 moved, 1 added".
 
 **Price to unlock.** Each crane has a price in power cells (0 to 9,999) and RAM (0 to 99), set in its panel. The
 shipped cranes cost 7 power cells and 1 RAM, and an added crane starts at that price too. A crane priced 0 and 0
-starts unlocked. The prices count towards the budgets in the status bar. Added cranes unlock at the default price in
+starts unlocked. The prices count towards the budgets in Level settings. Added cranes unlock at the default price in
 game; a changed price has not been tried in game yet.
 
 **Automated cranes and relays.** Once the player buys Auto Crane, every unlocked crane works on its own, added ones
@@ -676,7 +676,7 @@ the whole line is walkable at the maximum walkable slope. Esc clears the line.
 
 ![Validation panel](img/validation.webp)
 
-The Validation panel (K, or click the error count in the status bar) lists the live checks of the level. Each entry
+The Validation panel (K, or click the problem count beside Build) lists the live checks of the level. Each entry
 says what is wrong, why it matters in the game, and what to do. **Click an entry** to go to it: the object is
 selected, the map is centred on it and its panel opens. Many entries also have a button that fixes the problem in
 one click (one undo step), for example **Plan pad**, **Clear sweep**, **Distribute**, **Trim**, **Add pad**,
@@ -749,7 +749,9 @@ click it to go to the building.
   ships, or on MuJoCo), off only lowers it onto what is under it; see [In game](#scrap-pourer) under Scrap pourer. The
   [Physics brush](#physics-brush) keeps it to the areas you paint. The setting stays on this computer: shared world
   files leave it out.
-- **Economy**: the numbers of the status bar in full, with what each currency buys:
+- **Economy**: what the level holds and what buying everything costs, with what each currency buys:
+  - **In this level**: RAM (2 from each placed puzzle terminal), floppies (2 from each placed puzzle terminal, 4 from each placed safe), power cells (made from the scrap: 10 scrap make a cube, 3 cubes make a cell), relics, cranes and scrap pieces (poured loose pieces plus the pieces of placed buildings and safes). The game's map has RAM 28, floppies 108, power cells about 8,561, relics 18, cranes 3 and 246,106 scrap pieces.
+  - **To buy everything**: power cells (6,289 for every player upgrade plus the unlock price of every placed crane), RAM (23 for every PC level plus the RAM price of every placed crane) and floppies (99 for every robot and machine upgrade). These are the editor's figures; the current game data (build 27323992) gives 6,405 power cells and 109 floppies for the player and robot upgrades and PC levels, and the editor's figures are being corrected.
   - **Power cells** buy player upgrades and unlock cranes. They come from the scrap: about 8,600 on the shipped map.
   - **RAM** buys PC levels, which raise the cap on upgrades, and unlocks cranes. The shipped map has 28, 2 from each
     puzzle terminal.
@@ -757,6 +759,9 @@ click it to go to the building.
 
   Putting puzzle terminals and safes away, leaving scrap unpoured and setting crane prices all change these numbers.
   The editor shows them and does not judge them. **Cubes per cell** only changes the numbers shown; the game uses 3.
+
+  These are numbers only. A level may hold less than buying everything costs (a survival level with too few
+  upgrades, say) or more; the editor does not judge it, and either way the level builds. To be ended in a normal game, a level needs enough scrap to put 80 cubes on the trash tower, about 800 pieces through the presses (derived from the game's data, see [the game reference](game.md)).
 - **Validation**: Max walk slope (default 45 degrees) is used for the slope layer, reachability and the walkable
   checks. Cover wanted (default 1 m) is the cover puzzle terminals and relics should have.
 - **Pile estimate**: m3 per piece and Spread shape the estimated scrap piles. Leave them at their defaults.
@@ -819,7 +824,7 @@ details:
 | Objects | Objects placed in new positions |
 | Unplaced | Objects left out of the level, per kind |
 | Loose scrap | When some is left out: loose pieces placed out of those the map has, and how many are left out |
-| This level has, Buying everything | The same numbers as the status bar, for the built level |
+| This level has, Buying everything | The same numbers as Level settings, Economy, for the built level |
 | Cliffs | Cliff faces kept, moved with the ground, or removed where the ground changed under them |
 | Added cranes | The cranes you added |
 | Physics | How many moved pieces came to rest as solid bodies (with a painted physics area: how many of the moved pieces were in it), how long it took and on which engine (and why not on Box3D, if not), how many of its areas were reused from the last build, and how far they moved sideways |

@@ -390,6 +390,43 @@ export function updateStatus() {
   if (bb) bb.title = ne ? `${ne} error${ne === 1 ? "" : "s"} to fix first${nb ? ` (${nb} will make the build fail)` : ""}. Click to see them.` : "Save and build the level";
 }
 
+// ---------------------------------------------------------------- the status bar: the current tool's keys
+// Each tool lists the keys and mouse actions it handles now (tool.keys(): [key, what] pairs, most used first); the map's
+// own (pan, zoom, fit) follow, dimmer. When the bar is too narrow, items go from the end (the map's first), and "+N"
+// says how many; the whole line is in the tooltip. The cursor readout and the scale at the right never give way.
+let keysSig = null;
+export function updateKeys() {
+  const box = document.getElementById("st-keys");
+  if (!box) return;
+  const t = S.level && app.tools[S.tool];
+  const own = t && t.keys ? t.keys() : [];
+  const map = t ? [[own.length ? "Right-drag" : "Drag", "pan"], ["Wheel", "zoom"], ["F", "fit"]] : [];
+  const sig = JSON.stringify([own, map]);
+  if (sig !== keysSig) {
+    keysSig = sig;
+    const item = ([k, what], cls) => el("span", { class: "k" + (cls ? ` ${cls}` : "") }, el("b", {}, k), " ", what);
+    box.replaceChildren(...own.map((x) => item(x)), ...map.map((x, i) => item(x, i ? "map" : "map first")), el("span", { class: "k more", hidden: true }));
+    box.dataset.tool = t ? t.id : "";
+    box.title = [...own, ...map].map(([k, what]) => `${k}: ${what}`).join("\n");
+  }
+  fitKeys();
+}
+export function fitKeys() {
+  const box = document.getElementById("st-keys");
+  if (!box || !box.firstChild) return;
+  const items = [...box.querySelectorAll(".k:not(.more)")], more = box.querySelector(".k.more");
+  for (const x of items) x.hidden = false;
+  more.hidden = true;
+  let n = items.length, cut = 0;
+  while (n > 0 && box.scrollWidth > box.clientWidth + 1) {
+    items[--n].hidden = true; cut++;
+    const ownCut = items.slice(n).filter((x) => !x.classList.contains("map")).length;
+    more.hidden = !ownCut;
+    more.textContent = `+${ownCut} more`;
+  }
+  box.dataset.cut = String(cut);
+}
+
 export function updateCursor() {
   const c = S.cursor, el2 = document.getElementById("st-cursor");
   if (!c || !S.base || !S.level) { el2.textContent = ""; return; }

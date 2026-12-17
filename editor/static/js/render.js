@@ -467,9 +467,11 @@ export class View {
     return sx > -r && sy > -r && sx < this.w + r && sy < this.h + r;
   }
 
+  // the map's scale, dim at the right of the status bar; the corner of the map (#hud) only says what is loading
   hud() {
-    const h = document.getElementById("hud");
-    if (h && !h.dataset.busy) h.textContent = S.view.scale >= 1 ? `${S.view.scale.toFixed(1)} px/m` : `${(1 / S.view.scale).toFixed(1)} m/px`;
+    const h = document.getElementById("hud"), s = document.getElementById("st-scale");
+    if (s) s.textContent = S.view.scale >= 1 ? `${S.view.scale.toFixed(1)} px/m` : `${(1 / S.view.scale).toFixed(1)} m/px`;
+    if (h && !h.dataset.busy) h.textContent = "";
   }
 
   drawContours() {
