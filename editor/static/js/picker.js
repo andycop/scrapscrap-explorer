@@ -3,10 +3,11 @@
 // view) opens a picker at the drop point, inside the map, listing that kind's unplaced objects; choosing one places
 // it there. With exactly one left there is no picker: it is placed at once. For cranes the picker also offers New
 // crane (Add crane, at the drop point) and, with a crane selected, a new crane like it, both within the editor's
-// limit on added cranes. Nothing changes until a row is chosen; Esc, the x or a click elsewhere closes it.
-import { S, isUnplaced, KIND_INFO } from "./state.js";
-import { app } from "./app.js";
-import { placeObject } from "./objects.js";
+// limit on added cranes. ALREADY PLACED lists the placed ones: choosing one moves it to the drop point. Nothing
+// changes until a row is chosen; Esc, the x or a click elsewhere closes it.
+import { S, place as placeOf, isUnplaced, KIND_INFO } from "./state.js";
+import { app, select } from "./app.js";
+import { placeObject, moveObject } from "./objects.js";
 import { el } from "./ui.js";
 import { kindIcon } from "./icons.js";
 import { holdTab } from "./sidetabs.js";
@@ -43,7 +44,7 @@ export function dropKind(kind, x, z, back = null) {
   if (kind === NEW_CRANE) { closePicker(); holdTab(() => addCraneAt(x, z)); return; }
   if (!KIND_INFO[kind]) return;
   const away = awayOf(kind);
-  if (kind !== "crane" && away.length === 1 && !hasPlacedSection()) { placeAt(away[0].id, x, z); return; }
+  if (kind !== "crane" && away.length === 1) { placeAt(away[0].id, x, z); return; }
   openPicker(kind, x, z, back);
 }
 
@@ -105,13 +106,13 @@ function draw(first = false) {
   if (old) old.replaceWith(box); else viewport.append(box);
   pk.box = box;
   fill();
-  if (first) (filter || box.querySelector(".pk-row:not([disabled])") || box.querySelector(".pk-x")).focus({ preventScroll: true });
+  if (first) (filter || box.querySelector(".pk-row:not([disabled])") || box.querySelector(".pk-sec.fold") || box.querySelector(".pk-x")).focus({ preventScroll: true });
 }
 
 // The sections and rows (again after a filter change, a refusal or a fold), keeping the row that had the focus.
 function fill() {
   const { kind, box } = pk, info = KIND_INFO[kind];
-  const a = document.activeElement, focusKey = a && box.contains(a) && a.classList.contains("pk-row") ? a.dataset.pk : null;
+  const a = document.activeElement, focusKey = a && box.contains(a) && a.dataset.pk && a.dataset.pk !== "filter" ? a.dataset.pk : null;
   const body = box.querySelector(".pk-body"), scroll = body.scrollTop;
   body.replaceChildren();
   const away = awayOf(kind), shown = away.filter(nameOk);
@@ -149,9 +150,40 @@ function craneSection(body) {
 }
 const limitMsg = () => `The editor allows at most ${MAX_ADDED_CRANES} added cranes. Delete an added crane to add another.`;
 
-// The already placed section (task 12) plugs in here.
-function hasPlacedSection() { return false; }
-function placedSection() { }
+// ALREADY PLACED: choosing one moves it to the drop point (one undo step, as a drag move); hovering or focusing a row
+// marks where that object is now on the map, with a line from the drop point. Folded for buildings while any is
+// unplaced; open when everything of the kind is placed.
+const ARROWS = ["→", "↗", "↑", "↖", "←", "↙", "↓", "↘"];       // the map's own directions (up is up the map)
+function whereNow(o) {
+  const p = placeOf(o.id), dx = p.x - pk.x, dz = p.z - pk.z, d = Math.hypot(dx, dz);
+  if (d < 1) return "here";
+  return `${ARROWS[((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8]} ${d.toFixed(0)} m`;
+}
+function placedSection(body) {
+  const { kind } = pk, away = awayOf(kind);
+  const on = S.base.meta.objects.filter((o) => o.kind === kind && !isUnplaced(o.id)), shown = on.filter(nameOk);
+  if (!on.length) return;
+  if (pk.foldPlaced === undefined) pk.foldPlaced = kind === "building" && away.length > 0;
+  const open = !pk.foldPlaced, n = shown.length === on.length ? `${on.length}` : `${shown.length} of ${on.length}`;
+  const head = el("button", { type: "button", class: "pk-sec fold", "aria-expanded": String(open), "data-pk": "fold", id: "pk-sec-placed",
+    title: open ? "Fold the placed ones" : "Show the placed ones: choosing one moves it here", onclick: () => { pk.foldPlaced = open; fill(); } },
+  el("span", {}, `${open ? "▾" : "▸"} Already placed`), el("span", {}, open ? `${n}, move here` : n));
+  body.append(head);
+  if (!open) return;
+  for (const o of shown) {
+    const r = row({ "data-pk": `m:${o.id}`, "data-id": o.id, title: `Move ${o.name} here (now ${whereNow(o)} from here); one Ctrl+Z puts it back` }, kind, o.name, whereNow(o), () => moveHere(o.id));
+    r.append(el("span", { class: "pk-act", "aria-hidden": "true" }, "Move here"));
+    const mark = (on) => { app.view.hover = on ? o.id : null; app.view.request(); };
+    r.addEventListener("mouseenter", () => mark(true)); r.addEventListener("mouseleave", () => mark(false));
+    r.addEventListener("focus", () => mark(true)); r.addEventListener("blur", () => mark(false));
+    body.append(r);
+  }
+}
+function moveHere(id) {
+  const at = { x: pk.x, z: pk.z };
+  closePicker();
+  holdTab(() => { moveObject(id, at.x, at.z); select(id); });
+}
 
 // Inside the map, beside the drop point; above or to the left of it where there is no room.
 function place(box) {
@@ -177,7 +209,7 @@ function keys(e) {
   if (e.ctrlKey || e.metaKey) return;          // Ctrl+Z and friends still work
   e.stopPropagation();
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-  const stops = [...pk.box.querySelectorAll(".pk-filter, .pk-row:not([disabled])")];
+  const stops = [...pk.box.querySelectorAll(".pk-filter, .pk-row:not([disabled]), .pk-sec.fold")];
   const i = stops.indexOf(document.activeElement);
   const to = stops[e.key === "ArrowDown" ? Math.min(stops.length - 1, i + 1) : Math.max(0, i - 1)];
   if (to) { e.preventDefault(); to.focus(); to.scrollIntoView({ block: "nearest" }); }
@@ -186,7 +218,7 @@ function keys(e) {
 // ---------------------------------------------------------------- the list's side: kind buttons and New crane
 listHooks.kindButton = (b, kind) => {
   b.draggable = true;
-  b.title += `; drag it onto the map to place one there (Shift+Enter: in the middle of the view)`;
+  b.title += `; drag it onto the map to ${awayOf(kind).length ? "place" : "move"} one there (Shift+Enter: in the middle of the view)`;
   b.addEventListener("dragstart", (ev) => { ev.dataTransfer.setData(KIND_DRAG, kind); ev.dataTransfer.effectAllowed = "copyMove"; });
   b.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && ev.shiftKey) { ev.preventDefault(); ev.stopPropagation(); dropKindAtCentre(kind, b.dataset.fkey); }

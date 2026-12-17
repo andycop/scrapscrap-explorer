@@ -5,7 +5,7 @@ import { S, emit, place, normYaw, isUnplaced, riderGrid, recountPour, economy, R
 import { el, modal } from "./ui.js";
 import { history, valueCmd } from "./history.js";
 import { app, recompose, requestCompose, scheduleAnalysis, select } from "./app.js";
-import { syncAddedCranes, CRANE_COST } from "./cranes.js";
+import { syncAddedCranes, CRANE_COST, padOf } from "./cranes.js";
 import { footprintRadius } from "./analysis.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -223,6 +223,18 @@ export async function placeObject(id, x = null, z = null) {
   const changes = need && !loose ? riderSpots(id, layRiders(id)) : [];
   objectAndScrap(id, `Place ${bo.name}${loose ? " without its scrap" : ""}`, before, changes);
   select(id);
+}
+
+// Move a placed object to x, z as a drag move does, in one undo step: a building takes its pad and its resting scrap
+// with it; a crane keeps its drop-off pad at the same offset (as placing one does). The picker's "move here".
+export function moveObject(id, x, z) {
+  const bo = S.base.objById.get(id);
+  if (!bo || isUnplaced(id)) return;
+  const before = snapshot(id), p = place(id), ox = p.x, oz = p.z;
+  const pd = bo.kind === "crane" ? { ...padOf(id) } : null;
+  setPosition(id, x, z);
+  if (pd) setPad(id, pd.x + p.x - ox, pd.z + p.z - oz);
+  commitPlacement(id, before, `Move ${bo.name}`);
 }
 
 export function resetObject(id) {
