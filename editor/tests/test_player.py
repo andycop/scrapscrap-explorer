@@ -329,6 +329,16 @@ shared = ("--cream", "--sand", "--yellow", "--orange", "--green", "--ink", "--re
 tok = lambda t, k: (__import__("re").search(rf"{k}:\s*([^;]+);", t) or [None, None])[1]
 chk("the editor's copy of the player page's colours and font matches play.css",
     all(tok(css, k) is not None and tok(css, k) == tok(ecss, k) for k in shared), [(k, tok(css, k), tok(ecss, k)) for k in shared])
+# the build window's colour: the sky and dust colours are one file shared with the player page, the shapes are the
+# player page's (the sky's cream flower dots left out: the build window's text sits over them)
+scene = (static / "css" / "scene.css").read_text(encoding="utf-8")
+chk("the player page's sky and dust colours are css/scene.css's, used by the player page and the build window",
+    "--scene-sky: linear-gradient(" in scene and "--scene-dust: linear-gradient(" in scene
+    and ".sky { background: var(--scene-sky); }" in css and ".dust { background: var(--scene-dust);" in css
+    and '<link rel="stylesheet" href="/static/css/scene.css">' in page and '<link rel="stylesheet" href="/static/css/scene.css">' in editor_page
+    and "var(--scene-sky)" in ecss and "var(--scene-dust)" in ecss and "linear-gradient(#3c6a9e" not in css + ecss)
+paths = __import__("re").findall(r'<path d="([^"]+)"', page)
+chk("the build window's scene has the player page's shapes", len(paths) >= 6 and all(f"d='{d}'" in ecss for d in paths), len(paths))
 chk("the editor page links back to the player page", '<a class="playlink" href="/play"' in editor_page and "Play levels" in editor_page)
 
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")

@@ -516,3 +516,25 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 .droptarget.bin.hot { border-color: var(--yellow); background: rgba(58, 46, 20, .96); color: var(--yellow); box-shadow: 0 0 0 3px rgba(242, 182, 50, .25); }
 .droptarget.bin.cannot { border-style: dashed; border-color: var(--line); color: var(--dim); }
 .droptarget.bin.cannot span { color: var(--dim); }
+
+/* ---- the build window's colour (variant A of the build dialog experiment): the player page's backdrop fills the
+   window, its dust lifting with the share done (--dust, from main.js buildWindow), under a dark veil so the text keeps
+   its contrast at every point (measured: ui-refresh/build/t13). The sky and dust colours are css/scene.css's, shared
+   with the player page; the shapes are play.html's (test_player.py pins them), without the cream flower dots. A failed
+   build shows the scene under all its dust, grey. The report and the install window stay in the plain frame. */
+.modal-box.scene { overflow: hidden; background: #46352a; }
+.bscene { position: absolute; inset: 0; z-index: 0; pointer-events: none; --dust: 1; }
+.bscene > div { position: absolute; inset: 0; }
+.bscene .bs-sky { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 800' preserveAspectRatio='none'%3E%3Cpath d='M0 470 L180 400 L330 450 L520 380 L700 440 L880 370 L1060 430 L1280 390 V800 H0Z' fill='%238f9a8c'/%3E%3Cpath d='M0 560 Q400 480 800 540 T1280 520 V800 H0Z' fill='%235f7d3c'/%3E%3Cpath d='M0 650 Q640 610 1280 660 V800 H0Z' fill='%2346642b'/%3E%3C/svg%3E") center / 100% 100% no-repeat, var(--scene-sky); }
+.bscene .bs-clouds { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 800' preserveAspectRatio='none'%3E%3Cg fill='%23eef2f4' opacity='.8'%3E%3Cellipse cx='260' cy='150' rx='150' ry='34'/%3E%3Cellipse cx='380' cy='130' rx='110' ry='28'/%3E%3Cellipse cx='960' cy='210' rx='170' ry='30'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 1280px 100% repeat-x; opacity: .55; animation: bs-drift 90s linear infinite; }
+.bscene .bs-dust { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 800' preserveAspectRatio='none'%3E%3Crect x='250' y='250' width='30' height='290' fill='%235a4431' opacity='.8'/%3E%3Cpath d='M0 520 Q320 470 640 510 T1280 480 V800 H0Z' fill='%235a4431'/%3E%3Cpath d='M380 610 L430 560 L470 572 L520 520 L575 540 L610 500 L660 515 L700 480 L760 520 L800 505 L850 550 L900 540 L960 610Z' fill='%2340312a'/%3E%3Cpath d='M0 610 Q640 570 1280 620 V800 H0Z' fill='%233b2d24'/%3E%3C/svg%3E") center / 100% 100% no-repeat, var(--scene-dust); opacity: var(--dust); transition: opacity 1.2s ease; }
+.bscene .bs-veil { background: linear-gradient(rgba(28, 27, 26, .5) 0, rgba(28, 27, 26, .5) 30%, rgba(28, 27, 26, .7) 46%, rgba(28, 27, 26, .76) 100%); }
+.bscene.failed { --dust: 1; filter: grayscale(1); }
+.bscene.failed .bs-clouds { animation: none; }
+@keyframes bs-drift { from { background-position: 0 0; } to { background-position: 1280px 0; } }
+@media (prefers-reduced-motion: reduce) { .bscene .bs-clouds { animation: none; } .bscene .bs-dust { transition: none; } }
+.modal-box.scene .waitpanel > :not(.bscene), .modal-box.scene .modal-actions { position: relative; z-index: 1; }
+.modal-box.scene .waitpanel { text-shadow: 0 2px 0 rgba(0, 0, 0, .45); }
+.modal-box.scene .waitpanel .wtag { text-shadow: none; }
+.modal-box.scene .waitpanel details.more, .modal-box.scene .modal-actions { border-color: rgba(246, 239, 221, .18); }
+.modal-box.scene .modal-actions { background: transparent; }

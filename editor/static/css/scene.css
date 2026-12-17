@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The player page's backdrop colours, shared by the player page (play.css .sky, .dust) and the editor's build window
+   (editor.css .bscene): the sky behind, and the dust over it that lifts as a build goes. */
+:root {
+  --scene-sky: linear-gradient(#3c6a9e 0%, #7fa3c4 42%, #c3d0cc 60%);
+  --scene-dust: linear-gradient(#7d6145 0%, #5e4732 60%, #46352a 100%);
+}

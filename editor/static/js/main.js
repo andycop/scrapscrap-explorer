@@ -628,6 +628,15 @@ function fillSegments(segs, f) {
   segs.setAttribute("aria-valuenow", String(Math.round(f * 100)));
   [...segs.children].forEach((s, i) => { s.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(1, f * 5 - i))})`; });
 }
+// The build window's colour: the player page's sky under dust that lifts with the share done (css .bscene). With
+// reduced motion the dust steps with the segments instead of fading, and the clouds stand still.
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const buildScene = (failed = false) => el("div", { class: "bscene" + (failed ? " failed" : ""), "aria-hidden": "true" },
+  el("div", { class: "bs-sky" }), el("div", { class: "bs-clouds" }), el("div", { class: "bs-dust" }), el("div", { class: "bs-veil" }));
+function sceneDust(scene, f) {
+  const d = 1 - (reducedMotion() ? Math.floor(f * 5 + 1e-9) / 5 : f);
+  scene.style.setProperty("--dust", Math.max(0, Math.min(1, d)).toFixed(4));
+}
 // The level's picture for the wait panel and the failure window: a placeholder, filled in when the level has one.
 function levelPicture(name) {
   const box = el("div", { class: "thumb", role: "img", "aria-label": "No picture yet" });
@@ -644,7 +653,9 @@ function buildWindow(name, ctl) {
   const took = el("span", {}, "0:00"), step = el("span", {}, "Saving the level");
   const segs = segments(), big = el("div", { class: "step", "aria-live": "polite" }, step.textContent);
   const setStep = (t) => { step.textContent = t; big.textContent = t; };
+  const scene = buildScene();
   const body = el("div", { class: "install-box build-progress waitpanel" },
+    scene,
     el("div", { class: "wtag" }, "/ BUILDING:"),
     el("h1", {}, name),
     el("div", { class: "lead" }, levelPicture(name), segs),
@@ -657,7 +668,7 @@ function buildWindow(name, ctl) {
       el("div", { class: "kv" }, el("span", {}, "Estimated in all"), est, el("span", {}, "Running for"), took, el("span", {}, "Now"), step),
       el("p", { class: "hint" }, "Most of a large build is the physics: the poured scrap comes to rest on several processor cores at once, so the computer's fans may speed up.")));
   stopRow.hidden = true;
-  modal(`Building ${name}`, body, [], { locked: true, cls: "wait" });
+  modal(`Building ${name}`, body, [], { locked: true, cls: "wait scene" });
   const t0 = performance.now();
   let rem = null, at = 0, shown = 0, misses = 0, over = false, planned = null, polling = false, share = null;
   let seen = false, gone = 0, sentAt = null, failSince = null, reason = null;
@@ -678,6 +689,7 @@ function buildWindow(name, ctl) {
     // the segments never go back when the estimate grows: the server's share done, else the time run over the whole
     shown = Math.max(shown, share != null ? share : t / (t + r));
     fillSegments(segs, Math.min(shown, 0.995));
+    sceneDust(scene, Math.min(shown, 0.995));
   };
   const poll = async () => {
     if (polling || over) return;                        // one request at a time, each given up after 10 s
@@ -718,7 +730,8 @@ function buildWindow(name, ctl) {
       over = true;
       stopRow.hidden = true;
       clearInterval(ticker); clearInterval(poller);
-      if (ok) { show(); setStep("Finished"); left.textContent = "none"; big.classList.add("ok"); fillSegments(segs, 1); }
+      if (ok) { show(); setStep("Finished"); left.textContent = "none"; big.classList.add("ok"); fillSegments(segs, 1); sceneDust(scene, 1); }
+      else scene.classList.add("failed");                // the colour stops: grey, under all its dust
     },
   };
   buildWin = win;
@@ -798,13 +811,14 @@ async function runBuild() {
       : buildFailure(e);
     // the wait panel's look; the reason and what to do in view, the raw message under More detail
     await modal(notStarted ? "The build was not started" : stopped ? "Stopped waiting for the build" : "The build did not finish", el("div", { class: "install-box build-failed waitpanel" },
+      buildScene(true),                                  // grey, under all its dust: nothing reads as nearly done
       el("div", { class: "wtag" }, notStarted ? "/ NOT STARTED:" : stopped ? "/ STOPPED WAITING:" : "/ NOT BUILT:"),
       el("h1", {}, name),
       el("p", { class: "err step-say" }, el("b", {}, notStarted ? "The build was not started. Nothing was changed in the game." : stopped ? "The editor stopped waiting for the build. Nothing was changed in the game." : "The build did not finish. Nothing was changed in the game.")),
       el("p", { class: "say" }, el("b", {}, "Reason: "), reason),
       el("p", { class: "say" }, el("b", {}, "What to do: "), todo),
       el("p", { class: "hint" }, notStarted ? "The level's last build, if it has one, is unchanged." : stopped ? "The Install window shows whether the build finished." : "Install is not offered for this level until a build finishes."),
-      detail ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, detail)) : null), [["Close", null, true]], { locked: true, cls: "wait" });
+      detail ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, detail)) : null), [["Close", null, true]], { locked: true, cls: "wait scene" });
     return null;
   }
   finally { win.stop(false); building = false; refreshGameState(); }
