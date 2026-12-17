@@ -594,9 +594,8 @@ painted area.
 The area is saved with the level (`physics.f32` in the level's folder) and goes with it into an exported world file,
 so whoever imports the file builds with the same area. Save as, Clear map (and Undo clear), and the copy made for a
 new game version take it along with the rest of the level. A file with a painted area is world file format 3, which
-editors up to 1.4.2 cannot open (they say the file was made by a newer editor), and which the level site does not
-take yet; a level with nothing painted is written as before, so older editors still open it. See
-[Sharing levels](#sharing-levels).
+editors up to 1.4.2 cannot open (they say the file was made by a newer editor); the level site takes it. A level
+with nothing painted is written as before, so older editors still open it. See [Sharing levels](#sharing-levels).
 
 ## Measure
 
@@ -875,9 +874,9 @@ editor adds -2, -3 and so on. Then build and install it as usual, and start a ne
 Four example levels come with the editor in `levels/examples`: `seven-cranes.scrapworld` (seven cranes, four of
 them added, passing the scrap from crane to crane to the base), `blank-map.scrapworld` (a blank map to start your own level from), `four-piles.scrapworld` (the blank
 map with four piles of 50 scrap pieces round the base, a quick level to clear by hand) and `compass-test.scrapworld`
-(a test yard: the blank map with one object or group at each of the eight compass points, 30 m from the base
-centre, for checking in the game how things sit on the ground, and a pile of scrap with a physics area painted over
-part of it; this way of checking is the editor project's own). You do not need Import world
+(a test yard: the blank map with a safe or a puzzle terminal at six of the eight compass points, 30 m from the base
+centre, for checking in the game how things sit on the ground, and south-south-west of the base a pile of scrap with
+a physics area painted over half of it; this way of checking is the editor project's own). You do not need Import world
 for them: click **Open** and click the **Open** button next to one under **Examples** (the welcome window of a fresh
 install lists them too). They are listed as blank-map, four-piles, seven-cranes and compass-test, the names the levels get. It is
 added as a level and opened, with the same checks and messages as Import world. An

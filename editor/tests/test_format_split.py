@@ -73,11 +73,12 @@ SAMPLES = REPO / "scrapworld" / "tests" / "samples"
 SITE = S.Limits(max_file_bytes=4 << 20)
 # content hashes of the examples as exported since 1.3.0 (no times, road ids renumbered, no brush log, grid numbers
 # only), MEASURED 2026-12-15 with scrapworld.content_hash (whose definition is the contract's) on levels/examples;
-# compass-test MEASURED again 2026-12-17 (the owner's level with a painted physics area, world file format 3)
+# compass-test MEASURED again 2026-12-17 (the owner's level with a painted physics area, world file format 3) and
+# again the same day for 1.4.3 (its notes now say what it holds)
 VECTORS = {"blank-map": "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc",
            "four-piles": "3efdfc38e13dd7cb58ce027b76316daf7c857c0cb289cda3d93efbeb8eb88b80",
            "seven-cranes": "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233",
-           "compass-test": "57156e4ebce76c9d19b6407fe22235622a95c4f0326ac97d22cf57930fe7d8f1"}
+           "compass-test": "97b9d280de7dfd0d51d91cf6436d2cdc266f324c82f21505e2dc452f32b011a2"}
 failures, passed = [], 0
 
 
