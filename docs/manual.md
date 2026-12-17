@@ -995,8 +995,9 @@ Nothing is uploaded when you press Share. The Share window first shows exactly w
 
 - the preview picture, the level's name, the file's size and the counts the file states
 - your notes
-- **Share as**: **New level**, or **New version of** a level, offered only when the level came from the site (it has
-  a `source.json`) and that level is yours on the site
+- **Share as**: **New level**, or **New version of** a level, offered when the level's `source.json` names a level
+  that is yours on the site: one you shared from this level before, or opened from the site. Then **New version of**
+  is picked; pick **New level** to make a separate level instead
 - for a new level made from a level on the site, the line "Remix of <title> by <maker> (version N)". It is always
   sent; the site records where a level came from
 - the categories the site offers; pick up to the number the site allows, or none and pick them on the site later
@@ -1011,6 +1012,13 @@ The window's buttons (**Share**, and later **Send it again**, **Discard** and th
 outcome: a link to open the draft on the site (check the title and notes there, then publish it), or the site's
 reasons if it did not take the level. If the site already has this exact level from you, nothing new is made and the
 window says so.
+
+**Sharing again.** When the site has taken the level, the editor writes its `source.json`, naming the level and
+version the share made, so the next Share of the level offers **New version of** it, also while it is a draft or
+taken back to draft on the site. A copy of the level made with Copy keeps that file and offers the same; a level you
+export and import again, or copy for a new game version, does not have it. If you shared a level before this
+editor wrote the file, open it, click **Open** and **Look this level up on the site**: this finds a published
+version with exactly this content, so do it before you change the level.
 
 Messages show at the top of the window. The editor refuses before uploading anything if it is not paired (the window
 then offers **Open the Site window**, where you pair), if the site says this editor is too old, or if the

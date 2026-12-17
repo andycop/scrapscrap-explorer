@@ -1864,7 +1864,8 @@ def site_share_confirm():
     then uploads. Replies the share's state (checking, ready, refused, failed, not_answering)."""
     body = site_body()
     try:
-        return jsonify(siteshare.confirm(body.get("id"), body.get("categories"), body.get("update") is True))
+        return jsonify(siteshare.confirm(body.get("id"), body.get("categories"), body.get("update") is True,
+                                         share_host()))
     except siteshare.Refusal as e:
         return share_refusal(e)
 
