@@ -142,7 +142,7 @@ function cursorSoon() {
 function evt(e) {
   const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
   const [x, z] = app.view.toWorld(sx, sy);
-  return { sx, sy, x, z, button: e.button, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
+  return { sx, sy, x, z, button: e.button, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey, cx: e.clientX, cy: e.clientY, type: e.type };
 }
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("pointerdown", (e) => {

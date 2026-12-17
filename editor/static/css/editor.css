@@ -497,3 +497,22 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 .picker .pk-msg { border-top: 1px solid var(--line); color: var(--err); padding: 6px 10px; font-size: 12px; }
 .ol-row.newcrane .ol-nm { color: var(--yellow); font-weight: 700; }
 .ol-row.newcrane.off { cursor: default; } .ol-row.newcrane.off .ol-nm { color: var(--off); }
+
+/* ---- drag a placed object off the map to remove it (js/droptarget.js): the side column and the bin */
+#side { position: relative; }
+#side.drop-ready { outline: 2px dashed var(--accent-dim); outline-offset: -3px; }
+#side.drop-hot { outline-color: var(--yellow); }
+.droptarget svg { width: 30px; height: 30px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.droptarget .dt-words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.droptarget b { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
+.droptarget span { font-size: 12px; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+.droptarget.cover { display: none; position: absolute; inset: 6px; z-index: 30; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: 24px; text-align: center; background: rgba(35, 33, 30, .94); border: 2px dashed var(--yellow); color: var(--yellow); pointer-events: none; }
+.droptarget.cover .dt-words { align-items: center; }
+#side.drop-over .droptarget.cover { display: flex; }
+.droptarget.cover.cannot { border-color: var(--line); color: var(--dim); }
+.droptarget.bin { position: absolute; right: 16px; bottom: 16px; z-index: 6; display: flex; align-items: center; gap: 12px; width: 250px; max-width: calc(100% - 32px);
+  padding: 10px 14px; background: rgba(21, 20, 19, .92); border: 2px solid var(--faint); color: var(--sand); pointer-events: none; }
+.droptarget.bin.hot { border-color: var(--yellow); background: rgba(58, 46, 20, .96); color: var(--yellow); box-shadow: 0 0 0 3px rgba(242, 182, 50, .25); }
+.droptarget.bin.cannot { border-style: dashed; border-color: var(--line); color: var(--dim); }
+.droptarget.bin.cannot span { color: var(--dim); }

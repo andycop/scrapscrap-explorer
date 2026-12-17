@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Select / move / rotate. The same tool, filtered to one kind, serves as the palette entry for each object kind.
 import { S, place, isMoved, isUnplaced, KIND_INFO, OBJ_KINDS, fmt, BASE_ID, baseAt } from "../state.js";
-import { basePanel, baseSnapshot, commitBase, dragBaseTo, nudgeBase } from "../base.js";
+import { basePanel, baseSnapshot, commitBase, dragBaseTo, nudgeBase, afterBaseChange } from "../base.js";
 import { app, select, recompose } from "../app.js";
 import { history } from "../history.js";
 import { N } from "../compose.js";
-import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject, placeObject } from "../objects.js";
+import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject, placeObject, afterObjectChange } from "../objects.js";
+import { showTargets, hit as hitTarget, hideTargets, lastOver } from "../droptarget.js";
+import { removeObject, removeKind } from "../objmenu.js";
 import { padOf, planPad, yawFor, newSaveId, nextCraneName, DEFAULT_SOURCE, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI, MAX_ADDED_CRANES, addedCraneCount, craneLimitText } from "../cranes.js";
 import { el, toast, help } from "../ui.js";
 import { holdTab } from "../sidetabs.js";
@@ -130,6 +132,7 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
       if (drag.mode === "base") {
         if (!drag.moved && Math.hypot(e.x + drag.dx - drag.start.x, e.z + drag.dz - drag.start.z) * S.view.scale < 3) return;
         drag.moved = true;
+        showTargets(BASE_ID); hitTarget(e.cx, e.cy);
         dragBaseTo(e.x + drag.dx, e.z + drag.dz, drag.start);
       } else if (drag.mode === "pad") {
         if (!drag.moved && Math.hypot(e.x + drag.dx - drag.ox, e.z + drag.dz - drag.oz) * S.view.scale < 3) return;
@@ -140,6 +143,7 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
       } else if (drag.mode === "move") {
         if (!drag.moved && Math.hypot(e.x + drag.dx - drag.before.x, e.z + drag.dz - drag.before.z) * S.view.scale < 3) return;
         drag.moved = true;
+        showTargets(drag.id); hitTarget(e.cx, e.cy);       // off the map: the side column or the bin removes it
         let x = e.x + drag.dx, z = e.z + drag.dz;
         if (e.shift) { x = Math.round(x); z = Math.round(z); }
         setPosition(drag.id, x, z, true);
@@ -156,9 +160,27 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
         setYaw(drag.id, yaw, true);
       }
     },
-    up() {
+    up(e) {
       if (!drag) return;
-      if (drag.mode === "base") { commitBase(drag.before, "Move the base"); drag = null; return; }
+      const over = drag.moved && e && e.type === "pointerup" ? lastOver() : { at: null, lit: false };
+      hideTargets();
+      if (drag.mode === "base") {
+        if (over.at) {                         // dropped on the column or the bin: the base stays where it was
+          if (drag.before === undefined) delete S.level.base; else S.level.base = JSON.parse(JSON.stringify(drag.before));
+          afterBaseChange();
+        } else commitBase(drag.before, "Move the base");
+        drag = null; return;
+      }
+      if (drag.mode === "move" && over.lit && removeKind(drag.id)) {
+        // dropped off the map: back where the drag started without a history step, then put away or deleted, so one
+        // Ctrl+Z brings it back exactly as it was (position, pad, resting scrap)
+        const id = drag.id;
+        S.level.objects[id] = JSON.parse(JSON.stringify(drag.before));
+        afterObjectChange(id);
+        drag = null;
+        removeObject(id);
+        return;
+      }
       const bo = S.base.objById.get(drag.id);
       commitPlacement(drag.id, drag.before, `${{ move: "Move", rotate: "Rotate", pad: "Move the pad of" }[drag.mode]} ${bo.name}`);
       drag = null;
