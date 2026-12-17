@@ -173,7 +173,7 @@ function placedSection(body) {
   for (const o of shown) {
     const r = row({ "data-pk": `m:${o.id}`, "data-id": o.id, title: `Move ${o.name} here (now ${whereNow(o)} from here); one Ctrl+Z puts it back` }, kind, o.name, whereNow(o), () => moveHere(o.id));
     r.append(el("span", { class: "pk-act", "aria-hidden": "true" }, "Move here"));
-    const mark = (on) => { app.view.hover = on ? o.id : null; app.view.request(); };
+    const mark = (on) => { app.view.hover = on ? o.id : null; app.view.request(); if (on) clearOf(o.id); };
     r.addEventListener("mouseenter", () => mark(true)); r.addEventListener("mouseleave", () => mark(false));
     r.addEventListener("focus", () => mark(true)); r.addEventListener("blur", () => mark(false));
     body.append(r);
@@ -185,16 +185,51 @@ function moveHere(id) {
   holdTab(() => { moveObject(id, at.x, at.z); select(id); });
 }
 
-// Inside the map, beside the drop point; above or to the left of it where there is no room.
+// Inside the map, beside the drop point; above or to the left of it where there is no room. After a move aside
+// (clearOf), at that offset from the drop point.
 function place(box) {
   const W = viewport.clientWidth, H = viewport.clientHeight;
   box.style.maxHeight = `${Math.max(160, H - 16)}px`;
   const w = box.offsetWidth, h = box.offsetHeight;
   let left = pk.sx + 18, top = pk.sy - 24;
-  if (left + w > W - 8) left = pk.sx - 18 - w;
-  if (top + h > H - 8) top = H - 8 - h;
+  if (pk.off) { left = pk.sx + pk.off[0]; top = pk.sy + pk.off[1]; }
+  else {
+    if (left + w > W - 8) left = pk.sx - 18 - w;
+    if (top + h > H - 8) top = H - 8 - h;
+  }
   box.style.left = `${Math.max(8, Math.min(left, W - 8 - w))}px`;
-  box.style.top = `${Math.max(8, top)}px`;
+  box.style.top = `${Math.max(8, Math.min(top, H - 8 - h))}px`;
+}
+
+// A placed row pointed at (hovered or focused): when the picker covers the object's ring on the map (a small map, as
+// at 1366 x 768), the picker moves aside to a spot that leaves the ring and the drop point in view, preferring the
+// spot that covers the fewest other objects of the kind and is nearest to where it was. It stays there (it does not
+// jump back), so the row under the pointer does not flicker. Where no spot clears the ring, it stays put.
+function clearOf(id) {
+  if (!pk || !pk.box) return;
+  const box = pk.box, W = viewport.clientWidth, H = viewport.clientHeight, w = box.offsetWidth, h = box.offsetHeight;
+  const ring = (oid) => {
+    const bo = S.base.objById.get(oid), p = placeOf(oid), [x, y] = app.view.toScreen(p.x, p.z);
+    return [x, y, Math.max(14, (bo.kind === "building" ? Math.max(bo.hx, bo.hz) : (bo.radius || 1)) * S.view.scale + 8) + 4];
+  };
+  const covers = (l, t, [x, y, r]) => x + r > l && x - r < l + w && y + r > t && y - r < t + h;
+  const cur = [parseFloat(box.style.left) || 0, parseFloat(box.style.top) || 0];
+  const target = ring(id), drop = [pk.sx, pk.sy, 16];
+  if (!covers(cur[0], cur[1], target)) return;
+  const clampL = (l) => Math.max(8, Math.min(l, W - 8 - w)), clampT = (t) => Math.max(8, Math.min(t, H - 8 - h));
+  const lefts = [pk.sx + 18, pk.sx - 18 - w, 8, W - 8 - w, target[0] + target[2] + 8, target[0] - target[2] - 8 - w];
+  const tops = [pk.sy - 24, 8, H - 8 - h, target[1] + target[2] + 8, target[1] - target[2] - 8 - h, pk.sy + 24, pk.sy - 24 - h];
+  const others = S.base.meta.objects.filter((o) => o.kind === pk.kind && o.id !== id && !isUnplaced(o.id)).map((o) => ring(o.id));
+  let best = null;
+  for (const l0 of lefts) for (const t0 of tops) {
+    const l = clampL(l0), t = clampT(t0);
+    if (covers(l, t, target) || covers(l, t, drop)) continue;
+    const score = others.filter((r) => covers(l, t, r)).length * 1e4 + Math.hypot(l - cur[0], t - cur[1]);
+    if (!best || score < best.score) best = { l, t, score };
+  }
+  if (!best) return;
+  pk.off = [best.l - pk.sx, best.t - pk.sy];
+  place(box);
 }
 // The map moved or zoomed under the open picker: it follows its drop point.
 export function followView() {
