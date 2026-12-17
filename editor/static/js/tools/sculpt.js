@@ -4,7 +4,7 @@ import { N, sstep, bilinear, sculptClamp } from "../compose.js";
 import { S } from "../state.js";
 import { requestCompose, recompose } from "../app.js";
 import { history, GridStroke } from "../history.js";
-import { el, slider, seg, sub, toast } from "../ui.js";
+import { el, slider, seg, sub, toast, details, help } from "../ui.js";
 
 export const brush = { mode: "raise", radius: 12, strength: 1.5, falloff: 0.6, flat: null, noiseScale: 8 };
 let stroke = null, last = null, raf = 0, t0 = 0;
@@ -112,19 +112,21 @@ export default {
       inp.addEventListener("keydown", (e) => e.stopPropagation());
       body.append(el("label", { class: "field" }, el("span", {}, "Flatten to"), el("div", { class: "ctl" }, inp,
         el("button", { class: "btn", onclick: () => { brush.flat = null; inp.value = ""; } }, "Auto"))));
-      body.append(el("div", { class: "hint" }, "Alt+click picks the height under the cursor. Empty: the height where the stroke starts."));
     }
-    if (brush.mode === "erase") body.append(el("div", { class: "hint" }, "Erase removes your sculpting under the brush: the ground goes back to the terrain without sculpting (roads, pads and foundations still apply)."));
     if (brush.mode === "noise") body.append(slider("Noise scale", { min: 2, max: 60, step: 1, value: brush.noiseScale, onInput: (v) => { brush.noiseScale = v; } }));
     body.append(sub("Sculpt layer"));
     let mn = 0, mx = 0; for (let k = 0; k < S.sculpt.length; k++) { const v = S.sculpt[k]; if (v < mn) mn = v; if (v > mx) mx = v; }
-    body.append(el("div", { class: "kv" }, el("span", {}, "Delta range"), el("span", {}, `${mn.toFixed(1)} .. ${mx.toFixed(1)} m`)));
     body.append(el("div", { class: "row" }, el("button", { class: "btn danger", onclick: () => {
       const st = new GridStroke("Clear sculpt layer", () => S.sculpt, recompose);
       st.touch(0, N - 1, 0, N - 1); S.sculpt.fill(0);
       const cmd = st.finish(); if (cmd) history.push(cmd); recompose(); document.dispatchEvent(new CustomEvent("panel-refresh"));
     } }, "Clear sculpt layer")));
-    body.append(el("div", { class: "hint" }, "[ and ] change the radius. Roads, pads, the base plateau and the ground under moved buildings are applied after sculpting and win where they overlap; the brush has no effect there. Sculpting can move the ground at most 120 m."));
+    body.append(details("sculpt", "Details", (box) => box.append(el("div", { class: "kv" }, el("span", {}, "Delta range"), el("span", {}, `${mn.toFixed(1)} .. ${mx.toFixed(1)} m`))), { status: "delta range" }));
+    help("sculpt", [
+      brush.mode === "flatten" ? "Alt+click picks the height under the cursor. Empty: the height where the stroke starts." : null,
+      brush.mode === "erase" ? "Erase removes your sculpting under the brush: the ground goes back to the terrain without sculpting (roads, pads and foundations still apply)." : null,
+      "[ and ] change the radius. Roads, pads, the base plateau and the ground under moved buildings are applied after sculpting and win where they overlap; the brush has no effect there. Sculpting can move the ground at most 120 m.",
+    ]);
   },
 };
 

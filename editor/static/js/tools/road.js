@@ -3,7 +3,7 @@
 import { S } from "../state.js";
 import { app, recompose, requestCompose } from "../app.js";
 import { history, valueCmd } from "../history.js";
-import { el, slider, sub } from "../ui.js";
+import { el, slider, sub, help } from "../ui.js";
 import { ROAD_DEFAULTS } from "../compose.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -113,7 +113,7 @@ export default {
   draw() {},
   panel(body) {
     const v = app.view, roads = S.level.roads;
-    body.append(el("div", { class: "hint" }, "Click to add points to the selected road (a new road if none is selected). Drag points to adjust, Shift+click inserts on the nearest segment, Alt+click or Delete removes a point. Enter finishes the road."));
+    help("road", ["Click to add points to the selected road (a new road if none is selected). Drag points to adjust, Shift+click inserts on the nearest segment, Alt+click or Delete removes a point. Enter finishes the road."]);
     body.append(sub("Roads", `${roads.length}`));
     const list = el("div", { class: "list" });
     roads.forEach((r, ri) => {

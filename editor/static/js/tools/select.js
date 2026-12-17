@@ -6,7 +6,7 @@ import { app, select, recompose } from "../app.js";
 import { history } from "../history.js";
 import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject, placeObject } from "../objects.js";
 import { padOf, planPad, yawFor, newSaveId, nextCraneName, DEFAULT_SOURCE, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "../cranes.js";
-import { el, sub, toast } from "../ui.js";
+import { el, sub, toast, details, help } from "../ui.js";
 
 // "Add crane" arms the next click on the map; so does picking an entry of the Unplaced list (adding.place: its id)
 export const adding = { crane: false, place: null };
@@ -168,8 +168,6 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
         if (!kinds) return;
       }
       if (!kinds) {
-        body.append(el("div", { class: "hint" }, "Click an object to select it, drag to move, drag the round handle to rotate (Shift snaps to 15 degrees). Q / E rotate, arrow keys nudge. Drag empty ground to pan. The base moves the same way (click its circle); it does not turn."));
-        body.append(sub("Objects"));
         const g = el("div", { class: "kv" });
         for (const kind of ["building", "puzzle", "relic", "crane", "safe"]) {
           const all = S.base.meta.objects.filter((o) => o.kind === kind), on = all.filter((o) => !isUnplaced(o.id));
@@ -177,9 +175,14 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
           g.append(el("span", {}, KIND_INFO[kind].label), el("span", {}, `${on.length} placed${away ? `, ${away} unplaced` : ""}, ${moved} moved`));
         }
         g.append(el("span", {}, "Base"), el("span", {}, baseChangeText() || "where the game has it"));
-        body.append(g);
-        body.append(el("div", { class: "hint" }, "The level uses the objects the game ships. Move them, or put them away with Put away (they wait in the Unplaced list below and are left out of the level). The Cranes palette can also add cranes."));
-        unplacedSection(body);
+        const hints = [];
+        unplacedSection(body, null, hints);
+        body.append(details("select", "Details", (box) => box.append(sub("Objects"), g), { status: "counts per kind" }));
+        help("select", [
+          "Click an object to select it, drag to move, drag the round handle to rotate (Shift snaps to 15 degrees). Q / E rotate, arrow keys nudge. Drag empty ground to pan. The base moves the same way (click its circle); it does not turn.",
+          "The level uses the objects the game ships. Move them, or put them away with Put away (they wait in the Unplaced list below and are left out of the level). The Cranes palette can also add cranes.",
+          ...hints,
+        ]);
         return;
       }
       listPanel(body, kinds[0]);
@@ -244,7 +247,8 @@ export function padAll(on) {
 // it; or drag it onto the map. Which groups are open is kept while the panel redraws.
 const openKinds = new Set();
 export const DRAG_TYPE = "application/x-scrapedit-object";
-function unplacedSection(body, only = null) {
+// hints, optional: an array that takes the section's general hint instead of the panel (for a panel's ? help).
+function unplacedSection(body, only = null, hints = null) {
   const kinds = only ? [only] : OBJ_KINDS;
   const away = S.base.meta.objects.filter((o) => kinds.includes(o.kind) && isUnplaced(o.id));
   body.append(sub("Unplaced", away.length ? `${away.length}` : "none"));
@@ -259,7 +263,8 @@ function unplacedSection(body, only = null) {
         el("button", { class: "btn", title: "Place it where it stood before it was put away", onclick: () => { armPlace(null); placeObject(id); } }, "Place where it was"),
         el("button", { class: "btn", onclick: () => armPlace(null) }, "Cancel"))));
   }
-  body.append(el("div", { class: "hint" }, "Unplaced objects are not on the map and are left out of the level. Click one, then click the map to place it, or drag it onto the map."));
+  const general = "Unplaced objects are not on the map and are left out of the level. Click one, then click the map to place it, or drag it onto the map.";
+  if (hints) hints.push(general); else body.append(el("div", { class: "hint" }, general));
   for (const kind of kinds) {
     const list = away.filter((o) => o.kind === kind);
     if (!list.length) continue;

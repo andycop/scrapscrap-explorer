@@ -6,7 +6,7 @@ import { N } from "../compose.js";
 import { S, economy, fmt, recountPour, startAt } from "../state.js";
 import { app, scheduleAnalysis, runAnalysis } from "../app.js";
 import { history, GridStroke, valueCmd } from "../history.js";
-import { el, slider, seg, sub, toast } from "../ui.js";
+import { el, slider, seg, sub, toast, details, help } from "../ui.js";
 import { computePileRect } from "../analysis.js";
 import { brushWeight, drawBrush } from "./sculpt.js";
 
@@ -277,12 +277,11 @@ export default {
     body.append(el("div", { class: "big" }, `${fmt.int(e.budget - e.remaining)}`, el("span", { class: "hint" }, ` / ${fmt.int(e.budget)}`)));
     body.append(el("div", { class: "meter" }, el("div", { style: `width:${Math.min(100, pct)}%` })));
     body.append(el("div", { class: "kv" },
-      ...(e.remaining < -0.5 ? [el("span", {}, "Above the map's"), el("span", {}, fmt.int(-e.remaining))] : [el("span", {}, "Remaining"), el("span", {}, fmt.int(e.remaining))]),
-      el("span", {}, "Not pourable"), el("span", {}, `${fmt.int(e.buildingPieces + e.safePieces)} (placed buildings and safes)`)));
+      ...(e.remaining < -0.5 ? [el("span", {}, "Above the map's"), el("span", {}, fmt.int(-e.remaining))] : [el("span", {}, "Remaining"), el("span", {}, fmt.int(e.remaining))])));
     body.append(sub("Brush"));
     if (e.remaining <= 0.5 && pb.mode === "pour") body.append(el("div", { class: "hint" }, `Every one of the map's ${fmt.int(e.budget)} loose pieces is poured. Pouring more adds copies of the map's own pieces when the level is built.`));
     body.append(seg([["pour", "Pour", "Add pieces from the budget"], ["erase", "Erase", "Take pieces away (back into the budget)"], ["move", "Move", "Pick up the scrap under the brush and lay it down where you release"]], pb.mode, (v) => { pb.mode = v; refresh(); }));
-    if (pb.mode === "move") body.append(el("div", { class: "hint" }, "Press to pick up the scrap under the brush, drag, and release to lay it down there. Hold Shift while dragging to keep picking up along the way. The total does not change.", carry > 0 ? el("b", {}, ` Carrying ${fmt.int(carry)} pieces.`) : null));
+    if (pb.mode === "move" && carry > 0) body.append(el("div", { class: "hint" }, el("b", {}, `Carrying ${fmt.int(carry)} pieces.`)));
     body.append(slider("Radius m", { min: 1, max: 80, step: 0.5, value: pb.radius, onInput: (v) => { pb.radius = v; } }));
     body.append(slider("Rate pcs/s", { min: 50, max: 20000, step: 50, value: pb.rate, onInput: (v) => { pb.rate = v; } }));
     body.append(slider("Falloff", { min: 0, max: 1, step: 0.01, value: pb.falloff, onInput: (v) => { pb.falloff = v; } }));
@@ -292,16 +291,23 @@ export default {
       onCommit: (v, before) => history.push(valueCmd("Pour height cap", null, (x) => { S.level.pour.height_cap = x; refresh(); }, before, v)),
     });
     body.append(capRow);
-    body.append(el("div", { class: "hint" }, `Pile height is estimated from ${vol().toFixed(2)} m3 per piece (calibrated on the original piles, see settings), spread over ${S.level.settings.pile_blur} m. Scrap can be poured anywhere, the base included; Validation notes scrap at the player's start. X cycles Pour, Erase and Move, Alt+click switches between Pour and Erase, [ and ] change the radius.`));
     body.append(sub("Actions"));
     body.append(el("div", { class: "row" },
       el("button", { class: "btn primary", onclick: distributeRemainder, title: "Spread the pieces not poured yet over the existing piles, or over walkable ground if there are none" }, "Distribute remainder"),
       el("button", { class: "btn", onclick: () => wholeGridCmd("Reset scrap to original", () => S.pour.set(S.base.scrap0)) }, "Original scrap"),
       el("button", { class: "btn danger", onclick: () => wholeGridCmd("Clear all scrap", () => S.pour.fill(0)) }, "Clear all")));
-    let peak = 0, covered = 0;
-    if (S.derived.pile) for (let k = 0; k < N * N; k++) { const v = S.derived.pile[k]; if (v > peak) peak = v; if (v > 0.3) covered++; }
-    body.append(el("div", { class: "kv" }, el("span", {}, "Tallest pile"), el("span", {}, `${peak.toFixed(1)} m (est.)`),
-      el("span", {}, "Area covered"), el("span", {}, `${fmt.int(covered)} m2`),
-      el("span", {}, "Strokes logged"), el("span", {}, String((S.level.pour.strokes || []).length))));
+    body.append(details("pour", "Details", (box) => {
+      let peak = 0, covered = 0;
+      if (S.derived.pile) for (let k = 0; k < N * N; k++) { const v = S.derived.pile[k]; if (v > peak) peak = v; if (v > 0.3) covered++; }
+      box.append(el("div", { class: "kv" },
+        el("span", {}, "Not pourable"), el("span", {}, `${fmt.int(e.buildingPieces + e.safePieces)} (placed buildings and safes)`),
+        el("span", {}, "Tallest pile"), el("span", {}, `${peak.toFixed(1)} m (est.)`),
+        el("span", {}, "Area covered"), el("span", {}, `${fmt.int(covered)} m2`),
+        el("span", {}, "Strokes logged"), el("span", {}, String((S.level.pour.strokes || []).length))));
+    }, { status: "not pourable, piles, strokes" }));
+    help("pour", [
+      pb.mode === "move" ? "Press to pick up the scrap under the brush, drag, and release to lay it down there. Hold Shift while dragging to keep picking up along the way. The total does not change." : null,
+      `Pile height is estimated from ${vol().toFixed(2)} m3 per piece (calibrated on the original piles, see settings), spread over ${S.level.settings.pile_blur} m. Scrap can be poured anywhere, the base included; Validation notes scrap at the player's start. X cycles Pour, Erase and Move, Alt+click switches between Pour and Erase, [ and ] change the radius.`,
+    ]);
   },
 };
