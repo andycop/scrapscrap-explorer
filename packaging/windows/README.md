@@ -19,6 +19,10 @@ no Python install, no console window, no browser tab. Nothing here is published 
   page says what it is about to do and waits for the "Set up the editor" button (scripted: `POST /api/setup` with `{}`).
   Its Ready screen offers "Try a level now": it builds the welcome level (`WELCOME_EXAMPLE` in `editor/server.py`, a
   file in `levels/examples`, which the spec bundles) and installs it, through the editor's usual routes.
+- Start page: the window loads the editor's own address, `/`, which is the player page once the editor is set up
+  (`editor/static/play.html`); the editor is at `/editor`. The player page's QUIT closes the window through the one
+  function the window gives its page (`PageApi.quit` in `app.py`, `window.pywebview.api.quit`); while a level is being
+  built it asks first.
 
 ## Build (on Windows, Python 3.13 from python.org)
 

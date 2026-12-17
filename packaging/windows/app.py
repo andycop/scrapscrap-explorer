@@ -29,6 +29,10 @@ other address is refused, and the window never leaves the editor's page nor open
 guard_links().
 
 Downloads (the level export) are allowed: each asks where to save in a Save dialog. See main().
+
+Start page: the window opens the editor's own address ("/"), which is the player page once the editor is set up (and
+the first-start page before). The player page's QUIT closes the window through PageApi.quit, the one function this
+window gives its page (window.pywebview.api.quit); a normal browser has none, so the page hides QUIT there.
 """
 import os
 import socket
@@ -197,7 +201,31 @@ def guard_links(home, opener=None):
     return True
 
 
+_window = None                                           # the app's window, for PageApi (kept off the API object itself)
+
+
+class PageApi:
+    """What the page in this window may call (window.pywebview.api). Only quit."""
+
+    def quit(self, force=False):
+        """Close the app. While a level is being built, only with force (the page asks first): returns
+        {"building": name} instead."""
+        import server
+        name = getattr(server, "building_level", None)
+        if name and force is not True:
+            return {"building": name}
+        global _forced
+        _forced = True
+        if _window is not None:
+            _window.destroy()
+        return {"closing": True}
+
+
+_forced = False
+
+
 def main():
+    global _window
     t0 = time.monotonic()
     asked = port_arg(sys.argv)
     import paths                                         # the editor's own settings file (SCRAPEDIT_CONFIG or beside the program)
@@ -253,14 +281,15 @@ def main():
 
     def closing():
         """Ask before closing while a build runs (closing ends it; the editor recovers the level at its next start)."""
-        if getattr(server, "building_level", None):
+        if getattr(server, "building_level", None) and not _forced:   # QUIT on the page has asked already
             return window.create_confirmation_dialog(
                 TITLE, f"The level {server.building_level} is still being built. Close anyway? The build will stop.")
         return True
 
     if sys.platform == "win32":
         guard_links(url)                                 # outside links: default browser, never this window
-    window = webview.create_window(TITLE, html=STARTING, width=1400, height=900, min_size=(900, 600))
+    window = _window = webview.create_window(TITLE, html=STARTING, width=1400, height=900, min_size=(900, 600),
+                                             js_api=PageApi())
     window.events.closing += closing
     storage = paths.CONFIG_FILE.parent / "webview"       # keeps the page's own memory (last level, author name)
     webview.start(show, window, private_mode=False, storage_path=str(storage))
