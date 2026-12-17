@@ -27,7 +27,7 @@ export function objectPanel(body, id) {
   body.append(objectHead({ color: k.color, name: bo.name, kind: k.one + (bo.layer === 2 ? " (Structures layer)" : ""),
     fig: awayBad ? [`${r.baseDist.toFixed(0)} m from base`, "err"] : null, tag: isMoved(id) ? "MOVED" : null, onClose: () => select(null) }));
   const mine = (S.derived.issues || []).filter((x) => x.id === id && x.level !== "info");
-  if (mine.length) body.append(issueList(mine));
+  if (mine.length) body.append(issueList(mine, { compact: true, name: bo.name }));
   const edit = (label, fn) => (v) => { const before = snapshot(id); fn(v); commitPlacement(id, before, label); refresh(); };
   const fails = awayBad ? [{ where: "position", cls: "err" }] : [];
   let crane = null;

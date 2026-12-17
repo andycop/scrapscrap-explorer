@@ -105,7 +105,22 @@ export function issueRow(x, opts = {}) {
 }
 
 export function issueList(list, opts = {}) {
-  return el("div", { class: "list issues" }, ...list.map((x) => issueRow(x, opts)));
+  return el("div", { class: "list issues" }, ...list.map((x) => opts.compact ? compactRow(x, opts) : issueRow(x, opts)));
+}
+
+// A compact problem row (an object panel): one line, the level dot and the editor's "what" sentence without the
+// object's name (the panel heading names it), cut to fit. A click opens the full row in place, word for word, with
+// its fix button; open rows stay open through the panel's redraws (by object and problem, for the session).
+const openRows = new Set();
+const rowKey = (x) => `${x.id || ""}|${x.fix || ""}|${x.why || x.what}`;
+function compactRow(x, opts) {
+  const key = rowKey(x), open = openRows.has(key);
+  const name = opts.name || "", short = name && x.what.startsWith(`${name}: `) ? x.what.slice(name.length + 2) : x.what;
+  const lvl = { error: "Error", warning: "Warning", info: "Note" }[x.level] || "";
+  const line = el("button", { type: "button", class: "iline", "aria-expanded": String(open), title: open ? "Fold this problem" : x.what,
+    "data-fkey": `issue:${key}`, onclick: (e) => { e.stopPropagation(); if (openRows.has(key)) openRows.delete(key); else openRows.add(key); refresh(); } },
+  el("span", { class: "ic", role: "img", "aria-label": lvl }), el("span", { class: "iwhat" }, short), el("span", { class: "iarrow", "aria-hidden": "true" }, open ? "▾" : "▸"));
+  return el("div", { class: `issue-c ${x.level}` + (open ? " open" : "") }, line, open ? issueRow(x, opts) : null);
 }
 
 // ---------------------------------------------------------------- the build's own checks, in plain words
