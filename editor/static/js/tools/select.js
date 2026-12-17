@@ -210,9 +210,9 @@ export function makeSelectTool({ id, label, key, icon, kinds }) {
       if (S.selection === BASE_ID && !kinds) { basePanel(body); return; }
       if (S.selection && S.selection !== BASE_ID && (!kinds || kinds.includes(S.base.objById.get(S.selection).kind))) {
         objectPanel(body, S.selection);
-        if (!kinds) return;
+        return;
       }
-      if (!kinds) {      // nothing selected: the lists are in the Objects tab (objectstab.js)
+      if (!kinds) {      // nothing selected: the list is in the Objects tab (objectlist.js)
         body.append(el("p", { class: "lead" }, "Click an object on the map to select it. Every object is listed under Objects (O)."));
         help("select", [
           "Click an object to select it, drag to move, drag the round handle to rotate (Shift snaps to 15 degrees). Q / E rotate, arrow keys nudge. Drag empty ground to pan. The base moves the same way (click its circle); it does not turn.",
