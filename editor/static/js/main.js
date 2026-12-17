@@ -49,17 +49,19 @@ for (const grp of TOOLS) for (const t of grp) { app.tools[t.id] = t; app.toolOrd
 function buildToolbar() {
   const bar = document.getElementById("toolbar");
   bar.replaceChildren();
+  bar.setAttribute("aria-label", "Tools");
   TOOLS.forEach((grp, gi) => {
     if (gi) bar.append(el("div", { class: "grp" }));
     for (const t of grp) {
-      const b = el("button", { class: "tool", "data-tool": t.id, title: `${t.label} (${t.key === "," ? "," : t.key.toUpperCase()})`, onclick: () => setTool(t.id) });
-      b.innerHTML = `<svg viewBox="0 0 24 24">${t.icon}</svg><span class="key">${t.key.toUpperCase()}</span>`;
+      const b = el("button", { class: "tool", "data-tool": t.id, title: `${t.label} (${t.key === "," ? "," : t.key.toUpperCase()})`, "aria-label": t.label,
+        "aria-keyshortcuts": t.key === "," ? "Comma" : t.key.toUpperCase(), "aria-pressed": "false", onclick: () => setTool(t.id) });
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${t.icon}</svg><span class="key" aria-hidden="true">${t.key.toUpperCase()}</span>`;
       if (t.color) b.append(el("span", { class: "dot", style: `background:${t.color}` }));
       bar.append(b);
     }
   });
 }
-function markTool() { for (const b of document.querySelectorAll(".tool")) b.classList.toggle("active", b.dataset.tool === S.tool); }
+function markTool() { for (const b of document.querySelectorAll(".tool")) { b.classList.toggle("active", b.dataset.tool === S.tool); b.setAttribute("aria-pressed", String(b.dataset.tool === S.tool)); } }
 
 // ---------------------------------------------------------------- side column: tabs and panels
 // The first tab shows the tool's panel (named after the tool, or the selected object's kind), Objects the object lists.

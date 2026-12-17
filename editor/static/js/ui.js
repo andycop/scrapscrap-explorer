@@ -18,8 +18,8 @@ export function el(tag, attrs = {}, ...kids) {
 // Slider + number. opts: { min, max, step, value, fmt, onInput(v), onCommit(v, before) }
 export function slider(label, opts) {
   const fmtv = opts.fmt || ((v) => String(+(+v).toFixed(3)));
-  const range = el("input", { type: "range", min: opts.min, max: opts.max, step: opts.step ?? "any", value: opts.value });
-  const num = el("input", { type: "number", min: opts.min, max: opts.max, step: opts.step ?? "any", value: fmtv(opts.value), style: "width:64px;flex:0 0 64px" });
+  const range = el("input", { type: "range", min: opts.min, max: opts.max, step: opts.step ?? "any", value: opts.value, "aria-label": label });
+  const num = el("input", { type: "number", min: opts.min, max: opts.max, step: opts.step ?? "any", value: fmtv(opts.value), style: "width:64px;flex:0 0 64px", "aria-label": `${label}, exact value` });
   let before = null;
   const input = (v) => {
     if (before === null) before = opts.get ? opts.get() : opts.value;
@@ -50,10 +50,10 @@ export function numberField(label, value, onCommit, attrs = {}) {
 }
 
 export function seg(options, value, onChange) {
-  const box = el("div", { class: "seg" });
+  const box = el("div", { class: "seg", role: "group" });
   for (const [v, label, title] of options) {
-    const b = el("button", { class: v === value ? "on" : "", title: title || "" }, label);
-    b.addEventListener("click", () => { for (const x of box.children) x.classList.remove("on"); b.classList.add("on"); onChange(v); });
+    const b = el("button", { type: "button", class: v === value ? "on" : "", title: title || "", "aria-pressed": String(v === value) }, label);
+    b.addEventListener("click", () => { for (const x of box.children) { x.classList.remove("on"); x.setAttribute("aria-pressed", "false"); } b.classList.add("on"); b.setAttribute("aria-pressed", "true"); onChange(v); });
     box.append(b);
   }
   return box;
