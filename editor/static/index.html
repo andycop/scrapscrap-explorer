@@ -13,7 +13,7 @@
 <div id="app">
   <header id="menubar">
     <div class="brand" title="SCRAPSCRAP level editor">/ LEVEL:</div>
-    <div class="levelname"><span id="lvl-name">-</span><span id="save-state" class="save-state"></span></div>
+    <div class="levelname"><span id="lvl-name">-</span></div>
     <div class="bar">
       <button class="dd-btn" id="mb-level" data-menu="m-level" title="New, open, save as, world files, clear map">Level<span class="caret">&#9660;</span></button>
       <button data-cmd="save" title="Save (Ctrl+S)">Save</button>
@@ -23,6 +23,7 @@
       <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z" class="icon">&#x21B7;</button>
       <button data-cmd="fit" title="Fit map to view (F)">Fit</button>
     </div>
+    <span class="save-slot"><span class="save-size" aria-hidden="true">Unsaved changes</span><span id="save-state" class="save-state"></span></span>
     <span class="grow"></span>
     <button id="checks" class="checks" title="Open Validation (K)"></button>
     <button class="dd-btn" id="mb-game" data-menu="m-game" title="What the game currently has installed, install and restore"><span id="game-dot" class="gdot"></span>Game<span class="caret">&#9660;</span></button>

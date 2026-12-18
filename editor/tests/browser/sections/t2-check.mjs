@@ -282,7 +282,7 @@ if (DO_CHECK) {
   check("GAME: readout in full in the menu and in the button's tooltip", /^Game: /.test(gr.text) && gr.title.startsWith(gr.text), `menu "${gr.text} / ${gr.line}", tooltip "${gr.title}"`);
   // saved state
   const sv = await page.evaluate(() => ({ t: document.getElementById("save-state").textContent, title: document.getElementById("save-state").title }));
-  check("Saved beside the name, the time as its tooltip", sv.t === "Saved" && /^Saved \d\d:\d\d:\d\d$/.test(sv.title), JSON.stringify(sv));
+  check("Saved after Fit, the time as its tooltip", sv.t === "Saved" && /^Saved \d\d:\d\d:\d\d$/.test(sv.title), JSON.stringify(sv));
   await page.evaluate(async () => { const a = await import("/static/js/app.js"); a.setTool("select"); a.select("puzzle:Puzzle_CableMatch"); }); await blur();
   await page.keyboard.press("ArrowRight"); await wait(300);
   const us = await page.evaluate(() => { const e = document.getElementById("save-state"); return { t: e.textContent, dirty: e.classList.contains("dirty"), color: getComputedStyle(e).color, weight: getComputedStyle(e).fontWeight }; });

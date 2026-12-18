@@ -387,7 +387,8 @@ async function save(announce = false, asName = null) {
 }
 app.save = save;
 
-// beside the level's name on the top bar: "Saved" with the time of the last save as its tooltip, or "Unsaved changes"
+// after Fit on the top bar: "Saved" with the time of the last save as its tooltip, or "Unsaved changes"
+// (the longest of its words: index.html holds them again, unseen, to keep a place of that width, so nothing moves)
 function updateSaveState() {
   const e = document.getElementById("save-state"), n = document.getElementById("lvl-name");
   e.textContent = S.dirty ? "Unsaved changes" : S.savedAt ? "Saved" : "";

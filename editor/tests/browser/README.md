@@ -48,4 +48,8 @@ another against it. The Share checks (t15) run a second editor on the next port,
 answers and then with the tests' fake site (`editor/tests/fakesite.py`); nothing ever goes to the real site, and Share
 is never pressed.
 
+The `nomove` section holds the rule that no status readout moves a control: the rectangles of the top bar's buttons
+and of the items of its three menus are the same to the pixel with the level saved, changed, undone, being saved and
+refused by a save, and with more or fewer problems counted, at 1920 and 1366 wide and with a short and a long name.
+
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

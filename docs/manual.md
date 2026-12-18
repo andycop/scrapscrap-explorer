@@ -103,13 +103,13 @@ page.
 
 The window has five parts.
 
-**Top bar.** At the left, the open level's name (after "/ LEVEL:") and "Saved" (hover over it for the time) or
-"Unsaved changes". Then:
+**Top bar.** At the left, the open level's name (after "/ LEVEL:"). Then:
 
 - **Level**, a menu: New level, Open, Save as, Export world, Import world, Clear map (and Undo clear after a clear).
 - **Save** (Ctrl+S).
 - **Site**, a menu: The level site and Share this level.
 - Undo and Redo (the two arrow icons) and **Fit**.
+- "Saved" (hover over it for the time) or "Unsaved changes". It comes last so that no button moves when it changes.
 
 On the right:
 

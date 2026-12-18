@@ -45,11 +45,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* the yellow slanted tag of the player page */
 .brand { align-self: stretch; display: flex; align-items: center; flex: none; padding: 0 22px 0 14px; background: var(--yellow); color: var(--ink);
   font-weight: 700; letter-spacing: .06em; font-size: 12.5px; white-space: nowrap; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
-.levelname { flex: 0 1 auto; min-width: 60px; display: flex; align-items: baseline; gap: 10px; margin: 0 8px 0 6px; }
+.levelname { flex: 0 1 auto; min-width: 60px; display: flex; align-items: baseline; margin: 0 8px 0 6px; }
 #lvl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 15px; letter-spacing: .04em; color: var(--text); }
-.save-state { flex: none; white-space: nowrap; color: var(--sand); font-size: 12px; }
+/* The saved state comes after the last button of the row (Fit), with only free space after it, and has a place of a
+   fixed width, that of its longest words (.save-size, never shown: the same words, weight and dot as "Unsaved
+   changes"), so that no button moves when its words change, also when the bar is full and the name gives way. */
+.save-slot { flex: none; display: inline-grid; white-space: nowrap; font-size: 12px; margin-left: 10px; }
+.save-slot > * { grid-area: 1 / 1; }
+.save-size { visibility: hidden; font-weight: 700; pointer-events: none; user-select: none; }
+.save-state { color: var(--sand); }
 .save-state.dirty { color: var(--warn); font-weight: 700; }
-.save-state.dirty::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-right: 6px; vertical-align: 1px; }
+.save-size::before, .save-state.dirty::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-right: 6px; vertical-align: 1px; }
 #menubar .bar { display: flex; align-items: center; flex: none; }
 #menubar .sep { width: 1px; height: 18px; background: rgba(246, 239, 221, .22); margin: 0 5px; }
 #menubar .grow { flex: 1 1 0; min-width: 0; }
@@ -74,9 +80,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* 1366 wide or less: the top bar's capitals are set tighter so the level name keeps its place */
 @media (max-width: 1500px) {
   .brand { padding: 0 18px 0 10px; font-size: 12px; }
-  .levelname { gap: 8px; margin: 0 4px; }
+  .levelname { margin: 0 4px; }
   #lvl-name { font-size: 13.5px; letter-spacing: .02em; }
-  .save-state { font-size: 11.5px; }
+  .save-slot { font-size: 11.5px; margin-left: 6px; }
   #menubar .sep { margin: 0 3px; }
   #menubar button { padding: 4px 6px; font-size: 11.5px; letter-spacing: .03em; }
   #menubar button.primary { padding: 5px 14px; font-size: 12px; }
