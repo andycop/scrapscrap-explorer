@@ -2,7 +2,8 @@
 """The clean map (GitHub issue 1): objects a level leaves out of the game (level.json objects[id].unplaced) and
 levels with less scrap than the map ships.
 
-  1. the level contents numbers (editor/economy.py) use the page's constants (static/js/state.js)
+  1. the level contents numbers (editor/economy.py) use the page's constants (static/js/state.js), and the
+     buy-everything figures are the register's (docs/game-facts.md F-126, GitHub issue 27)
   2. world files: format 1 for every level that does not use the clean map, format 2 when it does; both read back;
      format 1 cannot carry unplaced objects or sink_all_cliffs
   3. the removal of baked pieces on its own (tools/unplace.py), on the shipped baked world: kept pieces unchanged and
@@ -56,6 +57,11 @@ check("ECON matches state.js", js_econ == economy.ECON, (js_econ, economy.ECON))
 m = re.search(r"export const CRANE_COST = (\{[^}]*\})", js)
 js_cc = json.loads(re.sub(r"(\w+):", r'"\1":', m.group(1))) if m else None
 check("CRANE_COST matches state.js", js_cc == economy.CRANE_COST, js_cc)
+m = re.search(r"\| F-126 \| Buying everything costs ([\d,]+) power cells \(([\d,]+) of them mega unlocks\), (\d+) RAM and "
+              r"(\d+) floppies", (REPO / "docs" / "game-facts.md").read_text(encoding="utf-8"))
+reg = tuple(int(g.replace(",", "")) for g in m.groups()) if m else None
+ours = tuple(economy.ECON[k] for k in ("upgradeCells", "megaCells", "upgradeRam", "upgradeFloppies"))
+check("buying everything is the register's F-126 (cells, of them megas, RAM, floppies)", reg == ours, (reg, ours))
 
 require("test_cleanmap", base=True, pristine=True)
 import compose as C  # noqa: E402

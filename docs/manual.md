@@ -1015,7 +1015,7 @@ click it to go to the building.
   files leave it out.
 - **Economy**: what the level holds and what buying everything costs, with what each currency buys:
   - **In this level**: RAM (2 from each placed puzzle terminal), floppies (2 from each placed puzzle terminal, 4 from each placed safe), power cells (made from the scrap: 10 scrap make a cube, 3 cubes make a cell), relics, cranes and scrap pieces (poured loose pieces plus the pieces of placed buildings and safes). The game's map has RAM 28, floppies 108, power cells about 8,561, relics 18, cranes 3 and 246,106 scrap pieces.
-  - **To buy everything**: power cells (6,289 for every player upgrade plus the unlock price of every placed crane), RAM (23 for every PC level plus the RAM price of every placed crane) and floppies (99 for every robot and machine upgrade). These are the editor's figures; the current game data (build 27323992) gives 6,405 power cells and 109 floppies for the player and robot upgrades and PC levels, and the editor's figures are being corrected.
+  - **To buy everything**: power cells (6,405 for every player upgrade, 4,000 of them the four mega unlocks, plus the unlock price of every placed crane), RAM (23 for every PC level plus the RAM price of every placed crane) and floppies (109 for every robot and machine upgrade). The figures are from the game's data (build 27323992; F-126 in [game-facts.md](game-facts.md)).
   - **Power cells** buy player upgrades and unlock cranes. They come from the scrap: about 8,600 on the shipped map.
   - **RAM** buys PC levels, which raise the cap on upgrades, and unlocks cranes. The shipped map has 28, 2 from each
     puzzle terminal.

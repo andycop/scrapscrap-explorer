@@ -353,14 +353,15 @@ Read.
 
 **Buy everything**
 
-| Currency | Current game (build 27323992) | Editor 1.4.3 | Mark |
+| Currency | Current game (build 27323992) | Editor up to 1.4.3 | Mark |
 |---|---|---|---|
 | Power cells | 6,405 (2,405 below the mega unlocks, 4,000 for the four megas) | 6,289 | Derived / Read |
 | RAM | 23 | 23 | Derived / Read |
 | Floppies | 109 | 99 | Derived / Read |
 
-The two sources disagree. The editor's figures are not reproduced by the current data; they probably come from the
-previous game build. Unconfirmed. Crane prices are extra: the editor adds them for each placed crane.
+The editor used the older figures up to 1.4.3. They are not reproduced by the current data; they probably come from
+the previous game build. Unconfirmed. Later versions use the current game's figures (F-126). Crane prices are extra:
+the editor adds them for each placed crane.
 
 A second price system exists in the skill tree data (152 `SkillTreeNode` entries, 134 resolved, 14 disabled, 4
 unresolved). Its legacy per-skill `cost` fields add up differently and do not match the stat prices above (for
@@ -431,8 +432,8 @@ The editor's research scripts that read prices and rewards are listed in the rep
 - How a relic's bonus is applied when it is collected.
 - The two numbers for the press relics (`PressSpeed1` and `PressSpeed2`).
 - Which price system the shop charges: the stat prices or the older skill tree costs.
-- Where the editor's 6,289 cells and 99 floppies came from (probably the previous build; unconfirmed), and why its
-  4,965 cells and 21 RAM differ from 4,945 and 19.
+- Where the editor's former 6,289 cells and 99 floppies (up to 1.4.3) came from (probably the previous build;
+  unconfirmed), and why its 4,965 cells and 21 RAM differ from 4,945 and 19.
 - Per-level floppy prices for the robot and machine tabs (only totals are recorded).
 - What `_megaUnlockShare` 0.95 gates.
 - What the tower target formula is (the level's cube target), and how `CompleteAt` 0.995 relates to it.
