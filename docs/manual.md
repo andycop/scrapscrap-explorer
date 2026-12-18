@@ -717,9 +717,28 @@ Apple silicon and Linux on x86-64 or 64-bit ARM. That happens:
 - when the environment variable `SCRAPSCRAP_BOX3D` is `off` (see below);
 - when Box3D fails during a build: the physics then runs again on MuJoCo.
 
-The build log and the build report's Physics row name the engine, and say why Box3D was not used. With neither
-engine the build says so and only lowers the pieces (MuJoCo has no ready-built package for other computers, such as
-Windows on Arm and Macs with an Intel processor; there, switch Physics off).
+The build log and the build report's Physics row name the engine, and say why Box3D was not used.
+
+**When no engine can be used.** The editor checks this before every build, and once at the end of the first set-up;
+nothing is remembered from an earlier check, as a game update can change the answer. With Physics on and no engine,
+the Build window says "This build will run without physics." while it builds, and the report's heading is "Built
+without physics" in amber: the scrap was only lowered straight down, so piles keep their poured shape, and the level
+can still be installed. The same holds when the physics stops with an error during a build. Both places give the
+next step for the cause:
+
+- In the app (the packaged editor) the only engine is the game's Box3D, and nothing can be installed. When the
+  game's library is missing or will not open: in Steam, right-click SCRAPSCRAP, Properties, Installed Files, "Verify
+  integrity of game files", then build again. When the editor has no game folder: **Install or restore original** in the **Game** menu, then its install
+  button, asks for it.
+  When `SCRAPSCRAP_BOX3D` is set and keeps the editor from the game's library, the editor says so: remove the
+  setting and start the editor again. When the library is one this version of the editor cannot use, or the physics
+  stopped with an error, there is nothing to change on your side: look for a newer version of the editor, or report
+  it with the editor's log (`app.log` in the `logs` folder of the app's data folder).
+- Run from source, the same steps apply, and MuJoCo can be installed as the second engine: close the editor, run
+  `pip install -r requirements.txt` in its `.venv`, start it again. MuJoCo has no ready-built package for some
+  computers, such as Windows on Arm and Macs with an Intel processor; there, switch Physics off.
+
+On a Mac the editor's own choice is MuJoCo, so a build that runs on MuJoCo there is not reported as a problem.
 
 `SCRAPSCRAP_BOX3D`, set where the editor is started, overrides the choice: `off` never uses Box3D, and the path of a
 Box3D library file uses that library instead of the game's, for example a Box3D 0.2 built from Box3D's source. The
@@ -937,7 +956,7 @@ moved pieces was in the painted physics area. The rows:
 
 | Row | Meaning |
 |---|---|
-| Result | "all checks passed", or how many problems were found; "built, but the physics failed" when the physics step stopped with an error (the build is usable, the scrap was only lowered, and the heading and a sentence above say so) |
+| Result | "all checks passed", or how many problems were found; "built without physics" when no physics engine could be used or the physics step stopped with an error (the build is usable, the scrap was only lowered, and the heading and the sentences under it say so and give the next step) |
 | Folder | Where the files were written |
 | Foundation | The foundation mode, and what is known about it in game |
 | Editor match | How closely the built ground matches what the editor shows |
@@ -1398,6 +1417,11 @@ folder first. While it works, the page shows the step it is on; the technical st
 under **More detail**. When it is done, the page says Ready: **See all levels** opens the player page and **Open the
 editor** opens the map. If something is
 wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.
+
+At the end of the set-up the editor also checks that it can use physics (see
+[The physics engine](#scrap-pourer)). When it can, the page says nothing of it but one line under More detail. When
+it cannot and you can fix it, the page says what to do, with **Try again** and **Continue without physics**; the
+set-up is complete either way. A cause you cannot fix is only a line under More detail.
 
 The Ready page also offers **Try a level now**: it imports the welcome level (one of the shipped examples), builds it
 and installs it into the game, on the same page, with the level's own preview picture beside one progress line and the build's and install's own messages
