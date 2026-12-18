@@ -10,8 +10,8 @@ The flow:
    upload: not paired, a pairing without the share scope, an editor the site calls too old, a site that does not take
    shares, a file over the site's upload limit, a world format the site does not take (both from GET info). The
    reply is what the Share window shows: name, preview, stated counts, notes, the site's categories, "New level" or
-   "New version of <title>" (only when source.json names a level whose maker is the paired member), the fixed remix
-   line, the licence line and the paired name. The exported bytes wait in memory (DRAFTS) for Confirm.
+   "New version of <title>" (only when source.json names a level whose maker is the paired member, see
+   _source_level), the fixed remix line, the licence line and the paired name. The exported bytes wait in memory (DRAFTS) for Confirm.
 2. confirm(): the player pressed Confirm. A new Idempotency-Key is made, the pending share record (key, the exact
    bytes, the ShareRequest, share_id null) is written, and only then POST shares is sent. Its answer stores share_id.
 3. check(): resumes a pending record. Without a share_id (the answer never came) the same bytes go again with the same
@@ -19,7 +19,9 @@ The flow:
    record could not be saved), one GET shares/{share_id}. A poll never uploads. The page calls it again after poll_after seconds while the site is
    checking, and gives up after 10 minutes ("still checking, look again later"); the record stays, so opening Share
    again resumes it.
-4. The record is deleted when the share is ready, refused or failed, when the site no longer knows the share, on
+4. A share that ends ready links the level to what the site made (link_level): its folder's source.json then names
+   that level and version, so the next Share of it offers "New version of <title>". The record is deleted when the
+   share is ready, refused or failed, when the site no longer knows the share, on
    discard(), and when the site refuses the upload with an error that proves nothing was made (see _send: only when
    no upload under the key ever ended without a definite answer; the next Confirm then uses a new key). Otherwise
    the record and its key stay for "Send it again". One upload per level at a time; Discard waits for it.
@@ -454,8 +456,15 @@ def describe(data):
 def _source_level(host, level, c, p):
     """(update, remix) from the level's source.json: update is {"slug", "title"} when the level it names on this site
     has the paired member as its maker (then "New version of <title>" is offered), remix is {"ref", "line"} for a
-    new level (the fixed "Remix of <title> by <maker>" line). Both None without a usable source.json."""
-    src = siteopen.read_source(host.level_dir(level))
+    new level (the fixed "Remix of <title> by <maker>" line). Both None without a usable source.json.
+
+    The maker is the one the site names (GET levels/{slug}/versions/{n}). That call answers 404 for a draft, and a
+    level the maker took back to draft, even to its maker (contract 2.2), while the site takes a new version of one
+    (2.8: update_of needs a level the member made that is not removed). So when the site does not show the level
+    (404, or 410 level_hidden) and source.json says this member shared it from this editor (shared_by, written by
+    link_level), the update is offered under the slug; the site still checks who may update it."""
+    d = host.level_dir(level)
+    src = siteopen.read_source(d)
     if not src or src.get("site_url") != c.origin:
         return None, None
     slug, number = src["slug"], src["number"]
@@ -466,9 +475,55 @@ def _source_level(host, level, c, p):
         m = r.data.get("maker") if isinstance(r.data.get("maker"), dict) else {}
         maker = _plain(m.get("display_name"), 80)
         maker_id = m.get("member_id") if isinstance(m.get("member_id"), str) else None
+    elif isinstance(r, _sc().SiteError) and (r.status == 404 or (r.status == 410 and r.code == "level_hidden")) \
+            and shared_by(d) == p.member_id:
+        maker_id = p.member_id
     line = f"Remix of {title}" + (f" by {maker}" if maker else "") + f" (version {number})"
     update = {"slug": slug, "title": title} if maker_id is not None and maker_id == p.member_id else None
     return update, {"ref": {"slug": slug, "number": number}, "line": line}
+
+
+def shared_by(level_dir):
+    """The member id link_level wrote into the level's source.json (the member who shared this level from this
+    editor), or None. An editor-local field beside the contract's (5.4): the site never sees source.json."""
+    try:
+        v = json.loads((level_dir / siteopen.SOURCE_FILE).read_text(encoding="utf-8")).get("shared_by")
+    except (OSError, ValueError, UnicodeDecodeError, AttributeError):
+        return None
+    return v if isinstance(v, str) and 0 < len(v) <= 100 else None
+
+
+LINK_FAILED = ("The editor could not note in the level's folder that it is now on the site ({}), so the next Share "
+               "of it offers only a new level.")
+
+
+def link_level(host, rec, slug, number):
+    """After a share that ended ready: write the level's source.json (contract 5.4) naming the site level and version
+    the share made (or, already_shared, the version that has this content), so the next Share offers "New version
+    of <title>". It describes what was sent, not the level as it is now: the content hash and the uploaded file's
+    SHA-256 from the record, and as local_fingerprint the fingerprint the level had when the share was prepared, so
+    a level edited since does not pass for that version (Report played compares it, 12.2). shared_by: the member
+    who shared it. Written only into the level the share was made from (same created stamp); into nothing when that
+    level is gone, renamed or made again under the name. Replaces an earlier source.json: the level is now the
+    member's own level on the site (a remix keeps its parent there, fixed by its first version, contract 11).
+    Returns a message when it could not be written, else ""."""
+    if host is None or not (isinstance(slug, str) and siteopen.SLUG_RE.match(slug) and _int(number) and number >= 1):
+        return ""
+    was = rec["identity"]
+    now = identity(host, rec["level"])
+    if was["created"] is None or now["created"] != was["created"] or was["content"] is None:
+        return ""
+    try:
+        src = siteopen.source_record(rec["site_url"], slug, number, rec["content_hash"], rec["file_sha256"],
+                                     utc_now(), was["content"])
+    except siteopen.Refusal:
+        return ""                                        # the site address changed meanwhile
+    src["shared_by"] = rec["member_id"]
+    try:
+        siteopen.write_source(host.level_dir(rec["level"]), src)
+    except OSError as e:
+        return LINK_FAILED.format(e.strerror or type(e).__name__)
+    return ""
 
 
 def prepare(host, level):
@@ -529,12 +584,13 @@ def _size(n):
 
 # ---------------------------------------------------------------- 2. confirm
 
-def confirm(did, categories, update):
+def confirm(did, categories, update, host=None):
     """Confirm pressed: write the pending record, then POST shares. categories: slugs from the site's list (at most
     max_categories); update: True for "New version of <title>" when it was offered. Returns the reply for the page
     (outcome()). Raises Refusal; when the site's refusal proves nothing was made the record is gone and the prepared
     share stays, so the window keeps the player's choices and a new Confirm makes a new key; else the record stays
-    and the refusal carries its view (pending) for Send it again and Discard."""
+    and the refusal carries its view (pending) for Send it again and Discard. host: to link the level to the site's
+    level when the share ends ready (link_level)."""
     with _lock:
         _expire()
         dr = DRAFTS.get(did) if isinstance(did, str) else None
@@ -573,7 +629,7 @@ def confirm(did, categories, update):
                           f"{record_dir()} ({e.strerror or type(e).__name__}).", 503) from None
         DRAFTS.pop(did, None)
         SENDING.add(dr["level"])
-    return _send(c, rec, keep_draft=dr, draft_id=did, marked=True)
+    return _send(c, rec, keep_draft=dr, draft_id=did, marked=True, host=host)
 
 
 def _release():
@@ -608,9 +664,9 @@ def check(level, resend=False, host=None):
         if resend is not True or view.get("other_level"):  # a poll never uploads, nor a share of another level
             return {"ok": True, "state": "unsent", "message": view.get("message") or UNSENT, "pending": view}
         _ready()
-        return _send(c, rec)
+        return _send(c, rec, host=host)
     r = c.share_status(rec["share_id"])
-    return _after_poll(c, rec, r)
+    return _after_poll(c, rec, r, host)
 
 
 def discard(level):
@@ -627,7 +683,7 @@ def discard(level):
 
 # ---------------------------------------------------------------- answers
 
-def _send(c, rec, keep_draft=None, draft_id=None, marked=False):
+def _send(c, rec, keep_draft=None, draft_id=None, marked=False, host=None):
     """POST shares with the record's key and bytes, then what the answer means. One upload per level at a time:
     another send (or a Discard) of the same level meanwhile is refused ("still being sent"). marked: the caller
     already put the level in SENDING. keep_draft, draft_id: the prepared share, put back when the record is deleted.
@@ -661,7 +717,7 @@ def _send(c, rec, keep_draft=None, draft_id=None, marked=False):
                               f"{record_dir()} ({e.strerror or type(e).__name__}).", 503) from None
         r = c.share_upload(rec["data"], rec["request"], rec["key"])
         if r.ok:
-            return _take_share(c, rec, r.data, sent=True)
+            return _take_share(c, rec, r.data, sent=True, host=host)
         if isinstance(r, sc.NotAnswering):               # the answer never came: keep the record, resend on Try again
             return {"ok": True, "state": "not_answering", "message": r.message,
                     "pending": record_view(rec, sending=False)}
@@ -686,10 +742,10 @@ def _keep(keep_draft, draft_id):
         DRAFTS[draft_id] = keep_draft
 
 
-def _after_poll(c, rec, r):
+def _after_poll(c, rec, r, host=None):
     sc = _sc()
     if r.ok:
-        return _take_share(c, rec, r.data, sent=False)
+        return _take_share(c, rec, r.data, sent=False, host=host)
     if isinstance(r, sc.NotAnswering):
         return {"ok": True, "state": "not_answering", "message": r.message, "pending": record_view(rec),
                 "retry_after": r.retry_after}
@@ -725,8 +781,9 @@ def _wait_text(seconds):
     return f"(Wait about {math.ceil(m / 60)} hours.)"
 
 
-def _take_share(c, rec, d, sent):
-    """A Share from the site: store share_id while it is checking, delete the record in a final state."""
+def _take_share(c, rec, d, sent, host=None):
+    """A Share from the site: store share_id while it is checking, delete the record in a final state, link the level
+    to the site's level when ready (link_level; only for the record still on disk, not one discarded meanwhile)."""
     sid = d.get("share_id") if isinstance(d, dict) else None
     state = d.get("state") if isinstance(d, dict) else None
     if not (isinstance(sid, str) and SHARE_ID_RE.match(sid) and isinstance(state, str)
@@ -736,8 +793,10 @@ def _take_share(c, rec, d, sent):
     msg = _plain(d.get("message"))
     out = {"ok": True, "state": state, "message": msg, "share_id": sid,
            "already_shared": d.get("already_shared") is True}
+    ours = False
     if state in ("ready", "refused", "failed"):
         with _lock:
+            ours = _ours(rec)
             _forget(rec)
     if state == "ready":
         res = d.get("result") if isinstance(d.get("result"), dict) else {}
@@ -747,6 +806,9 @@ def _take_share(c, rec, d, sent):
                    number=res.get("number") if _int(res.get("number")) else None, draft=res.get("draft") is True,
                    warnings=[_plain(w) for w in warn[:20] if isinstance(w, str)])
         out["message"] = msg or "Your level is on the site."
+        failed = link_level(host, rec, out["slug"], out["number"]) if ours else ""
+        if failed:
+            out["warnings"].append(failed)
     elif state == "refused":
         ms = d.get("messages") if isinstance(d.get("messages"), list) else []
         out.update(messages=[_plain(m) for m in ms[:20] if isinstance(m, str)])

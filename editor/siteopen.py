@@ -438,7 +438,8 @@ def level_hash(host, d):
     if pour is None:
         raise Refusal("This level has no scrap grid yet. Save it first.")
     try:
-        data = worldfile.export_world(doc, sculpt, pour, host.base(), game_build=host.local_build())
+        data = worldfile.export_world(doc, sculpt, pour, host.base(), game_build=host.local_build(),
+                                      area=worldfile.level_area(d))
         return worldfile.content_hash(data)
     except worldfile.WorldError as e:
         raise Refusal(f"This level cannot be looked up: {e}") from None

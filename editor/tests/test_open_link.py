@@ -258,9 +258,9 @@ try:
 
     print("refused before downloading")
     FS.clear()
-    serve("format-three", 1, WORLD, meta=describe("format-three", 1, WORLD, world_format=3))
-    code, r = post("/api/site/open", {"link": f"{O}/levels/format-three/versions/1"})
-    check("world format 3: refused with a message", code == 400 and "newer editor" in r["error"], (code, r))
+    serve("format-four", 1, WORLD, meta=describe("format-four", 1, WORLD, world_format=4))
+    code, r = post("/api/site/open", {"link": f"{O}/levels/format-four/versions/1"})
+    check("world format 4: refused with a message", code == 400 and "newer editor" in r["error"], (code, r))
     check("  info and the description asked, the file not", [c.path.rsplit("/", 1)[-1] for c in FS.requests] == ["info", "1"],
           FS.requests)
     FS.clear()

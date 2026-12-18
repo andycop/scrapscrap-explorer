@@ -315,6 +315,53 @@ class FormatOnlyLevel(unittest.TestCase):
         g = {"nx": 600, "nz": 600, "cell": 1, "x0": -123.5, "z0": 77.0}
         self.assertEqual(S.check_level(self.level(grid=g), 1)["grid"], g)
 
+    def test_physics_area_field(self):
+        import base64
+        import numpy as np
+        m = np.zeros((core.N, core.N), bool)
+        m[10, 20:30] = True
+        m[599, 599] = True
+        text = S.physics_area_text(m)
+        self.assertEqual(len(text), 60000)
+        self.assertTrue(np.array_equal(S.physics_area_mask(text), m))
+        out = S.check_level(self.level(physics_area={"cells": text}), 3)
+        self.assertEqual(out["physics_area"], {"cells": text})
+        self.assertNotIn("physics_area", S.check_level(self.level(), 3))
+        with self.assertRaises(S.WorldError) as cm:
+            S.check_level(self.level(physics_area={"cells": text}), 2)
+        self.assertIn("needs world file format 3", str(cm.exception))
+        empty = base64.b64encode(bytes(S.PHYSICS_AREA_BYTES)).decode()
+        for v, msg in (({"cells": text[:-4]}, "600 x 600"), ({"cells": text + "AAAA"}, "600 x 600"),
+                       ({"cells": "!" + text[1:]}, "base64"), ({"cells": text[:-2] + "=="}, "600 x 600"),
+                       ({"cells": empty}, "paints no cell"), ({"cells": 5}, "600 x 600"), ("x", "must be an object"),
+                       ({"cells": text, "x": 1}, "unknown fields"), ({}, "missing")):
+            with self.subTest(v=str(v)[:40]), self.assertRaises(S.WorldError) as cm:
+                S.check_level(self.level(physics_area=v), 3)
+            self.assertIn(msg, str(cm.exception))
+        with self.assertRaises(S.WorldError):
+            S.physics_area_text(np.zeros((core.N, core.N)))
+
+    def test_physics_area_file(self):
+        """A format 3 file with a painted area passes the light check; the area is part of the content hash."""
+        import numpy as np
+        mem = members(VALID)
+        m = np.zeros((core.N, core.N), bool)
+        m[100:110, 200:210] = True
+        lv = json.loads(dict(mem)["level.json"])
+        lv["physics_area"] = {"cells": S.physics_area_text(m)}
+        def build(fmt, level):
+            return zbytes([(n, json.dumps(dict(json.loads(b), format=fmt)).encode() if n == "world.json"
+                            else json.dumps(level).encode() if n == "level.json" else b) for n, b in mem])
+        r = S.light_check(build(3, lv), SITE)
+        self.assertTrue(r["ok"], r["messages"])
+        self.assertEqual(r["format"], 3)
+        self.assertNotEqual(r["content_hash"], S.light_check(VALID, SITE)["content_hash"])
+        m[0, 0] = True
+        lv2 = dict(lv, physics_area={"cells": S.physics_area_text(m)})
+        self.assertNotEqual(r["content_hash"], S.light_check(build(3, lv2), SITE)["content_hash"])
+        self.assertFalse(S.light_check(build(2, lv), SITE)["ok"])
+        self.assertFalse(S.light_check(build(4, lv), SITE)["ok"])
+
 
 class Standalone(unittest.TestCase):
     ALLOWED = {"numpy", "PIL"}

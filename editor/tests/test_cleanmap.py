@@ -172,7 +172,7 @@ def refused(data):
 
 msg = refused(rezip(w2, lambda w: (w.update(format=1), w["counts"].pop("unplaced_objects", None))))
 check("a format 1 file cannot hold unplaced objects", msg is not None and "format 2" in msg, msg)
-msg = refused(rezip(w2, lambda w: w.update(format=3)))
+msg = refused(rezip(w2, lambda w: w.update(format=4)))
 check("a newer format is refused as before", msg == "unsupported world file format (made by a newer editor?)", msg)
 try:
     W.check_level(dict(server.new_document("x"), objects={"crane:added:" + "0" * 32: {"x": 0, "z": 0, "yaw": 0, "added": True,

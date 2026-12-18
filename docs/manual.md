@@ -652,10 +652,11 @@ the pieces inside slump against them. With the level's **Physics** setting off, 
 body, painted or not. The build log and the build report's Physics row say how many of the moved pieces were in the
 painted area.
 
-The area is kept with the level on this computer (`physics.f32` in the level's folder), like the Physics setting:
-exported and shared world files leave it out, so a level opened from one builds with the physics all over the map.
-Save as, Clear map (and Undo clear), and the copy made for a new game version take it along with the rest of the
-level.
+The area is saved with the level (`physics.f32` in the level's folder) and goes with it into an exported world file,
+so whoever imports the file builds with the same area. Save as, Clear map (and Undo clear), and the copy made for a
+new game version take it along with the rest of the level. A file with a painted area is world file format 3, which
+editors up to 1.4.2 cannot open (they say the file was made by a newer editor); the level site takes it. A level
+with nothing painted is written as before, so older editors still open it. See [Sharing levels](#sharing-levels).
 
 ## Measure
 
@@ -893,17 +894,19 @@ After that, build your level again and install it.
 ## Sharing levels
 
 A level can be shared as a `.scrapworld` file. It is small (usually a few hundred KB) because it holds only your
-level: layout, ground edits, roads, scrap, notes and a preview picture. It never contains game files. Whoever
+level: layout, ground edits, roads, scrap, the painted physics area, notes and a preview picture. It never contains
+game files. Whoever
 imports it builds and installs it on their own machine, from their own copy of the game.
 
 **Export.** Click **Export world** in the menu bar. Unsaved changes are saved first. You can enter your name as the
 author (optional; remembered in this browser only, not in the level). The browser then downloads
-`<level>.scrapworld`.
+`<level>.scrapworld`. When the level has a painted physics area, the window says in one line that editors up to 1.4.2
+cannot open the file.
 
 ![Export world](img/export-world.png)
 
 **What an exported file holds.** The level as it is built: its name, notes, settings, ground edits, roads, the objects
-you changed, the scrap grid, the Steam build number the level was made for, a preview picture, the editor's version,
+you changed, the scrap grid, the physics area painted with the Physics brush (if any), the Steam build number the level was made for, a preview picture, the editor's version,
 the author name if you gave one, and the counts shown on import. It also holds the marks of the game version (two file
 hashes) when the editor knows your game version, and none otherwise.
 
@@ -921,7 +924,8 @@ editor window. Before anything is added you see:
 
 - a top-down preview of the level
 - its name, author and notes (and its export time, for files from editors older than 1.3.0)
-- the number of scrap pieces, added cranes, moved objects and roads
+- the number of scrap pieces, added cranes, moved objects and roads, and how much physics area is painted (when the
+  file has one)
 - the name it will get here; you can change it
 
 ![Import world](img/import-world.webp)
@@ -932,8 +936,9 @@ editor adds -2, -3 and so on. Then build and install it as usual, and start a ne
 Four example levels come with the editor in `levels/examples`: `seven-cranes.scrapworld` (seven cranes, four of
 them added, passing the scrap from crane to crane to the base), `blank-map.scrapworld` (a blank map to start your own level from), `four-piles.scrapworld` (the blank
 map with four piles of 50 scrap pieces round the base, a quick level to clear by hand) and `compass-test.scrapworld`
-(a test yard: the blank map with one object or small group at each of the eight compass points, 30 m from the base
-centre, for checking in the game how things sit on the ground; this way of checking is the editor project's own). You do not need Import world
+(a test yard: the blank map with a safe or a puzzle terminal at six of the eight compass points, 30 m from the base
+centre, for checking in the game how things sit on the ground, and south-south-west of the base a pile of scrap with
+a physics area painted over half of it; this way of checking is the editor project's own). You do not need Import world
 for them: click **Open** and click the **Open** button next to one under **Examples** (the welcome window of a fresh
 install lists them too). They are listed as blank-map, four-piles, seven-cranes and compass-test, the names the levels get. It is
 added as a level and opened, with the same checks and messages as Import world. An
@@ -1052,8 +1057,9 @@ Nothing is uploaded when you press Share. The Share window first shows exactly w
 
 - the preview picture, the level's name, the file's size and the counts the file states
 - your notes
-- **Share as**: **New level**, or **New version of** a level, offered only when the level came from the site (it has
-  a `source.json`) and that level is yours on the site
+- **Share as**: **New level**, or **New version of** a level, offered when the level's `source.json` names a level
+  that is yours on the site: one you shared from this level before, or opened from the site. Then **New version of**
+  is picked; pick **New level** to make a separate level instead
 - for a new level made from a level on the site, the line "Remix of <title> by <maker> (version N)". It is always
   sent; the site records where a level came from
 - the categories the site offers; pick up to the number the site allows, or none and pick them on the site later
@@ -1068,6 +1074,13 @@ The window's buttons (**Share**, and later **Send it again**, **Discard** and th
 outcome: a link to open the draft on the site (check the title and notes there, then publish it), or the site's
 reasons if it did not take the level. If the site already has this exact level from you, nothing new is made and the
 window says so.
+
+**Sharing again.** When the site has taken the level, the editor writes its `source.json`, naming the level and
+version the share made, so the next Share of the level offers **New version of** it, also while it is a draft or
+taken back to draft on the site. A copy of the level made with Copy keeps that file and offers the same; a level you
+export and import again, or copy for a new game version, does not have it. If you shared a level before this
+editor wrote the file, open it, click **Open** and **Look this level up on the site**: this finds a published
+version with exactly this content, so do it before you change the level.
 
 Messages show at the top of the window. The editor refuses before uploading anything if it is not paired (the window
 then offers **Open the Site window**, where you pair), if the site says this editor is too old, or if the
