@@ -12,6 +12,7 @@ For installation and the first start, see the [README](../README.md).
 - [Navigation and shortcuts](#navigation-and-shortcuts)
 - [Levels: new, open, save, undo](#levels-new-open-save-undo)
 - [The map](#the-map)
+- [3D preview](#3d-preview)
 - [Landscape generator](#landscape-generator)
 - [Sculpt](#sculpt)
 - [Roads](#roads)
@@ -248,6 +249,59 @@ Where the ground tools overlap, roads win over sculpting, building pads win over
 over sculpting, roads and pads. So a road cannot cut through a building pad, and sculpting cannot change the base
 plateau. A moved building inside the plateau (44 m from the base centre) brings ground that reaches past its outline
 and reshapes the plateau's edge; Validation adds a note when one is closer.
+
+## 3D preview
+
+A preview: a first version, to look at a level from the ground and from the air. It is the editor's own picture of
+the editor's own ground data, in flat facets and height bands, with boxes for what is placed. It is not a picture of
+how the game draws anything.
+
+The **2D | 3D** switch sits over the map's bottom right corner, just above where the put-away bin shows while you drag
+an object. **3D** (or the D key) puts the view in the map's place; **2D** (or Esc) brings the map back. Nothing else
+on the screen moves.
+
+Your place is kept. 3D opens close in on what was at the middle of the map, or on the selected object or base if
+there is one, seen from the south with north ahead as on the map (from higher up, or from another side, where a hill
+is in the way). Going back centres the map, zoomed in, on what the view was looking at. Choosing an object in the
+[Objects list](#the-objects-list) while 3D is open takes the view to it.
+
+It is for looking only. Nothing can be selected, moved or changed in the view, and a click does nothing. While it
+is open the tool palette is dimmed and the editor's own shortcuts (tools, undo, moving the selection) do not run;
+Ctrl+S still saves. The top bar and the side column still work, and the view follows what they change.
+
+| Action | How |
+|---|---|
+| Look around | Drag. Turning changes the view only. |
+| Move | W A S D or the arrow keys: W goes where you look. Moving is level: it never changes your height, however steeply you look up or down. |
+| Higher, lower | Mouse wheel, in finer steps near the ground; also E or Space (up) and Q (down) |
+| Faster | Hold Shift (4 times). - and = set the speed; it also grows with height. |
+| W = north | M switches W A S D to the map's directions (W north, D east) and back |
+| Go round a place | Drag with the right button, or hold Alt and drag |
+| Back to how it opened | R |
+| Scrap piles | 1 shows and hides the editor's pile estimate on the ground |
+| Scrap on buildings | X shows and hides the loose scrap riding on buildings |
+| Back to the map | Esc, or 2D on the switch |
+
+What it shows:
+
+- **The ground** as the map has it at that moment, unsaved changes included: the terrain setting, sculpting, roads
+  (paler), building pads and the base plateau. Every 1 m cell is drawn near what you look at, every third cell
+  farther away, so small features far off show less.
+- **The base**: its 20 m ring on the ground, and inside the ring a flat arrow pointing north with N, E, S and W.
+- **Buildings** as one see-through box each, over the building's footprint and as high as its top. **Cranes** as a
+  mast and a jib of the game's lengths (18 m and 40 m, with 6.5 m behind the mast), with the drop-off pad as a low
+  box and a pin; which way the jib points is the editor's choice. **Puzzle terminals, relics and safes** as small
+  boxes of a fixed height with a pin, and the **player start** as a small green box that points the way it faces.
+  The selected object has a white outline that shows through hills.
+- **Scrap**, when switched on: the pile estimate raises and colours the ground (the same estimate as the map's
+  scrap layer); the scrap riding on buildings is drawn as one low outline for each 1 m cell that carries scrap, on
+  top of the building's box, because the editor knows the cells but not the height of each piece.
+
+It leaves out the buildings' real shapes, anything beyond the 600 m map, textures and everything else of the game's
+look. The camera keeps 1.5 m above the ground and rides over hills, coming back down after.
+
+The view needs WebGL. Where the window cannot draw it, 3D says "3D preview is not available here" in the map's
+place and the map stays as it was.
 
 ## Landscape generator
 
