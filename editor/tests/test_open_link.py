@@ -72,6 +72,25 @@ server.PORT = PORT
 OWN = f"http://127.0.0.1:{PORT}"
 failures, passed, skipped = [], 0, []
 WORLD = (REPO / "levels" / "examples" / "four-piles.scrapworld").read_bytes()
+
+
+def _keeping_cliffs(data):
+    """The same world file with the map's cliffs kept (no sink_all_cliffs): a level that keeps some of the shipped map,
+    so its import warns about the game build. A blank map such as four-piles does not (GitHub issue 18)."""
+    import zipfile
+    src, out = zipfile.ZipFile(io.BytesIO(data)), io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in src.infolist():
+            b = src.read(i)
+            if i.filename == "level.json":
+                d = json.loads(b)
+                d["settings"].pop("sink_all_cliffs", None)
+                b = json.dumps(d).encode()
+            z.writestr(i, b)
+    return out.getvalue()
+
+
+KEEPS = _keeping_cliffs(WORLD)
 SAMPLES = REPO / "scrapworld" / "tests" / "samples"
 
 
@@ -572,16 +591,19 @@ try:
             code, r = post("/api/site/open", {"slug": "calm", "version": 1})
             check("  the same title again: a free name, as the import window's suggestion", r["site_name"] == "Four-Piles-Calm-2"
                   and r["attention"] == [], r.get("site_name"))
-            for label, over, lb, want in (
-                    ("stated counts that differ from the file", {"stated_counts": {"pieces": 201}}, gb, ["stated_counts"]),
-                    ("a newer version on the site", {"current_number": 4}, gb, ["newer_version"]),
-                    ("a different game build", {}, {k: "0" * 64 for k in gb}, ["warnings"]),
-                    ("the local game build unknown", {}, {}, ["warnings"])):
+            for label, over, lb, want, data in (
+                    ("stated counts that differ from the file", {"stated_counts": {"pieces": 201}}, gb, ["stated_counts"], WORLD),
+                    ("a newer version on the site", {"current_number": 4}, gb, ["newer_version"], WORLD),
+                    ("a different game build", {}, {k: "0" * 64 for k in gb}, ["warnings"], KEEPS),
+                    ("the local game build unknown", {}, {}, ["warnings"], KEEPS),
+                    ("a blank map on a different game build (issue 18)", {}, {k: "0" * 64 for k in gb}, [], WORLD),
+                    ("a blank map, the local game build unknown (issue 18)", {}, {}, [], WORLD)):
                 server.local_build = lambda lb=lb: dict(lb)
                 FS.clear()
-                serve("busy", 1, WORLD, meta=describe("busy", 1, WORLD, **dict({"stated_counts": fits}, **over)))
+                serve("busy", 1, data, meta=describe("busy", 1, data, **dict({"stated_counts": fits}, **over)))
                 code, r = post("/api/site/open", {"slug": "busy", "version": 1})
-                check(f"{label}: the import window (attention {want})", code == 200 and r["attention"] == want, (code, r.get("attention")))
+                check(f"{label}: " + (f"the import window (attention {want})" if want else "no reason for attention"),
+                      code == 200 and r["attention"] == want, (code, r.get("attention")))
             check("  none of these fetches wrote a level", not (LEVELS / "busy").exists() and not (LEVELS / "Four-Piles-Calm-2").exists())
         finally:
             server.local_build = real_lb

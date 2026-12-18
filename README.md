@@ -250,7 +250,8 @@ A world file holds only the level's own changes and settings, never any game fil
 own copy of the game, and builds and installs it as usual. The editor checks every imported file and refuses
 anything that is not a well-formed world file. Even so, only open world files from people you trust. If the file
 was made for a different version of the game, the import goes ahead with a warning, and the level may need
-adjusting before it builds cleanly.
+adjusting before it builds cleanly. A level that keeps nothing of the game's own map, such as one made from the
+blank map, imports without that warning.
 
 ## Limits and quirks of custom levels
 

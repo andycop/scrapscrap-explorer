@@ -387,6 +387,19 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None, area=None)
 
 # ---------------------------------------------------------------- import
 
+def keeps_shipped_map(level, base):
+    """Whether a (checked) level keeps any of the shipped map: one of the map's objects left in (as shipped, moved or
+    turned), or the map's cliffs (kept unless the level sinks every cliff; such a level also stores its scrap as a
+    difference from the shipped scrap). A level that leaves every map object out and sinks every cliff (the blank
+    map, and levels made from it) keeps nothing of it: everything else in it is its own, made over the installed
+    game's ground and base by each build. A map object the file does not mention is in the game as shipped, so a
+    game build with an object the level's own build did not have counts as kept."""
+    if not compose.sink_all_cliffs(level):
+        return True
+    objs = level.get("objects") or {}
+    return any(not compose.unplaced(objs.get(oid)) for oid in base.objects)
+
+
 def read_world(data, base, local_build=None):
     """Validate an untrusted world file (bytes). Returns a dict with world (display info), level (checked
     document), sculpt and pour (float32 grids), preview (re-encoded PNG bytes), counts and warnings.
@@ -421,13 +434,14 @@ def read_world(data, base, local_build=None):
 
     warnings = []
     local = dict(local_build or {})
-    if not gb:
-        warnings.append("The world file does not say which game build it was made for.")
-    elif local and not paths.same_game(gb, local):      # the same Steam build on another platform is the same level
-        warnings.append("This world was made for a different build of the game than the one installed here. "
-                        "It imports, but objects, scrap or terrain may need adjusting before it builds cleanly.")
-    if not local:
-        warnings.append("The local game build is unknown (no pristine backup yet), so it cannot be compared.")
+    if keeps_shipped_map(level, base):                  # else the game build makes no difference to it (issue 18)
+        if not gb:
+            warnings.append("The world file does not say which game build it was made for.")
+        elif local and not paths.same_game(gb, local):  # the same Steam build on another platform is the same level
+            warnings.append("This world was made for a different build of the game than the one installed here. "
+                            "It imports, but objects, scrap or terrain may need adjusting before it builds cleanly.")
+        if not local:
+            warnings.append("The local game build is unknown (no pristine backup yet), so it cannot be compared.")
     c = counts(level, pour, base, fmt, with_base=True)
     if physics is not None:
         c["physics_m2"] = int(physics.sum())            # the import window's Physics area row (one cell is 1 m2)

@@ -1248,7 +1248,10 @@ text only.
 **Game versions.** If the file was made for a different version of the game than yours, the import still goes
 ahead, with a warning. The level may then need adjusting before it builds cleanly. A file that holds no game version
 marks (made on a game version its editor did not know) gets the warning that it does not say which game build it was
-made for.
+made for. A level that keeps nothing of the game's own map (every building, safe, puzzle terminal, relic and crane of
+the map left out and every cliff removed, as on the blank map and levels made from it, such as the Blank map and Four
+piles examples) gets neither warning: what it holds is its own, and each build lays it over your game's own ground
+and base.
 
 ## The site window
 
