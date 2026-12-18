@@ -442,7 +442,7 @@ def pad_fit(before, after, ph, d, ds, lx, lz, margin, feather):
 
 # ---------------------------------------------------------------- 4b. crane pads (foundation "rest" only)
 # The outline of a crane's foot in the crane's own frame (metres from its root; x right, z forward): the base plate
-# and the control desk in front of it, the same on the three shipped cranes (docs/game-facts.md F-189, measured by
+# and the control desk in front of it, the same on the three shipped cranes (docs/game-facts.md F-192, measured by
 # evidence/crane_base.py). cx, cz: the outline's centre; hx, hz: its half sizes.
 CRANE_FOOT = dict(cx=0.214, cz=1.138, hx=2.805, hz=3.428)
 # The pad under a crane's foot with the experimental foundation "rest": level over the outline plus margin, blended

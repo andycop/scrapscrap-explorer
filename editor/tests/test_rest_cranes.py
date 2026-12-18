@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Crane pads of the experimental foundation "rest" (editor/compose.py CRANE_FOOT, CRANE_PAD, crane_places, crane_foot,
 apply_crane_pads; static/js/compose.js mirrors them). Everything here is the editor's own choice, not a rule of the
-game; the outline of a crane's foot is measured from the game's files (docs/game-facts.md F-189).
+game; the outline of a crane's foot is measured from the game's files (docs/game-facts.md F-192).
 
 On a made-up base and grounds:
   which cranes      the shipped cranes that are not unplaced, then the added ones; where each one's foot outline lies
@@ -105,7 +105,7 @@ for yaw in (0.0, 25.0, -140.0, 90.0):
     check(f"the outline's centre is the foot's centre turned with the crane (yaw {yaw:g})", abs(fx - 7.0 - w[0]) < 1e-12 and abs(fz + 3.0 - w[1]) < 1e-12)
 check("the crane's root lies inside its foot outline, off its centre", abs(C.CRANE_FOOT["cx"]) < C.CRANE_FOOT["hx"] and abs(C.CRANE_FOOT["cz"]) < C.CRANE_FOOT["hz"]
       and C.CRANE_FOOT["cz"] > 1.0)
-check("the outline takes in the base plate and the control desk (F-189: x -2.59 to 3.02, z -2.29 to 4.57)",
+check("the outline takes in the base plate and the control desk (F-192: x -2.59 to 3.02, z -2.29 to 4.57)",
       all(abs(a - b) < 0.006 for a, b in zip((C.CRANE_FOOT["cx"] - C.CRANE_FOOT["hx"], C.CRANE_FOOT["cx"] + C.CRANE_FOOT["hx"],
                                               C.CRANE_FOOT["cz"] - C.CRANE_FOOT["hz"], C.CRANE_FOOT["cz"] + C.CRANE_FOOT["hz"]), (-2.59, 3.02, -2.29, 4.57))))
 
