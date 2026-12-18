@@ -704,6 +704,10 @@ def level_grid_get(name, g):
         abort(404)
     d = level_dir(name)
     if not (d / f"{g}.f32").exists():
+        if g == "physics" and (d / "level.json").exists():
+            # nothing painted: the level keeps no file (level_grid_put) and the page starts the area empty. No content,
+            # not a 404, which the browser's console shows as an error every time such a level is opened
+            return Response(status=204)
         abort(404)
     return send_from_directory(d, f"{g}.f32", mimetype="application/octet-stream", max_age=0)
 
