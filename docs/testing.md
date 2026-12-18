@@ -70,6 +70,12 @@ memory-backed `/tmp`.
 `test_parity` compares the page's terrain code (`editor/static/js/compose.js`) with the Python one by running it in
 Node. Without `node` on the PATH those comparisons print a skip line and the rest of the file still runs.
 
+## Browser checks (opt-in)
+
+`python -I editor/tests/run.py --tier browser` drives the editor's page in a headless browser
+(`editor/tests/browser/run.mjs`). It is never part of the other tiers or of CI: it needs Node, `playwright-core`, a
+headless Chromium and a stand-in game folder (`SCRAPEDIT_STANDIN`). See `editor/tests/browser/README.md`.
+
 ## Continuous integration
 
 `.github/workflows/tests.yml` runs the fast tier on a self-hosted Linux runner on every push, and the build tier on

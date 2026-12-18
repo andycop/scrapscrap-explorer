@@ -1,0 +1,49 @@
+# Browser checks of the editor page
+
+The editor's page driven in a headless browser: the checks written while the editor's look was refreshed (tasks 2 to
+13 of that work) and the checks of the 1.5 merge (t15: the Export window's world format 3 line, export and import of
+a painted physics area, the Import window's Physics area row, and the Share window against an address nothing
+answers and against the tests' fake site). One run ends with one line, `SUITE: N of M checks passed`.
+
+This tier is opt-in. It is not part of the fast, build or all tiers and does not run in CI, and the editor does not
+depend on anything it needs.
+
+## What it needs
+
+- Node 18 or newer.
+- `playwright-core`, for example `npm install --no-save playwright-core` in this folder, or set
+  `SCRAPEDIT_PLAYWRIGHT` to a folder whose `node_modules` has it.
+- A headless Chromium: `npx playwright-core install chromium-headless-shell`, or set `SCRAPEDIT_CHROMIUM` to its
+  executable. Only headless: the runner never opens a window.
+- A stand-in game folder, never the real game: a folder with `game/SCRAPSCRAP/scrapscrap_Data` in which `level2` and
+  `sharedassets2.assets` are copies (the rest may be links to the real game's files) and `pristine/` with copies of
+  the two original files. The runner refuses a `level2` that is a link. Install and restore requests are refused in
+  every section anyway; the only builds are of copies of the four-piles example, into the run folder.
+- The project's Python environment (`.venv`, or `SUITE_PY`).
+- The comparison sections (t2, t5, t6, t8, t9, t47) start the editor of an earlier commit of the refresh branch
+  beside this one (`git archive`), so they need that branch's history. Leave them out with `--only` where it is not
+  there.
+
+## Running it
+
+From the project root:
+
+```
+SCRAPEDIT_STANDIN=/path/to/standin python -I editor/tests/run.py --tier browser
+node editor/tests/browser/run.mjs --standin /path/to/standin              # the same, directly
+node editor/tests/browser/run.mjs --standin DIR --only t15,t13            # some sections
+node editor/tests/browser/run.mjs --standin DIR --shots                   # also the screenshots
+```
+
+Options: `--port` (default 8792; the next port is used too, and 8765 and 8767 are refused), `--tmp` (the run folder,
+wiped at each run; default `scrapedit-browser-tests` in the system's temporary folder), `--out` (results and
+screenshots; default `out/browser-tests`), `--base-cache DIR` (copy an earlier run's base data in, so the first start
+does not read the game's files for minutes). A full run takes about 40 minutes.
+
+The runner starts this checkout's editor with its own config, its own per-user folders (HOME, XDG_*, APPDATA) and its
+own copy of the example levels, all in the run folder, starts one headless browser and runs the sections one after
+another against it. The Share checks (t15) run a second editor on the next port, paired with an address nothing
+answers and then with the tests' fake site (`editor/tests/fakesite.py`); nothing ever goes to the real site, and Share
+is never pressed.
+
+`dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

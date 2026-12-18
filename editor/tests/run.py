@@ -23,6 +23,9 @@ Options (docs/testing.md):
                        Each build holds about 0.9 GB of game data in memory: choose N by free memory, not by cores.
   --tier fast|build|all  fast: the files that need no game files, plus the scrapworld package's tests;
                        build: every other test file; all: both. Replaces the names above.
+  --tier browser       only the editor page's checks in a headless browser (browser/run.mjs). Opt-in, never part
+                       of fast, build, all or CI: it needs Node, playwright-core, a headless Chromium and a stand-in
+                       game folder in SCRAPEDIT_STANDIN (browser/README.md).
   --shard I/N          only the I-th of N shares of the chosen files (balanced by durations.json), for spreading a
                        run over machines
   --scratch DIR        the scratch folder for a parallel run (default out/test-runs/<time> in the project)
@@ -56,12 +59,16 @@ TIER_FAST = ("test_cranes", "test_footing_groups", "test_installer", "test_insta
              "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_play_site",
              "test_dataroot")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
+BROWSER = "browser"                  # the browser checks (browser/run.mjs), only with --tier browser
 DEFAULT_SECONDS = 10
 
 
 def command(name):
     if name == SCRAPWORLD:
         return [sys.executable, "-I", "-m", "unittest", "discover", "-s", str(REPO / "scrapworld" / "tests")]
+    if name == BROWSER:
+        return ["node", str(HERE / "browser" / "run.mjs")] + (["--standin", os.environ["SCRAPEDIT_STANDIN"]]
+                                                              if os.environ.get("SCRAPEDIT_STANDIN") else [])
     return [sys.executable, "-I", str(HERE / f"{name}.py")]
 
 
@@ -180,7 +187,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description="Run the editor's tests (see this file's docstring).")
     ap.add_argument("names", nargs="*", help="fast (default), full, or test names")
     ap.add_argument("-j", "--jobs", type=int, default=1)
-    ap.add_argument("--tier", choices=("fast", "build", "all"))
+    ap.add_argument("--tier", choices=("fast", "build", "all", "browser"))
     ap.add_argument("--shard")
     ap.add_argument("--scratch")
     a = ap.parse_args(argv)
@@ -189,7 +196,8 @@ def main(argv):
         if a.names:
             ap.error("--tier replaces the test names; give one or the other")
         fast = list(TIER_FAST) + [SCRAPWORLD]
-        names = {"fast": fast, "build": [n for n in every if n not in TIER_FAST], "all": fast + [n for n in every if n not in TIER_FAST]}[a.tier]
+        names = {"fast": fast, "build": [n for n in every if n not in TIER_FAST], "all": fast + [n for n in every if n not in TIER_FAST],
+                 "browser": [BROWSER]}[a.tier]
     elif not a.names or a.names == ["fast"]:
         names = list(FAST)
     elif a.names == ["full"]:
@@ -203,7 +211,7 @@ def main(argv):
         return serial(names)
     names.sort(key=lambda x: -secs.get(x, DEFAULT_SECONDS))
     scratch = Path(a.scratch).resolve() if a.scratch else REPO / "out" / "test-runs" / time.strftime("%Y%m%d-%H%M%S")
-    warm = any(n not in TIER_FAST and n != SCRAPWORLD for n in names)
+    warm = any(n not in TIER_FAST and n not in (SCRAPWORLD, BROWSER) for n in names)
     return parallel(names, max(1, a.jobs), scratch, warm)
 
 
