@@ -504,6 +504,15 @@ there. A building with its Pad off gets no pad: it is set on the ground as it is
 choices, not rules of the game. A build's `stats.json` gives, under `rest`, how far each pad cuts into and fills
 the ground it is made on, at its edge and across the footprint.
 
+With "rest" every placed crane gets a pad as well, under its foot (the base plate and the control desk, 5.6 by
+6.9 m): level at the middle height of the level's ground there, over the foot plus 2 m, blended into the ground
+round it over 6 m. The crane is set on the ground at its tower as before, which is now the pad. A crane has no pad
+settings: the two figures are fixed. Crane pads are made after roads and after the buildings' pads (where two pads
+overlap, the crane's is the level one), and the base's own ground is laid over them, as over any pad. The crane's
+drop-off pad gets no pad of its own. The map shows the crane pads as it shows the buildings', and `stats.json` lists
+each crane's cut and fill under `rest`. With any other Foundation a crane changes no ground. These too are the
+editor's own choices.
+
 ### Buildings keep their ground
 
 One rule: **a building keeps its ground, and wins.** Under and around a building that has a pad, was moved, or
