@@ -217,6 +217,10 @@ try:
           and time.monotonic() - t0 < 1 and len(calls()) == m, (code, st.get("check")))
     js = (EDITOR / "static" / "js" / "site.js").read_text(encoding="utf-8")
     check("  the window shows that message", 'st.check.result === "busy") showErr(st.check.message)' in js)
+    page = (EDITOR / "static" / "index.html").read_text(encoding="utf-8")
+    check("the Site menu's first item reads Pair to the level site, and The level site once paired",
+          'data-cmd="site" title="Pair this editor to the level site; also its address, the version check and a link to the site">Pair to the level site</button>' in page
+          and 'const text = paired ? "The level site" : "Pair to the level site";' in js and "finally { pair.close(); siteMenuItem(); }" in js)
 
     print("a body that is not a JSON object")
     for path in ("/api/site/open", "/api/site/import", "/api/site/lookup", "/api/site/check", "/api/site/settings",

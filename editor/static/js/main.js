@@ -11,7 +11,7 @@ import { metres } from "./issues.js";
 import { issue } from "./issues.js";
 import { el, toast, modal, prompt, closeModal, panelHead, details } from "./ui.js";
 import { menuBar } from "./menu.js";
-import { siteWindow } from "./site.js";
+import { siteWindow, siteMenuItem } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
@@ -1415,5 +1415,6 @@ async function start() {
   updateUndoButtons();
   window.__editor = { S, app, history, save, loadLevel, commands, isSettled };   // for scripted checks
   refreshGameState();
+  siteMenuItem();
 }
 start().catch((e) => { console.error(e); toast(`The editor could not start (${e.message}). Reload the page; if it keeps failing, check the editor's terminal.`, true, 20000); });

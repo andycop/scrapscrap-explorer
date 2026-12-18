@@ -388,16 +388,17 @@ export function updateStatus() {
   const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   const c = document.getElementById("checks");
   if (c) {
-    const parts = [];
-    if (ne) parts.push(el("span", { class: "c-err" }, n(ne, "error", "errors")));
-    if (nw) parts.push(el("span", { class: "c-warn" }, n(nw, "warning", "warnings")));
-    if (ni) parts.push(el("span", { class: "c-note" }, n(ni, "note", "notes")));
+    // number and word apart: a narrow window shows only the numbers when there is more than one kind (editor.css)
+    const parts = [], part = (cls, k, one, many) => parts.push(el("span", { class: cls }, String(k), el("span", { class: "c-word" }, k === 1 ? ` ${one}` : ` ${many}`)));
+    if (ne) part("c-err", ne, "error", "errors");
+    if (nw) part("c-warn", nw, "warning", "warnings");
+    if (ni) part("c-note", ni, "note", "notes");
     const worst = ne ? "err" : nw ? "warn" : ni ? "note" : "ok";
     const kids = [el("span", { class: `cdot ${worst}` })];
     if (!parts.length) kids.push(el("span", { class: "c-ok" }, "No problems"));
     parts.forEach((p, i) => { if (i) kids.push(el("span", { class: "c-sep" }, "\u00b7")); kids.push(p); });
     c.replaceChildren(...kids);
-    c.className = `checks ${worst}`;
+    c.className = `checks ${worst}${parts.length > 1 ? " many" : ""}`;
     c.dataset.count = is.length;
     const said = [ne ? `${n(ne, "error", "errors")} to fix first${nb ? ` (${nb} will make the build fail)` : ""}` : null, nw ? n(nw, "warning", "warnings") : null, ni ? n(ni, "note", "notes") : null].filter(Boolean);
     c.title = `${said.length ? `Validation lists ${said.join(", ")}.` : "Validation lists no problems."} Click to open Validation (K).`;

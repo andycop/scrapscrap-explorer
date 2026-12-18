@@ -15,9 +15,11 @@
     <div class="brand" title="SCRAPSCRAP level editor">/ LEVEL:</div>
     <div class="levelname"><span id="lvl-name">-</span></div>
     <div class="bar">
-      <button class="dd-btn" id="mb-level" data-menu="m-level" title="New, open, save as, world files, clear map">Level<span class="caret">&#9660;</span></button>
+      <button class="dd-btn" id="mb-level" data-menu="m-level" title="New, open, save as, clear map">Level<span class="caret">&#9660;</span></button>
       <button data-cmd="save" title="Save (Ctrl+S)">Save</button>
-      <button class="dd-btn" id="mb-site" data-menu="m-site" title="The level site and sharing">Site<span class="caret">&#9660;</span></button>
+      <button data-cmd="importworld" class="world" aria-label="Import world" title="Import world: add a .scrapworld file as a new level (or drop the file onto the window)"><svg class="wicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5M4 15v5h16v-5"/></svg><span class="wlabel">Import</span></button>
+      <button data-cmd="exportworld" class="world" aria-label="Export world" title="Export world: this level as a .scrapworld file to share (level source only, no game files)"><svg class="wicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v5h16v-5"/></svg><span class="wlabel">Export</span></button>
+      <button class="dd-btn" id="mb-site" data-menu="m-site" title="Pairing with the level site and sharing">Site<span class="caret">&#9660;</span></button>
       <span class="sep"></span>
       <button data-cmd="undo" title="Undo (Ctrl+Z)" aria-label="Undo" aria-keyshortcuts="Control+Z" class="icon">&#x21B6;</button>
       <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z" class="icon">&#x21B7;</button>
@@ -34,14 +36,11 @@
       <button role="menuitem" data-cmd="open" title="Open a level">Open</button>
       <button role="menuitem" data-cmd="saveas" title="Save under a new name">Save as</button>
       <hr>
-      <button role="menuitem" data-cmd="exportworld" title="Export this level as a .scrapworld file to share (level source only, no game files)">Export world</button>
-      <button role="menuitem" data-cmd="importworld" title="Import a .scrapworld file as a new level (or drop the file onto the window)">Import world</button>
-      <hr>
       <button role="menuitem" data-cmd="clearmap" title="Clear this level to a blank map: plain ground, nothing placed, no scrap poured">Clear map</button>
       <button role="menuitem" data-cmd="undoclear" title="Put this level back as it was before Clear map" hidden>Undo clear</button>
     </div>
     <div class="dd-menu" id="m-site" role="menu" hidden>
-      <button role="menuitem" data-cmd="site" title="The level site: its address, the version check and a link to the site">The level site</button>
+      <button role="menuitem" data-cmd="site" title="Pair this editor to the level site; also its address, the version check and a link to the site">Pair to the level site</button>
       <button role="menuitem" data-cmd="share" title="Share this level on the level site as a draft (shows what will be sent first)">Share this level</button>
     </div>
     <div class="dd-menu" id="m-game" role="menu" hidden>

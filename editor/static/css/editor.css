@@ -67,6 +67,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #menubar button.primary { background: var(--yellow); color: var(--ink); border-color: var(--yellow); padding: 5px 18px; font-size: 13px; margin-left: 4px; }
 #menubar button.primary:hover { background: #ffc94d; color: var(--ink); }
 #menubar .dd-btn { display: inline-flex; align-items: center; gap: 6px; }
+/* Import and Export: their words, or in a narrow window (1100 px or less) a glyph, the words then being the tooltip
+   and the name a screen reader says */
+#menubar .world { display: inline-flex; align-items: center; }
+#menubar .world .wicon { display: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
+@media (max-width: 1100px) {
+  #menubar .world { padding: 4px 4px; }
+  #menubar .world .wicon { display: block; }
+  #menubar .world .wlabel { display: none; }
+  /* and a problem count of more than one kind shows its numbers only, in their colours (its tooltip has the words);
+     the count keeps a least width, that of three kinds in two figures each, so a change of the count moves nothing */
+  #menubar .checks { min-width: 116px; }
+  #menubar .checks.many .c-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 #menubar .caret { font-size: 8px; opacity: .8; }
 .gdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--sand); }
 .gdot.build { background: var(--ok); } .gdot.unknown, .gdot.missing, .gdot.busy { background: var(--warn); }
