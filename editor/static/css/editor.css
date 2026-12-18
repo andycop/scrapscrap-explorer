@@ -396,6 +396,16 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 .waitpanel details.more p { margin: 6px 0 0; }
 .waitpanel details.more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px var(--mono); margin: 6px 0 0; max-height: 200px; overflow-y: auto; }
 .waitpanel .stop { text-align: center; align-self: stretch; }
+/* a build without physics: the Build window's line, with the room for How to fix this kept whether it shows or not
+   (nothing in the window moves when it opens); in the build report, what it means and the next step */
+.waitpanel .physnote { align-self: stretch; font-size: 13.5px; line-height: 1.55; text-align: center; }
+.waitpanel .physnote p { margin: 0; }
+.waitpanel .physnote .how { background: none; border: 0; padding: 0; margin-left: 4px; color: var(--sand); font: inherit; text-decoration: underline; cursor: pointer; }
+.waitpanel .physnote .how:hover, .waitpanel .physnote .how:focus-visible { color: var(--yellow); }
+.waitpanel .physnote .physfix { visibility: hidden; margin-top: 6px; color: var(--sand); text-align: left; }
+.waitpanel .physnote .physfix.open { visibility: visible; }
+.waitpanel .physnote.after { text-align: left; color: var(--sand); }
+.waitpanel .physnote.after > * + * { margin-top: 6px; }
 .waitpanel .stop .btn { margin-left: 6px; }
 /* the report: left-aligned below its heading */
 .build-report { align-items: stretch; }

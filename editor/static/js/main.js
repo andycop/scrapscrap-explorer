@@ -6,7 +6,7 @@ import { api } from "./api.js";
 import { history } from "./history.js";
 import { app, setTool, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
 import { View } from "./render.js";
-import { issueList, explainBuild, physicsFailed, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
+import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
 import { metres } from "./issues.js";
 import { issue } from "./issues.js";
 import { el, toast, modal, prompt, closeModal, panelHead, details } from "./ui.js";
@@ -650,7 +650,41 @@ function levelPicture(name) {
   }).catch(() => { /* no picture then */ });
   return box;
 }
-function buildWindow(name, ctl) {
+// A build that will run, or ran, without physics. np is the server's answer: before a build GET /api/physics (asked
+// again for every build), after it the build's without_physics (also in the Install window's build state), each with
+// the cause, whether the user can fix it, why and the next step (tools/physics_check.py).
+const NO_PHYSICS_SOON = "This build will run without physics.";
+const NO_PHYSICS_HEAD = "Built without physics";
+const NO_PHYSICS_MEANS = "The scrap was only lowered straight down, so piles keep their poured shape. The level can still be installed.";
+const noPhysicsStep = (np) => `${np.why} ${np.step}${np.user_fixable ? " Then build again." : ""}`;
+// Before a build: the server's answer when the level's Physics is on and no engine can be used, else null. It never
+// holds a build up: no answer within two seconds, or an error, shows no note (the build's report still says it).
+async function physicsBefore() {
+  if (((S.level || {}).settings || {}).physics === false) return null;
+  const pc = new AbortController(), tm = setTimeout(() => pc.abort(), 2000);
+  try { const p = await api.physics(pc.signal); return p && p.available === false ? p : null; }
+  catch (_) { return null; }
+  finally { clearTimeout(tm); }
+}
+// The Build window's line for it. It is part of the window from the moment it opens, and the room for How to fix
+// this is kept from the start (shown or not), so nothing in the window moves when it is pressed. A cause only the
+// author can fix gets the one line with its next step, and nothing to open.
+function physicsNote(np) {
+  if (!np) return null;
+  if (!np.user_fixable) return el("p", { class: "physnote warn" }, `${NO_PHYSICS_SOON} ${np.step}`);
+  const fix = el("p", { class: "physfix", id: "physfix" }, noPhysicsStep(np));
+  const how = el("button", { class: "how", type: "button", "aria-expanded": "false", "aria-controls": "physfix", onclick: () => {
+    const open = how.getAttribute("aria-expanded") !== "true";
+    how.setAttribute("aria-expanded", String(open)); fix.classList.toggle("open", open);
+  } }, "How to fix this");
+  return el("div", { class: "physnote" }, el("p", { class: "warn" }, NO_PHYSICS_SOON, " ", how), fix);
+}
+// After a build: what it means and the next step, with the builder's own line under More detail.
+function noPhysicsSay(np) {
+  return el("div", { class: "physnote after" }, el("p", { class: "warn" }, NO_PHYSICS_MEANS), el("p", {}, noPhysicsStep(np)),
+    np.detail ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, np.detail)) : null);
+}
+function buildWindow(name, ctl, np = null) {
   const left = el("span", {}, "working it out"), est = el("span", {}, "worked out when the build starts");
   const stopRow = el("p", { class: "hint stop" });
   const took = el("span", {}, "0:00"), step = el("span", {}, "Saving the level");
@@ -664,6 +698,7 @@ function buildWindow(name, ctl) {
     el("div", { class: "lead" }, levelPicture(name), segs),
     big,
     el("div", { class: "left" }, "Time left: ", left),
+    physicsNote(np),
     el("p", {}, "This window stays open until the build has finished, and the editor cannot be used meanwhile."),
     stopRow,
     el("details", { class: "more" }, el("summary", {}, "More detail"),
@@ -784,7 +819,7 @@ async function runBuild() {
   building = true;
   hideReportBar();
   const name = S.name, ctl = new AbortController();
-  const win = buildWindow(name, ctl);
+  const win = buildWindow(name, ctl, await physicsBefore());
   try {
     failedBuilds.add(name);                              // until this build is known to have finished
     // the level is saved first; Stop waiting also ends that wait (the build is then not started)
@@ -838,8 +873,8 @@ function buildState(b) {
   if (!b || !b.exists) return ["no build yet", "warn"];
   if (b.other_game_version) return [`built ${when(b.built_at)} for another version of the game; build it again`, "err"];
   const checks = b.built === true ? "checks passed" : b.built === false ? `${plural(b.fails.length, "problem")} to fix` : "checks unknown";
-  const noPhys = b.built === true && physicsFailed(b.warnings);    // usable, but never shown as a plain success
-  const text = `built ${when(b.built_at)}${b.older_rule ? " by an older version of the editor" : ""}, ${b.up_to_date && !S.dirty ? "up to date" : "older than the level"}, ${checks}${noPhys ? ", but the physics failed" : ""}`;
+  const noPhys = b.built === true && !!b.without_physics;    // usable, but never shown as a plain success
+  const text = `built ${when(b.built_at)}${b.older_rule ? " by an older version of the editor" : ""}, ${b.up_to_date && !S.dirty ? "up to date" : "older than the level"}, ${checks}${noPhys ? ", built without physics" : ""}`;
   return [text, b.up_to_date && !S.dirty && b.built !== false && !noPhys ? "ok" : "warn"];
 }
 // A problem in a dialog: x is an issue (what, why, what to do) or a plain message from the installer.
@@ -915,9 +950,10 @@ async function installFlow() {
   const body = el("div", { class: "install-box" },
     el("p", {}, `This overwrites two files in the game folder ${st.game_dir}:`), FILES(),
     el("p", {}, `with the build of level ${S.name} made ${when(b.built_at)} (${b.folder}). The game has now: ${st.installed.label}.`));
-  const nw = b.built === true ? explainBuild({ fails: [], warnings: b.warnings || [], summary: b.summary || {} }).warnings.length : 0;   // notes are not warnings
-  if (b.built === true) body.append(el("p", { class: "ok" }, `All build checks passed${nw ? ` (${plural(nw, "warning")})` : ""}.`));
-  if (b.built === true && physicsFailed(b.warnings)) body.append(el("p", { class: "warn" }, PHYSICS_FAILED_SAY));
+  const nw = b.built === true ? explainBuild({ fails: [], warnings: b.warnings || [], summary: b.summary || {}, without_physics: b.without_physics }).warnings.length : 0;   // notes are not warnings
+  const others = nw ? ` (${plural(nw, "warning")})` : "";
+  if (b.built === true && b.without_physics) body.append(el("p", { class: "warn" }, el("b", {}, `${NO_PHYSICS_HEAD}${others}. `), `${NO_PHYSICS_MEANS} ${noPhysicsStep(b.without_physics)}`));
+  else if (b.built === true) body.append(el("p", { class: "ok" }, `All build checks passed${others}.`));
   else body.append(el("p", { class: "warn" }, "The results of this build's checks are not known (it was made before the editor recorded them)."));
   if (b.older_note) body.append(el("p", { class: "info" }, `Note: ${b.older_note}`));
   body.append(el("p", {}, st.backup.exists
@@ -1254,9 +1290,6 @@ function craneTable(rows, summary) {
   return el("div", {}, el("p", {}, el("b", {}, "Cranes"), el("span", { class: "hint", style: "margin-left:8px" }, `a pad may be at most ${PAD_HI} m higher than its crane; lower is fine`)), t);
 }
 
-// Said wherever a build whose physics step stopped with an error is shown as built (the build report, Install).
-const PHYSICS_FAILED_SAY = "The physics failed in this build, so the scrap was only lowered straight down: piles keep their poured shape, and stacks and pieces on slopes may not be stable. " +
-  "The level can still be installed. Build again; if it fails again, report it (the build report says how, under Worth a look).";
 function buildReport(r, onLeave) {
   const s = r.summary || {}, n = (v) => (v === undefined || v === null ? "-" : Number(v).toLocaleString("en-US"));
   const pct = (v) => (v === undefined ? "-" : `${(100 * v).toFixed(1)}%`);
@@ -1266,8 +1299,8 @@ function buildReport(r, onLeave) {
   const rows = [], MORE = new Set(["Result", "Time", "Folder", "Foundation", "Editor match", "Grid match", "This level has", "Buying everything", "Cliffs", "Checks"]);
   const row = (k, v, cls) => rows.push({ k, v, cls, more: MORE.has(k) && (k === "Result" || k === "Time" || !/err|warn/.test(cls || "")) });
   const rowMore = (k, v, cls) => rows.push({ k, v, cls, more: !/err|warn/.test(cls || "") });   // (Physics: tiles, processes)
-  const noPhys = r.built && physicsFailed(r.warnings);   // usable, but never shown as a plain success
-  row("Result", noPhys ? "built, but the physics failed: the scrap was only lowered" : r.built ? "built, all checks passed" : `${plural(explainBuild(r).fails.length, "problem")} found, see above`, noPhys ? "warn" : r.built ? "ok" : "err");
+  const noPhys = r.built && r.without_physics ? r.without_physics : null;   // usable, but never shown as a plain success
+  row("Result", noPhys ? "built without physics: the scrap was only lowered" : r.built ? "built, all checks passed" : `${plural(explainBuild(r).fails.length, "problem")} found, see above`, noPhys ? "warn" : r.built ? "ok" : "err");
   row("Folder", r.written);
   if (s.unchanged) {
     row("Level", "unchanged from the original map");
@@ -1331,13 +1364,13 @@ function buildReport(r, onLeave) {
   // the heading: did it work, and how long it took, beside the build's preview picture
   const pic = r.preview ? el("img", { class: "thumb", alt: "The built level from above", title: "Click to see it larger",
     src: `/api/levels/${encodeURIComponent(builtLevel(r))}/build/preview.png?t=${Date.now()}`, onclick: (e) => e.currentTarget.classList.toggle("large") }) : null;
-  body.append(el("div", { class: "wtag" }, noPhys ? "/ BUILT, WITHOUT THE PHYSICS:" : r.built ? "/ BUILT:" : "/ BUILT, WITH PROBLEMS:"), el("h1", {}, builtLevel(r)),
+  body.append(el("div", { class: "wtag" }, noPhys ? "/ BUILT, WITHOUT PHYSICS:" : r.built ? "/ BUILT:" : "/ BUILT, WITH PROBLEMS:"), el("h1", {}, builtLevel(r)),
     el("div", { class: "lead" }, pic, el("div", {},
-      el("div", { class: "step " + (noPhys ? "warn" : r.built ? "ok" : "bad") }, noPhys ? "Built, but the physics failed" : r.built ? "Built, all checks passed" : `${plural(ex.fails.length, "problem")} found`),
+      el("div", { class: "step " + (noPhys ? "warn" : r.built ? "ok" : "bad") }, noPhys ? NO_PHYSICS_HEAD : r.built ? "Built, all checks passed" : `${plural(ex.fails.length, "problem")} found`),
       s.seconds != null ? el("div", { class: "left" }, `in ${n(s.seconds)} s`) : null)));
   // problems first; a click on a problem's text does nothing here (the window stays); its Show on map button goes to
   // it, and a bar over the map then brings the report back (reportBar)
-  if (noPhys) body.append(el("p", { class: "warn physfail" }, PHYSICS_FAILED_SAY));
+  if (noPhys) body.append(noPhysicsSay(noPhys));
   if (ex.fails.length) body.append(el("p", {}, el("b", { class: "err" }, ex.fails.length === 1 ? "Problem" : `${ex.fails.length} problems`),
     el("span", { class: "hint", style: "margin-left:8px" }, "fix these and build again")), issueList(ex.fails, { before: close, goButton: true }));
   if (ex.warnings.length) body.append(el("p", {}, el("b", { class: "warn" }, "Worth a look"),
