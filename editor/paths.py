@@ -441,8 +441,11 @@ def static_dir(): return BUNDLE_DIR / "static"
 
 
 def tools_on_path():
-    """Make the shared game-file helpers (tools/ss.py, tools/scrap.py) importable."""
-    t = str(path("tools_dir") if config().get("tools_dir") else SRC_DIR.parent / "tools")
+    """Make the shared game-file helpers (tools/ss.py, tools/scrap.py) importable. The folder: the environment
+    variable SCRAPEDIT_TOOLS_DIR if set (to run one checkout's editor with its own tools on a config.json whose
+    tools_dir names another checkout's), else the configured tools_dir, else the tools folder beside editor/."""
+    env = os.environ.get("SCRAPEDIT_TOOLS_DIR")
+    t = str(Path(env).resolve() if env else path("tools_dir") if config().get("tools_dir") else SRC_DIR.parent / "tools")
     if t not in sys.path:
         sys.path.insert(0, t)
 
