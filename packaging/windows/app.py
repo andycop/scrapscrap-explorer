@@ -368,7 +368,9 @@ def dataroot_tell(text):
     onecopy.tell(TITLE, text)
 
 
-def main():
+def main(link_guard=None):
+    """link_guard: another system's launcher gives its own guard_links (packaging/macos/mac_app.py); Windows uses
+    guard_links() above."""
     global _window
     t0 = time.monotonic()
     asked = port_arg(sys.argv)
@@ -465,7 +467,9 @@ def main():
                 TITLE, f"The level {server.building_level} is still being built. Close anyway? The build will stop.")
         return True
 
-    if sys.platform == "win32":
+    if link_guard is not None:
+        link_guard(lambda: state.get("url", "http://127.0.0.1:0/"))
+    elif sys.platform == "win32":
         guard_links(lambda: state.get("url", "http://127.0.0.1:0/"))   # outside links: default browser
     window = _window = webview.create_window(TITLE, html=STARTING, width=1400, height=900, min_size=(900, 600),
                                              js_api=PageApi())
