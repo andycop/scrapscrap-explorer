@@ -25,7 +25,8 @@ Options (docs/testing.md):
                        build: every other test file; all: both. Replaces the names above.
   --tier browser       only the editor page's checks in a headless browser (browser/run.mjs). Opt-in, never part
                        of fast, build, all or CI: it needs Node, playwright-core, a headless Chromium and a stand-in
-                       game folder in SCRAPEDIT_STANDIN (browser/README.md).
+                       game folder in SCRAPEDIT_STANDIN and base data in
+                       SCRAPEDIT_BASE_CACHE (browser/README.md).
   --shard I/N          only the I-th of N shares of the chosen files (balanced by durations.json), for spreading a
                        run over machines
   --scratch DIR        the scratch folder for a parallel run (default out/test-runs/<time> in the project)

@@ -52,7 +52,8 @@ for (const d of ["home", "cfg", "data", "cache", "local", "appdata", "levels", "
 fs.mkdirSync(OUT, { recursive: true });
 const ENV = { ...process.env, HOME: `${R}/home`, XDG_CONFIG_HOME: `${R}/cfg`, XDG_DATA_HOME: `${R}/data`, XDG_CACHE_HOME: `${R}/cache`, LOCALAPPDATA: `${R}/local`, APPDATA: `${R}/appdata` };
 // the base data cache of an earlier run spares the first start minutes of reading the game's files
-const BASECACHE = arg("--base-cache", "");
+const BASECACHE = arg("--base-cache", process.env.SCRAPEDIT_BASE_CACHE || "");
+if (!BASECACHE || !fs.existsSync(BASECACHE)) { console.error("Give --base-cache DIR (or SCRAPEDIT_BASE_CACHE): a folder holding the editor's base data, base-<build> (editor/data in a set-up editor). The run's editor does not do a first start."); process.exit(2); }
 if (BASECACHE && fs.existsSync(BASECACHE)) { const b = BASECACHE; sh("cp", ["-a", `${b}/.`, `${R}/base/`]); }
 const config = (file, levels, install) => fs.writeFileSync(file, JSON.stringify({
   game_data_dir: `${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data`, pristine_dir: `${STANDIN}/pristine`, levels_dir: levels,
@@ -75,7 +76,6 @@ const stop = (p) => new Promise((ok) => { if (!p || p.exitCode !== null) return 
 let browserSrv = null;
 async function cleanup() { await Promise.all(procs.map(stop)); if (browserSrv) await browserSrv.close().catch(() => {}); }
 process.on("SIGINT", async () => { await cleanup(); process.exit(130); });
-process.on("unhandledRejection", async (e) => { console.error(`FAIL the run stopped: ${e && e.message ? e.message : e}`); await cleanup(); process.exit(2); });
 
 // ---------------------------------------------------------------- the levels the sections use
 async function post(port, url, body) {
@@ -114,6 +114,7 @@ const freshLevels = () => {
 };
 
 // ---------------------------------------------------------------- run
+async function main() {
 const t0 = Date.now();
 server(REPO, `${R}/config.json`, PORT, `${R}/server.log`);
 await up(PORT);
@@ -157,3 +158,5 @@ const txt = `${all.join("\n")}\n\n${summary}\nSUITE: ${pass} of ${all.length} ch
 fs.writeFileSync(`${OUT}/results.txt`, txt);
 console.log(`\n${summary}\nSUITE: ${pass} of ${all.length} checks passed`);
 process.exit(pass === all.length ? 0 : 1);
+}
+main().catch(async (e) => { console.error(`FAIL the run stopped: ${e && e.stack ? e.stack : e}`); await cleanup(); process.exit(2); });

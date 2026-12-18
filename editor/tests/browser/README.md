@@ -19,7 +19,10 @@ depend on anything it needs.
   `sharedassets2.assets` are copies (the rest may be links to the real game's files) and `pristine/` with copies of
   the two original files. The runner refuses a `level2` that is a link. Install and restore requests are refused in
   every section anyway; the only builds are of copies of the four-piles example, into the run folder.
-- The project's Python environment (`.venv`, or `SUITE_PY`).
+- The editor's base data for the stand-in's game version: `--base-cache DIR` or `SCRAPEDIT_BASE_CACHE`, a folder
+  holding `base-<build>` (`editor/data` of an editor that has done its first start). The run's editor does not do a
+  first start of its own.
+- The project's Python environment (`.venv` in the checkout, or `SUITE_PY`, for example in a git worktree).
 - The comparison sections (t2, t5, t6, t8, t9, t47) start the editor of an earlier commit of the refresh branch
   beside this one (`git archive`), so they need that branch's history. Leave them out with `--only` where it is not
   there.
@@ -29,16 +32,15 @@ depend on anything it needs.
 From the project root:
 
 ```
-SCRAPEDIT_STANDIN=/path/to/standin python -I editor/tests/run.py --tier browser
-node editor/tests/browser/run.mjs --standin /path/to/standin              # the same, directly
+SCRAPEDIT_STANDIN=/path/to/standin SCRAPEDIT_BASE_CACHE=editor/data python -I editor/tests/run.py --tier browser
+node editor/tests/browser/run.mjs --standin DIR --base-cache editor/data   # the same, directly
 node editor/tests/browser/run.mjs --standin DIR --only t15,t13            # some sections
 node editor/tests/browser/run.mjs --standin DIR --shots                   # also the screenshots
 ```
 
 Options: `--port` (default 8792; the next port is used too, and 8765 and 8767 are refused), `--tmp` (the run folder,
 wiped at each run; default `scrapedit-browser-tests` in the system's temporary folder), `--out` (results and
-screenshots; default `out/browser-tests`), `--base-cache DIR` (copy an earlier run's base data in, so the first start
-does not read the game's files for minutes). A full run takes about 40 minutes.
+screenshots; default `out/browser-tests`). A full run takes about 40 minutes.
 
 The runner starts this checkout's editor with its own config, its own per-user folders (HOME, XDG_*, APPDATA) and its
 own copy of the example levels, all in the run folder, starts one headless browser and runs the sections one after
