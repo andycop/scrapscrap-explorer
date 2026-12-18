@@ -74,7 +74,12 @@ GROUP_CORE = 0.99           # blend weight of a foundation's core: neighbours wh
 #      and the same building heights as under rule 4
 #   6  with "rest", each placed crane gets a pad under its foot (compose.apply_crane_pads). "original", "surface" and
 #      "conform" give the same ground and heights as under rule 4, and "rest" without a placed crane as under rule 5
-FOOTING_RULE = 6
+#   7  with "rest", the base's plateau and its blend are laid before the pads (buildings' and cranes'), so a pad in
+#      the blend is level; a pad changes nothing on the plateau itself and takes full effect from 2 m outside it
+#      (compose.REST_BASE_GUARD), and the map's relief finer than the 1 m grid is taken out under pads
+#      (compose.pad_hold). "original", "surface" and "conform" give the same ground and heights as under rule 4;
+#      "rest" with no pad within reach of the base's blend, on generated terrain away from it, as under rule 6
+FOOTING_RULE = 7
 # The scrap rule, recorded with each build in the same way (built_from.json scrap_rule; records without one are rule 1).
 # A build made under an older rule stays installable; the Install window shows a note (server.build_info).
 #   1  loose scrap poured and kept on its record boxes (editor 1.1.0 and earlier)

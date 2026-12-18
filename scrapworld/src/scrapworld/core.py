@@ -36,7 +36,7 @@ FORMATS = (1, 2, 3)                                    # world file formats this
 # Format 2 is written only when a level uses what format 1 cannot hold: objects left out of the game
 # (objects[id].unplaced, the clean map), a building's rider scrap released or laid at a pose (objects[id].riders,
 # riders_at), settings.sink_all_cliffs, terrain old_relief "keep", pour pieces "mix" or a seed, or a base moved or
-# lifted (level "base"). Everything else is written as format 1, so older editors keep reading it.
+# lifted or with a blend width of its own (level "base"). Everything else is written as format 1, so older editors keep reading it.
 # Format 3 is written only when a level has a painted physics area (level.json "physics_area"), so a level with nothing
 # painted stays readable by editors that read format 2. The area travels inside level.json, not as a member of its
 # own: a reader of formats 1 and 2 refuses a file with a sixth member before it reads world.json ("must contain
@@ -80,6 +80,7 @@ OLD_RELIEF = ("smooth", "keep")
 POUR_PIECES = ("local", "mix")
 PAD_KEYS = ("enabled", "margin", "feather", "height")  # a building's pad
 BASE_SAME_M = 1e-6                                     # a base within this of where it ships is not moved
+BASE_FEATHER_RANGE = (2.0, 40.0)                       # level base "feather" in metres (the editor's own limits)
 STROKE_MODES = ("pour", "erase", "move")
 # Object ids: the editor names every map object "<kind>:<name>" (editor/export_base.py); added cranes "crane:added:<hex>".
 OBJECT_KINDS = ("building", "puzzle", "relic", "crane", "safe")
@@ -281,9 +282,13 @@ class FormatOnly:
         "base" field of numbers. Raise WorldError when the base cannot be built there."""
         lift = bd.get("lift", 0)
         lifted = abs(lift) > BASE_SAME_M
-        if world_format < 2 and not lifted:              # moved or not needs the map: the editor decides
+        feather = bd.get("feather")
+        if world_format < 2 and not lifted and feather is None:      # moved or not needs the map: the editor decides
             return None
-        return {"x": float(bd["x"]), "z": float(bd["z"]), "lift": float(lift) if lifted else 0.0}
+        out = {"x": float(bd["x"]), "z": float(bd["z"]), "lift": float(lift) if lifted else 0.0}
+        if feather is not None:                          # (whether it is the map's own width needs the map as well)
+            out["feather"] = float(feather)
+        return out
 
     def object_kind(self, oid):
         """The kind of the map object with this id, or None when the map has no such object."""
@@ -334,12 +339,19 @@ def check_level(doc, world_format=max(FORMATS), game=None):
         out["game"] = go
 
     if d.get("base") is not None:                       # where the level puts the base; left out when as shipped
-        bd = _dict(d["base"], "level base", ("x", "z", "lift"), ("x", "z"))
+        bd = _dict(d["base"], "level base", ("x", "z", "lift", "feather"), ("x", "z"))
         for k in bd:
-            _num(bd[k], -1e6, 1e6, f"level base {k}")
+            if k == "feather":
+                if bd[k] is None:
+                    continue
+                _num(bd[k], BASE_FEATHER_RANGE[0], BASE_FEATHER_RANGE[1], "level base feather")
+            else:
+                _num(bd[k], -1e6, 1e6, f"level base {k}")
         bv = game.base(bd, world_format)
         if bv is not None:
             if not v2:
+                if "feather" in bv and not bv["lift"]:
+                    raise WorldError("a base with a feather of its own needs world file format 2")
                 raise WorldError("a moved or lifted base needs world file format 2")
             out["base"] = bv
 

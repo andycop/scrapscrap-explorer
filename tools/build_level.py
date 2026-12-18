@@ -24,7 +24,8 @@ What it does
                          no lift (editor/foundations.py rest_seat)
              Loose scrap resting on or inside a building (riders) moves with it.
   objects    puzzles, relics, cranes and safes go to their own x, z, yaw. Height above ground as in the original
-             (with the foundation "rest" a crane's ground is the pad compose makes under its foot);
+             (with the foundation "rest" a crane's ground is the pad compose makes under its foot; the build
+             measures how level every pad is in the ground it writes and warns about one that is not);
              something that stood on a building (or crane) keeps its height on it if it is still within that
              building's footprint after both are placed, otherwise it is put on the ground. Loose relics and safes
              that move, or whose scrap is re-poured, are poured with the scrap in their original depth order.
@@ -46,7 +47,7 @@ What it does
              it, and a loose piece left in place anywhere comes down with what it rested on. Puzzle terminals hold
              scrap up at their colliders' top, relics hold nothing up (rest_boxes). Without either engine only the
              lowering.
-  base       the level's base (level.json "base": x, z, lift; compose.base_place): its plateau is composed there,
+  base       the level's base (level.json "base": x, z, lift, feather; compose.base_place): its plateau is composed there,
              its structure is the pour's obstacle there, and last of all the base and the three objects placed at
              it are moved in level2 by the same offset and read back (tools/basemove.py).
 An unchanged level gives files byte-identical to the pristine ones.
@@ -514,7 +515,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         return np.einsum("nij,nj->ni", np.abs(R), h)
 
     lap("reading_originals")
-    Hc = C.to_tile_heights(composed, base, H0, (ox, oz), tcell, C.replace_weight(doc, base), carry=bp)
+    Hc = C.to_tile_heights(composed, base, H0, (ox, oz), tcell, C.replace_weight(doc, base), carry=bp, flat=C.pad_hold(doc, base))
     lap("terrain_and_foundations")
     H = Hc.copy()
 
@@ -600,6 +601,18 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     stats["terrain"] = {"changed": terrain_changed, "max_change_m": float(np.abs(dH).max()),
                         "changed_area_m2": float((np.abs(dH) > TERRAIN_TOL).sum() * tcell * tcell)}
     stats["parity"] = parity = terrain_parity(base, H, ox, oz, tcell, E_editor)
+    if foundation == FN.REST:
+        # how level each pad is in the ground the build writes (compose.pad_checks, on the game tile as read back):
+        # the figures go with each pad in stats "rest", and a pad that is not level is a warning that says what to do
+        checks = C.pad_checks(doc, base, {**est["pads"], **est["crane_pads"]}, H, ox, oz, tcell)
+        by_id = {e["id"]: e for e in checks}
+        for row in stats["rest"]["buildings"] + stats["rest"]["cranes"]:
+            e = by_id.get(row["id"])
+            if e is not None and row.get("pad"):
+                row["pad"].update({k: e[k] for k in ("final_min", "final_max", "final_range_m", "level", "base_m", "over")})
+        stats["rest"]["pad_level_tolerance_m"] = C.PAD_LEVEL_TOL
+        stats["rest"]["pads_not_level"] = [e["id"] for e in checks if not e["level"]]
+        warns.extend(C.pad_warning(e) for e in checks if not e["level"])
     pmsg = f"the editor's terrain and the build's differ by up to {parity['max_m']:.2f} m (at x {parity['at'][0]:.0f}, z {parity['at'][1]:.0f})"
     if parity["max_m"] > PARITY_FAIL:
         fails.append(f"{pmsg}; limit {PARITY_FAIL} m")

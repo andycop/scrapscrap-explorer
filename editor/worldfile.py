@@ -101,12 +101,12 @@ class MapData(F.FormatOnly):
 
 
 def base_changed(doc, base):
-    """True when a level document moves or lifts the base (a base that is not numbers counts as changed: the check
-    then says why it is refused)."""
+    """True when a level document moves or lifts the base or gives it a feather of its own (a base that is not numbers
+    counts as changed: the check then says why it is refused)."""
     if not isinstance(doc, dict) or doc.get("base") is None:
         return False
     try:
-        return compose.base_place(doc, base).changed
+        return compose.base_place(doc, base).stored
     except ValueError:
         return True
 
