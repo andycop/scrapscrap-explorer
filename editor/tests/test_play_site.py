@@ -133,10 +133,17 @@ def restart(site_url=O):
     FS.clear()
 
 
+def file_format(data):
+    """The world file format a file says it is (world.json "format"): compass-test is 3 since 1.4.3, the others 2."""
+    import io
+    import zipfile
+    return json.loads(zipfile.ZipFile(io.BytesIO(data)).read("world.json"))["format"]
+
+
 def item(slug, number, data=WORLD, preview=True, **over):
     x = dict(slug=slug, title=slug.replace("-", " ").title(), maker_name=f"Maker of {slug}", number=number,
              content_hash=worldfile.content_hash(data), file_sha256=hashlib.sha256(data).hexdigest(),
-             size_bytes=len(data), world_format=2, steam_build="27323992", created_at="2026-12-16T10:00:00Z",
+             size_bytes=len(data), world_format=file_format(data), steam_build="27323992", created_at="2026-12-16T10:00:00Z",
              published_at="2026-12-15T10:00:00Z", page_url=f"{O}/levels/{slug}",
              preview_url=f"/scrapworld-api/v1/levels/{slug}/versions/{number}/preview" if preview else None,
              file_url=f"/scrapworld-api/v1/levels/{slug}/versions/{number}/file")
