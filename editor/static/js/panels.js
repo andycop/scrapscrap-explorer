@@ -232,11 +232,11 @@ export const settingsTool = {
     notes.addEventListener("change", () => set("Edit notes", "notes", notes.value));
     body.append(sub("Notes"), notes);
     body.append(sub("Build"));
-    const fsel = el("select", {}, ...[["original", "original: ground relief comes with the building"], ["surface", "surface: flat pad, nothing buried"], ["conform", "conform: ground follows the underside"]]
+    const fsel = el("select", {}, ...[["original", "original: ground relief comes with the building"], ["surface", "surface: flat pad, nothing buried"], ["conform", "conform: ground follows the underside"], ["rest", "rest: on the level's own ground, no lift (experimental)"]]
       .map(([v, t]) => el("option", { value: v, ...((st.foundation || "original") === v ? { selected: "" } : {}) }, t)));
     fsel.addEventListener("change", () => set("Foundation mode", "foundation", fsel.value, recompose));
     body.append(el("label", { class: "field" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
-    body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental."));
+    body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental. Rest is experimental: nothing comes from the shipped map, a pad is made from the level's own ground, and the building keeps its depth."));
     const psel = el("select", {}, ...[["on", "on: pieces come to rest as rigid bodies"], ["off", "off: lowered straight down only"]]
       .map(([v, t]) => el("option", { value: v, ...((st.physics === false ? "off" : "on") === v ? { selected: "" } : {}) }, t)));
     psel.addEventListener("change", () => set("Physical settle", "physics", psel.value === "on"));

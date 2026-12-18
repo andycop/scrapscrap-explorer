@@ -490,6 +490,19 @@ build:
   ground stay buried. This holds in game. It is the default and the one to use.
 - **surface**: a flat pad with nothing buried. Panel buildings collapse in game with this mode. Do not use it.
 - **conform**: the ground follows the underside of the building. Experimental, not confirmed in game.
+- **rest**: the building rests on the level's own ground. Experimental, not confirmed in game; see below.
+
+**Rest (experimental).** With "rest" the build brings nothing from the shipped map's ground and shapes no
+foundation. The ground is the level's own: terrain, sculpting, roads, and the building's pad if its Pad is on. The
+pad is made from the level's ground under the building (height "auto" takes the middle height of the ground under
+its footprint), is level over the footprint plus Margin, and blends into the ground round it over Feather. The
+building is then set on it without being lifted: the height the shipped ground had at the building's centre is
+put on the level's ground at that centre, so each piece keeps the depth it had against that one height. A
+building whose shipped ground was not level keeps pieces that hang above a level pad, or sit deeper in it, by the
+difference. Outside the pad nothing is held: the Sculpt tool works right up to it, and no building keeps ground
+there. A building with its Pad off gets no pad: it is set on the ground as it is. These are the editor's own
+choices, not rules of the game. A build's `stats.json` gives, under `rest`, how far each pad cuts into and fills
+the ground it is made on, at its edge and across the footprint.
 
 ### Buildings keep their ground
 
@@ -866,7 +879,7 @@ click it to go to the building.
 ![Level settings](img/settings.webp)
 
 - **Notes**: free text, shown in the Open list.
-- **Foundation**: original, surface or conform, see [Buildings and foundations](#buildings-and-foundations).
+- **Foundation**: original, surface, conform or rest (experimental), see [Buildings and foundations](#buildings-and-foundations).
 - **Physics**: on (default) lets the moved scrap come to rest as solid bodies (on Box3D, the physics library the game
   ships, or on MuJoCo), off only lowers it onto what is under it; see [In game](#scrap-pourer) under Scrap pourer. The
   [Physics brush](#physics-brush) keeps it to the areas you paint. The setting stays on this computer: shared world
@@ -1297,7 +1310,7 @@ the cliff stays.
   added cranes), and any amount of loose scrap: fewer pieces than the map's 241,737, or more (the build adds copies
   of the map's own pieces). More scrap than the game was made with may change how it plays and runs.
 - **Keep the default foundation.** Use "original" for moved buildings. With "surface", panel buildings collapse in
-  game; "conform" is experimental.
+  game; "conform" and "rest" are experimental.
 - **Crane heads pass through terrain.** Loads travel in a straight line at a fixed height, through any hill in the
   way. Validation warns where a hill reaches the load.
 - **The base can be moved, not turned.** Its plateau goes with it and keeps its shape; sculpting, roads and pads
