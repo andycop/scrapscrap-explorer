@@ -146,7 +146,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .site-box .site-auto { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 6px; }
 .site-box a { color: var(--accent); }
 .site-box .site-pair { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
-.site-box .site-code { font: 600 28px var(--mono); letter-spacing: 3px; margin: 6px 0; color: var(--text); }
+/* the pairing code: one click selects all of it; Copy beside it, and "Copied" in a place of its own after that */
+.site-box .site-code-row { display: flex; align-items: center; gap: 12px; margin: 6px 0; }
+.site-box .site-code { font: 600 28px var(--mono); letter-spacing: 3px; color: var(--text); user-select: all; -webkit-user-select: all; cursor: text; }
+.site-box .site-copied { font-size: 12px; white-space: nowrap; }
 .site-box a.btn { text-decoration: none; }
 .share-foot { display: contents; } /* the Share window's buttons, in the footer beside Close */
 .share-foot a.btn { text-decoration: none; color: var(--text); } .share-foot a.btn.primary { color: var(--ink); }
