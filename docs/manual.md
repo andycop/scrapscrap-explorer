@@ -235,7 +235,8 @@ The editor edits the central part of the world: 600 x 600 m, in 1 m steps.
 The **base** is the green circle near the middle (it can be moved, see [Moving the base](#moving-the-base)). Cranes
 keep out of its 20 m circle; other objects may stand in it (Validation adds a note). The ground of the base plateau
 is always the base's own, whatever you do to the terrain: fully up to 26 m from the centre, blending into your
-ground out to 44 m.
+ground over the next 18 m (out to 44 m). The width of that blend is the base's **Feather**, which you can change
+(see [Moving the base](#moving-the-base)).
 
 The **player spawn** is the green arrow in the base. In a new game the player appears there facing up on the map.
 
@@ -243,8 +244,11 @@ The **player spawn** is the green arrow in the base. In a new game the player ap
 
 Where the ground tools overlap, roads win over sculpting, building pads win over roads, and the base plateau wins
 over sculpting, roads and pads. So a road cannot cut through a building pad, and sculpting cannot change the base
-plateau. A moved building inside the plateau (44 m from the base centre) brings ground that reaches past its outline
-and reshapes the plateau's edge; Validation adds a note when one is closer.
+plateau. A moved building inside the plateau and its blend (44 m from the base centre with the Feather of 18 m, or
+26 m plus the Feather you set) brings ground that reaches past its outline and reshapes the plateau's edge;
+Validation adds a note when one is closer. With the experimental Foundation "rest" the order is different near the
+base: pads are made on the ground with the base's blend in it and stay level there, and only the plateau itself
+(26 m) wins over them (see [Buildings and foundations](#buildings-and-foundations)).
 
 ## Landscape generator
 
@@ -436,7 +440,11 @@ stops at the map's edge.
 
 The base can be moved to another place on the map, and raised or lowered. Its flat ground (the base plateau) goes
 with it, and the place where it stood becomes ordinary ground, shaped by the landscape, sculpting, roads and pads like
-anywhere else. The player starts at the base, so the start point moves with it. This has been played in game: the
+anywhere else. The player starts at the base, so the start point moves with it. Select the base and open **Details**
+for its position, **Raise or lower**, and **Feather**: how far the base's flat ground blends into the ground round
+it, from 2 to 40 m (the editor's own limits; the game's own map has 18 m, and a level that does not set it builds as
+before). The 26 m of flat ground itself cannot be changed. A narrow Feather leaves a steep bank where your ground is
+much higher or lower than the base. This has been played in game: the
 start point, the robots, the machines, the tower and the ending all work at the new place.
 
 ![A moved base, selected, with its panel](img/base-move.webp)
@@ -508,10 +516,23 @@ With "rest" every placed crane gets a pad as well, under its foot (the base plat
 6.9 m): level at the middle height of the level's ground there, over the foot plus 2 m, blended into the ground
 round it over 6 m. The crane is set on the ground at its tower as before, which is now the pad. A crane has no pad
 settings: the two figures are fixed. Crane pads are made after roads and after the buildings' pads (where two pads
-overlap, the crane's is the level one), and the base's own ground is laid over them, as over any pad. The crane's
-drop-off pad gets no pad of its own. The map shows the crane pads as it shows the buildings', and `stats.json` lists
-each crane's cut and fill under `rest`. With any other Foundation a crane changes no ground. These too are the
-editor's own choices.
+overlap, the crane's is the level one). The crane's drop-off pad gets no pad of its own. The map shows the crane
+pads as it shows the buildings', and `stats.json` lists each crane's cut and fill under `rest`. With any other
+Foundation a crane changes no ground. These too are the editor's own choices.
+
+**Pads near the base, with "rest".** The base's flat ground and its blend are laid first, and the pads (buildings'
+and cranes') are made after it, on the ground with the blend in it. So a pad in the blend is level, at the middle
+height of the ground there, and its own Feather blends into the blended ground. The flat ground of the base itself
+(26 m from its centre) still wins: a pad changes nothing there, and has its full effect from 2 m outside it (28 m).
+A pad whose level part reaches nearer the base than 28 m is not level on that side. Under a pad the build also
+takes out what is left of the shipped map's fine relief, so the pad is as level in the built ground as on the map.
+
+**The build checks every pad.** With "rest" the build measures the ground it writes across the level part of every
+pad and gives the range in `stats.json` (`rest`, each building's and crane's `pad`: `final_min`, `final_max`,
+`final_range_m`, `level`). A pad that varies by more than 0.10 m is a warning that says why and what to do: it
+stands too close to the base (move it the stated distance further away), or another pad made later reaches onto it
+at another height (move the two apart, or give them the same pad height; pads are made in the map's building order,
+cranes last, and the later one is the level one).
 
 ### Buildings keep their ground
 
