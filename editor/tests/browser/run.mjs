@@ -80,6 +80,19 @@ async function up(port, ms = 600000) {
   while (Date.now() - t0 < ms) { if (procs.some((p) => p.exitCode !== null && p.spawnargs.includes(String(port)))) throw new Error(`the editor on ${port} stopped; see its server log in the run folder`); try { const r = await fetch(`http://127.0.0.1:${port}/editor`); if (r.ok) return true; } catch (_) { /* not yet */ } await new Promise((r) => setTimeout(r, 500)); }
   throw new Error(`the editor on ${port} did not start`);
 }
+// the first start (with the base data given: the check of the stand-in's backup) takes some seconds after the editor
+// answers: its levels can be imported only then
+async function setUp(port, ms = 600000) {
+  const t0 = Date.now();
+  for (;;) {
+    let st = null;
+    try { st = await (await fetch(`http://127.0.0.1:${port}/api/setup`)).json(); } catch (_) { /* not yet */ }
+    if (st && !st.needed) return;
+    if (st && !["running", "idle"].includes(st.state)) throw new Error(`the editor on ${port} is not set up: ${st.title || st.state} ${st.message || ""}`);
+    if (Date.now() - t0 > ms) throw new Error(`the editor on ${port} did not finish its first start`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
 const stop = (p) => new Promise((ok) => { if (!p || p.exitCode !== null) return ok(); p.once("exit", ok); p.kill(); setTimeout(ok, 5000); });
 let browserSrv = null;
 async function cleanup() { await Promise.all(procs.map(stop)); if (browserSrv) await browserSrv.close().catch(() => {}); }
@@ -130,6 +143,7 @@ async function main() {
 const t0 = Date.now();
 server(REPO, `${R}/config.json`, PORT, `${R}/server.log`);
 await up(PORT);
+await setUp(PORT);
 await fixtures();
 browserSrv = await chromium.launchServer({ headless: true, executablePath: CHROMIUM });
 fs.writeFileSync(`${R}/ws.txt`, browserSrv.wsEndpoint());
