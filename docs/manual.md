@@ -11,11 +11,11 @@ For installation and the first start, see the [README](../README.md).
 - [The screen](#the-screen)
 - [Navigation and shortcuts](#navigation-and-shortcuts)
 - [Levels: new, open, save, undo](#levels-new-open-save-undo)
-- [Starting from a blank map](#starting-from-a-blank-map)
 - [The map](#the-map)
 - [Landscape generator](#landscape-generator)
 - [Sculpt](#sculpt)
 - [Roads](#roads)
+- [Starting from a blank map](#starting-from-a-blank-map)
 - [Selecting and moving objects](#selecting-and-moving-objects)
 - [Moving the base](#moving-the-base)
 - [Buildings and foundations](#buildings-and-foundations)
@@ -42,8 +42,8 @@ For installation and the first start, see the [README](../README.md).
 
 The editor's own address (`http://127.0.0.1:8765/` unless you chose another port) opens the **player page** once the
 editor is set up: a simple start page for playing levels, made to look like a game menu. The editor itself is at
-`/editor` (for example `http://127.0.0.1:8765/editor`); **MAKE A LEVEL** on the player page and **Play levels** at the
-top of the editor go back and forth. `/play` always opens the player page. Links into the editor from the level site
+`/editor` (for example `http://127.0.0.1:8765/editor`); **MAKE A LEVEL** on the player page and **Play levels** in the
+editor's **Game** menu go back and forth. `/play` always opens the player page. Links into the editor from the level site
 (`/site/open`) open the editor as before.
 
 - **PLAY A LEVEL** lists the levels in two parts. **ON THIS PC**: the levels in your levels folder and the shipped
@@ -103,13 +103,24 @@ page.
 
 The window has five parts.
 
-**Menu bar (top).** New, Open, Save, Save as, Clear map (and Undo clear after a clear), Export world, Import world, Undo and Redo (the two arrow icons) and Fit on the left. In the middle, the name of the open
-level and whether it is saved ("saved 11:42:32") or has "unsaved changes". On the right:
+**Top bar.** At the left, the open level's name (after "/ LEVEL:") and whether it is saved ("saved 11:42:32") or has
+unsaved changes. Then:
 
-- the game readout, for example "Game: original files". It shows what is installed in the game right now, and adds
-  ", running" while the game runs. Click it to open the install window.
+- **Level**, a menu: New level, Open, Save as, Export world, Import world, Clear map (and Undo clear after a clear).
+- **Save** (Ctrl+S).
+- **Site**, a menu: The level site and Share this level.
+- Undo and Redo (the two arrow icons) and **Fit**.
+
+On the right:
+
+- the problem count of [Validation](#validation), for example "2 errors · 7 notes" or "No problems", with a dot in
+  the colour of the worst. Click it to open Validation.
+- **Game**, a menu. Its dot shows what is installed in the game right now, and its first line says it in words, for
+  example "Game: original files", with ", running" while the game runs; click that line or **Install or restore
+  original** to open the install window. **Play levels** opens the [player page](#the-player-page).
 - **Build**: saves the level and builds the game files.
-- **Install**: opens the install window (install a build, or restore the original files).
+
+Every button and menu item says more when you hover over it.
 
 **Tool palette (left).** One button per tool, with its shortcut key in the corner. From top to bottom:
 
@@ -142,7 +153,13 @@ a row (or move to it with Tab) to show its opacity slider. The list stays open w
 switch a layer and look again; close it with the button, L or Esc. It stays open or closed for the rest of the
 session.
 
-**Side panel (right).** The options of the active tool, or the details of the selected object.
+**Side panel (right).** Two tabs at its top. The first is named after the active tool, or after the selected object's
+kind, and shows that tool's options or the object's details. **Objects** (key O) is the
+[Objects list](#the-objects-list). The panels show little standing text: a panel's **?** beside the tabs opens its
+help (the keys and what the controls do), and figures that are seldom needed sit in a closed **Details** section at
+the end of the panel; a Details heading can show a short figure while closed. Details stays open or closed as you left
+it while you work, and one setting serves every selected object, so opening it for one keeps it open for the next.
+Warnings and failing checks always show in full.
 
 **Status bar (bottom).**
 
@@ -158,11 +175,31 @@ scrap pile height and pieces in that 1 m cell, the last two only where there is 
 metre (metres per pixel when zoomed far out).
 
 What the level holds and what buying everything costs are in [Level settings](#level-settings), Economy. The problem
-count is on the top bar, beside Build.
+count is on the top bar, before the Game menu.
+
+## Navigation and shortcuts
+
+| Action | How |
+|---|---|
+| Zoom | Mouse wheel, centred on the cursor |
+| Pan | Drag with the right or middle mouse button, or hold Space and drag. With the select tools, dragging empty ground also pans. |
+| Fit the whole map | F, or Fit on the top bar |
+| Undo, redo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y |
+| Save | Ctrl+S |
+| Deselect | Esc (it closes an open picker first; with nothing selected, it closes the Layers list) |
+| Choose a tool | The keys in the palette table above |
+| Layers list | L |
+| Objects list | O |
+| An object's menu | Right-click it, or the ContextMenu key or Shift+F10 for the selected object |
+
+The status bar lists the keys of the tool in use as you work, and each panel's **?** its own. Keys do nothing while you
+type in a text or number field.
 
 ## Levels: new, open, save, undo
 
-- **New** asks for a name and how to start:
+New level, Open, Save as, Clear map and Undo clear are in the **Level** menu; Save is beside it.
+
+- **New level** asks for a name and how to start:
   - **The game's map**: an exact copy of the shipped map, with every object where the game has it, the original
     ground and the original scrap.
   - **Blank map**: plain ground with nothing placed and no scrap poured. Every object waits in the Unplaced list,
@@ -248,7 +285,8 @@ Radius (1 to 80 m) and Falloff (how soft the edge is) shape the brush. The circl
 dashed inner ring is where it works at full strength.
 
 Sculpting is kept apart from the terrain, so you can switch or regenerate the terrain and keep it. "Delta range"
-shows the deepest cut and the highest raise, and **Clear sculpt layer** removes all sculpting in one undo step.
+under **Details** shows the deepest cut and the highest raise, and **Clear sculpt layer** removes all sculpting in one
+undo step.
 
 Roads, buildings and the base plateau win where they overlap, so the brush does nothing there (and works partly
 at their soft edges). The blue Held ground stripes, shown while the Sculpt tool is on, mark where buildings and the
@@ -293,7 +331,7 @@ A level built from scratch goes best in this order, because each step builds on 
 5. **Relics and puzzles.** Place the relics and puzzle terminals, and the safes.
 6. **Scrap.** Pour the scrap last, with the [Scrap pourer](#scrap-pourer), over everything else.
 
-Make a blank map with **New**, Blank map, or clear an existing level with **Clear map**. Then place objects from the
+Make a blank map with **New level**, Blank map, or clear an existing level with **Clear map**. Then place objects from the
 [Objects list](#the-objects-list) (the **Objects** tab at the top of the side panel, key O): it shows the unplaced
 objects and empties as you place them. Drag a row onto the map, or click it and then the map. Or drag a kind's
 button onto the map and choose from the [picker](#placing-by-kind-the-picker) that opens there. Ctrl+Z undoes a
@@ -360,7 +398,7 @@ Select tool (V) or one of the object palettes (1 to 5):
 - To move it far, drag its kind's button onto the map and choose it under **ALREADY PLACED** in the
   [picker](#placing-by-kind-the-picker).
 - Drag it to move it, drag the round handle to turn it.
-- Type exact values into X, Z and Yaw in the side panel.
+- Type exact values into X, Z and Yaw under **Details** in the side panel.
 - **Center view** centres the map on it, **Reset to original** puts it back where the shipped map has it.
 - **Put away** takes it off the map: it is left out of the level and waits in the Objects list's **UNPLACED** view,
   keeping its place. Click it there, then click the map to place it again,
@@ -380,15 +418,15 @@ Select tool (V) or one of the object palettes (1 to 5):
   scrap back into the pour budget, so the Scrap pourer's Remaining goes up by that many pieces. Placing it again
   takes them from the budget, so it comes back with its scrap. When fewer pieces are left unpoured than it carries,
   the editor asks: **Place it without its scrap** (the building stands bare, and the scrap stays where the pourer
-  has it) or **Cancel**. The building's panel shows how much scrap is on it. Its scrap moves with it: wherever
+  has it) or **Cancel**. The building's panel shows how much scrap is on it, under **Details**. Its scrap moves with it: wherever
   the building stands, the Scrap pourer counts that scrap under it.
 
 **Problems.** The selected object's errors and warnings are at the top of its panel, one line each: the editor's
 sentence without the object's name, cut to fit. Click a line to open the full text, word for word as in Validation,
 with its fix button; click it again to fold it. An open line stays open while you work.
 
-The panel also shows where the object stood originally and how far it moved, the ground height and slope under
-it, whether it can be walked to from the base, and its distance from the base. "Above ground ... (kept)" is its
+Under **Details** the panel also shows where the object stood originally and how far it moved, the ground height and
+slope under it, whether it can be walked to from the base, and its distance from the base. "Above ground ... (kept)" is its
 height above the ground in the shipped map; the build keeps that height wherever you put it.
 
 Objects can go anywhere on the map, the base included; only cranes keep out of the base keep-out radius. A move
@@ -405,8 +443,9 @@ start point, the robots, the machines, the tower and the ending all work at the 
 
 - With the Select tool (V), click the base's green circle to select it. Drag it to move it, or use the arrow keys
   (1 m a press, 10 m with Shift). Ctrl+Z undoes a move.
-- In the side panel, type **X** and **Z**, and **Raise or lower** in metres (a minus value lowers it). Its flat
-  ground is raised or lowered with it.
+- Under **Details** in the side panel, type **X** and **Z**, and **Raise or lower** in metres (a minus value lowers
+  it). Its flat ground is raised or lowered with it. Details also shows where the game has the base, how far it moved
+  and the player's start.
 - **Put back where the game has it** moves it back to its own place and height.
 - The base stays on the map: everything within 26 m of its centre must stand on the map's ground. A drag stops
   there, and a typed value is held there. How far it can be raised or lowered is limited only by the heights the
@@ -532,7 +571,7 @@ drawn solid and shaded, the others dashed.
 
 - Drag the tower to move it. **The pad stays where it is.** Hold Ctrl while dragging (or with the arrow keys) to
   move the tower and the pad together.
-- Drag the pad ring to move the pad, or type Pad X and Pad Z in the panel.
+- Drag the pad ring to move the pad, or type Pad X and Pad Z under **Details** in the panel.
 - **Plan pad** places the pad for you. It looks at every spot within the crane's reach and picks a good one:
   towards the base, about 34 m out, not too high, on gentle ground the player can walk to, outside buildings. If no
   ground within reach is low enough, it says so and leaves the pad alone: then move the crane.
@@ -560,10 +599,11 @@ ground steeper than 30 degrees, which stays a warning.
 **Where the pad can go.** While a crane is selected, the map shades in green every spot where its pad would work:
 within reach and not more than 7 m higher than the crane. A pad that is too high is drawn in red, with a red dashed line to its crane.
 
-**The crane panel** shows, under the usual object details, the crane's own problems at the top (click one to open it,
-then use its button), then: Pad X and Z, the pad height compared with the crane, what is allowed, the pad
-distance, whether the load's path is clear (or how much ground is in the way), the pad's slope, whether the player
-can walk there, and how much ground would make a good pad spot.
+**The crane panel** shows the crane's own problems at the top (click one to open it, then use its button), the
+**Drop-off pad** line with the pad distance and height and **Plan pad** and **Clear sweep**, **Feeds** and **Fed by**, the price, and its buttons. Under **Details**, with
+the usual object details: Pad X and Z, the pad height compared with the crane, what is allowed, the pad distance,
+whether the load's path is clear (or how much ground is in the way), the pad's slope, whether the player can walk
+there, and how much ground would make a good pad spot. A failing pad check stays in view while Details is closed.
 
 **Clear sweep** lowers the ground wherever it rises into the load's path, in one undo step. It never lowers the base
 plateau. Under roads and building pads it lowers the ground before they are applied, so there it may not change the
@@ -635,7 +675,8 @@ buildings and safes are not pourable.
 | Move | Press to pick up the scrap under the brush, drag, and release to lay it down there. Hold Shift while dragging to keep picking up along the way. The total does not change. If there is not enough room under the height cap, it spreads further out, and as a last resort the rest goes back where it came from. |
 
 Brush settings: Radius (1 to 80 m), Rate (pieces per second), Falloff. **Height cap** (stored with the level)
-limits how high a pile may grow.
+limits how high a pile may grow. Under **Details**: the pieces that are not pourable (placed buildings and safes), the
+tallest estimated pile, the area covered and the strokes logged.
 
 **Actions:**
 
@@ -719,7 +760,8 @@ pile can slump into a heap while a tower or a stack elsewhere keeps the shape th
 - **Paint** adds the ground under the brush to the area and **Erase** takes it out (X or Alt+click switches between
   them; [ and ] change the radius). The brush has a hard edge: each square metre is in the area or not.
 - **Clear area** erases the whole area, so the physics takes every moved piece again.
-- The panel shows how much ground is painted and how much poured scrap lies in it.
+- Under **Details**, once something is painted, the panel shows how much ground is painted and how much poured scrap
+  lies in it.
 - The **Physics area** layer shows the area as a light green wash with a solid edge, always while the brush is on.
 
 Paint a whole pile: where the edge of the area cuts through a pile, the pieces outside stay as the pour left them and
@@ -737,21 +779,21 @@ with nothing painted is written as before, so older editors still open it. See [
 
 ![Measure tool](img/measure.webp)
 
-Drag a line on the map. The panel shows both end points with their heights, the distance (flat and 3D), the
-height difference, the average grade, the steepest metre along the line, the total climb and descent, and whether
-the whole line is walkable at the maximum walkable slope. Esc clears the line.
+Drag a line on the map. The panel shows the distance (flat and 3D), the height difference, the average grade, the
+steepest metre along the line, the total climb and descent, and whether the whole line is walkable at the maximum
+walkable slope; under **Details**, both end points with their heights. Esc clears the line.
 
 ## Validation
 
 ![Validation panel](img/validation.webp)
 
-The Validation panel (K, or click the problem count beside Build) lists the live checks of the level. Each entry
+The Validation panel (K, or click the problem count on the top bar) lists the live checks of the level. Each entry
 says what is wrong, why it matters in the game, and what to do. **Click an entry** to go to it: the object is
 selected, the map is centred on it and its panel opens. Many entries also have a button that fixes the problem in
 one click (one undo step), for example **Plan pad**, **Clear sweep**, **Distribute**, **Trim**, **Add pad**,
-**Pad all**, **Move building out of the way**, **Reset sculpting here** or **Put back**. The **Layers: slope, reachability, scrap** button opens the Layers list, where the Slope, Reachability and Scrap density layers are switched on and off.
+**Pad all**, **Move building out of the way**, **Reset sculpting here** or **Put back**. The **Layers: slope, reachability, scrap** button opens the Layers list, where the Slope, Reachability and Scrap density layers are switched on and off. Technical detail lines, when entries have them, are under **Details** at the end.
 
-When there are errors, the **Build** button shows their number.
+When there are errors, hovering over **Build** says how many there are and how many will make the build fail.
 
 Right after a change, the editor first shows an estimate of the new ground and then, about a second later, the
 ground the build will actually write (with the foundations under moved buildings). Until then the panel says
@@ -833,9 +875,9 @@ click it to go to the building.
   upgrades, say) or more; the editor does not judge it, and either way the level builds. To be ended in a normal game, a level needs enough scrap to put 80 cubes on the trash tower, about 800 pieces through the presses (derived from the game's data, see [the game reference](game.md)).
 - **Validation**: Max walk slope (default 45 degrees) is used for the slope layer, reachability and the walkable
   checks. Cover wanted (default 1 m) is the cover puzzle terminals and relics should have.
-- **Pile estimate**: m3 per piece and Spread shape the estimated scrap piles. Leave them at their defaults.
 - **Details**, closed at the end of the panel, holds when the level was created and saved, **Cubes per cell**, the
-  **Pile estimate** and the **Base data** with **Re-export base data**.
+  **Pile estimate** (m3 per piece and Spread shape the estimated scrap piles; leave them at their defaults) and the
+  **Base data** with **Re-export base data**.
 - **Base data** shows when the editor last read the original map. **Re-export base data** reads it again (about 15
   seconds) and reloads the editor. You need it after the editor itself has been updated, or when a build says the
   editor's copy of the original map does not match the game files.
@@ -939,7 +981,7 @@ from another browser tab) is refused while the first runs.
 
 ![Install window](img/install.png)
 
-Click **Install** (or the game readout next to it). The window shows what is installed now, in a few words,
+Open the **Game** menu and click **Install or restore original** (or the game line above it). The window shows what is installed now, in a few words,
 whether the game is running and the state of this level's build ("up to date" or "older than the level", and its
 checks, or that the last build did not finish). Under **Details**: the game folder and which version of the game
 it holds (Windows, Linux or macOS; in view when the folder is not found), what is installed in full, and the backup
@@ -965,7 +1007,7 @@ Every install and restore asks for confirmation and names the two files it will 
   - A level that **moves or removes** things should be started as a new game. Otherwise the gaps from the old save
     land in odd places.
 
-The game readout in the menu bar shows "original files", the name of the installed level (with "older build" if
+The first line of the **Game** menu shows "original files", the name of the installed level (with "older build" if
 the level has been built again since), "modified (unknown)" for files the editor does not recognise, or "not
 found". It is refreshed every 30 seconds and whenever you return to the browser tab.
 
@@ -990,7 +1032,7 @@ level: layout, ground edits, roads, scrap, the painted physics area, notes and a
 game files. Whoever
 imports it builds and installs it on their own machine, from their own copy of the game.
 
-**Export.** Click **Export world** in the menu bar. Unsaved changes are saved first. You can enter your name as the
+**Export.** Click **Export world** in the **Level** menu. Unsaved changes are saved first. You can enter your name as the
 author (optional; remembered in this browser only, not in the level). The browser then downloads
 `<level>.scrapworld`. When the level has a painted physics area, the window says in one line that editors up to 1.4.2
 cannot open the file.
@@ -1011,7 +1053,7 @@ with the same editor on the same computer, gives exactly the same file (another 
 differently; the level inside and its content hash stay the same). Your saved level keeps all of this; only the
 exported copy leaves it out. Every export works this way: Export world, Share and the example levels.
 
-**Import.** Click **Import world** in the menu bar and choose a file, or drop a `.scrapworld` file anywhere on the
+**Import.** Click **Import world** in the **Level** menu and choose a file, or drop a `.scrapworld` file anywhere on the
 editor window. Before anything is added you see:
 
 - a top-down preview of the level
@@ -1057,7 +1099,7 @@ made for.
 The editor runs on your computer. It contacts the level site only when you use a site feature (Open from link, Pair,
 Share, or the version check you can switch on), and it uploads a level only when you press Share and confirm.
 
-Click **Site** in the menu bar. The window shows the site's address, whether this editor is paired with the site,
+Click **The level site** in the **Site** menu. The window shows the site's address, whether this editor is paired with the site,
 and this editor's version. Opening the window does not contact the site.
 
 **Check now** asks the site whether this editor is current. The answer is one of:
@@ -1100,7 +1142,7 @@ in your user folder (`~/.config/scrapedit` on Linux, `~/Library/Application Supp
 
 A level shared on the site can be opened straight from its link. No pairing or sign-in is needed.
 
-**Open from link.** Click **Open** in the menu bar. Under **From the level site**, paste the link of a level page
+**Open from link.** Click **Open** in the **Level** menu. Under **From the level site**, paste the link of a level page
 (for example `https://scrapscrap-explorer.com/levels/seven-cranes`, or with `/versions/2` for one version) and click
 **Open from link** (or press Enter). The editor asks the site for the level, downloads it and checks it. Then the
 usual Import world window opens, with the site's title, maker, version, licence and the counts the maker stated above
@@ -1142,7 +1184,7 @@ site gets the editor's full check before it can be imported.
 
 ## Sharing a level on the site
 
-**Share** in the menu bar puts the open level on the site as a draft, under your account. Pair the editor first (see
+**Share this level** in the **Site** menu puts the open level on the site as a draft, under your account. Pair the editor first (see
 [Pairing with the site](#pairing-with-the-site)). Unsaved changes are saved first.
 
 Nothing is uploaded when you press Share. The Share window first shows exactly what will be sent:
@@ -1169,7 +1211,7 @@ window says so.
 
 **Sharing again.** When the site has taken the level, the editor writes its `source.json`, naming the level and
 version the share made, so the next Share of the level offers **New version of** it, also while it is a draft or
-taken back to draft on the site. A copy of the level made with Copy keeps that file and offers the same; a level you
+taken back to draft on the site. A copy of the level made with Save as keeps that file and offers the same; a level you
 export and import again, or copy for a new game version, does not have it. If you shared a level before this
 editor wrote the file, open it, click **Open** and **Look this level up on the site**: this finds a published
 version with exactly this content, so do it before you change the level.
@@ -1281,8 +1323,8 @@ is replaced by a new version in the same place, the new version says what it wil
 **OK** moves the files into the folder above, **Cancel** leaves them where they are and starts without them, and the question is not asked again. If the
 move is interrupted, nothing is lost, and the next start finishes it.
 
-**Removing the app.** Put the game's original files back first (**OPTIONS** on the player page, or **Install** and
-then **Restore original** in the editor), then delete the app's folder and `%LOCALAPPDATA%\SCRAPSCRAP Levels` (keep
+**Removing the app.** Put the game's original files back first (**OPTIONS** on the player page, or **Install or
+restore original** in the editor's **Game** menu and then **Restore original**), then delete the app's folder and `%LOCALAPPDATA%\SCRAPSCRAP Levels` (keep
 its `levels` folder if you want your levels), and `%APPDATA%\scrapedit` if you paired with the site. The logs never
 hold the pairing's key or codes, nor the contents of your settings.
 
@@ -1361,7 +1403,8 @@ The Ready page also offers **Try a level now**: it imports the welcome level (on
 and installs it into the game, on the same page, with the level's own preview picture beside one progress line and the build's and install's own messages
 under More detail. It then lists how to play it and offers **Try more levels** (the player page's list) and **Edit
 this level** (your own copy of it in the editor). Installing replaces the game's map until you put the original back:
-**OPTIONS** on the player page, or **Install** and then **Restore original** in the editor. The welcome level is
+**OPTIONS** on the player page, or **Install or restore original** in the editor's **Game** menu and then **Restore
+original**. The welcome level is
 imported as a level fetched for playing, so the disk rule of [the player page](#the-player-page) applies to its build. If the game is running, the install waits: close the game and press Try
 again (the build is not repeated). Which example is the welcome level is `WELCOME_EXAMPLE` in `editor/server.py`;
 when that file is missing, the Ready page offers only Open the editor.

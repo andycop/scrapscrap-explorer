@@ -234,9 +234,9 @@ its own map again. Your levels in the editor are not affected.
 
 A level can be shared as a small `.scrapworld` file, usually a few hundred KB.
 
-- **Export world** (menu bar) saves the level and downloads `<level>.scrapworld`. You can add your name as the
+- **Export world** (Level menu) saves the level and downloads `<level>.scrapworld`. You can add your name as the
   author; it is remembered in this browser only.
-- **Import world** (menu bar), or drop a `.scrapworld` file onto the editor window. You see a preview, the author,
+- **Import world** (Level menu), or drop a `.scrapworld` file onto the editor window. You see a preview, the author,
   the notes and a few counts before you confirm. The level is added under a free name and opens; an existing level
   is never replaced.
 
