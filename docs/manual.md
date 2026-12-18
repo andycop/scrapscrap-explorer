@@ -509,6 +509,17 @@ ground under and close to its own pieces, and so does a building on ground you d
 foundation of its own: a neighbour's foundation does not raise or lower the ground a building stands on. Only
 buildings so close that their pieces almost touch can still share ground; if one then ends up under the ground or
 clear of it, the build names it in its notes.
+
+**Walls in held ground are eased.** With the "original" foundation, the relief a building brings can end in a wall:
+between the building's pieces and the edge of the ground it holds, or where two buildings' grounds meet. After
+shaping the foundations the editor eases the ground they hold: between neighbouring height samples no step is left
+steeper than 45 degrees wherever the ground that is kept allows it. Where it does not (kept ground on both sides,
+too far apart in height for the room between), the ground between takes an even slope instead of a wall. Kept
+exactly as shaped: the ground under every piece of a building (every height sample of each grid cell a piece's box
+touches), the ground of a building that has no foundation of its own, the base's plateau, and all ground no
+foundation holds. The limit and its angle are the editor's own choice, not a rule of the game. "surface" and
+"conform" are not eased. A build's `stats.json` gives the figures under `step_limit`.
+
 A build made by an older version of the editor can still be installed; the Install window adds a note that building
 it again would use the current foundation and ground rules, or the current scrap placement (editor 1.2.0 places
 loose scrap in the build differently from 1.1.0), or both.
