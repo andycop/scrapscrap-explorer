@@ -574,6 +574,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     conform_shift = np.zeros(nb) if conform_shift is None else conform_shift
     if getattr(fplan, "stats", None):
         stats["conform"] = fplan.stats
+    if (est.get("shaped") or {}).get("step_limit"):      # the editor's step limit on held ground (foundations.limit_steps)
+        stats["step_limit"] = est["shaped"]["step_limit"]
 
     terrain_changed = bool((np.abs(H - H0) > 1e-6).any())
     if terrain_changed:

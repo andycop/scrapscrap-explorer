@@ -47,6 +47,11 @@ MOVED_RELIEF_CLIP = 2.5
 SURFACE_SINK = 0.08         # tools/build_level.py POUR_DEFAULTS structures
 CONFORM_CLEAR, CONFORM_MAX_SLOPE = 0.03, 40.0
 PAD_DEFAULTS = dict(enabled=False, margin=2.0, feather=6.0, height=None)
+# The step limit on the ground foundations hold (limit_steps). The editor's own choice, not a rule of the game.
+STEP_LIMIT_DEG = 45.0       # the steepest step left between neighbouring samples of that ground, where it can be met
+STEP_KEEP_CELLS = 2 ** 0.5  # samples within this many grid cells of a piece's box are kept as shaped: every sample of
+                            # every grid cell a piece's box touches, so the ground under the pieces does not change
+STEP_SNAP = 1e-9            # m: a change below this is no change
 CACHE = "foundations.npz"
 CACHE_VERSION = 2
 GROUP_CORE = 0.99           # blend weight of a foundation's core: neighbours whose cores overlap share one footing
@@ -431,7 +436,8 @@ def footing_groups(pl, B, base):
 
 # ---------------------------------------------------------------- apply (any grid)
 
-SHAPE_CACHE = 600               # footprints kept (they depend on the placement only, not on the terrain)
+SHAPE_CACHE = 1200              # footprints kept, and with each its under-the-pieces mask (cached_under); they
+                                # depend on the placement only, not on the terrain
 _shapes, _shape_lock = {}, threading.Lock()
 
 
@@ -513,7 +519,168 @@ def footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c):
     return (j0, j1, i0, i1, w, relief, d)
 
 
-def apply(H, ox, oz, c, H0, pl, B):
+def cached_under(B, b, s, hit, xs, zs, ox, oz, c, shape, p, mode):
+    """under_pieces for a building's footprint window (hit, from cached_footprint), kept the same way."""
+    key = ("under", id(B), b, mode, p.nx, p.nz, p.yaw, len(s), ox, oz, c, shape)
+    with _shape_lock:
+        got = _shapes.get(key)
+    if got is None:
+        j0, j1, i0, i1, _, _, d = hit
+        got = np.zeros(d.shape, bool)
+        near = d <= STEP_KEEP_CELLS * c                  # a piece's box lies inside its reach circle
+        sx, sz = np.meshgrid(xs[i0:i1], zs[j0:j1])
+        got[near] = under_pieces(B, s, p, sx[near], sz[near], STEP_KEEP_CELLS * c)
+        with _shape_lock:
+            _shapes[key] = got
+            while len(_shapes) > SHAPE_CACHE:
+                _shapes.pop(next(iter(_shapes)))
+    return got
+
+
+def under_pieces(B, s, p, x, z, margin=0.0):
+    """Per point (x, z): it lies under one of the pieces s (placement p), or within margin of one. Under a piece: inside
+    the outline of its box seen from above (the box's three half axes laid flat span it: a point is inside when,
+    across each axis, it is no further out than the three together reach), which lies inside the box's extent along
+    x and z. With a margin the outline is grown by it along each of those directions, so the answer errs on the side
+    of "under"."""
+    x, z = np.asarray(x, np.float64), np.asarray(z, np.float64)
+    out = np.zeros(len(x), bool)
+    if not len(x) or not len(s):
+        return out
+    mx, mz = p.xz(B.pos[s, 0], B.pos[s, 2])
+    G = rot_rows(p.q(B.rot[s]))[:, [0, 2], :] * B.half[s][:, None, :]        # (pieces, x and z, the three half axes)
+    ext = np.abs(G).sum(2)
+    from scipy.spatial import cKDTree
+    pairs = cKDTree(np.stack([x, z], 1)).query_ball_point(np.stack([mx, mz], 1), np.hypot(ext[:, 0], ext[:, 1]) + margin)
+    k = np.concatenate([np.full(len(q), i) for i, q in enumerate(pairs)]).astype(int)   # piece and point of each pair
+    q = np.concatenate([np.asarray(q, int) for q in pairs])
+    dx, dz = x[q] - mx[k], z[q] - mz[k]
+    ok = (np.abs(dx) <= ext[k, 0] + margin) & (np.abs(dz) <= ext[k, 1] + margin)
+    ln = np.hypot(G[:, 0], G[:, 1])                      # (pieces, 3): each half axis's length seen from above
+    for a in range(3):
+        nx, nz = -G[:, 1, a], G[:, 0, a]                 # across axis a (not unit: every term carries its length)
+        lim = np.abs(nx[:, None] * G[:, 0] + nz[:, None] * G[:, 1]).sum(1) + margin * ln[:, a]
+        ok &= (np.abs(dx * nx[k] + dz * nz[k]) <= lim[k]) | (ln[k, a] < 1e-9)
+    out[q[ok]] = True
+    return out
+
+
+def limit_steps(H, free, c, deg=None):
+    """The editor's step limit (the editor's own choice, not a rule of the game): change the nodes of H marked free,
+    in place, so that the steps between neighbouring nodes are no steeper than deg degrees (default STEP_LIMIT_DEG)
+    wherever the nodes that are not free allow it: at most tan(deg) c between neighbours along x or z, and that
+    times the square root of 2 between diagonal ones. No node that is not free is changed.
+
+    Per connected patch of free nodes that has a step over the limit (other patches are left as they are):
+      1. the band the fixed nodes round the patch allow: U, the lowest over them of "its height plus the limit times
+         the way to it through free nodes", and Lo, the highest of "its height less that".
+      2. where they cross (Lo above U) the fixed nodes on either side are too far apart in height for the limit to
+         be met between them. Those nodes take an even slope instead, each the mean of its neighbours weighted by
+         nearness (one linear solve), and count as fixed from here on (U and Lo are made again with them).
+      3. every other free node is brought inside the band, and then takes the mean of two surfaces that keep the
+         limit by construction: the highest one nowhere above those heights and the lowest one nowhere below them.
+         A wall on its own becomes a slope centred on it, half as steep as the limit, that reaches the wall's
+         height (at 45 degrees) to each side; ground within the limit already, further off, stays as it is.
+    So: between two free nodes outside the even slopes of step 2 no step is over the limit; between such a node and a
+    fixed one neither, unless the even slope or the fixed nodes next to it leave no room (the band is then closed to
+    its middle). A node moved by less than STEP_SNAP keeps its exact height, so applying the limit again changes
+    nothing. Returns {"limit_deg", "changed", "max_change_m", "even_slope" (the nodes of step 2), "over_limit" (the
+    free nodes left with a step over the limit to any neighbour)}."""
+    from scipy import ndimage, sparse
+    from scipy.sparse.csgraph import dijkstra
+    deg = STEP_LIMIT_DEG if deg is None else float(deg)
+    L = float(np.tan(np.radians(deg))) * c
+    stats = {"limit_deg": deg, "changed": 0, "max_change_m": 0.0, "even_slope": 0, "over_limit": 0}
+    free = np.asarray(free, bool)
+    if not free.any():
+        return stats
+    nj, ni = H.shape
+    half = ((0, 1, 1.0), (1, 0, 1.0), (1, 1, 2 ** 0.5), (1, -1, 2 ** 0.5))       # each pair of neighbours once
+
+    def pair(dj, di):                                    # slices of a node and of its neighbour (dj, di) away
+        return ((slice(0, nj - dj), slice(max(-di, 0), ni - max(di, 0))), (slice(dj, nj), slice(max(di, 0), ni + min(di, 0))))
+
+    def over(A):                                         # per node: it is free and has a step over the limit
+        bad = np.zeros(A.shape, bool)
+        for dj, di, wt in half:
+            a, b = pair(dj, di)
+            o = (np.abs(A[a] - A[b]) > L * wt + STEP_SNAP) & (free[a] | free[b])
+            bad[a] |= o & free[a]; bad[b] |= o & free[b]
+        return bad
+    bad = over(H)
+    if not bad.any():
+        return stats
+    lab, _ = ndimage.label(free, structure=np.ones((3, 3)))
+    act = np.isin(lab, np.unique(lab[bad]))              # whole patches: what one node becomes depends on its patch
+    n = int(act.sum())
+    num = np.full(H.shape, -1); num[act] = np.arange(n)
+    h = H[act]
+    rows, cols, wts = [], [], []
+    for dj, di, wt in half:                              # the patch's own steps, both ways
+        a, b = pair(dj, di)
+        m = act[a] & act[b]
+        ra, rb = num[a][m], num[b][m]
+        rows += [ra, rb]; cols += [rb, ra]; wts += [np.full(len(ra), L * wt)] * 2
+    rows, cols, wts = np.concatenate(rows), np.concatenate(cols), np.concatenate(wts)
+    # The patch as a graph, made once: its steps, and a start node (n) with an edge to every node, whose weights
+    # each search sets. FAR stands for "no edge": anything found that far away counts as not reached.
+    FAR = 1e15
+    graph = sparse.csr_matrix((np.concatenate([wts, np.zeros(n)]), (np.concatenate([rows, np.full(n, n)]),
+                                                                   np.concatenate([cols, np.arange(n)]))), shape=(n + 1, n + 1))
+    graph.sort_indices()                                     # row n: one entry per node, in node order (the last n)
+    g_rows = np.repeat(np.arange(n), np.diff(graph.indptr[:n + 1])); g_cols = graph.indices[:len(g_rows)]
+
+    def lowest(v):
+        """Per node the smallest of v at any node plus the limit times the way from it, through the patch."""
+        ok = np.isfinite(v)
+        if not ok.any():
+            return np.full(n, np.inf)
+        shift = float(v[ok].min()) - 1.0                 # the start node's edges: all weights at least 1
+        graph.data[-n:] = np.where(ok, np.where(ok, v, 0) - shift, FAR)
+        d = dijkstra(graph, directed=True, indices=n)[:n]
+        return np.where(d < FAR / 2, d + shift, np.inf)
+    U0, Lo0 = np.full(n, np.inf), np.full(n, -np.inf)    # what the fixed neighbours allow next to them
+    fsum, fcnd = np.zeros(n), np.zeros(n)                # the fixed neighbours' heights and number, weighted by nearness
+    Hp = np.pad(H, 1, constant_values=0.0); fixed = np.pad(~free, 1, constant_values=False)
+    jj, ii = np.nonzero(act)
+    for dj in (-1, 0, 1):
+        for di in (-1, 0, 1):
+            if dj or di:
+                f = fixed[jj + 1 + dj, ii + 1 + di]; v = Hp[jj + 1 + dj, ii + 1 + di]; wt = 2 ** 0.5 if dj and di else 1.0
+                U0 = np.where(f, np.minimum(U0, v + L * wt), U0); Lo0 = np.where(f, np.maximum(Lo0, v - L * wt), Lo0)
+                fsum += f * v / wt; fcnd += f / wt
+    U, Lo = lowest(U0), -lowest(-Lo0)
+    even = np.isfinite(U) & np.isfinite(Lo) & (Lo > U + STEP_SNAP)
+    r = np.zeros(n)
+    if even.any():
+        from scipy.sparse.linalg import spsolve
+        ne = int(even.sum())
+        k = np.cumsum(even) - 1
+        near = L / wts
+        inner, edge = even[rows] & even[cols], even[rows] & ~even[cols]
+        diag = fcnd + np.bincount(rows[even[rows]], near[even[rows]], n)
+        rhs = fsum + np.bincount(rows[edge], near[edge] * ((U + Lo) / 2)[cols[edge]], n)   # free neighbours: mid band
+        A = sparse.csc_matrix((np.concatenate([diag[even], -near[inner]]), (np.concatenate([np.arange(ne), k[rows[inner]]]),
+                                                                           np.concatenate([np.arange(ne), k[cols[inner]]]))), shape=(ne, ne))
+        r[even] = np.atleast_1d(spsolve(A, rhs[even]))
+        e = ~even[rows] & even[cols]                     # an even slope bounds its neighbours as a fixed node does
+        np.minimum.at(U0, rows[e], r[cols[e]] + wts[e]); np.maximum.at(Lo0, rows[e], r[cols[e]] - wts[e])
+        U0[even], Lo0[even] = np.inf, -np.inf
+        graph.data[:len(g_rows)][even[g_rows] | even[g_cols]] = FAR      # no way through an even slope
+        U, Lo = lowest(U0), -lowest(-Lo0)
+    band = np.isfinite(U) & np.isfinite(Lo) & ~even
+    mid = np.where(band, (np.where(band, U, 0) + np.where(band, Lo, 0)) / 2, 0)
+    g = np.where(band, np.clip(h, np.minimum(Lo, mid), np.maximum(U, mid)), h)
+    top, bottom = lowest(np.where(even, np.inf, g)), -lowest(np.where(even, np.inf, -g))
+    r = np.where(even, r, (np.where(even, 0, top) + np.where(even, 0, bottom)) / 2)
+    r = np.where(np.abs(r - h) <= STEP_SNAP, h, r)
+    H[act] = r
+    stats.update(changed=int((r != h).sum()), max_change_m=float(np.abs(r - h).max()), even_slope=int(even.sum()),
+                 over_limit=int(over(H).sum()))
+    return stats
+
+
+def apply(H, ox, oz, c, H0, pl, B, keep=None, ease=True):
     """Shape the foundations into H in place (grid nodes at x = ox + i c, z = oz + j c; H0: the original heights on
     the same grid). Returns a dict: conform_shift per body, rotated structure (Rb) and bottom row per body (conform),
     and stats.
@@ -524,6 +691,16 @@ def apply(H, ox, oz, c, H0, pl, B):
     part with the same footprint, their target the ground as it is: where one wins, the node keeps its height. Where
     cores meet (both at full weight), the node goes to the building whose pieces are nearer, so each keeps the ground
     under its own pieces; close neighbours that share a footing (footing_groups) have the same target there anyway.
+    original only: last, the editor's step limit (limit_steps, the editor's own choice) on the ground the placed
+    buildings' foundations hold, except within STEP_KEEP_CELLS cells of a piece's box (under_pieces; any building's
+    piece): the relief a building brings may leave walls between its pieces and the edge of its ground and where two
+    buildings' grounds meet, and those are eased to STEP_LIMIT_DEG where the ground under the pieces and the ground
+    no foundation holds allow. Ground under pieces, ground a building without a foundation keeps, and ground no
+    foundation holds are not changed by it, nor the nodes marked in keep (a bool grid like H; compose gives the
+    base's plateau). out["step_limit"]: its figures; out["eased"], out["under"]: the nodes it may move and the ones
+    kept for the pieces; out["held"]: every node some building has. ease=False leaves the limit out (ease_held
+    does it afterwards; compose keeps the ground between the two for its measure of how far it follows a brush). surface: a flat pad with the margin and feather the level gives
+    it, left as the level asks.
     conform: each building's vertical shift is decided by the first grid the plan is applied to (the editor grid, in
     compose_heightmap) and reused on any other grid, so both agree."""
     n = H.shape[0]
@@ -533,18 +710,39 @@ def apply(H, ox, oz, c, H0, pl, B):
     if mode == "conform":
         return apply_conform(H, ox, oz, c, pl, B, out)
     own_w, own_t, own_d = np.zeros_like(H), np.zeros_like(H), np.full_like(H, np.inf)
+    own_p = np.zeros(H.shape, bool)                      # the node goes to a placed building's foundation
+    under = np.zeros(H.shape, bool)                      # the node is under a piece of a building, or next to one
     for b in shaping_order(pl) + keepers(pl):
         hit = cached_footprint(B, b, *shape_of(B, b, mode, pl.pads[b]), H0, xs, zs, ox, oz, c, H.shape, p=pl.place[b], mode=mode)
         if hit is None:
             continue
         j0, j1, i0, i1, w, relief, d = hit
+        if mode == "original":
+            under[j0:j1, i0:i1] |= cached_under(B, b, B.body_sel[b], hit, xs, zs, ox, oz, c, H.shape, p=pl.place[b], mode=mode)
         wm, dm = own_w[j0:j1, i0:i1], own_d[j0:j1, i0:i1]
         win = (w > wm) | ((w == wm) & (d < dm))
         target = pl.footing[b] + relief if pl.placed[b] else H[j0:j1, i0:i1]
         own_t[j0:j1, i0:i1] = np.where(win, target, own_t[j0:j1, i0:i1])
         own_w[j0:j1, i0:i1] = np.where(win, w, wm)
         own_d[j0:j1, i0:i1] = np.where(win, d, dm)
+        own_p[j0:j1, i0:i1] = np.where(win, bool(pl.placed[b]), own_p[j0:j1, i0:i1])
     H += (own_t - H) * own_w
+    out["held"] = own_w > 0                              # some building's foundation (or a keeper) has the node
+    if mode == "original":
+        out["under"] = under
+        out["eased"] = own_p & out["held"] & ~under      # held by a placed building's foundation, not under a piece
+        if keep is not None:
+            out["eased"] &= ~np.asarray(keep, bool)
+    if ease:
+        ease_held(H, c, out)
+    return out
+
+
+def ease_held(H, c, out):
+    """The step limit on the ground apply shaped (out: what apply returned for H): limit_steps on out["eased"], its
+    figures in out["step_limit"]. Nothing for the foundations that are not eased (surface, conform)."""
+    if "eased" in out:
+        out["step_limit"] = limit_steps(H, out["eased"], c)
     return out
 
 

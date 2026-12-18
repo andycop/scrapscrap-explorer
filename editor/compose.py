@@ -13,7 +13,8 @@ Composition order (compose_heightmap):
   5. base:     the base plateau is always restored from the original and feathered into the result, where the level
                puts the base (level.json "base", see base_place): the shipped plateau's ground carried there, + lift
   6. clamp to the range the terrain can store
-  7. foundations: the ground the build shapes under placed buildings (editor/foundations.py, shared with the build),
+  7. foundations: the ground the build shapes under placed buildings (editor/foundations.py, shared with the build;
+     with "original" it ends with the editor's step limit on the ground they hold outside the pieces),
      shaped on the game tile and read back at the cell centres: the result is the ground the build writes
 
 Notes for the builder: the game tile has 1025 x 1025 samples. To keep the tile seams exact, apply the change rather
@@ -405,13 +406,15 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
 
     sculpt: the sculpt delta grid (600 x 600), or None to read sculpt.f32 from level_dir (zeros if absent).
     stages: also return a dict with the intermediate results, the pad heights, the ground before foundations
-            ("pre", float64) and the foundation plan ("plan").
+            ("pre", float64), the foundation plan ("plan"), the game tile with the foundations ("tile") and what
+            shaping them returned ("shaped": foundations.apply, None when no building has a foundation).
     foundations: include step 7, the ground the build shapes under placed buildings (editor/foundations.py);
             bodies: the building bodies to use (default: the base cache).
     follow: an N x N float32 array to fill with how much the final ground follows the ground before foundations
             (1 = fully, 0 = a foundation holds it), measured by shaping the foundations once more on the ground
-            raised by 1 m with the same plan (footing heights kept, as a local change keeps them). The editor's
-            sculpt brushes use it to leave alone what they cannot change."""
+            raised by 1 m with the same plan (footing heights kept, as a local change keeps them) and without the
+            step limit: how far a brush moves the ground before the limit eases it, which is the most it can move
+            the eased ground. The editor's sculpt brushes use it to leave alone what they cannot change."""
     base = base or load_base()
     if sculpt is None and level_dir and (Path(level_dir) / "sculpt.f32").exists():
         sculpt = np.fromfile(Path(level_dir) / "sculpt.f32", dtype="<f4").reshape(N, N)
@@ -445,7 +448,7 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
     #    The build writes the game tile: the change mapped onto it (to_tile_heights), then the foundations shaped on
     #    it. Both are done here on the original tile from the base cache, and the result is read back at the cell
     #    centres, so this heightmap is the ground the build writes (to the height precision of the game files).
-    pl = tile = None
+    pl = tile = shaped = None
     if foundations:
         import foundations as FN
         B = bodies or FN.bodies(base.dir)
@@ -454,15 +457,20 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         tile = to_tile_heights(pre, base, B.tile, (tox, toz), tc, replace_weight(level, base), carry=bp)
         probe = tile + 1.0 if follow is not None and len(pl.order) else None
         if len(pl.order):
-            FN.apply(tile, tox, toz, tc, B.tile, pl, B)
+            #  the step limit on held ground (the editor's own choice) leaves the base's full plateau as it is
+            TX, TZ = np.meshgrid(tox + np.arange(tile.shape[1]) * tc, toz + np.arange(tile.shape[0]) * tc)
+            plateau = np.hypot(TX - bp.x, TZ - bp.z) < b["plateau_inner"]
+            shaped = FN.apply(tile, tox, toz, tc, B.tile, pl, B, keep=plateau, ease=False)
+            unlimited = tile.copy() if probe is not None else None      # before the limit, for the follow measure
+            FN.ease_held(tile, tc, shaped)
         X, Z = np.meshgrid(base.xc, base.zc)
         H = np.clip(FN.bilinear(tile, tox, toz, tc, X, Z), lo + 0.01, hi - 0.01)
         if follow is not None:
             if probe is None:
                 follow[...] = 1
             else:                                        # same plan: a local change does not move the footings
-                FN.apply(probe, tox, toz, tc, B.tile, pl, B)
-                follow[...] = np.clip(FN.bilinear(probe - tile, tox, toz, tc, X, Z), 0, 1)
+                FN.apply(probe, tox, toz, tc, B.tile, pl, B, ease=False)
+                follow[...] = np.clip(FN.bilinear(probe - unlimited, tox, toz, tc, X, Z), 0, 1)
     elif follow is not None:
         follow[...] = 1
     if stages:
@@ -470,6 +478,7 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         st["pre"] = pre
         st["plan"] = pl
         st["tile"] = tile
+        st["shaped"] = shaped
         return H.astype(np.float32), st
     return H.astype(np.float32)
 
