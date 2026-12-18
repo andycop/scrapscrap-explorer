@@ -1076,7 +1076,8 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
     they come: "post_parts", [(stage, seconds)] for the settle, writing the files, the checks and the preview), the
     physics' seconds to start and per moved piece ("phys_fixed", "rate"), each stage before the physics ("pre_parts",
     [(stage, seconds)] in PRE_STAGES order, adding up to "pre"), and what this is based on ("basis": "last build" when
-    the previous build's times are used, else "pieces"). prior: stats.json of the level's previous build, or None;
+    the previous build's times are used, else "pieces"; "phys_basis", the physics' own: "last build" when its time or
+    speed is the previous build's, else "engine"). prior: stats.json of the level's previous build, or None;
     pour_pieces: the pieces the level's pour grid holds now; physics_on: whether the physics will run (the level's
     Physics setting, and an engine to run it); engine: the engine it will run on (physics_engine: "Box3D 0.1.0",
     "MuJoCo"; None: MuJoCo); physics_share: the share of the poured scrap the physics takes (the painted physics
@@ -1114,7 +1115,8 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
             and not num(ph.get("tiles_reused")))
     cpu, busy = physics_speed(engine)
     fixed, rate = PHYS_FIXED, cpu / (workers or physics_workers()) / busy
-    if same and f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000:
+    measured = bool(same and f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000)
+    if measured:
         rate = max(num(ph.get("seconds")) - PHYS_FIXED, 0.0) / num(ph.get("pieces"))
     after = [(s, f(s)) for s in POST_STAGES] if f("total") else list(AFTER_DEFAULT)
     if like:
@@ -1140,7 +1142,8 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
     # leaves the time before the physics to the pieces, a first guess
     return dict(pre=pre, pre_parts=pre_parts, physics=physics if physics_on else 0.0, post=sum(x for _, x in parts),
                 post_parts=parts, phys_fixed=fixed, rate=rate, settle_rate=settle_rate, physics_on=bool(physics_on),
-                basis="last build" if like else "pieces")
+                basis="last build" if like else "pieces",
+                phys_basis="last build" if measured or (like and same and f("physics")) else "engine")
 
 
 def replan(plan, moved, physics_pieces=None):
@@ -1155,6 +1158,34 @@ def replan(plan, moved, physics_pieces=None):
     parts = [("settle", settle)] + [x for x in plan["post_parts"] if x[0] != "settle"]
     return dict(plan, physics=physics, post=sum(x for _, x in parts), post_parts=parts, moved=moved,
                 basis="last build" if plan.get("basis") == "last build" else "moved")
+
+
+# A stage that runs past its expected time is not taken as about to end: it is given OVERRUN of the time it has run past
+# it as still to come, so the time left stops going down and then grows slowly, instead of standing at "a few seconds"
+# while the stage goes on. The stages after the physics take as much longer (or shorter) than planned as the physics
+# does: PACE_DAMP seconds on both sides of that pace keep a short physics from saying much, and the pace stays within
+# PACE_LIMITS. (All the editor's choices, from recorded builds replayed on a computer as busy and 2.5 times busier.)
+OVERRUN = 0.25
+PACE_DAMP = 30.0
+PACE_LIMITS = (0.5, 3.0)
+
+
+def stage_left(planned, t_in):
+    """Seconds a stage planned to take planned seconds still takes after t_in seconds (OVERRUN past its time)."""
+    return max(planned - t_in, OVERRUN * (t_in - planned), 0.0)
+
+
+def pace(took, planned):
+    """How much longer than planned the stages still to come take, from a stage that took took seconds of planned."""
+    lo, hi = PACE_LIMITS
+    return min(max((took + PACE_DAMP) / (planned + PACE_DAMP), lo), hi) if planned >= 0 and took >= 0 else 1.0
+
+
+def physics_planned(ph):
+    """The physics' expected seconds for the tiles it simulates (a progress record's phys): its estimate for its moved
+    pieces, less the share of them taken from the last build's saved results so far (those take no time)."""
+    reused = min(ph.get("reused") or 0, ph.get("pieces") or 0)
+    return ph["est"] * (1.0 - reused / ph["pieces"]) if ph.get("pieces") else ph["est"]
 
 
 def ease(x):
@@ -1204,7 +1235,8 @@ def progress_view(rec, t):
         done = {st for st, ts in stages if ts >= t_from}
         pending = [x for st, x in plan["post_parts"] if st not in done]
         t_in = max(t - stages[-1][1], 0.0)
-        rem = max(pending[0] - t_in, 0.0) + sum(pending[1:]) if pending else 0.0
+        k = pace(t_phys_end - ph["t0"], physics_planned(ph)) if ph is not None and t_phys_end is not None else 1.0
+        rem = stage_left(k * pending[0], t_in) + k * sum(pending[1:]) if pending else 0.0
         rem = max(rem, 2.0)                              # until the build says it is done
         at = plan["pre"] + plan["physics"] + plan["post"] - sum(pending)
         if pending and pending[0] > 0:
@@ -1212,7 +1244,7 @@ def progress_view(rec, t):
     elif ph is not None:
         t_in = max(t - ph["t0"], 0.0)
         reused = min(ph.get("reused") or 0, ph.get("pieces") or 0)
-        est = ph["est"] * (1.0 - reused / ph["pieces"]) if ph.get("pieces") else ph["est"]
+        est = est0 = physics_planned(ph)
         # the share done by pieces (tiles differ a lot in size), as of the last tile that finished: between two tiles
         # the time left counts down instead of growing with the time since then. Reused tiles count for neither.
         if ph.get("pieces") and ph.get("pieces_done") is not None:
@@ -1222,10 +1254,18 @@ def progress_view(rec, t):
             n = ph["total"] - ph.get("tiles_reused", 0)
             f = (ph["done"] - ph.get("tiles_reused", 0)) / n if n > 0 else 1.0
         t_last = max(ph.get("t_last", ph["t0"]) - ph["t0"], 0.0)
-        if f >= 0.05 and t_last > 0:                     # going by how fast its tiles finish, more so as more finish
-            w = min(1.0, f / 0.3)
-            est = w * (t_last / f) + (1.0 - w) * est
-        rem = max(est - t_in, 0.0) + plan["post"]
+        if f >= 0.05 and t_last > 0:                     # going by how fast its tiles finish, more so as more finish:
+            if plan.get("phys_basis") == "last build":
+                # the rest at a pace between the last build's and the one so far, which counts in step with the share
+                # done: the tiles of its passes finish in bursts, so their pace swings, while the same level took that
+                # time before (a computer busier than then still shows, more and more as the tiles finish)
+                k = 1.0 + f * (t_last / f / est0 - 1.0) if est0 > 0 else 1.0
+                est = t_last + (1.0 - f) * est0 * k
+            else:                                        # after a first guess: from 30% done on only
+                w = min(1.0, f / 0.3)
+                est = w * (t_last / f) + (1.0 - w) * est
+        phys_left = stage_left(est, t_in)
+        rem = phys_left + pace(t_in + phys_left, est0) * plan["post"]
         # (the pieces of the tiles done are measured, so they count too)
         at = plan["pre"] + plan["physics"] * min(max(ease(t_in / est if est > 0 else 1.0), f), 0.99)
     else:                                                # before the physics: the stage after the furthest reached
@@ -1237,7 +1277,7 @@ def progress_view(rec, t):
             d = parts[k][1]
             t_k = rec["started"] if k == 0 else min(ts for st, ts in stages if st == ORDER[reached])
             t_in = max(t - t_k, 0.0)
-            rem = max(d - t_in, 1.0) + sum(x for _, x in parts[k + 1:]) + plan["physics"] + plan["post"]
+            rem = max(stage_left(d, t_in), 1.0) + sum(x for _, x in parts[k + 1:]) + plan["physics"] + plan["post"]
             at = sum(x for _, x in parts[:k]) + (d * ease(t_in / d) if d > 0 else 0.0)
         else:                                            # the pour is done; the physics starts next
             rem = max(plan["physics"] + plan["post"], 1.0)
@@ -1296,7 +1336,7 @@ def progress_event(kind, *a):
             plan = PROGRESS.get("plan")
             if plan:
                 cpu, busy = physics_speed(a[0] if a else "MuJoCo")
-                PROGRESS["plan"] = dict(plan, rate=cpu / physics_workers() / busy)
+                PROGRESS["plan"] = dict(plan, rate=cpu / physics_workers() / busy, phys_basis="engine")
             PROGRESS["phys"] = None                     # its next tick starts the count and the clock again
         elif kind == "physics" and len(a) >= 3:
             try:

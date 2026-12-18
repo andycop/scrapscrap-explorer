@@ -17,10 +17,17 @@ python -I editor/tests/run.py --tier fast -j 4
 Unit and format checks that need no game files (cranes, footing groups, installer, install log, first start, level
 copy, local server guard, the physics on made-up scenes and its processes ending with a build that is killed, the
 physics on Box3D (its parts that need the game's library skip without it), the physics' saved results on made-up
-scenes, the physics area as the editor keeps it, the Build window's estimate, the indexed build's file writer and
-comparison on a made-up file, and its fallback to a build without the index) plus the scrapworld package's tests. A
-minute or two. The scrapworld tests alone:
-`python -m unittest discover -s scrapworld/tests`.
+scenes, the physics area as the editor keeps it, the Build window's estimate, its time left on recorded builds
+replayed (`test_estimate_replay`, below), the indexed build's file writer and comparison on a made-up file, and its
+fallback to a build without the index) plus the scrapworld package's tests. A minute or two.
+
+`test_estimate_replay` replays builds recorded with `editor/tests/recorded_builds/record.py` (the plan and when each
+stage and physics area ended: no game data) through the server's progress route, at the speed they were recorded at
+and as on a computer 2.5 and 4 times busier, with the Build window's count between answers
+(`editor/static/js/countdown.js`, run in Node: without Node that part is skipped). When the builder's progress events
+change, record the four builds again on a computer that does nothing else meanwhile (the file names say which).
+
+The scrapworld tests alone: `python -m unittest discover -s scrapworld/tests`.
 
 ## Build tier and full run
 

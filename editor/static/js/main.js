@@ -12,6 +12,7 @@ import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainI
 import { metres } from "./issues.js";
 import { issue } from "./issues.js";
 import { el, toast, modal, prompt, closeModal, panelHead, details } from "./ui.js";
+import { countdown } from "./countdown.js";
 import { menuBar } from "./menu.js";
 import { siteWindow, siteMenuItem } from "./site.js";
 import { shareWindow } from "./siteshare.js";
@@ -680,7 +681,8 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 
 // The build window: it opens when a build starts and stays until the build's report (or the install, or the reason it
 // failed) replaces it. It cannot be closed meanwhile: there is nothing to press, and a click outside it shakes it. It
-// shows the estimate, the time left and what the build is doing, as the server reports them (api.buildProgress).
+// shows the estimate, the time left and what the build is doing, as the server reports them (api.buildProgress); the
+// time left counts down between its answers (countdown.js: a small rise stops the count rather than showing).
 // There is no time limit (a build's physics can take many minutes). ctl stops the wait for the build request when the
 // server says it no longer builds this level, or when the user presses Stop waiting, which shows only when the server
 // has not answered for a minute, saving the level first has taken a minute, or the build runs far past its estimate.
@@ -770,7 +772,8 @@ function buildWindow(name, ctl, np = null) {
   stopRow.hidden = true;
   modal(`Building ${name}`, body, [], { locked: true, cls: "wait scene" });
   const t0 = performance.now();
-  let rem = null, at = 0, shown = 0, misses = 0, over = false, planned = null, polling = false, share = null;
+  const count = countdown();                            // the time left between the server's answers
+  let shown = 0, misses = 0, over = false, planned = null, polling = false, share = null;
   let seen = false, gone = 0, sentAt = null, failSince = null, reason = null;
   const offerStop = (why) => {
     if (over || !stopRow.hidden) return;
@@ -783,8 +786,8 @@ function buildWindow(name, ctl, np = null) {
     if (failSince != null && now - failSince > 60000) offerStop("The editor's server has not answered for a minute.");
     if (sentAt == null && t > 60) offerStop("Saving the level has taken over a minute.");
     if (planned != null && t > Math.max(2 * planned, planned + 600)) offerStop("The build is taking much longer than estimated.");
-    if (rem == null) { if (misses > 2) left.textContent = "not known (the editor's server does not say)"; return; }
-    const r = Math.max(0, rem - (performance.now() - at) / 1000);
+    const r = count.left;
+    if (r == null) { if (misses > 2) left.textContent = "not known (the editor's server does not say)"; return; }
     left.textContent = r < 1 ? "finishing" : aboutDuration(r);
     // the segments never go back when the estimate grows: the server's share done, else the time run over the whole
     shown = Math.max(shown, share != null ? share : t / (t + r));
@@ -812,10 +815,7 @@ function buildWindow(name, ctl, np = null) {
         est.textContent = aboutDuration(p.estimate) + ({ "last build": " (from this level's last build)", moved: " (from the scrap this build moves)",
           pieces: " (a first guess, from the scrap to pour)" }[p.basis] || "");
       }
-      if (p.remaining != null) {                         // a small rise is left out: the count goes on down
-        const now = performance.now(), cur = rem == null ? null : rem - (now - at) / 1000;
-        if (cur == null || p.remaining <= cur || cur < 3 || p.remaining > cur + Math.max(15, 0.15 * cur)) { rem = p.remaining; at = now; }
-      }
+      count.take(p.remaining);                           // a small rise stops the count, a big one is taken (countdown.js)
     } catch (_) { misses++; if (failSince == null) failSince = performance.now(); }
     finally { clearTimeout(tm); polling = false; }
   };

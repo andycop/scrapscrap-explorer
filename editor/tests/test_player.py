@@ -289,9 +289,10 @@ chk("the player page: screens and wording of the mock-up (menu, list, level, wai
                           '"TRY MORE LEVELS"', '"EDIT THIS LEVEL"', "you can change it and build it again", "PUT THE ORIGINAL GAME BACK",
                           "it will be built again when you play it")))
 chk("the player page: QUIT only inside the app's window", "canQuit() ? big(\"QUIT\"" in js and "window.pywebview.api.quit" in js)
-chk("the player page uses the shared build-and-install steps, next steps and PLAY | EDIT switch, and the API helper only",
+chk("the player page uses the shared build-and-install steps, next steps, the PLAY | EDIT switch, the shared countdown "
+    "and the API helper only",
     'from "../playflow.js"' in js and 'from "../api.js"' in js and 'from "../startgame.js"' in js and 'from "../modeswitch.js"' in js
-    and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 4)
+    and 'from "../countdown.js"' in js and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 5)
 
 
 def fn(name):
@@ -318,7 +319,9 @@ chk("list: the last list is shown straight away while the new one is asked for",
     "if (state.lastLevels) fillPc(state.lastLevels, true);" in levels_js)
 chk("wait: a time left only from a trusted estimate, and no \"less than a minute\" before the pour has ended",
     'p.basis === "pieces") return ""' in wait_js and 'p.early ? "ABOUT 1 MIN LEFT" : "LESS THAN A MINUTE LEFT"' in wait_js
-    and 'v.left.textContent = stage === "build" ? timeLeft(p) : "";' in js)
+    and 'v.left.textContent = stage === "build" ? timeLeft(p, wait.count.left) : "";' in js)
+chk("wait: the time left counts down between answers as the Build window's does (a small rise does not show)",
+    'if (stage === "build" && p) wait.count.take(p.remaining);' in js and "wait.count = countdown();" in js)
 chk("wait: the bar never goes back on the wait screen", "v.shown = Math.max(v.shown || 0," in js)
 chk("the styles for a part being asked for and one that failed", ".loading {" in css and ".nowline.err" in css)
 for f in ("play.html", "css/play.css", "js/play/main.js", "js/playflow.js", "setup.html"):

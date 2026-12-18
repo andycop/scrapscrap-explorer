@@ -98,7 +98,8 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
   level if it has no up-to-date build, then puts it in the game, on one screen with one progress line (the editor's
   own build steps and messages are under More detail). The line moves on with the build's steps in their order and never
   goes back; it shows a time left only when the estimate comes from the level's last build or from the scrap the build
-  moves, and says "less than a minute" only once the scrap is poured. The text above PLAY says first what will happen, and how long
+  moves, and says "less than a minute" only once the scrap is poured (the time left is counted as the Build window
+  counts it, so a small rise does not show). The text above PLAY says first what will happen, and how long
   the last build of that level took on this PC when the editor knows it. If the game is running, it stops before the
   install: close the game and press TRY AGAIN (the level is not built again). A reload picks a running build or
   install up again.
@@ -1113,7 +1114,15 @@ build when its scrap grid held about as many pieces (its physics' time only if t
 simulated every area: a build that reused areas from the one before it took no time for those), else from
 the amount of scrap to pour and the engine
 the physics will run on, and is worked out again once the build knows how many pieces it moves; during the physics it
-follows how fast the pieces come to rest (areas reused from the last build take no time and are left out of it). If the editor's server has not answered for a minute,
+follows how fast the pieces come to rest (areas reused from the last build take no time and are left out of it). When
+the estimate comes from the level's last build, the rest of the physics is counted at a pace between that build's and
+the one so far, the one so far counting for more as more areas finish: the areas of the physics' passes finish in
+bursts, so how fast they go swings, while the same level took that time before. A step that runs past its expected time is not taken
+as about to end: its time left stops going down, then grows by a quarter of what it overruns. The steps after the
+physics are taken to be as much longer (or shorter) than planned as the physics was, so on a computer busy with other
+work the time left after the physics grows with it. Between the editor's answers the time left counts down by itself;
+when an answer is a little higher, the count stops where it is instead of going up, and only a rise of more than 15
+seconds and 15% shows at once. If the editor's server has not answered for a minute,
 saving the level first has taken a minute, or the build runs far past its estimate, the window offers **Stop
 waiting**: a build still running on the server goes on, and the Install window shows it once it has finished. Stopped
 while the level is being saved, the build is not started.

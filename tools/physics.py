@@ -987,7 +987,8 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     height grid at geo = (ox, oz, cell); boxes = (centres, rotations, half sizes) of fixed boxes; extra = [(V, T)]
     world meshes that stay (cliffs). Returns (P, R, info).
     progress, optional: called as progress("physics", tiles done, tiles in all four passes, moved pieces, moved pieces
-    of the tiles done, pieces of the tiles reused, tiles reused) before the first tile starts and after each tile, for
+    of the tiles done (their own: not the pieces of earlier passes a tile simulates again), of those the ones of tiles
+    reused, tiles reused) before the first tile starts and after each tile, for
     a display of how far the simulation is (it can never stop it); settle calls progress("physics_again", engine)
     before it runs again on MuJoCo. cache_dir: a folder for the tiles' results (made if missing): a tile whose inputs
     match a saved result's takes it instead of being simulated (_job_key), every tile simulated is saved, and the
@@ -1116,10 +1117,11 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                     newP[ids] = P2; newR[ids] = R2; lifts[ids] += lf; shifts[ids] += sh; stats.append(s); got.append(ids)
                     if k:
                         s["key"] = k
-                    n_done[0] += 1
-                    n_done[1] += len(ids)
+                    own = int(np.count_nonzero(~static[ids]))         # the tile's own pieces: not the pieces of
+                    n_done[0] += 1                                    # earlier passes it watched (static by now),
+                    n_done[1] += own                                  # so the count ends at the moved pieces
                     if s.get("cached"):
-                        n_done[2] += len(ids); n_done[3] += 1
+                        n_done[2] += own; n_done[3] += 1
                     tick()
                     kept = {q: pending[q] for q in kept if q in pending}   # still on what held them up before
                     for q in ids.tolist():
