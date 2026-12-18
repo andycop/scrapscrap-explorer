@@ -105,16 +105,19 @@ The window has five parts.
 
 **Top bar.** At the left, the open level's name (after "/ LEVEL:"). Then:
 
-- **Level**, a menu: New level, Open, Save as, Export world, Import world, Clear map (and Undo clear after a clear).
+- **Level**, a menu: New level, Open, Save as, Clear map (and Undo clear after a clear).
 - **Save** (Ctrl+S).
-- **Site**, a menu: The level site and Share this level.
+- **Import** and **Export**, for world files (see [Sharing levels](#sharing-levels)). In a window 1100 pixels wide or
+  less they show as two icons, an arrow into a tray and an arrow out of one; hover over one for its name.
+- **Site**, a menu: Pair to the level site (it reads The level site once the editor is paired) and Share this level.
 - Undo and Redo (the two arrow icons) and **Fit**.
 - "Saved" (hover over it for the time) or "Unsaved changes". It comes last so that no button moves when it changes.
 
 On the right:
 
 - the problem count of [Validation](#validation), for example "2 errors · 7 notes" or "No problems", with a dot in
-  the colour of the worst. Click it to open Validation.
+  the colour of the worst. Click it to open Validation. In a window 1100 pixels wide or less, a count of more than
+  one kind shows its numbers only, in their colours, for example "2 · 7"; hover over it for the words.
 - **Game**, a menu. Its dot shows what is installed in the game right now, and its first line says it in words, for
   example "Game: original files", with ", running" while the game runs; click that line or **Install or restore
   original** to open the install window. **Play levels** opens the [player page](#the-player-page).
@@ -1051,7 +1054,7 @@ level: layout, ground edits, roads, scrap, the painted physics area, notes and a
 game files. Whoever
 imports it builds and installs it on their own machine, from their own copy of the game.
 
-**Export.** Click **Export world** in the **Level** menu. Unsaved changes are saved first. You can enter your name as the
+**Export.** Click **Export** on the top bar; the Export world window opens. Unsaved changes are saved first. You can enter your name as the
 author (optional; remembered in this browser only, not in the level). The browser then downloads
 `<level>.scrapworld`. When the level has a painted physics area, the window says in one line that editors up to 1.4.2
 cannot open the file.
@@ -1072,7 +1075,7 @@ with the same editor on the same computer, gives exactly the same file (another 
 differently; the level inside and its content hash stay the same). Your saved level keeps all of this; only the
 exported copy leaves it out. Every export works this way: Export world, Share and the example levels.
 
-**Import.** Click **Import world** in the **Level** menu and choose a file, or drop a `.scrapworld` file anywhere on the
+**Import.** Click **Import** on the top bar and choose a file, or drop a `.scrapworld` file anywhere on the
 editor window. Before anything is added you see:
 
 - a top-down preview of the level
@@ -1118,7 +1121,8 @@ made for.
 The editor runs on your computer. It contacts the level site only when you use a site feature (Open from link, Pair,
 Share, or the version check you can switch on), and it uploads a level only when you press Share and confirm.
 
-Click **The level site** in the **Site** menu. The window shows the site's address, whether this editor is paired with the site,
+Click **Pair to the level site** in the **Site** menu (once the editor is paired, the same item reads **The level
+site**). The window shows the site's address, whether this editor is paired with the site,
 and this editor's version. Opening the window does not contact the site.
 
 **Check now** asks the site whether this editor is current. The answer is one of:
@@ -1140,7 +1144,8 @@ once when it starts, and at most once a day however often you restart it, whethe
 ### Pairing with the site
 
 Pairing lets this editor act for your account on the site. Press **Pair with the site**. The window shows a short
-code, the site address to enter it at, and the time left. Sign in on the site, enter the code there and allow the
+code, the site address to enter it at, and the time left. Click the code to select all of it, or press **Copy**
+beside it to put it on the clipboard ("Copied" shows beside the button). Sign in on the site, enter the code there and allow the
 editor (**Open the site to allow it** opens that page with the code filled in). The editor keeps asking the site in
 the background, and the window then says **Paired as** your name on the site. If the site does not answer for a
 while, the editor keeps trying until the code runs out.
