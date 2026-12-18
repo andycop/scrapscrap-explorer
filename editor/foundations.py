@@ -62,7 +62,11 @@ GROUP_CORE = 0.99           # blend weight of a foundation's core: neighbours wh
 #      hold their ground against them: no margin lowers or raises the ground a neighbour stands on; where two cores
 #      meet, the nearer building keeps the ground. Moved buildings without a pad share footings as well, measured from
 #      the shipped ground where they stand (issues #12, #43)
-FOOTING_RULE = 3
+#   4  the distance from a ground sample to a building is taken over all its pieces (piece_distance; before, over the
+#      16 nearest piece centres, which missed long pieces and left single samples far above or below their
+#      neighbours); and with "original" the ground a foundation holds outside the pieces is eased to the editor's step
+#      limit (limit_steps, STEP_LIMIT_DEG)
+FOOTING_RULE = 4
 # The scrap rule, recorded with each build in the same way (built_from.json scrap_rule; records without one are rule 1).
 # A build made under an older rule stays installable; the Install window shows a note (server.build_info).
 #   1  loose scrap poured and kept on its record boxes (editor 1.1.0 and earlier)
