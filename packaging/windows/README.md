@@ -135,6 +135,11 @@ worker is the app's exe started again with `--multiprocessing-fork`; `multiproce
 call in `app.py`, turns that start into a worker, so a worker never opens a window. When the app ends, its workers
 end with it (each watches its parent).
 
+The saved physics results of a level (`physics-cache` in its folder) are kept under a key that covers the physics
+code (`fingerprint()` in `tools/physics.py`). From source that is the three modules' source text; the app has no `.py`
+files, so there it is their compiled code, read from the program itself: an updated app never takes results an
+earlier one saved. Nothing has to be added to the spec for it.
+
 ## Measured (1.5 beta, editor 1.4.2, Windows 11 test machine, 8 logical processors, 12 GB)
 
 App frozen without MuJoCo, started with `--port`, default settings beside the exe (before the per-user data folder).
