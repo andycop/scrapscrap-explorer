@@ -55,13 +55,13 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_siteclient", "test_site_offline", "test_site_routes", "test_pairing", "test_open_link", "test_share",
         "test_physics", "test_box3d", "test_physics_cache", "test_build_progress", "test_gamefile_index",
         "test_index_fallback", "test_physics_area", "test_player", "test_play_site", "test_dataroot",
-        "test_packaged_physics", "test_physics_check", "test_window_fit")
+        "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d")
 # --tier fast: the files that need no game files (the rest form the build tier)
 TIER_FAST = ("test_cranes", "test_footing_groups", "test_installer", "test_install_log", "test_firstrun",
              "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_site_offline",
              "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_physics_cache", "test_build_progress",
              "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_play_site",
-             "test_dataroot", "test_packaged_physics", "test_physics_check", "test_window_fit")
+             "test_dataroot", "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
 BROWSER = "browser"                  # the browser checks (browser/run.mjs), only with --tier browser
 DEFAULT_SECONDS = 10
