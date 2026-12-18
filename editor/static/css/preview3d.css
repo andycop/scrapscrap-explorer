@@ -1,0 +1,44 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The 3D preview (js/preview3d.js): its button on the top bar, and the view that takes the map's place. */
+
+/* The 2D | 3D switch: at the map's bottom right in both views, the same place always. The corner itself is the
+   drag-to-remove bin's (.droptarget.bin: right 16, bottom 16, shown while an object is dragged), so the switch sits
+   just above where the bin shows. Which view is on is a colour, never a size, so the switch does not change shape. */
+.p3d-switch { position: absolute; right: 16px; bottom: var(--p3d-switch-bottom, 104px); z-index: 8; display: inline-flex; background: rgba(28, 27, 26, .9); border: 2px solid var(--line2); }
+.p3d-switch button { width: 40px; height: 26px; padding: 0; border: 0; background: none; color: var(--sand); cursor: pointer; font: inherit; font-weight: 700; font-size: 12px; letter-spacing: .06em; }
+.p3d-switch button + button { border-left: 2px solid var(--line2); }
+.p3d-switch button:hover { color: var(--yellow); }
+.p3d-switch button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); cursor: default; }
+.p3d-switch button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+
+/* the view fills the map's own rectangle, over the map and its Layers button; toasts stay above it */
+.p3d { position: absolute; inset: 0; z-index: 7; background: #151413; overflow: hidden; }
+.p3d[hidden] { display: none; }
+.p3d-gl, .p3d-over { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.p3d-gl { image-rendering: pixelated; cursor: grab; touch-action: none; }
+.p3d-gl.drag { cursor: grabbing; }
+.p3d-over { pointer-events: none; }
+.p3d-tag, .p3d-read, .p3d-keys, .p3d-say { pointer-events: none; background: rgba(21, 20, 19, .82); border: 1px solid var(--line); font-size: 11.5px; color: var(--sand); }
+.p3d-tag { position: absolute; left: 0; top: 0; max-width: min(620px, calc(100% - 20px)); padding: 4px 10px 4px 0; border-left: 0; display: flex; align-items: baseline; gap: 10px; }
+.p3d-tag b { flex: none; align-self: stretch; display: flex; align-items: center; margin: -4px 0; padding: 0 16px 0 10px; background: var(--yellow); color: var(--ink);
+  font-size: 12px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
+.p3d-read { position: absolute; right: 0; top: 0; padding: 4px 10px; border-right: 0; color: var(--dim); white-space: pre; font-size: 11px; }
+/* the key legend at the bottom left, and over it what a key has just done */
+.p3d-foot { position: absolute; left: 0; bottom: 0; max-width: 100%; display: grid; justify-items: start; gap: 4px; pointer-events: none; }
+.p3d-say { padding: 3px 10px; border-left: 3px solid var(--yellow); color: var(--yellow); }
+.p3d-say:empty { display: none; }
+.p3d-keys { max-width: 100%; padding: 4px 10px; border-left: 0; border-bottom: 0; display: flex; flex-wrap: wrap; gap: 1px 16px; color: var(--dim); }
+.p3d-keys b { color: var(--text); font-weight: 700; }
+@media (max-width: 1366px) { .p3d-tag { top: 26px; } }      /* under the readout where the map is narrow */
+
+/* "3D preview is not available here": said in the map's place, where the view would have been */
+.p3d-note { position: absolute; z-index: 7; left: 50%; top: 56px; transform: translateX(-50%); max-width: min(560px, calc(100% - 40px)); padding: 8px 14px; cursor: pointer;
+  background: var(--panel); border: 2px solid var(--line2); border-left: 5px solid var(--warn); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
+.p3d-note[hidden] { display: none; }
+
+/* while the view is open the editing tools are not in use: dimmed (and inert, set by the script); the footer's key
+   hints and cursor readout are the map's, so they rest, keeping their places */
+#app.p3d-on #toolbar { opacity: .32; }
+#app.p3d-on #toolbar .tool.active { background: none; color: var(--sand); }
+#app.p3d-on #toolbar .tool.active .key { color: var(--faint); }
+#app.p3d-on #status > * { visibility: hidden; }

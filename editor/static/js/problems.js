@@ -135,6 +135,10 @@ export function craneIndex(summary = {}) {
   return byGame;
 }
 
+// The builder's warnings of a build that ran without physics (tools/physics_check.py NOT_RUN, FAILED and LEGACY): the
+// server reads the cause out of them (the build's without_physics), and the build report and the Install window say
+// it once, above their lists, so the lists leave these warnings out.
+const WITHOUT_PHYSICS = /^physics: (?:not run \[|failed|MuJoCo is (?:not installed|installed but would not load))/;
 const AUTHOR = "If it happens again, report it to the author with the technical detail below.";
 
 // Known builder messages (by their stable start) to plain words. n = the first number in the message.
@@ -206,17 +210,6 @@ const BUILD_TEXT = [
     "The quick way of reading the big game file ran into a problem, so the editor threw that attempt away and built the level again the way earlier versions did. The build is complete and checked as usual; it only needed more memory and time.",
     "Nothing to do. If it happens on every build, report it to the author with the technical detail below.", { detail: raw, note: true })],
   // the physics and the settle (tools/build_level.py, the settle step): what the build did instead, in plain words
-  [/^physics: MuJoCo is not installed/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
-    "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is not installed in the editor's Python. So the scrap the build moved was lowered straight down onto what is under it: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
-    "Close the editor and run in its folder .venv\\Scripts\\pip install -r requirements.txt (Windows) or .venv/bin/pip install -r requirements.txt (Linux, Mac), then start it again and build again. MuJoCo has no ready-built package for Windows on Arm or Macs with an Intel processor: there, switch Physics off in Level settings.",
-    { tool: "settings", detail: raw })],
-  [/^physics: MuJoCo is installed but would not load/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
-    "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is installed but would not load. So the scrap the build moved was lowered straight down onto what is under it.",
-    `Close the editor and run in its folder .venv\\Scripts\\pip install --force-reinstall -r requirements.txt (Windows) or .venv/bin/pip install --force-reinstall -r requirements.txt (Linux, Mac), then start it again and build again. ${AUTHOR}`,
-    { detail: raw })],
-  [/^physics: failed/, (m, level, raw) => issue(level, "The physics stopped with an error, so the scrap was only lowered.",
-    "The scrap the build moved was lowered straight down onto what is under it instead: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
-    `Build again. ${AUTHOR}`, { detail: raw })],
   [/^settle: the pieces' meshes cannot be read/, (m, level, raw) => issue(level, "The scrap was left where the pour put it.",
     "The editor could not read the pieces' shapes from the game files, so the scrap the build moved did not come to rest: some of it may have air under it or lie partly in the ground.",
     `Build again. ${AUTHOR}`, { detail: raw })],
@@ -344,6 +337,11 @@ export function explainBuild(r) {
     let craneDone = false;
     for (const raw of list) {
       if (level === "warning" && namedText.has(raw)) continue;    // listed above, one per building with a jump to it
+      if (level === "warning" && WITHOUT_PHYSICS.test(raw)) {  // said once above the list (r.without_physics)
+        if (!r.without_physics) res[key].push(issue(level, "The scrap was only lowered, without physics.",
+          "The scrap the build moved was lowered straight down onto what is under it, so piles keep their poured shape.", "Build again.", { detail: raw }));
+        continue;
+      }
       if (/^crane .+?: pad is /.test(raw)) {                 // crane pad rules: from the crane table, once
         if (!craneDone && (s.cranes || []).length) { res[key].push(...craneBuildIssues(s, level)); craneDone = true; continue; }
         if (craneDone) continue;

@@ -37,6 +37,18 @@ function lastLine(st) {
   return parts.length ? [el("p", { class: "hint" }, parts.join(" "))] : [];
 }
 
+// The first item of the SITE menu: "Pair to the level site" until this editor is paired, then "The level site" (the
+// same window either way). Asked of the editor's server at the start and when the window closes; no site call.
+export async function siteMenuItem() {
+  const x = document.querySelector('#m-site [data-cmd="site"]');
+  let paired;
+  try { paired = !!(await api.siteStatus()).paired; } catch (_) { return; }
+  const text = paired ? "The level site" : "Pair to the level site";
+  if (x.textContent !== text) x.textContent = text;
+  x.title = paired ? "The level site: the pairing, its address, the version check and a link to the site"
+    : "Pair this editor to the level site; also its address, the version check and a link to the site";
+}
+
 export async function siteWindow() {
   const body = el("div", { class: "install-box site-box" });
   const err = el("p", { class: "err", role: "alert", hidden: true });
@@ -88,5 +100,5 @@ export async function siteWindow() {
   await pair.load();
   render();
   try { return await modal("The level site", body, [["Close", null, true]]); }
-  finally { pair.close(); }
+  finally { pair.close(); siteMenuItem(); }
 }

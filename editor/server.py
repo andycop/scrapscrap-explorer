@@ -405,6 +405,11 @@ def setup_post():
 def _first_start(set_up=False):
     st = firstrun.run(_game_setup_export, set_up=set_up, busy=_setup_busy)
     if st["state"] == "ok":
+        try:                                            # for the log; the page asks again itself (GET /api/physics)
+            print(f"[first start] {firstrun.physics_line(physics_check())}", flush=True)
+        except Exception:                               # noqa: BLE001 (the set-up is done either way)
+            traceback.print_exc()
+            print("[first start] Physics: could not be checked", flush=True)
         say_ready()
     return st
 
@@ -1169,26 +1174,58 @@ def progress_line(m):
             PROGRESS["line"] = text
 
 
+def physics_check():
+    """Whether a build can run the physics here and now, on which engine, and if not why and what to do about it:
+    tools/physics_check.py check's answer for the game folder the build reads. The one answer for the build's time
+    estimate (physics_engine), the Build window's note and the first set-up's check (GET /api/physics); the builder
+    asks the same function. Asked again every time, never kept: a game update or a moved folder can change it. Cheap
+    (it loads the game's physics library to look at it; it writes nothing). Never raises: a check that stops with an
+    error is logged and answers cause "check-failed"."""
+    try:
+        paths.tools_on_path()
+        import physics_check as PC
+        return PC.check(paths.game_data_dir(), frozen=paths.FROZEN)
+    except Exception as e:                              # noqa: BLE001 (a check never stops a build or the set-up)
+        traceback.print_exc()
+        print(f"[physics check] could not check: {type(e).__name__}: {e}", flush=True)
+        return dict(available=False, engine=None, cause="check-failed", user_fixable=False,
+                    why="The editor could not check whether it can use physics.",
+                    step="Report it to the author with the editor's log.", detail=f"{type(e).__name__}: {e}")
+
+
 def physics_engine(doc):
     """The engine a build of this level document will run the physics on, named as the build's stats.json names it
     ("Box3D 0.1.0", "MuJoCo"), or None when it won't run the physics: its Physics setting is off, or neither Box3D
-    (tools/box3d.py usable, for the game folder the build reads) nor MuJoCo can be used. Box3D's check failing counts
-    as no Box3D here: the estimate then goes by MuJoCo."""
+    nor MuJoCo can be used (physics_check). Box3D's check failing counts as no Box3D here: the estimate then goes by
+    MuJoCo."""
     if (doc.get("settings") or {}).get("physics") is False:
         return None
+    return physics_check().get("engine")
+
+
+PHYSICS_KEYS = ("available", "engine", "cause", "user_fixable", "why", "step", "detail")
+
+
+@app.get("/api/physics")
+def physics_get():
+    """physics_check() for the pages (the Build window before a build, the first set-up page), worked out again on
+    every request. Changes nothing."""
+    av = physics_check()
+    r = jsonify({k: av.get(k) for k in PHYSICS_KEYS})
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def without_physics(warnings):
+    """For a build's warnings: None, or what the pages show for a build that ran without physics (its cause, whether
+    the user can fix it, why, the next step and the technical detail: tools/physics_check.py without_physics). The
+    build's answer and the Install window's build state both carry it, so the two agree."""
     try:
         paths.tools_on_path()
-        import box3d
-        lib, version, _ = box3d.usable(paths.game_data_dir())
-        if lib:
-            return box3d.name(version)
-    except Exception:                                   # noqa: BLE001 (an estimate never stops a build)
-        pass
-    try:
-        paths.tools_on_path()
-        import physics as PH
-        return "MuJoCo" if PH.available() else None
-    except Exception:                                   # noqa: BLE001 (then the builder cannot run it either)
+        import physics_check as PC
+        return PC.without_physics(warnings, frozen=paths.FROZEN)
+    except Exception:                                   # noqa: BLE001 (then the page shows the warning as it is)
+        traceback.print_exc()
         return None
 
 
@@ -1313,6 +1350,7 @@ def run_build(name, d):
     record(built=bool(r["ok"]), fails=list(r["fails"]), warnings=list(r["warnings"]))
     st = r["stats"]
     return jsonify(ok=True, connected=True, built=r["ok"], fails=r["fails"], warnings=r["warnings"],
+                   without_physics=without_physics(r["warnings"]),
                    written=paths.display(build_dir), files=sorted(p.name for p in build_dir.iterdir()) if build_dir.exists() else [],
                    preview=(build_dir / "preview.png").exists(), summary=build_summary(st), report=report)
 
@@ -1417,7 +1455,8 @@ def build_info(name):
     b, bf = d / "build", d / "build_input" / "built_from.json"
     info = dict(level=name, exists=all((b / f).exists() for f in installer.FILES), up_to_date=False, built_at=None,
                 built=None, fails=[], warnings=[], folder=paths.display(b), installable=False, crashed=False, state=None,
-                older_rule=False, older_note=None, other_game_version=False, other_game_reason=None)
+                older_rule=False, older_note=None, other_game_version=False, other_game_reason=None,
+                without_physics=None)
     if bf.exists() and (d / "level.json").exists():
         try:
             meta = read_json(bf)
@@ -1431,7 +1470,7 @@ def build_info(name):
             same_rule = same_ground and same_scrap
             info.update(built_at=meta.get("time"), built=meta.get("built"), fails=meta.get("fails", []), warnings=meta.get("warnings", []),
                         crashed=bool(meta.get("crashed")), interrupted=bool(meta.get("interrupted")), state=meta.get("state"),
-                        older_rule=not same_rule,
+                        older_rule=not same_rule, without_physics=without_physics(meta.get("warnings", [])),
                         up_to_date=meta.get("source") == source_fingerprint(d) and not meta.get("crashed")
                         and not meta.get("interrupted") and meta.get("state") != "building")
             info["installable"] = info["exists"] and meta.get("built") is True and not info["crashed"]

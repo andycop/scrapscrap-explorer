@@ -766,16 +766,74 @@ CACHE_VERSION = 1            # raise when what a tile job returns, or what its d
 CACHE_SUFFIX = ".tile.npz"
 
 
+FINGERPRINT_MODULES = ("physics", "physics_box3d", "box3d")    # the code a tile's result depends on
+
+
+def _code_digest(h, code):
+    """Feed h with what a compiled module does: its instructions, names and constants, and those of every function
+    and class in it. Not the file's path or its table of line numbers, and nothing that differs between two runs of
+    the same program (a set's order), so the same compiled code gives the same bytes in every process."""
+    def const(c):
+        if hasattr(c, "co_code"):
+            _code_digest(h, c)
+        elif isinstance(c, (tuple, frozenset)):
+            h.update(f"{type(c).__name__}{len(c)}(".encode())
+            for x in (c if isinstance(c, tuple) else sorted(c, key=repr)):
+                const(x)
+            h.update(b")")
+        else:
+            h.update(f"{type(c).__name__}:{c!r};".encode())
+    h.update(b"code|" + code.co_name.encode() + b"|" + code.co_code + b"|" + bytes(getattr(code, "co_exceptiontable", b"")))
+    h.update(repr((code.co_argcount, code.co_posonlyargcount, code.co_kwonlyargcount, code.co_flags, code.co_names,
+                   code.co_varnames, code.co_freevars, code.co_cellvars)).encode())
+    for c in code.co_consts:
+        const(c)
+
+
+def _module_source(name):
+    """The source text (bytes) of the module `name` beside this one, or None when there is no such file: a packaged
+    app (PyInstaller) holds its modules compiled, inside its archive, and no .py."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py"), "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def _module_code(name):
+    """The compiled code of the module `name` as the program would import it, from whatever loads it (a packaged
+    app's archive, a .pyc without its source), or None when the loader gives none."""
+    import importlib.util
+    pkg = __name__.rpartition(".")[0]
+    try:
+        spec = importlib.util.find_spec(f"{pkg}.{name}" if pkg else name)
+        return spec.loader.get_code(spec.name)
+    except Exception:                                    # noqa: BLE001 (no such module, or a loader without get_code)
+        return None
+
+
 def fingerprint(o, box3d=None):
-    """What every tile's result depends on besides the tile itself (bytes, for _job_key): the source of this module and
+    """What every tile's result depends on besides the tile itself (bytes, for _job_key): the code of this module and
     of the Box3D ones, the engine (the Box3D library's bytes, or MuJoCo's version), the options, and the versions of
-    Python, NumPy and SciPy and the processor family the numbers are worked out on."""
+    Python, NumPy and SciPy and the processor family the numbers are worked out on.
+
+    The code is each module's source text when the file is beside this one (a source checkout). Where it is not (a
+    packaged app), it is the module's compiled code, taken from the program's own loader (_code_digest): both change
+    when the code changes, so results saved by another version are never taken. None when a module gives neither:
+    the caller then keeps no saved results (settle), since nothing would say which code made them."""
     import scipy
     h = hashlib.blake2b(digest_size=20)
-    here = os.path.dirname(os.path.abspath(__file__))
-    for f in ("physics.py", "physics_box3d.py", "box3d.py"):
-        with open(os.path.join(here, f), "rb") as fh:
-            h.update(f.encode() + b"|" + fh.read())
+    for name in FINGERPRINT_MODULES:
+        f = name + ".py"
+        src = _module_source(name)
+        if src is not None:
+            h.update(f.encode() + b"|" + src)
+            continue
+        code = _module_code(name)
+        if code is None:
+            return None
+        h.update(f.encode() + b"|compiled|")
+        _code_digest(h, code)
     if box3d is not None:
         with open(box3d, "rb") as fh:
             h.update(b"box3d|" + hashlib.sha256(fh.read()).digest())
@@ -971,10 +1029,14 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     stats = []
     n_done = [0, 0, 0, 0]                                    # tiles done, their pieces, of those reused: pieces, tiles
     world = None
+    fp = fingerprint(o, box3d) if cache_dir is not None else None
+    if cache_dir is not None and fp is None:                 # nothing to tell this code's results from another's
+        log("physics: this program's own code cannot be read, so no results are kept for the next build")
+        cache_dir = None
     if cache_dir is not None:                                # what the tiles' digests are made from (_job_key)
         os.makedirs(cache_dir, exist_ok=True)
         world = dict(P=P, R=R, lo=lo, hi=hi, key=key.ravel(), H=np.asarray(H, np.float64), geo=np.asarray(geo, np.float64),
-                     bc=bc, bR=bR, bh=bh, hv=np.concatenate(hp), ho=ho, fp=fingerprint(o, box3d),
+                     bc=bc, bR=bR, bh=bh, hv=np.concatenate(hp), ho=ho, fp=fp,
                      tri=np.concatenate([v[t] for v, t in extra]) if extra else np.zeros((0, 3, 3)))
 
     def tick():                                              # how far the simulation is, for the caller's display

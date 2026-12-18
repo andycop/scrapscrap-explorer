@@ -2,6 +2,8 @@
 // Pairing in the site window: the code to enter on the site, the time left, the outcome, and Unpair. The editor's
 // server talks to the site and polls it; this page only asks the editor's server (GET /api/site/pair) once a second
 // while a code is shown. It never sees the device code or the token. Site text is always set as text, never as HTML.
+// While a code is shown its part of the window is made once; each second only the time left changes (and the lines of
+// news, when their words change), so a selection of the code is kept, and so is what Copy said.
 import { api } from "./api.js";
 import { el } from "./ui.js";
 
@@ -9,10 +11,23 @@ const left = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 // An address on the configured site only (the same origin, then a path); anything else is not offered as a link.
 const onSite = (url, site) => typeof url === "string" && !!site && url.startsWith(site + "/");
 
+// Put text on the clipboard: the browser's clipboard where the page may use it, else the older copy command on a
+// selection of node (which is left selected, so Ctrl+C works when this fails too). Resolves true when it was copied.
+export async function copyText(text, node) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } }
+  catch (_) { /* refused: try the older way */ }
+  try {
+    const sel = window.getSelection(), r = document.createRange();
+    r.selectNodeContents(node); sel.removeAllRanges(); sel.addRange(r);
+    return document.execCommand("copy");
+  } catch (_) { return false; }
+}
+
 // refresh(): the site window reloads its status and draws again (after pairing or unpairing).
 export function pairing(refresh) {
   const box = el("div", { class: "site-pair" });
   let st = null, view = { state: "idle" }, timer = null, busy = false, said = null;
+  let shown = null;                                     // the code's part of the window while a code shows: { key, left, news, newsKey }
 
   const say = (text, cls = "hint") => { said = text ? { text, cls } : null; };
   const stopTimer = () => { if (timer) { clearInterval(timer); timer = null; } };
@@ -21,22 +36,23 @@ export function pairing(refresh) {
     if (!st) return box;
     const line = said ? el("p", { class: said.cls, role: said.cls === "err" ? "alert" : null }, said.text) : null;
     const notice = view.notice ? el("p", { class: "warn" }, view.notice) : null;   // the editor's server has news for the window
+    if (view.state !== "waiting" || st.paired) shown = null;
     if (st.paired) {
       const unpair = el("button", { class: "btn", disabled: busy, onclick: () => runUnpair() }, busy ? "Unpairing..." : "Unpair");
       box.replaceChildren(...[notice, line, el("div", { class: "site-actions" }, unpair)].filter(Boolean));
       return box;
     }
     if (view.state === "waiting") {
-      const open = onSite(view.open_url, st.site_url) ? el("a", { href: view.open_url, target: "_blank", rel: "noopener noreferrer", class: "btn" }, "Open the site to allow it") : null;
-      const where = onSite(view.address, st.site_url) ? el("a", { href: view.address, target: "_blank", rel: "noopener noreferrer" }, view.address) : st.site_url;
-      box.replaceChildren(...[
-        el("p", {}, "Enter this code on the site, at ", where, ":"),
-        el("p", { class: "site-code" }, view.user_code),
-        el("p", { class: "hint" }, `${left(view.seconds_left || 0)} left. This window shows the outcome when you have allowed the editor on the site.`),
-        view.note ? el("p", { class: "warn" }, view.note) : null,
-        notice, line,
-        el("div", { class: "site-actions" }, open, el("button", { class: "btn", onclick: () => runCancel() }, "Stop pairing")),
-      ].filter(Boolean));
+      const key = JSON.stringify([view.user_code, view.address, view.open_url, st.site_url]);
+      if (!shown || shown.key !== key) shown = codePart(key);
+      shown.left.textContent = left(view.seconds_left || 0);
+      const news = [view.note ? ["warn", view.note] : null, view.notice ? ["warn", view.notice] : null, said ? [said.cls, said.text] : null].filter(Boolean);
+      const newsKey = JSON.stringify(news);
+      if (shown.newsKey !== newsKey) {
+        shown.newsKey = newsKey;
+        shown.news.replaceChildren(...news.map(([cls, text]) => el("p", { class: cls, role: cls === "err" ? "alert" : null }, text)));
+      }
+      if (shown.nodes.some((n) => n.parentNode !== box)) box.replaceChildren(...shown.nodes);
       return box;
     }
     const again = view.state === "expired" ? "Get a new code" : "Pair with the site";
@@ -44,6 +60,33 @@ export function pairing(refresh) {
     box.replaceChildren(...[notice, line, el("div", { class: "site-actions" }, pair),
       line || notice ? null : el("p", { class: "hint" }, "Pairing lets this editor share levels as you. You allow it on the site, signed in with your account.")].filter(Boolean));
     return box;
+  }
+
+  // The code's part of the window, made once for a code: the code, Copy, the time left, the lines of news, the buttons.
+  function codePart(key) {
+    const open = onSite(view.open_url, st.site_url) ? el("a", { href: view.open_url, target: "_blank", rel: "noopener noreferrer", class: "btn" }, "Open the site to allow it") : null;
+    const where = onSite(view.address, st.site_url) ? el("a", { href: view.address, target: "_blank", rel: "noopener noreferrer" }, view.address) : st.site_url;
+    const code = el("span", { class: "site-code" }, view.user_code);
+    const copied = el("span", { class: "site-copied ok", role: "status" });
+    let clear = null;
+    const copy = el("button", { class: "btn", type: "button", title: "Copy the code to the clipboard", "aria-label": "Copy the pairing code", onclick: async () => {
+      const ok = await copyText(code.textContent, code);
+      clearTimeout(clear);
+      copied.textContent = ok ? "Copied" : "";
+      if (ok) clear = setTimeout(() => { copied.textContent = ""; }, 4000);
+      if (ok) { if (said && said.copy) say(""); }
+      else { say("The code was not copied. It is selected: press Ctrl+C to copy it.", "err"); said.copy = true; }
+      draw();
+    } }, "Copy");
+    const leftEl = el("span", { class: "site-left" });
+    const nodes = [
+      el("p", {}, "Enter this code on the site, at ", where, ":"),
+      el("div", { class: "site-code-row" }, code, copy, copied),
+      el("p", { class: "hint" }, leftEl, " left. This window shows the outcome when you have allowed the editor on the site."),
+      el("div", { class: "site-news" }),
+      el("div", { class: "site-actions" }, open, el("button", { class: "btn", onclick: () => runCancel() }, "Stop pairing")),
+    ];
+    return { key, left: leftEl, news: nodes[3], newsKey: "[]", nodes };
   }
 
   // A new answer of GET or POST /api/site/pair.

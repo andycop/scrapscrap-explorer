@@ -53,6 +53,7 @@
     <div class="where" id="bwhere"></div>
     <p>Setting up takes a minute or two. Nothing in the game changes: the editor only changes the game when you choose
       to install one of your levels, and it sends nothing over the internet.</p>
+    <p id="bphys">The editor will also check that it can use physics, which lets the scrap in a level you build come to rest.</p>
     <p id="bspace" class="err hidden"></p>
     <div class="go"><button class="btn primary" id="begin">Set up the editor</button>
       <button class="link" id="other">Not the right folder?</button></div>
@@ -76,6 +77,16 @@
     <h2 id="ptitle" class="err"></h2>
     <p id="pmsg"></p>
     <div class="go"><button class="btn primary" id="retry">Try again</button></div>
+  </div>
+
+  <div id="physics" class="hidden">
+    <h2>The editor is set up, but it cannot use physics yet</h2>
+    <p id="phwhy"></p>
+    <p id="phstep"></p>
+    <p class="hint">You can go on without it: levels can still be built and played. Without physics the scrap in a level
+      you build is only lowered straight down, so piles keep their poured shape. The editor checks again at every build.</p>
+    <div class="go"><button class="btn primary" id="phretry">Try again</button>
+      <button class="btn" id="phskip">Continue without physics</button></div>
   </div>
 
   <div id="ready" class="hidden">
@@ -240,7 +251,7 @@ function plainProblem(st, job) {
 }
 
 function only(id) {
-  for (const s of ["before", "running", "offer", "problem", "ready", "trying", "tproblem", "tdone"]) $(s).classList.toggle("hidden", s !== id);
+  for (const s of ["before", "running", "offer", "problem", "physics", "ready", "trying", "tproblem", "tdone"]) $(s).classList.toggle("hidden", s !== id);
 }
 
 function show(st) {
@@ -250,7 +261,7 @@ function show(st) {
     if (!seen && location.pathname !== WELCOME_PATH) { location.reload(); return; }
     $("pathbox").classList.add("hidden");
     $("mtext").textContent = ""; $("steps").classList.add("hidden"); $("pcheck").classList.add("hidden");
-    if (location.pathname === WELCOME_PATH) resume(); else readyScreen();
+    if (location.pathname === WELCOME_PATH) resume(); else if (seen) physicsThenReady(); else readyScreen();
     return;
   }
   if (location.pathname === WELCOME_PATH) history.replaceState(null, "", "/");
@@ -351,8 +362,35 @@ function detail(text) {
   $("mtext").textContent = text || "";
 }
 
+// The last step of a set-up this page followed: can the editor use physics (GET /api/physics, the same answer the
+// Build window gets before every build; nothing is kept from it). Ready says nothing of it but a line under More
+// detail. Only a cause the user can fix is shown, with its next step, Try again and Continue without physics; a
+// cause only the author can fix, or a check that did not answer, is a line under More detail and the set-up goes on.
+let physLine = "";
+async function physicsThenReady(btn) {
+  $("perr").textContent = ""; if (btn) btn.disabled = true;
+  let p = null;
+  try {
+    const r = await fetch(`/api/physics?t=${Date.now()}`);
+    p = r.ok ? await r.json() : null;
+  } catch (_) { p = null; }
+  finally { if (btn) btn.disabled = false; }
+  if (!p) physLine = "Physics: could not be checked. The editor checks again at every build.";
+  else if (p.available) physLine = `Physics: ready (${p.engine})`;
+  else physLine = `Physics: not available. ${p.why} ${p.step}${p.detail ? `\n${p.detail}` : ""}`;
+  if (p && !p.available && p.user_fixable) {
+    only("physics"); $("pathbox").classList.add("hidden");
+    $("phwhy").textContent = p.why;
+    $("phstep").textContent = `${p.step} Then press Try again.`;
+    detail(`Physics: not available (${p.cause}).${p.detail ? `\n${p.detail}` : ""}`);
+    if (btn) $("perr").textContent = "Checked again: the editor still cannot use physics.";
+    return;
+  }
+  readyScreen();
+}
+
 async function readyScreen() {
-  only("ready"); detail(""); history.replaceState(null, "", "/");
+  only("ready"); detail(physLine); history.replaceState(null, "", "/");
   const w = await getWelcome();
   $("tryoffer").classList.toggle("hidden", !w);
   $("try").classList.toggle("hidden", !w);
@@ -427,6 +465,8 @@ async function post(body, btn) {
   $("perr").textContent = ""; if (btn) btn.disabled = true;
   try { show(await call("POST", body)); return true; } catch (e) { $("perr").textContent = e.message; return false; } finally { if (btn) btn.disabled = false; }
 }
+$("phretry").addEventListener("click", () => physicsThenReady($("phretry")));
+$("phskip").addEventListener("click", () => { $("perr").textContent = ""; readyScreen(); });
 $("begin").addEventListener("click", () => { choosing = false; post({}, $("begin")); });
 $("other").addEventListener("click", () => { choosing = !choosing; $("pathbox").classList.toggle("hidden", !choosing); if (choosing) $("gamedir").focus(); });
 $("adopt").addEventListener("click", () => post({ set_up: true }, $("adopt")));

@@ -649,5 +649,57 @@ chk("welcome picture: on the Ready, progress and done screens, with an alt text,
     page.count('<img class="pic hidden" alt="Map of the welcome level, seen from above">') == 3
     and "@media (max-width: 560px) { .setup .withpic { flex-direction: column;" in page and "onerror" in page)
 
+# ---- the physics check at the end of the set-up (server.physics_check, tools/physics_check.py; its causes are in
+# editor/tests/test_physics_check.py): it never keeps the set-up from completing
+print("the physics check at the end of the set-up")
+OK_AV = dict(available=True, engine="Box3D 0.1.0", cause=None, user_fixable=False, why="", step="", detail="")
+FIX_AV = dict(available=False, engine=None, cause="library-missing", user_fixable=True, why="Why.", step="Step.", detail="Box3D: none; MuJoCo is not installed")
+AUTHOR_AV = dict(FIX_AV, cause="library-unknown", user_fixable=False)
+chk("set-up log line: ready, with the engine", firstrun.physics_line(OK_AV) == "Physics: ready (Box3D 0.1.0)")
+chk("set-up log line: not available, with the cause and the technical reasons",
+    firstrun.physics_line(FIX_AV) == "Physics: not available (library-missing). Box3D: none; MuJoCo is not installed")
+chk("set-up log line: an answer it cannot read is could not be checked, not an error",
+    firstrun.physics_line(None) == "Physics: could not be checked")
+real_pc, said, lines = server.physics_check, [], []
+real_ready, real_print = server.say_ready, print
+server.say_ready = lambda: said.append(1)
+try:
+    for what, answer, want in (("the physics ready", lambda: OK_AV, "Physics: ready (Box3D 0.1.0)"),
+                               ("a cause the user can fix", lambda: FIX_AV, "Physics: not available (library-missing)"),
+                               ("a cause only the author can fix", lambda: AUTHOR_AV, "Physics: not available (library-unknown)"),
+                               ("the check crashing", lambda: 1 / 0, "Physics: could not be checked")):
+        needs.remove(BACKUP)
+        reset()
+        server.physics_check = answer
+        del said[:], lines[:]
+        server.print = lambda *a, **k: lines.append(" ".join(str(x) for x in a))
+        try:
+            st = server._first_start()
+        finally:
+            del server.print
+        chk(f"set-up with {what}: it completes all the same (state ok, the editor says it is ready)",
+            st["state"] == "ok" and said == [1] and not firstrun.needed(), (st["state"], said))
+        chk("  and the log has the line", any(want in x for x in lines), lines)
+        chk("  the set-up's state holds nothing of it (the page and every build ask again)",
+            not any("physics" in str(k).lower() or "physics" in str(v).lower() for k, v in server.setup_state().items()))
+finally:
+    server.physics_check, server.say_ready = real_pc, real_ready
+page = (Path(server.paths.static_dir()) / "setup.html").read_text(encoding="utf-8")
+chk("set-up page: before the start button, one plain sentence says the physics is checked too",
+    '<p id="bphys">The editor will also check that it can use physics' in page
+    and page.index('id="bphys"') < page.index('id="begin"'))
+chk("set-up page: it asks the server at the end of a set-up it followed, and shows only a cause the user can fix",
+    "else if (seen) physicsThenReady(); else readyScreen();" in page and "fetch(`/api/physics?t=" in page
+    and "if (p && !p.available && p.user_fixable) {" in page)
+chk("set-up page: that screen stays in the page, with the next step, Try again and Continue without physics",
+    all(x in page for x in ('<div id="physics" class="hidden">', "The editor is set up, but it cannot use physics yet",
+                            '`${p.step} Then press Try again.`', 'id="phretry">Try again</button>',
+                            'id="phskip">Continue without physics</button>', '"physics", "ready"',
+                            '$("phskip").addEventListener("click", () => { $("perr").textContent = ""; readyScreen(); });')))
+chk("set-up page: success, a cause only the author can fix and a check that did not answer are a More detail line only",
+    all(x in page for x in ("physLine = `Physics: ready (${p.engine})`", 'physLine = "Physics: could not be checked.',
+                            "physLine = `Physics: not available. ${p.why} ${p.step}", "detail(physLine);")))
+chk("set-up page: no pip advice of its own", "pip" not in page)
+
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

@@ -197,21 +197,23 @@ asked = []
 
 
 def stub(lib=None, version=None, note="", mujoco=True, fail=False):
-    """Stand-ins for tools/box3d.py (usable answers lib, version, note, or fails) and tools/physics.py (MuJoCo or
-    not)."""
+    """Stand-ins for tools/box3d.py (check answers lib, version, note and a code, or fails) and tools/physics.py
+    (MuJoCo or not), as tools/physics_check.py asks them."""
     b = types.ModuleType("box3d")
 
-    def usable(data_dir, env=None):
+    def check_(data_dir, env=None, system=None):
         asked.append(data_dir)
         if fail:
             raise OSError("the check failed")
-        return lib, version, note
-    b.usable, b.name = usable, lambda v: "Box3D " + ".".join(str(x) for x in v)
+        return lib, version, note, "" if lib else "off" if "off" in note else "missing"
+    b.check, b.name = check_, lambda v: "Box3D " + ".".join(str(x) for x in v)
     m = types.ModuleType("physics")
     m.available = lambda: mujoco
+    m.mujoco, m.IMPORT_ERROR = (object(), None) if mujoco else (None, ModuleNotFoundError("No module named 'mujoco'"))
     sys.modules["box3d"], sys.modules["physics"] = b, m
 
 
+sys.path.insert(0, str(EDITOR.parent / "tools"))          # tools/physics_check.py (this test's settings name no tools folder)
 try:
     stub(lib=Path("libbox3d.so"), version=(0, 1, 0))
     check("the game's Box3D can be used: Box3D, asked for the game folder the build reads",
@@ -224,6 +226,9 @@ try:
     check("no Box3D: MuJoCo", server.physics_engine({}) == "MuJoCo")
     stub(note="turned off (SCRAPSCRAP_BOX3D=off)", mujoco=False)
     check("neither: no engine", server.physics_engine({}) is None)
+    av = server.physics_check()
+    check("  and the same check says why, for the Build window and the set-up (server.physics_check)",
+          av["available"] is False and av["cause"] == "box3d-off" and av["user_fixable"] is True and bool(av["step"]), av)
     stub(fail=True)
     check("Box3D's check failing: MuJoCo, and no error", server.physics_engine({}) == "MuJoCo")
 finally:

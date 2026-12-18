@@ -664,20 +664,22 @@ else:
 
 print("the build's warning and log line")
 import build_level as BL  # noqa: E402
+import physics_check as PC  # noqa: E402
 js = (EDITOR / "static" / "js" / "problems.js").read_text(encoding="utf-8")
-read_back = re.findall(r"\[/(\^physics: [^/]*)/", js)            # the physics' warnings problems.js reads back
-NOT_IN, NO_LOAD = "^physics: MuJoCo is not installed", "^physics: MuJoCo is installed but would not load"
-check("problems.js reads both back", NOT_IN in read_back and NO_LOAD in read_back, f"({read_back})")
+m_js = re.search(r"^const WITHOUT_PHYSICS = /(.+)/;$", js, re.M)   # the warnings the page leaves to the note above its lists
 note = "no Box3D library for this system in the game's folder"
-for what, err, want in (("not installed", ModuleNotFoundError("No module named 'mujoco'"), NOT_IN),
-                        ("not installed (no error given)", None, NOT_IN),
-                        ("would not load", ImportError("libGL.so.1: cannot open shared object file\nmore"), NO_LOAD)):
-    w = BL.physics_missing_warning(err, note)
-    hits = [p for p in read_back if re.search(p, w)]
-    check(f"MuJoCo {what}: problems.js reads it as that, and Box3D's note is in it", hits == [want] and note in w,
-          f"({w[:110]}...)")
-w = BL.physics_missing_warning(ModuleNotFoundError("No module named 'mujoco'"))
-check("without a note, Box3D isn't named", "Box3D" not in w and re.search(NOT_IN, w) is not None)
+for what, err, state in (("not installed", ModuleNotFoundError("No module named 'mujoco'"), "MuJoCo is not installed"),
+                         ("would not load", ImportError("libGL.so.1: cannot open shared object file\nmore"),
+                          "MuJoCo is installed but would not load (ImportError: libGL.so.1: cannot open shared object file)")):
+    with system("linux"):
+        can = PC.check(NONE, env="", mujoco_error=err)
+    lines = []
+    w = BL.physics_not_run_warning(can, lines.append)
+    check(f"MuJoCo {what}, no Box3D: the warning starts with the cause's code, and has both reasons",
+          w.startswith("physics: not run [library-missing]: ") and note in w and state in w and w.endswith(PC.LOWERED), f"({w[:140]}...)")
+    check("  the editor reads the cause back, and the page leaves the warning to its note",
+          PC.cause_of([w]) == ("library-missing", w) and bool(m_js) and re.search(m_js.group(1), w) is not None)
+    check("  the build log has it in one line", len(lines) == 1 and lines[0].startswith("physics NOT RUN [library-missing]"), lines)
 with env(None):
     game = BL.engine_line(LIN / "Plugins" / "libbox3d.so", (0, 1, 0), "")
 with env(str(ROOT / "other" / "libbox3d.so")):

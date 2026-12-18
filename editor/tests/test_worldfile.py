@@ -395,6 +395,13 @@ check("markup passed on as text only (the dialog puts it in text nodes)", r["wor
 main_js = (EDITOR / "static" / "js" / "main.js").read_text(encoding="utf-8")
 seg = main_js[main_js.index("async function importWorld"): main_js.index("// drop a .scrapworld")]
 check("import dialog never uses innerHTML or html attributes", "innerHTML" not in seg and "html:" not in seg)
+page = (EDITOR / "static" / "index.html").read_text(encoding="utf-8")
+bar = page[page.index('<div class="bar">'): page.index('<span class="save-slot">')]
+level_menu = page[page.index('id="m-level"'): page.index('id="m-site"')]
+check("Import and Export are buttons of the top bar, each with a name for its glyph, and not items of the Level menu",
+      all(f'<button data-cmd="{c}" class="world" aria-label="{n}" title="{n}: ' in bar and f'data-cmd="{c}"' not in level_menu
+          and page.count(f'data-cmd="{c}"') == 1 for c, n in (("importworld", "Import world"), ("exportworld", "Export world")))
+      and "world" not in level_menu.lower())
 
 print("cleared levels store the scrap grid absolute (pour.f64)")
 import hashlib  # noqa: E402

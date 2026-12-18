@@ -12,6 +12,7 @@ For installation and the first start, see the [README](../README.md).
 - [Navigation and shortcuts](#navigation-and-shortcuts)
 - [Levels: new, open, save, undo](#levels-new-open-save-undo)
 - [The map](#the-map)
+- [3D preview](#3d-preview)
 - [Landscape generator](#landscape-generator)
 - [Sculpt](#sculpt)
 - [Roads](#roads)
@@ -105,16 +106,19 @@ The window has five parts.
 
 **Top bar.** At the left, the open level's name (after "/ LEVEL:"). Then:
 
-- **Level**, a menu: New level, Open, Save as, Export world, Import world, Clear map (and Undo clear after a clear).
+- **Level**, a menu: New level, Open, Save as, Clear map (and Undo clear after a clear).
 - **Save** (Ctrl+S).
-- **Site**, a menu: The level site and Share this level.
+- **Import** and **Export**, for world files (see [Sharing levels](#sharing-levels)). In a window 1100 pixels wide or
+  less they show as two icons, an arrow into a tray and an arrow out of one; hover over one for its name.
+- **Site**, a menu: Pair to the level site (it reads The level site once the editor is paired) and Share this level.
 - Undo and Redo (the two arrow icons) and **Fit**.
 - "Saved" (hover over it for the time) or "Unsaved changes". It comes last so that no button moves when it changes.
 
 On the right:
 
 - the problem count of [Validation](#validation), for example "2 errors · 7 notes" or "No problems", with a dot in
-  the colour of the worst. Click it to open Validation.
+  the colour of the worst. Click it to open Validation. In a window 1100 pixels wide or less, a count of more than
+  one kind shows its numbers only, in their colours, for example "2 · 7"; hover over it for the words.
 - **Game**, a menu. Its dot shows what is installed in the game right now, and its first line says it in words, for
   example "Game: original files", with ", running" while the game runs; click that line or **Install or restore
   original** to open the install window. **Play levels** opens the [player page](#the-player-page).
@@ -249,6 +253,59 @@ plateau. A moved building inside the plateau and its blend (44 m from the base c
 Validation adds a note when one is closer. With the experimental Foundation "rest" the order is different near the
 base: pads are made on the ground with the base's blend in it and stay level there, and only the plateau itself
 (26 m) wins over them (see [Buildings and foundations](#buildings-and-foundations)).
+
+## 3D preview
+
+A preview: a first version, to look at a level from the ground and from the air. It is the editor's own picture of
+the editor's own ground data, in flat facets and height bands, with boxes for what is placed. It is not a picture of
+how the game draws anything.
+
+The **2D | 3D** switch sits over the map's bottom right corner, just above where the put-away bin shows while you drag
+an object. **3D** (or the D key) puts the view in the map's place; **2D** (or Esc) brings the map back. Nothing else
+on the screen moves.
+
+Your place is kept. 3D opens close in on what was at the middle of the map, or on the selected object or base if
+there is one, seen from the south with north ahead as on the map (from higher up, or from another side, where a hill
+is in the way). Going back centres the map, zoomed in, on what the view was looking at. Choosing an object in the
+[Objects list](#the-objects-list) while 3D is open takes the view to it.
+
+It is for looking only. Nothing can be selected, moved or changed in the view, and a click does nothing. While it
+is open the tool palette is dimmed and the editor's own shortcuts (tools, undo, moving the selection) do not run;
+Ctrl+S still saves. The top bar and the side column still work, and the view follows what they change.
+
+| Action | How |
+|---|---|
+| Look around | Drag. Turning changes the view only. |
+| Move | W A S D or the arrow keys: W goes where you look. Moving is level: it never changes your height, however steeply you look up or down. |
+| Higher, lower | Mouse wheel, in finer steps near the ground; also E or Space (up) and Q (down) |
+| Faster | Hold Shift (4 times). - and = set the speed; it also grows with height. |
+| W = north | M switches W A S D to the map's directions (W north, D east) and back |
+| Go round a place | Drag with the right button, or hold Alt and drag |
+| Back to how it opened | R |
+| Scrap piles | 1 shows and hides the editor's pile estimate on the ground |
+| Scrap on buildings | X shows and hides the loose scrap riding on buildings |
+| Back to the map | Esc, or 2D on the switch |
+
+What it shows:
+
+- **The ground** as the map has it at that moment, unsaved changes included: the terrain setting, sculpting, roads
+  (paler), building pads and the base plateau. Every 1 m cell is drawn near what you look at, every third cell
+  farther away, so small features far off show less.
+- **The base**: its 20 m ring on the ground, and inside the ring a flat arrow pointing north with N, E, S and W.
+- **Buildings** as one see-through box each, over the building's footprint and as high as its top. **Cranes** as a
+  mast and a jib of the game's lengths (18 m and 40 m, with 6.5 m behind the mast), with the drop-off pad as a low
+  box and a pin; which way the jib points is the editor's choice. **Puzzle terminals, relics and safes** as small
+  boxes of a fixed height with a pin, and the **player start** as a small green box that points the way it faces.
+  The selected object has a white outline that shows through hills.
+- **Scrap**, when switched on: the pile estimate raises and colours the ground (the same estimate as the map's
+  scrap layer); the scrap riding on buildings is drawn as one low outline for each 1 m cell that carries scrap, on
+  top of the building's box, because the editor knows the cells but not the height of each piece.
+
+It leaves out the buildings' real shapes, anything beyond the 600 m map, textures and everything else of the game's
+look. The camera keeps 1.5 m above the ground and rides over hills, coming back down after.
+
+The view needs WebGL. Where the window cannot draw it, 3D says "3D preview is not available here" in the map's
+place and the map stays as it was.
 
 ## Landscape generator
 
@@ -771,9 +828,28 @@ Apple silicon and Linux on x86-64 or 64-bit ARM. That happens:
 - when the environment variable `SCRAPSCRAP_BOX3D` is `off` (see below);
 - when Box3D fails during a build: the physics then runs again on MuJoCo.
 
-The build log and the build report's Physics row name the engine, and say why Box3D was not used. With neither
-engine the build says so and only lowers the pieces (MuJoCo has no ready-built package for other computers, such as
-Windows on Arm and Macs with an Intel processor; there, switch Physics off).
+The build log and the build report's Physics row name the engine, and say why Box3D was not used.
+
+**When no engine can be used.** The editor checks this before every build, and once at the end of the first set-up;
+nothing is remembered from an earlier check, as a game update can change the answer. With Physics on and no engine,
+the Build window says "This build will run without physics." while it builds, and the report's heading is "Built
+without physics" in amber: the scrap was only lowered straight down, so piles keep their poured shape, and the level
+can still be installed. The same holds when the physics stops with an error during a build. Both places give the
+next step for the cause:
+
+- In the app (the packaged editor) the only engine is the game's Box3D, and nothing can be installed. When the
+  game's library is missing or will not open: in Steam, right-click SCRAPSCRAP, Properties, Installed Files, "Verify
+  integrity of game files", then build again. When the editor has no game folder: **Install or restore original** in the **Game** menu, then its install
+  button, asks for it.
+  When `SCRAPSCRAP_BOX3D` is set and keeps the editor from the game's library, the editor says so: remove the
+  setting and start the editor again. When the library is one this version of the editor cannot use, or the physics
+  stopped with an error, there is nothing to change on your side: look for a newer version of the editor, or report
+  it with the editor's log (`app.log` in the `logs` folder of the app's data folder).
+- Run from source, the same steps apply, and MuJoCo can be installed as the second engine: close the editor, run
+  `pip install -r requirements.txt` in its `.venv`, start it again. MuJoCo has no ready-built package for some
+  computers, such as Windows on Arm and Macs with an Intel processor; there, switch Physics off.
+
+On a Mac the editor's own choice is MuJoCo, so a build that runs on MuJoCo there is not reported as a problem.
 
 `SCRAPSCRAP_BOX3D`, set where the editor is started, overrides the choice: `off` never uses Box3D, and the path of a
 Box3D library file uses that library instead of the game's, for example a Box3D 0.2 built from Box3D's source. The
@@ -991,7 +1067,7 @@ moved pieces was in the painted physics area. The rows:
 
 | Row | Meaning |
 |---|---|
-| Result | "all checks passed", or how many problems were found |
+| Result | "all checks passed", or how many problems were found; "built without physics" when no physics engine could be used or the physics step stopped with an error (the build is usable, the scrap was only lowered, and the heading and the sentences under it say so and give the next step) |
 | Folder | Where the files were written |
 | Foundation | The foundation mode, and what is known about it in game |
 | Editor match | How closely the built ground matches what the editor shows |
@@ -1086,7 +1162,7 @@ level: layout, ground edits, roads, scrap, the painted physics area, notes and a
 game files. Whoever
 imports it builds and installs it on their own machine, from their own copy of the game.
 
-**Export.** Click **Export world** in the **Level** menu. Unsaved changes are saved first. You can enter your name as the
+**Export.** Click **Export** on the top bar; the Export world window opens. Unsaved changes are saved first. You can enter your name as the
 author (optional; remembered in this browser only, not in the level). The browser then downloads
 `<level>.scrapworld`. When the level has a painted physics area, the window says in one line that editors up to 1.4.2
 cannot open the file.
@@ -1107,7 +1183,7 @@ with the same editor on the same computer, gives exactly the same file (another 
 differently; the level inside and its content hash stay the same). Your saved level keeps all of this; only the
 exported copy leaves it out. Every export works this way: Export world, Share and the example levels.
 
-**Import.** Click **Import world** in the **Level** menu and choose a file, or drop a `.scrapworld` file anywhere on the
+**Import.** Click **Import** on the top bar and choose a file, or drop a `.scrapworld` file anywhere on the
 editor window. Before anything is added you see:
 
 - a top-down preview of the level
@@ -1153,7 +1229,8 @@ made for.
 The editor runs on your computer. It contacts the level site only when you use a site feature (Open from link, Pair,
 Share, or the version check you can switch on), and it uploads a level only when you press Share and confirm.
 
-Click **The level site** in the **Site** menu. The window shows the site's address, whether this editor is paired with the site,
+Click **Pair to the level site** in the **Site** menu (once the editor is paired, the same item reads **The level
+site**). The window shows the site's address, whether this editor is paired with the site,
 and this editor's version. Opening the window does not contact the site.
 
 **Check now** asks the site whether this editor is current. The answer is one of:
@@ -1175,7 +1252,8 @@ once when it starts, and at most once a day however often you restart it, whethe
 ### Pairing with the site
 
 Pairing lets this editor act for your account on the site. Press **Pair with the site**. The window shows a short
-code, the site address to enter it at, and the time left. Sign in on the site, enter the code there and allow the
+code, the site address to enter it at, and the time left. Click the code to select all of it, or press **Copy**
+beside it to put it on the clipboard ("Copied" shows beside the button). Sign in on the site, enter the code there and allow the
 editor (**Open the site to allow it** opens that page with the code filled in). The editor keeps asking the site in
 the background, and the window then says **Paired as** your name on the site. If the site does not answer for a
 while, the editor keeps trying until the code runs out.
@@ -1452,6 +1530,11 @@ folder first. While it works, the page shows the step it is on; the technical st
 under **More detail**. When it is done, the page says Ready: **See all levels** opens the player page and **Open the
 editor** opens the map. If something is
 wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.
+
+At the end of the set-up the editor also checks that it can use physics (see
+[The physics engine](#scrap-pourer)). When it can, the page says nothing of it but one line under More detail. When
+it cannot and you can fix it, the page says what to do, with **Try again** and **Continue without physics**; the
+set-up is complete either way. A cause you cannot fix is only a line under More detail.
 
 The Ready page also offers **Try a level now**: it imports the welcome level (one of the shipped examples), builds it
 and installs it into the game, on the same page, with the level's own preview picture beside one progress line and the build's and install's own messages

@@ -279,6 +279,17 @@ def run(export, set_up=False, busy=None):
         _lock.release()
 
 
+def physics_line(av):
+    """The first set-up's line about the physics, for the log and the page's More detail: av is the server's
+    physics_check() answer (tools/physics_check.py). The set-up never waits on it and never fails for it."""
+    try:
+        if av.get("available"):
+            return f"Physics: ready ({av.get('engine')})"
+        return f"Physics: not available ({av.get('cause')}). {av.get('detail') or ''}".rstrip()
+    except Exception:                               # noqa: BLE001 (an answer it cannot read)
+        return "Physics: could not be checked"
+
+
 def set_game_dir(text):
     """Store a new game_data_dir in config.json (other settings kept). Returns an error message or None."""
     from pathlib import Path

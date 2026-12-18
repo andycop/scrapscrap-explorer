@@ -33,7 +33,7 @@ import server  # noqa: E402  (only to list its routes; the requests go to the ru
 
 # GET routes read and checked to change no file. A new GET route fails the last check until it has been read the same
 # way and added here; one that changes something must be a POST instead.
-READS = {"base_grid", "base_meta", "base_rider_counts", "base_riders", "build_progress", "examples_list",
+READS = {"base_grid", "base_meta", "base_rider_counts", "base_riders", "build_progress", "physics_get", "examples_list",
          "game_setup_job", "index", "install_job", "install_status", "level_build_cliffs", "level_build_preview",
          "level_clear_undo_info", "level_composed", "level_contents", "level_get", "level_grid_get", "level_migration",
          "levels_list", "setup_get", "site_status", "static_files", "site_pair_status", "site_open_page",

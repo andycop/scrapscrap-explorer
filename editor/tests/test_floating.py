@@ -104,11 +104,14 @@ txt = BL.floating_warning(3, 7)
 m = re.match(js_regex("still hang more than"), txt)
 check("the build's floating warning is the one the problems list explains, with its counts",
       bool(m) and m.groups() == ("3", "0.05", "7"), txt)
-for err, marker in ((None, "is not installed"), (ModuleNotFoundError("No module named 'mujoco'"), "is not installed"),
+import physics_check as PC  # noqa: E402
+no_phys = re.search(r"^const WITHOUT_PHYSICS = /(.+)/;$", js, re.M)
+for err, marker in ((ModuleNotFoundError("No module named 'mujoco'"), "MuJoCo is not installed"),
                     (RuntimeError("invalid value for environment variable MUJOCO_GL: x"), "would not load")):
-    txt = BL.physics_missing_warning(err)
-    check(f"without the physics ({type(err).__name__}): the warning is the one the problems list explains ({marker})",
-          re.match(js_regex(marker), txt) is not None, txt[:90])
+    txt = BL.physics_not_run_warning(PC.check(None, env="off", mujoco_error=err))
+    check(f"without the physics ({type(err).__name__}): the warning carries its cause's code, and the page knows it ({marker})",
+          txt.startswith("physics: not run [box3d-off]: ") and marker in txt and bool(no_phys)
+          and re.match(no_phys.group(1), txt) is not None, txt[:90])
 lines = ST.Lines(np.array([[0.0, 0.0, 0.0], [2.0, 0.2, 0.0], [4.0, 0.19, 0.0]]), np.repeat(I3[None], 3, 0), np.full((3, 3), 0.2),
                  np.zeros(3, np.int64), mesh, H, geo, r=0.03)
 up = lines.lift_out(np.arange(3), tol=0.02)

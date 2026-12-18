@@ -50,6 +50,30 @@ is never pressed.
 
 The `nomove` section holds the rule that no status readout moves a control: the rectangles of the top bar's buttons
 and of the items of its three menus are the same to the pixel with the level saved, changed, undone, being saved and
-refused by a save, and with more or fewer problems counted, at 1920 and 1366 wide and with a short and a long name.
+refused by a save, and with more or fewer problems counted, at 1920, 1366 and 900 wide and with a short and a long
+name.
+
+The `fb102` section holds the top bar's Import and Export (buttons of the bar, in no menu, each opening its window; a
+glyph with its words as the name at 900 wide; nothing off the bar, cut or overlapping at 1920, 1366 and 900 wide), the
+SITE menu's first item in an editor that is paired and one that is not, and the pairing window's code: still selected
+after 5 seconds of the countdown, Copy puts it on the clipboard (the run's browser is allowed the clipboard for the
+second editor's address only) and "Copied" moves nothing, the older copy command where the browser's clipboard is not
+there, and a failed copy said inside the window. Its pairing runs on a second editor on the next port against the
+tests' fake site, which gives a code and never allows it; nothing goes to the real site.
+
+The `physnote` section holds how a build without physics is shown: the Build window's line before the build, whose
+How to fix this moves nothing in the window when it opens, the report's "Built without physics", and the first
+set-up page's screen for a cause the user can fix. The run's editor has its engines, so the section answers the
+page's requests itself (the physics check, the build and the set-up's state), with the real texts taken from
+`tools/physics_check.py`; no build runs. With `--shots` it also writes its screenshots at 1920 and 1366 wide.
+
+The `p3d` section holds the 3D preview: the 2D | 3D switch at the map's bottom right (named, with hover labels, clear
+of the drag-to-remove bin for every object, nothing of it on the top bar), that switching moves no control at 1920,
+1366 and 900 wide, that 3D opens on what was at the middle of the map or on the selected object and the map comes
+back centred on what the view looked at, that W, A, S, D and the arrow keys never change the height while the wheel
+does, that the level's state is the same after a storm of clicks, drags and editing keys in 3D, that Ctrl+S still
+saves there, the opening times, and the words shown where the window cannot draw WebGL (a second page whose WebGL is
+taken away). Its saves are answered by the section itself and never reach the run's editor. It needs a headless
+browser that can draw WebGL in software, as the headless Chromium does.
 
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

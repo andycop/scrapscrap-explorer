@@ -67,6 +67,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #menubar button.primary { background: var(--yellow); color: var(--ink); border-color: var(--yellow); padding: 5px 18px; font-size: 13px; margin-left: 4px; }
 #menubar button.primary:hover { background: #ffc94d; color: var(--ink); }
 #menubar .dd-btn { display: inline-flex; align-items: center; gap: 6px; }
+/* Import and Export: their words, or in a narrow window (1100 px or less) a glyph, the words then being the tooltip
+   and the name a screen reader says */
+#menubar .world { display: inline-flex; align-items: center; }
+#menubar .world .wicon { display: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
+@media (max-width: 1100px) {
+  #menubar .world { padding: 4px 4px; }
+  #menubar .world .wicon { display: block; }
+  #menubar .world .wlabel { display: none; }
+  /* and a problem count of more than one kind shows its numbers only, in their colours (its tooltip has the words);
+     the count keeps a least width, that of three kinds in two figures each, so a change of the count moves nothing */
+  #menubar .checks { min-width: 116px; }
+  #menubar .checks.many .c-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 #menubar .caret { font-size: 8px; opacity: .8; }
 .gdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--sand); }
 .gdot.build { background: var(--ok); } .gdot.unknown, .gdot.missing, .gdot.busy { background: var(--warn); }
@@ -133,7 +146,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .site-box .site-auto { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 6px; }
 .site-box a { color: var(--accent); }
 .site-box .site-pair { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
-.site-box .site-code { font: 600 28px var(--mono); letter-spacing: 3px; margin: 6px 0; color: var(--text); }
+/* the pairing code: one click selects all of it; Copy beside it, and "Copied" in a place of its own after that */
+.site-box .site-code-row { display: flex; align-items: center; gap: 12px; margin: 6px 0; }
+.site-box .site-code { font: 600 28px var(--mono); letter-spacing: 3px; color: var(--text); user-select: all; -webkit-user-select: all; cursor: text; }
+.site-box .site-copied { font-size: 12px; white-space: nowrap; }
 .site-box a.btn { text-decoration: none; }
 .share-foot { display: contents; } /* the Share window's buttons, in the footer beside Close */
 .share-foot a.btn { text-decoration: none; color: var(--text); } .share-foot a.btn.primary { color: var(--ink); }
@@ -397,6 +413,16 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 .waitpanel details.more p { margin: 6px 0 0; }
 .waitpanel details.more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px var(--mono); margin: 6px 0 0; max-height: 200px; overflow-y: auto; }
 .waitpanel .stop { text-align: center; align-self: stretch; }
+/* a build without physics: the Build window's line, with the room for How to fix this kept whether it shows or not
+   (nothing in the window moves when it opens); in the build report, what it means and the next step */
+.waitpanel .physnote { align-self: stretch; font-size: 13.5px; line-height: 1.55; text-align: center; }
+.waitpanel .physnote p { margin: 0; }
+.waitpanel .physnote .how { background: none; border: 0; padding: 0; margin-left: 4px; color: var(--sand); font: inherit; text-decoration: underline; cursor: pointer; }
+.waitpanel .physnote .how:hover, .waitpanel .physnote .how:focus-visible { color: var(--yellow); }
+.waitpanel .physnote .physfix { visibility: hidden; margin-top: 6px; color: var(--sand); text-align: left; }
+.waitpanel .physnote .physfix.open { visibility: visible; }
+.waitpanel .physnote.after { text-align: left; color: var(--sand); }
+.waitpanel .physnote.after > * + * { margin-top: 6px; }
 .waitpanel .stop .btn { margin-left: 6px; }
 /* the report: left-aligned below its heading */
 .build-report { align-items: stretch; }

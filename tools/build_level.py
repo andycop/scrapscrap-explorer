@@ -81,6 +81,7 @@ import meshes as MS                                                      # noqa:
 import settle as ST                                                      # noqa: E402
 import physics as PH                                                     # noqa: E402
 import box3d as B3                                                       # noqa: E402
+import physics_check as PC                                               # noqa: E402
 import gamefile_index as GI                                              # noqa: E402
 
 SETTLE_TOL = 0.02          # a moved piece more than this above whatever is under it (by its mesh) is lowered onto it
@@ -407,6 +408,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         stats["fails"], stats["warnings"] = fails, warns
         stats["seconds"] = round(time.time() - t_start, 1)
         lap("the_rest")
+        log_warnings(warns, log)
         stats["timings"] = {k: round(v, 2) for k, v in timings.items()}
         stats["timings"]["total"] = round(sum(timings.values()), 2)
         log("timings: " + ", ".join(f"{k.replace('_', ' ')} {v:.1f} s" for k, v in stats["timings"].items()))
@@ -1567,11 +1569,13 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         mv = at_item[np.flatnonzero(movable)]
         mvp = at_item[np.flatnonzero(in_area)]          # those the physics takes (the painted area's, or all)
         phys = None
-        b3_path, b3_version, b3_note = B3.usable(data_dir) if physics else (None, None, "")   # the game's Box3D, if usable
+        # which engine, or why none (tools/physics_check.py: the same answer the editor's pages get)
+        can = PC.check(data_dir) if physics else None
+        b3_path, b3_version, b3_note = (can["box3d_path"], can["box3d_version"], can["box3d_note"]) if can else (None, None, "")
         if physics and parea is not None and not len(mvp):
             log(f"physics: none of the {len(mv):,} moved pieces is in the painted physics area, so they are only lowered "
                 f"onto what is under them")
-        elif physics and PH.available(b3_path):          # first they come to rest as rigid bodies (tools/physics.py)
+        elif physics and can["available"] and PH.available(b3_path):   # first they come to rest as rigid bodies (tools/physics.py)
             lap("settle")
             log(f"physics: {len(mvp):,} " + (f"of the {len(mv):,} moved pieces, those in the painted physics area, "
                                               if parea is not None else "moved pieces ")
@@ -1587,12 +1591,15 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                     log(f"physics: {phys[2]['tiles_reused']:,} of {phys[2]['tiles']:,} areas reused from the last build, "
                         f"about {phys[2]['seconds_saved']:,.0f} s of processor time saved")
             except Exception as e:                       # (a mesh the engine can't take): the pieces are only lowered
-                warns.append(f"physics: failed ({type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}), so the "
-                             f"moved pieces were only lowered straight down onto what is under them")
+                warns.append(physics_failed_warning(e, log))
+                stats["physics_not_run"] = {"cause": "failed", "detail": warns[-1]}
             lap("physics")
             t_settle = time.time()                       # the settle's own time from here
-        elif physics:
-            warns.append(physics_missing_warning(PH.IMPORT_ERROR, b3_note))
+        elif physics:                                    # no engine: said with its cause's code (PC.CAUSES)
+            if can["available"]:                         # (the check found one the physics module does not have)
+                can = dict(can, cause="check-failed", detail=f"{can['detail'] or can['engine']}; the physics module has no engine")
+            warns.append(physics_not_run_warning(can, log))
+            stats["physics_not_run"] = {"cause": can["cause"], "detail": can["detail"]}
         if phys is not None:
             Pp, Rp, stats["physics"] = phys
             if parea is not None:
@@ -2064,7 +2071,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         except Exception as ex:                          # an image must never fail a build
             warns.append(f"preview image not written: {ex}")
     lap("preview_image")
-    log(f"done in {time.time() - t_start:.0f} s, {'all checks passed' if not fails else str(len(fails)) + ' checks failed'}")
+    log(f"done in {time.time() - t_start:.0f} s, {'all checks passed' if not fails else str(len(fails)) + ' checks failed'}"
+        + (f", {len(warns)} warning{'' if len(warns) == 1 else 's'} (listed next)" if warns else ""))
     return done(True)
 
 
@@ -2107,18 +2115,34 @@ def engine_line(b3_path, b3_version, b3_note):
     return f"{PH.mujoco_name()}; not Box3D: {b3_note}" if b3_note else PH.mujoco_name()
 
 
-def physics_missing_warning(err, b3_note=""):
-    """The build warning when the physics cannot run: no Box3D (b3_note: why not) and no MuJoCo (err:
-    physics.IMPORT_ERROR, why MuJoCo did not load). editor/static/js/problems.js reads it back: keep the two in step."""
-    b3 = f" (and Box3D, the physics library the game ships, can't be used: {b3_note})" if b3_note else ""
-    if err is None or isinstance(err, ModuleNotFoundError):
-        return (f"physics: MuJoCo is not installed{b3}, so the moved pieces were only lowered straight down onto what is "
-                "under them, and stacks and pieces on slopes may not be stable. To install it, run in the editor's folder: "
-                ".venv\\Scripts\\pip install -r requirements.txt (Windows) or .venv/bin/pip install -r requirements.txt "
-                "(Linux, Mac). MuJoCo has no ready-built package for Windows on Arm or Macs with an Intel processor")
-    return (f"physics: MuJoCo is installed but would not load ({type(err).__name__}: "
-            f"{str(err).splitlines()[0] if str(err) else ''}){b3}, so the moved pieces were only lowered straight down onto "
+def log_warnings(warns, log):
+    """Every warning of a build goes to its log (the packaged app's app.log, a terminal), not only into the build's
+    answer and stats.json: what a build warned about can then be found later."""
+    for w in warns:
+        log(f"warning: {w}")
+
+
+def physics_failed_warning(e, log):
+    """The build warning when the physics step stopped with the error e, after writing the error and where it came
+    from to the build log (log), so the failure can be found there later and not only in the build's answer.
+    The editor reads the warning back by its start, "physics: failed" (tools/physics_check.py cause_of)."""
+    import traceback
+    why = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"
+    for part in traceback.format_exception(type(e), e, e.__traceback__):
+        for line in part.rstrip().splitlines():
+            log(f"physics error: {line}")
+    log(f"physics FAILED ({why}): the moved pieces are only lowered straight down onto what is under them")
+    return f"physics: failed ({why}), so the moved pieces were only lowered straight down onto what is under them"
+
+
+def physics_not_run_warning(can, log=None):
+    """The build warning when the physics cannot run: no engine can be used (can: tools/physics_check.py check's
+    answer). It starts with the cause's stable code, "physics: not run [code]", which the editor reads back
+    (physics_check.cause_of) to say what to do; the build log gets the same line."""
+    if log is not None:
+        log(f"physics NOT RUN [{can['cause']}] ({can['detail']}): the moved pieces are only lowered straight down onto "
             f"what is under them")
+    return PC.not_run_warning(can)
 
 
 def floating_warning(hang, more):

@@ -23,6 +23,10 @@ no Python install, no console window, no browser tab. Nothing here is published 
   (`editor/static/play.html`); the editor is at `/editor`. The player page's QUIT closes the window through the one
   function the window gives its page (`PageApi.quit` in `app.py`, `window.pywebview.api.quit`); while a level is being
   built it asks first.
+- Window size: it opens at 1400 x 900 where the screen's work area (the screen without the taskbar) allows, else at
+  the size of the work area, placed inside it, and never under the 900 x 600 minimum (`opening_window()` in `app.py`;
+  these sizes are the editor's own choice). The work area comes from pywebview's screen list, on Windows only;
+  elsewhere, or when it cannot be read, the window opens at 1400 x 900 as before. `app.log` has a line "window: opens".
 
 ## Build (on Windows, Python 3.13 from python.org)
 
@@ -134,6 +138,11 @@ The physics runs in a pool of worker processes (`tools/physics.py`), started wit
 worker is the app's exe started again with `--multiprocessing-fork`; `multiprocessing.freeze_support()`, the first
 call in `app.py`, turns that start into a worker, so a worker never opens a window. When the app ends, its workers
 end with it (each watches its parent).
+
+The saved physics results of a level (`physics-cache` in its folder) are kept under a key that covers the physics
+code (`fingerprint()` in `tools/physics.py`). From source that is the three modules' source text; the app has no `.py`
+files, so there it is their compiled code, read from the program itself: an updated app never takes results an
+earlier one saved. Nothing has to be added to the spec for it.
 
 ## Measured (1.5 beta, editor 1.4.2, Windows 11 test machine, 8 logical processors, 12 GB)
 
