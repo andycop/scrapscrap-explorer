@@ -6,6 +6,15 @@ export const N = 600;
 export const ROAD_DEFAULTS = { width: 6, falloff: 6, max_grade: 12, smooth: 8 };
 export const PAD_DEFAULTS = { enabled: false, margin: 2, feather: 6, height: null };
 export const BASE_SAME_M = 1e-6;          // compose.py BASE_SAME_M: a base offset or lift this small counts as none
+export const BASE_FEATHER_RANGE = [2, 40];     // compose.py BASE_FEATHER_RANGE: the base's own blend width (level.base.feather)
+export const REST_BASE_GUARD = 2;         // compose.py REST_BASE_GUARD: with "rest", a pad has its full effect from here outside the plateau
+
+// The outer radius of the blend round the base's plateau (compose.py base_outer): the base data's, or the plateau's
+// inner radius plus the level's own feather (level.base.feather, when it is a number).
+export function baseOuter(b, level) {
+  const f = level && level.base && typeof level.base === "object" ? level.base.feather : null;
+  return typeof f === "number" && Number.isFinite(f) && !(Math.abs(f - (b.plateau_outer - b.plateau_inner)) <= BASE_SAME_M) ? b.plateau_inner + f : b.plateau_outer;
+}
 
 export function sstep(a, b, v) {
   let t = (v - a) / Math.max(b - a, 1e-9);
@@ -144,7 +153,9 @@ export function padCells(x0, z0, x, z, yaw, hx, hz, margin, feather) {
   };
 }
 
-export function applyPad(H, x0, z0, x, z, yaw, hx, hz, margin, feather, height, infl = null) {
+// guard (the foundation "rest" only; compose.py base_yield): { x, z, r0, r1 }, the base's centre and the ring over
+// which a pad takes effect: none of it within r0 of the centre, all of it from r1.
+export function applyPad(H, x0, z0, x, z, yaw, hx, hz, margin, feather, height, infl = null, guard = null) {
   margin = Math.max(margin, 0); feather = Math.max(feather, 0.5);
   const { i0, i1, j0, j1 } = padCells(x0, z0, x, z, yaw, hx, hz, margin, feather);
   if (i0 > i1 || j0 > j1) return null;
@@ -170,7 +181,8 @@ export function applyPad(H, x0, z0, x, z, yaw, hx, hz, margin, feather, height, 
   } else ph = bilinear(H, x0, z0, x, z);
   for (let j = j0; j <= j1; j++)
     for (let i = i0; i <= i1; i++) {
-      const w = 1 - sstep(margin, margin + feather, D[(j - j0) * W + (i - i0)]);
+      let w = 1 - sstep(margin, margin + feather, D[(j - j0) * W + (i - i0)]);
+      if (guard && w > 0) w *= sstep(guard.r0, guard.r1, Math.hypot(x0 + i + 0.5 - guard.x, z0 + j + 0.5 - guard.z));
       if (w > 0) { const k = j * N + i; H[k] += (ph - H[k]) * w; if (infl) infl[k] *= 1 - w; }
     }
   return ph;
@@ -221,25 +233,8 @@ export function composeHeightmap(ctx) {
   if (infl) { infl.fill(1); inflB.fill(1); }
   const roads = [];
   for (const road of level.roads || []) roads.push(applyRoad(H, road, x0, z0, scratch, infl));
-  const pads = {};
-  const objs = level.objects || {};
-  for (const bo of base.meta.objects) {
-    if (bo.kind !== "building") continue;
-    const place = objs[bo.id] || {};
-    const pad = Object.assign({}, PAD_DEFAULTS, place.pad || {});
-    if (!pad.enabled || place.unplaced === true) continue;      // an unplaced building has no pad (compose.py)
-    const x = place.x ?? bo.x, z = place.z ?? bo.z, yaw = place.yaw ?? bo.yaw;
-    pads[bo.id] = applyPad(H, x0, z0, x, z, yaw, bo.hx, bo.hz, pad.margin, pad.feather, pad.height, inflB);
-  }
-  const cranePads = {};                    // foundation "rest" only: a pad under each placed crane's foot
-  if ((level.settings || {}).foundation === "rest")
-    for (const cr of cranePlaces(level, base)) {
-      const [fx, fz] = craneFoot(cr.x, cr.z, cr.yaw);
-      const ph = applyPad(H, x0, z0, fx, fz, cr.yaw, CRANE_FOOT.hx, CRANE_FOOT.hz, CRANE_PAD.margin, CRANE_PAD.feather, null, inflB);
-      if (ph != null) cranePads[cr.id] = ph;
-    }
-  // the base plateau, at the level's base (level.base {x, z, lift}; compose.py base_place is the reference): the
-  // shipped plateau's ground carried to the new centre and raised by lift; nothing is restored at the old place
+  // the base plateau, at the level's base (level.base {x, z, lift, feather}; compose.py base_place is the reference):
+  // the shipped plateau's ground carried to the new centre and raised by lift; nothing is restored at the old place
   const b = base.meta.base, H0 = base.H0, lb = level.base;
   let dx = 0, dz = 0, lift = 0;
   if (lb && typeof lb === "object") {
@@ -248,21 +243,46 @@ export function composeHeightmap(ctx) {
     if (!(Math.abs(dz) > BASE_SAME_M)) dz = 0;
     if (!(Math.abs(lift) > BASE_SAME_M)) lift = 0;
   }
-  const cx = dx === 0 ? b.x : +lb.x, cz = dz === 0 ? b.z : +lb.z, moved = dx !== 0 || dz !== 0;
-  const R = b.plateau_outer + 1;
-  const i0 = Math.max(0, Math.floor(cx - R - x0)), i1 = Math.min(N - 1, Math.ceil(cx + R - x0));
-  const j0 = Math.max(0, Math.floor(cz - R - z0)), j1 = Math.min(N - 1, Math.ceil(cz + R - z0));
-  for (let j = j0; j <= j1; j++)
-    for (let i = i0; i <= i1; i++) {
-      const xc = x0 + i + 0.5, zc = z0 + j + 0.5;
-      const d = Math.hypot(xc - cx, zc - cz);
-      const k = j * N + i;
-      const keep = sstep(b.plateau_inner, b.plateau_outer, d);
-      let target = moved ? bilinear(H0, x0, z0, xc - dx, zc - dz) : H0[k];
-      if (lift !== 0) target += lift;
-      H[k] += (target - H[k]) * (1 - keep);
-      if (inflB) inflB[k] *= keep;
+  const cx = dx === 0 ? b.x : +lb.x, cz = dz === 0 ? b.z : +lb.z, moved = dx !== 0 || dz !== 0, outer = baseOuter(b, level);
+  const layBase = () => {
+    const R = outer + 1;
+    const i0 = Math.max(0, Math.floor(cx - R - x0)), i1 = Math.min(N - 1, Math.ceil(cx + R - x0));
+    const j0 = Math.max(0, Math.floor(cz - R - z0)), j1 = Math.min(N - 1, Math.ceil(cz + R - z0));
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const xc = x0 + i + 0.5, zc = z0 + j + 0.5;
+        const d = Math.hypot(xc - cx, zc - cz);
+        const k = j * N + i;
+        const keep = sstep(b.plateau_inner, outer, d);
+        let target = moved ? bilinear(H0, x0, z0, xc - dx, zc - dz) : H0[k];
+        if (lift !== 0) target += lift;
+        H[k] += (target - H[k]) * (1 - keep);
+        if (inflB) inflB[k] *= keep;
+      }
+  };
+  // With the foundation "rest" the base comes first and the pads are made on the ground with its blend in it, so a
+  // pad in the blend stays level; the plateau itself yields to no pad (guard). Any other foundation: pads, then base.
+  const rest = (level.settings || {}).foundation === "rest";
+  const guard = rest ? { x: cx, z: cz, r0: b.plateau_inner, r1: b.plateau_inner + REST_BASE_GUARD } : null;
+  if (rest) layBase();
+  const pads = {};
+  const objs = level.objects || {};
+  for (const bo of base.meta.objects) {
+    if (bo.kind !== "building") continue;
+    const place = objs[bo.id] || {};
+    const pad = Object.assign({}, PAD_DEFAULTS, place.pad || {});
+    if (!pad.enabled || place.unplaced === true) continue;      // an unplaced building has no pad (compose.py)
+    const x = place.x ?? bo.x, z = place.z ?? bo.z, yaw = place.yaw ?? bo.yaw;
+    pads[bo.id] = applyPad(H, x0, z0, x, z, yaw, bo.hx, bo.hz, pad.margin, pad.feather, pad.height, inflB, guard);
+  }
+  const cranePads = {};                    // foundation "rest" only: a pad under each placed crane's foot
+  if (rest)
+    for (const cr of cranePlaces(level, base)) {
+      const [fx, fz] = craneFoot(cr.x, cr.z, cr.yaw);
+      const ph = applyPad(H, x0, z0, fx, fz, cr.yaw, CRANE_FOOT.hx, CRANE_FOOT.hz, CRANE_PAD.margin, CRANE_PAD.feather, null, inflB, guard);
+      if (ph != null) cranePads[cr.id] = ph;
     }
+  if (!rest) layBase();
   if (infl) for (let k = 0; k < N * N; k++) infl[k] *= inflB[k];
   const [lo, hi] = base.meta.height_storable || [-140, 559];
   for (let k = 0; k < N * N; k++) { const v = H[k]; if (v < lo + 0.01) H[k] = lo + 0.01; else if (v > hi - 0.01) H[k] = hi - 0.01; }

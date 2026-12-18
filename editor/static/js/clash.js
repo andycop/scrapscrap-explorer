@@ -11,7 +11,7 @@ export const CRANE_CLEAR = 2;                 // metres a crane tower should kee
 const PAD = 0.35;                             // cell centres this close to a piece count as covered
 // The base plateau keeps its ground: a moved building's foundation reaches several metres past its pieces, so a moved
 // building should stay outside the plateau (its blend zone included) or its foundation reshapes the plateau's edge.
-const plateauClear = () => S.base.meta.base.plateau_outer;
+const plateauClear = () => baseAt().plateau_outer;           // (with the level's own Feather of the base, when it has one)
 
 const changed = (id) => { const bo = S.base.objById.get(id); return !!(bo && (bo.added || isMoved(id))); };
 const buildings = () => S.base.meta.objects.filter((o) => o.kind === "building" && !isUnplaced(o.id));

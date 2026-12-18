@@ -286,6 +286,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); margin: 0
 .sub > span:first-child { white-space: nowrap; }
 .sub > span:last-child:not(:first-child) { font-weight: 400; letter-spacing: .02em; text-transform: none; color: var(--dim); text-align: right; }
 .hint { color: var(--dim); font-size: 12px; margin: 6px 0; }
+.hint.bad { color: var(--err); }
 .kv { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 3px 8px; font-size: 12px; }
 .kv > :nth-child(odd) { color: var(--dim); }
 .kv > :nth-child(even) { font-family: var(--mono); overflow-wrap: anywhere; }
