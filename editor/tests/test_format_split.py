@@ -107,6 +107,7 @@ check("old relief", F.OLD_RELIEF == compose.OLD_RELIEF)
 check("pour pieces", F.POUR_PIECES == compose.POUR_PIECES)
 check("building pad keys", set(F.PAD_KEYS) == set(compose.PAD_DEFAULTS))
 check("base tolerance", F.BASE_SAME_M == compose.BASE_SAME_M)
+check("base feather range", F.BASE_FEATHER_RANGE == compose.BASE_FEATHER_RANGE)
 kinds = {bo["kind"] for bo in base.objects.values()}
 check("every object kind of the map is known to the package", kinds <= set(F.OBJECT_KINDS), kinds)
 check("every map object id is <kind>:<name> (the light check reads the kind from it)",

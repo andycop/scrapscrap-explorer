@@ -54,7 +54,7 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_physics", "test_box3d", "test_physics_cache", "test_build_progress", "test_gamefile_index",
         "test_index_fallback", "test_physics_area", "test_player", "test_play_site", "test_dataroot")
 # --tier fast: the files that need no game files (the rest form the build tier)
-TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_rest_foundation", "test_rest_cranes", "test_installer", "test_install_log", "test_firstrun",
+TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_rest_foundation", "test_rest_cranes", "test_base_feather", "test_installer", "test_install_log", "test_firstrun",
              "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_site_offline",
              "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_physics_cache", "test_build_progress",
              "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_play_site",

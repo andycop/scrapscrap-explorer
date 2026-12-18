@@ -10,7 +10,11 @@ On a made-up base and grounds:
                     height; outside the blend the ground is the ground without the crane, to the bit; whatever the
                     shipped ground was
   cut and fill      the figures a build writes to stats.json (rest.cranes) for a crane on a known slope
-  order             after roads and buildings' pads, before the base's plateau
+  order             after roads and buildings' pads; with "rest" the base's plateau and its blend come before the
+                    pads, and the plateau itself (inside its inner radius) yields to no pad
+  near the base     a crane and a building in the base's blend, on a slope: their pads are level in the final ground
+                    and the plateau is untouched; one that reaches onto the plateau is not level, and the build's
+                    check says so with what to do; the map's relief finer than the 1 m grid is taken out under a pad
   the other modes   "original", "surface" and "conform" give the same ground with and without cranes, to the bit, and
                     "rest" with no crane placed gives the ground of the level without that setting
   the page          compose.js holds the same figures and, where Node is installed, composes the same ground
@@ -161,9 +165,81 @@ Hp = ground(level("rest", at_base), base, SCULPT)
 Hn = ground(level("rest", ALL_OUT), base, SCULPT)
 inner = np.hypot(X + 200.0, Z + 200.0) <= 26.0
 dp = outline_distance(-170.0, -200.0, 0.0)
-check("the base's plateau is laid over a crane's pad: within its inner radius the ground is the base's, to the bit",
+check("the base's plateau yields to no pad: within its inner radius the ground is the base's, to the bit",
       np.array_equal(Hp[inner], Hn[inner]) and (inner & (dp <= M + F)).sum() > 50 and np.abs(Hp - Hn).max() > 0.1,
       ((inner & (dp <= M + F)).sum(), np.abs(Hp - Hn).max()))
+
+print("pads in the base's blend (26 to 44 m from its centre), on sloped ground")
+BX, BZ = -200.0, -200.0
+DB = np.hypot(X - BX, Z - BZ)
+check("the ground in the blend slopes without a pad (the test means something)", np.ptp(Hn[(DB > 30) & (DB < 40)]) > 5.0)
+crane_in = {**ALL_OUT, "crane:A": {"x": BX + 36.0, "z": BZ + 2.0, "yaw": 40.0}}
+hut_in = {HUT["id"]: {"x": BX - 3.0, "z": BZ + 36.0, "yaw": 30.0, "pad": {"enabled": True}}}
+both = {**crane_in, **hut_in}
+Hi, si = ground(level("rest", both), base, SCULPT, stages=True)
+dc = outline_distance(BX + 36.0, BZ + 2.0, 40.0)
+dh = C.outline_distance(X, Z, BX - 3.0, BZ + 36.0, 30.0, HUT["hx"], HUT["hz"])
+for name, dd, ph_, m_ in (("crane", dc, si["crane_pads"]["crane:A"], M), ("building", dh, si["pads"][HUT["id"]], 2.0)):
+    lvl = dd <= m_
+    check(f"a {name} in the blend: its pad's level part lies wholly in the blend", DB[lvl].min() > 26.0 + C.REST_BASE_GUARD and DB[lvl].max() < 44.0 and lvl.sum() > 60,
+          (DB[lvl].min(), DB[lvl].max()))
+    check(f"  and is level in the final ground", np.abs(Hi[lvl] - ph_).max() < 1e-5, np.abs(Hi[lvl] - ph_).max())
+    check(f"  at the middle height of the ground there with the base's blend in it", abs(ph_ - float(np.median(
+        ground(level("rest", {k: v for k, v in both.items() if (k == "crane:A") != (name == "crane")} if name == "building" else {**ALL_OUT, **hut_in}), base, SCULPT).astype(np.float64)[dd <= 0]))) < 1e-4)
+check("  the plateau is untouched, to the bit", np.array_equal(Hi[inner], Hn[inner]))
+check("  away from the pads the ground is the ground without them, to the bit", np.array_equal(Hi[(dc >= M + F) & (dh >= 8.0)], Hn[(dc >= M + F) & (dh >= 8.0)]))
+old = ground(level("original", hut_in | ALL_OUT), base, SCULPT)
+check("with \"original\" the base's blend is still laid over a building's pad there (before foundations), as it was",
+      np.ptp(old[dh <= 2.0]) > 0.5 and np.array_equal(old[inner], Hn[inner]), np.ptp(old[dh <= 2.0]))
+grid_geo = (X0 + 0.5, Z0 + 0.5, 1.0)
+ck = {e["id"]: e for e in C.pad_checks(level("rest", both), base, {**si["pads"], **si["crane_pads"]}, Hi.astype(np.float64), *grid_geo)}
+check("the check finds both pads level, clear of the base, with no pad laid over them",
+      all(e["level"] and e["final_range_m"] < 1e-4 and e["base_m"] == 0.0 and e["over"] == [] and C.pad_warning(e) is None for e in ck.values()) and len(ck) == 2, ck)
+check("the stages give the same check", [e["id"] for e in si["pad_checks"]] == [HUT["id"], "crane:A"] and all(e["level"] for e in si["pad_checks"]))
+Hq, sq = ground(level("rest", at_base), base, SCULPT, stages=True)
+e = sq["pad_checks"][0]
+check("a crane whose pad reaches onto the plateau: its pad is not level, and the check says how far it reaches in",
+      not e["level"] and e["final_range_m"] > 0.5 and 1.0 < e["base_m"] < 10.0, e)
+w = C.pad_warning(e)
+check("  the warning names it and says what to do", w is not None and w.startswith("Crane: the ground under its foot is not level")
+      and f"move it about {int(np.ceil(e['base_m']))} m further from the base" in w, w)
+step = np.abs(np.diff(Hq.astype(np.float64), axis=1))[:, :-1][(DB[:, 1:-1] > 24.0) & (DB[:, 1:-1] < 30.0)].max()
+step0 = np.abs(np.diff(Hn.astype(np.float64), axis=1))[:, :-1][(DB[:, 1:-1] > 24.0) & (DB[:, 1:-1] < 30.0)].max()
+check("  no cliff is left at the plateau's edge (the pad comes in over 2 m)", step < step0 + 0.75 * abs(sq["crane_pads"]["crane:A"] - float(np.median(Hn[inner]))) + 0.5, (step, step0))
+over = {**ALL_OUT, "crane:A": {}, HUT["id"]: {"x": 69.0, "z": 25.0, "yaw": 10.0, "pad": {"enabled": True, "height": 9.0}}}
+so = ground(level("rest", over), base, SCULPT, stages=True)[1]
+eo = so["pad_checks"][0]
+check("a building's pad with a crane's pad laid over it at another height: not level, and the check names the crane",
+      eo["id"] == HUT["id"] and not eo["level"] and [q["id"] for q in eo["over"]] == ["crane:A"] and eo["base_m"] == 0.0, eo)
+wo = C.pad_warning(eo)
+check("  the warning says what to do", wo is not None and "the pad under Crane is laid over it: move the two about" in wo
+      and f"or set this building's pad height to {so['crane_pads']['crane:A']:.2f}" in wo, wo)
+check("  the crane's own pad, made last, is level", so["pad_checks"][1]["level"] and C.pad_warning(so["pad_checks"][1]) is None)
+check("no check for the other foundations", ground(level("original", over), base, SCULPT, stages=True)[1]["pad_checks"] == [])
+
+print("the map's relief finer than the 1 m grid, under a pad")
+TN = 1025; TC = 600.0 / (TN - 1)
+TX, TZ = np.meshgrid(X0 + np.arange(TN) * TC, Z0 + np.arange(TN) * TC)
+relief = 0.8 * np.sin(TX * 2.1) * np.cos(TZ * 1.7)                       # what the tile has between the 1 m cells
+tile0 = C.bilinear(SHIPPED, X0, Z0, TX, TZ) + relief
+doc_r = level("rest", both)
+pre = ground(doc_r, base, SCULPT).astype(np.float64)
+hold = C.pad_hold(doc_r, base)
+check("pad_hold is 1 on every pad's level part, 0 away from the pads and on the plateau, and nothing for other foundations",
+      np.abs(hold[(dc <= M) | (dh <= 2.0)] - 1).max() < 1e-12 and hold[(dc >= M + F) & (dh >= 8.0)].max() == 0 and hold[DB <= 26.0].max() == 0
+      and C.pad_hold(level("original", both), base) is None and C.pad_hold(level("rest", ALL_OUT), base) is None)
+T0 = C.to_tile_heights(pre, base, tile0, (X0, Z0), TC)
+T1 = C.to_tile_heights(pre, base, tile0, (X0, Z0), TC, flat=hold)
+tdc = C.outline_distance(TX, TZ, *C.crane_foot(BX + 36.0, BZ + 2.0, 40.0), 40.0, C.CRANE_FOOT["hx"], C.CRANE_FOOT["hz"])
+core = tdc <= M - C.PAD_LEVEL_INSET
+check("without it the tile keeps the relief on the pad (the test means something)", np.ptp(T0[core]) > 0.5 and core.sum() > 100, np.ptp(T0[core]))
+check("with it the pad is level on the tile", np.ptp(T1[core]) < 1e-9, np.ptp(T1[core]))
+check("  and the tile is the same, to the bit, where no pad reaches", np.array_equal(T1[tdc > M + F + 2], T0[tdc > M + F + 2]) or
+      np.array_equal(T1[(tdc > M + F + 2) & (C.outline_distance(TX, TZ, BX - 3.0, BZ + 36.0, 30.0, HUT["hx"], HUT["hz"]) > 10.0)],
+                     T0[(tdc > M + F + 2) & (C.outline_distance(TX, TZ, BX - 3.0, BZ + 36.0, 30.0, HUT["hx"], HUT["hz"]) > 10.0)]))
+tk = C.pad_checks(doc_r, base, {**si["pads"], **si["crane_pads"]}, T1, X0, Z0, TC)
+check("  the check, on the tile as the build runs it, finds both pads level", all(e["level"] and e["final_range_m"] < 1e-6 for e in tk) and len(tk) == 2, tk)
+check("  and on the tile with the relief left in, not level, with advice", all(not e["level"] and C.pad_warning(e) for e in C.pad_checks(doc_r, base, {**si["pads"], **si["crane_pads"]}, T0, X0, Z0, TC)))
 
 print("the other foundations, and \"rest\" without cranes")
 placed = {"crane:C": {"x": 12.0, "z": -140.0, "yaw": 90.0}, ADDED: {"added": True, "source": "crane:B", "x": 100.0, "z": 100.0, "yaw": 5.0},
@@ -178,7 +254,7 @@ check("\"rest\" with no crane placed gives the ground of the same level with \"o
       np.array_equal(r0, ground(level("original", gone, road), base, SCULPT)))
 r1 = ground(level("rest", placed, road), base, SCULPT)
 check("\"rest\" with cranes placed changes it (the test means something)", np.abs(r1 - r0).max() > 0.5, np.abs(r1 - r0).max())
-check("the footing rule is version 6", FN.FOOTING_RULE == 6, FN.FOOTING_RULE)
+check("the footing rule is version 7", FN.FOOTING_RULE == 7, FN.FOOTING_RULE)
 
 print("the page (static/js/compose.js)")
 js = (EDITOR / "static" / "js" / "compose.js").read_text(encoding="utf-8")
@@ -194,7 +270,8 @@ if node:
         (work / "meta.json").write_text(json.dumps(base.meta), encoding="utf-8")
         base.H0.astype("<f4").tofile(work / "H0.f32")
         SCULPT.astype("<f4").tofile(work / "sculpt.f32")
-        cases = {"rest": level("rest", placed, road), "rest-none": level("rest", gone, road), "original": level("original", placed, road)}
+        cases = {"rest": level("rest", placed, road), "rest-none": level("rest", gone, road), "original": level("original", placed, road),
+                 "rest-base": level("rest", both), "rest-plateau": level("rest", at_base), "original-base": level("original", {**ALL_OUT, **hut_in})}
         (work / "levels.json").write_text(json.dumps(cases), encoding="utf-8")
         (work / "run.mjs").write_text("""
 import { readFileSync, writeFileSync } from "node:fs";
@@ -222,7 +299,7 @@ writeFileSync(`${dir}/pads.json`, JSON.stringify(pads));
                 check(f"{name}: the page's ground is within 1 mm of compose.py's", dev <= 1e-3, dev)
                 check(f"{name}: the same cranes have a pad, at the same heights", list(pads[name]) == list(sm["crane_pads"])
                       and all(abs(pads[name][k] - v) < 1e-3 for k, v in sm["crane_pads"].items()), (pads[name], sm["crane_pads"]))
-            check("  the page makes pads for cranes with \"rest\" only", len(pads["rest"]) == 4 and pads["rest-none"] == {} and pads["original"] == {}, pads)
+            check("  the page makes pads for cranes with \"rest\" only", len(pads["rest"]) == 4 and pads["rest-none"] == {} and pads["original"] == {} and pads["original-base"] == {}, pads)
 else:
     print("  (Node is not installed: the page's composition is not run here)")
 
