@@ -103,8 +103,8 @@ page.
 
 The window has five parts.
 
-**Top bar.** At the left, the open level's name (after "/ LEVEL:") and whether it is saved ("saved 11:42:32") or has
-unsaved changes. Then:
+**Top bar.** At the left, the open level's name (after "/ LEVEL:") and "Saved" (hover over it for the time) or
+"Unsaved changes". Then:
 
 - **Level**, a menu: New level, Open, Save as, Export world, Import world, Clear map (and Undo clear after a clear).
 - **Save** (Ctrl+S).
@@ -319,7 +319,7 @@ road, the road may end up steeper than its limit; Validation adds a note about t
 
 ## Starting from a blank map
 
-![A blank map with three objects placed and the Unplaced list](img/unplaced.webp)
+![A blank map with three objects placed and the Objects list showing what is unplaced](img/unplaced.webp)
 
 A level built from scratch goes best in this order, because each step builds on the one before:
 
@@ -461,7 +461,7 @@ start point, the robots, the machines, the tower and the ending all work at the 
 
 ## Buildings and foundations
 
-![A moved building with its pad](img/building.webp)
+![A moved and turned building, selected, with its pad options](img/building.webp)
 
 There are 83 buildings: huts, watching posts, containers and similar, each made of many scrap pieces. Some carry
 an "L2" tag in the list; they are expected to behave like the others. Buildings are not scrap you can pour: their 4,349 pieces
@@ -635,7 +635,7 @@ within 10 m of the receiving crane's own pad gets a note (amber arrow), since th
 Relays work in game: scrap passes from crane to crane, added cranes included, and can be brought all the way to the
 base.
 
-![The six-cranes example of version 1.1.0 with the Crane relays layer on](img/relays.webp)
+![The seven-cranes example with the Crane relays layer on](img/relays.webp)
 
 Close to buildings the editor's crane numbers are estimates. The crane table in the build report has the final
 numbers.
@@ -915,7 +915,8 @@ waiting**: a build still running on the server goes on, and the Install window s
 while the level is being saved, the build is not started.
 
 **Before building**, if Validation has errors, Build first lists them: for example "2 problems will make this build
-fail". Click an entry (or **Go to first problem**) to fix it, or **Build anyway**.
+fail". Click an entry (or **Go to first problem**) to fix it, or **Build anyway** (just **Build** when none of them makes
+the build fail).
 
 ![Pre-flight before a build](img/preflight.png)
 
@@ -957,7 +958,6 @@ moved pieces was in the painted physics area. The rows:
 Then the **crane table**, one row per crane: how much higher or lower the drop-off pad is than the crane (red when
 more than 7 m higher), the pad distance (amber when farther than the pad distance rule allows), and how far the load
 drops onto the pad.
-Last comes a preview image of the level.
 
 Typical **problems**: a crane pad too high, scrap not all placed (then nothing is written at all), poured pieces deep
 under the ground or floating, or a building reaching too far into the ground with the chosen foundation. **A build
@@ -1037,7 +1037,7 @@ author (optional; remembered in this browser only, not in the level). The browse
 `<level>.scrapworld`. When the level has a painted physics area, the window says in one line that editors up to 1.4.2
 cannot open the file.
 
-![Export world](img/export-world.png)
+![Export world, for a level with a painted physics area](img/export-world.png)
 
 **What an exported file holds.** The level as it is built: its name, notes, settings, ground edits, roads, the objects
 you changed, the scrap grid, the physics area painted with the Physics brush (if any), the Steam build number the level was made for, a preview picture, the editor's version,
@@ -1062,7 +1062,7 @@ editor window. Before anything is added you see:
   file has one)
 - the name it will get here; you can change it
 
-![Import world](img/import-world.webp)
+![Import world, for the compass-test example's file](img/import-world.webp)
 
 Click **Import** and the level is added and opened. An existing level is never replaced: if the name is taken, the
 editor adds -2, -3 and so on. Then build and install it as usual, and start a new game.
