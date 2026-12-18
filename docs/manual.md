@@ -937,7 +937,7 @@ moved pieces was in the painted physics area. The rows:
 
 | Row | Meaning |
 |---|---|
-| Result | "all checks passed", or how many problems were found |
+| Result | "all checks passed", or how many problems were found; "built, but the physics failed" when the physics step stopped with an error (the build is usable, the scrap was only lowered, and the heading and a sentence above say so) |
 | Folder | Where the files were written |
 | Foundation | The foundation mode, and what is known about it in game |
 | Editor match | How closely the built ground matches what the editor shows |

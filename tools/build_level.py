@@ -403,6 +403,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         stats["fails"], stats["warnings"] = fails, warns
         stats["seconds"] = round(time.time() - t_start, 1)
         lap("the_rest")
+        log_warnings(warns, log)
         stats["timings"] = {k: round(v, 2) for k, v in timings.items()}
         stats["timings"]["total"] = round(sum(timings.values()), 2)
         log("timings: " + ", ".join(f"{k.replace('_', ' ')} {v:.1f} s" for k, v in stats["timings"].items()))
@@ -1555,8 +1556,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                     log(f"physics: {phys[2]['tiles_reused']:,} of {phys[2]['tiles']:,} areas reused from the last build, "
                         f"about {phys[2]['seconds_saved']:,.0f} s of processor time saved")
             except Exception as e:                       # (a mesh the engine can't take): the pieces are only lowered
-                warns.append(f"physics: failed ({type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}), so the "
-                             f"moved pieces were only lowered straight down onto what is under them")
+                warns.append(physics_failed_warning(e, log))
             lap("physics")
             t_settle = time.time()                       # the settle's own time from here
         elif physics:
@@ -2032,7 +2032,8 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         except Exception as ex:                          # an image must never fail a build
             warns.append(f"preview image not written: {ex}")
     lap("preview_image")
-    log(f"done in {time.time() - t_start:.0f} s, {'all checks passed' if not fails else str(len(fails)) + ' checks failed'}")
+    log(f"done in {time.time() - t_start:.0f} s, {'all checks passed' if not fails else str(len(fails)) + ' checks failed'}"
+        + (f", {len(warns)} warning{'' if len(warns) == 1 else 's'} (listed next)" if warns else ""))
     return done(True)
 
 
@@ -2073,6 +2074,26 @@ def engine_line(b3_path, b3_version, b3_note):
     if b3_path is not None:
         return f"{B3.name(b3_version)}, " + (f"from {B3.ENV}" if B3.overridden() else "the game's own library")
     return f"{PH.mujoco_name()}; not Box3D: {b3_note}" if b3_note else PH.mujoco_name()
+
+
+def log_warnings(warns, log):
+    """Every warning of a build goes to its log (the packaged app's app.log, a terminal), not only into the build's
+    answer and stats.json: what a build warned about can then be found later."""
+    for w in warns:
+        log(f"warning: {w}")
+
+
+def physics_failed_warning(e, log):
+    """The build warning when the physics step stopped with the error e, after writing the error and where it came
+    from to the build log (log), so the failure can be found there later and not only in the build's answer.
+    editor/static/js/problems.js reads the warning back: keep the two in step."""
+    import traceback
+    why = f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"
+    for part in traceback.format_exception(type(e), e, e.__traceback__):
+        for line in part.rstrip().splitlines():
+            log(f"physics error: {line}")
+    log(f"physics FAILED ({why}): the moved pieces are only lowered straight down onto what is under them")
+    return f"physics: failed ({why}), so the moved pieces were only lowered straight down onto what is under them"
 
 
 def physics_missing_warning(err, b3_note=""):

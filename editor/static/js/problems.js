@@ -135,6 +135,7 @@ export function craneIndex(summary = {}) {
   return byGame;
 }
 
+const PHYSICS_FAILED = /^physics: failed/;
 const AUTHOR = "If it happens again, report it to the author with the technical detail below.";
 
 // Known builder messages (by their stable start) to plain words. n = the first number in the message.
@@ -214,9 +215,9 @@ const BUILD_TEXT = [
     "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is installed but would not load. So the scrap the build moved was lowered straight down onto what is under it.",
     `Close the editor and run in its folder .venv\\Scripts\\pip install --force-reinstall -r requirements.txt (Windows) or .venv/bin/pip install --force-reinstall -r requirements.txt (Linux, Mac), then start it again and build again. ${AUTHOR}`,
     { detail: raw })],
-  [/^physics: failed/, (m, level, raw) => issue(level, "The physics stopped with an error, so the scrap was only lowered.",
+  [PHYSICS_FAILED, (m, level, raw) => issue(level, "The physics stopped with an error, so the scrap was only lowered.",
     "The scrap the build moved was lowered straight down onto what is under it instead: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
-    `Build again. ${AUTHOR}`, { detail: raw })],
+    `Build again. If it fails again, report it to the author with the technical detail below and the editor's log: in the app, the file app.log in the logs folder of its data folder (on Windows: %LOCALAPPDATA%\\SCRAPSCRAP Levels\\logs); run from source, what its terminal shows.`, { detail: raw })],
   [/^settle: the pieces' meshes cannot be read/, (m, level, raw) => issue(level, "The scrap was left where the pour put it.",
     "The editor could not read the pieces' shapes from the game files, so the scrap the build moved did not come to rest: some of it may have air under it or lie partly in the ground.",
     `Build again. ${AUTHOR}`, { detail: raw })],
@@ -332,6 +333,10 @@ function noContactIssues(list) {
       bo ? { id: e.id, x: p.x, z: p.z } : { x: e.x, z: e.z });
   });
 }
+
+// True when the build's physics step stopped with an error (the builder's "physics: failed" warning,
+// tools/build_level.py physics_failed_warning): the build is usable, but its result is not shown as a plain success.
+export const physicsFailed = (warnings) => (warnings || []).some((w) => PHYSICS_FAILED.test(w));
 
 // r: the build result ({ fails, warnings, summary }). Returns { fails: [issue], warnings: [issue] }.
 export function explainBuild(r) {
