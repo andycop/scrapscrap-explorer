@@ -23,7 +23,8 @@ What it does
                rest      experimental: the level's own ground (with its pads), the building set on it with
                          no lift (editor/foundations.py rest_seat)
              Loose scrap resting on or inside a building (riders) moves with it.
-  objects    puzzles, relics, cranes and safes go to their own x, z, yaw. Height above ground as in the original;
+  objects    puzzles, relics, cranes and safes go to their own x, z, yaw. Height above ground as in the original
+             (with the foundation "rest" a crane's ground is the pad compose makes under its foot);
              something that stood on a building (or crane) keeps its height on it if it is still within that
              building's footprint after both are placed, otherwise it is put on the ground. Loose relics and safes
              that move, or whose scrap is re-poured, are poured with the scrap in their original depth order.
@@ -579,6 +580,9 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     if foundation == FN.REST:                            # how far each placed building's pad cuts and fills the level's ground
         stats["rest"] = {"buildings": [dict(id=bodies[b], name=base.objects[bodies[b]]["name"], footing=float(footing[b]),
                                             pad=est["pad_fit"].get(bodies[b]) or None) for b in np.flatnonzero(placed_b)]}
+        # and each placed crane's pad under its foot (compose.apply_crane_pads): the crane is set on the ground there
+        stats["rest"]["cranes"] = [dict(id=oid, name=(base.objects.get(oid) or objs.get(oid) or {}).get("name") or oid, x=x, z=z, yaw=yaw,
+                                        pad=est["crane_pad_fit"].get(oid) or None) for oid, x, z, yaw in C.crane_places(doc, base)]
     if (est.get("shaped") or {}).get("step_limit"):      # the editor's step limit on held ground (foundations.limit_steps)
         stats["step_limit"] = est["shaped"]["step_limit"]
 

@@ -72,7 +72,9 @@ GROUP_CORE = 0.99           # blend weight of a foundation's core: neighbours wh
 #      limit (limit_steps, STEP_LIMIT_DEG)
 #   5  the experimental foundation "rest" (REST, rest_seat). "original", "surface" and "conform" give the same ground
 #      and the same building heights as under rule 4
-FOOTING_RULE = 5
+#   6  with "rest", each placed crane gets a pad under its foot (compose.apply_crane_pads). "original", "surface" and
+#      "conform" give the same ground and heights as under rule 4, and "rest" without a placed crane as under rule 5
+FOOTING_RULE = 6
 # The scrap rule, recorded with each build in the same way (built_from.json scrap_rule; records without one are rule 1).
 # A build made under an older rule stays installable; the Install window shows a note (server.build_info).
 #   1  loose scrap poured and kept on its record boxes (editor 1.1.0 and earlier)

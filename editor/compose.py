@@ -9,7 +9,8 @@ Composition order (compose_heightmap):
   1. terrain:  the original heights, or generated terrain blended into the original towards the tile edge
   2. sculpt:   + the sculpt delta layer (sculpt.f32)
   3. roads:    each road spline in order grades the ground along it to a smooth profile with a grade limit
-  4. pads:     each building with an enabled pad flattens its footprint (plus margin, feathered)
+  4. pads:     each building with an enabled pad flattens its footprint (plus margin, feathered); then, with the
+               experimental foundation "rest" only, each placed crane gets a pad under its foot (crane_places)
   5. base:     the base plateau is always restored from the original and feathered into the result, where the level
                puts the base (level.json "base", see base_place): the shipped plateau's ground carried there, + lift
   6. clamp to the range the terrain can store
@@ -439,6 +440,69 @@ def pad_fit(before, after, ph, d, ds, lx, lz, margin, feather):
             "feather_band": {"max_slope_deg": steepest(after, band), "max_slope_before_deg": steepest(before, band)}}
 
 
+# ---------------------------------------------------------------- 4b. crane pads (foundation "rest" only)
+# The outline of a crane's foot in the crane's own frame (metres from its root; x right, z forward): the base plate
+# and the control desk in front of it, the same on the three shipped cranes (docs/game-facts.md F-189, measured by
+# evidence/crane_base.py). cx, cz: the outline's centre; hx, hz: its half sizes.
+CRANE_FOOT = dict(cx=0.214, cz=1.138, hx=2.805, hz=3.428)
+# The pad under a crane's foot with the experimental foundation "rest": level over the outline plus margin, blended
+# into the ground round it over feather, at the middle height (median) of the level's ground under the outline. The
+# figures are the editor's own choice (a building's pad starts with the same two); a crane has no pad settings.
+CRANE_PAD = dict(margin=2.0, feather=6.0)
+REST = "rest"                 # the same word as foundations.REST (that module is only loaded for step 7)
+
+
+def crane_places(level, base):
+    """The cranes a level puts in the game, as [(id, x, z, yaw)] of the crane's root: the shipped cranes that are not
+    unplaced, in the base data's order (where the level says nothing: as shipped), then the cranes the level adds, in
+    the level's order (an added crane without a yaw takes its source crane's, as the build does). An added crane
+    with no usable place, or an unknown source and no yaw, is left out: the build refuses it."""
+    objs = (level or {}).get("objects") or {}
+    out = []
+    for oid, bo in base.objects.items():
+        if bo["kind"] != "crane":
+            continue
+        place = objs.get(oid) or {}
+        if not unplaced(place):
+            out.append((oid, float(place.get("x", bo["x"])), float(place.get("z", bo["z"])), float(place.get("yaw", bo["yaw"]))))
+    for oid, spec in objs.items():
+        if not (isinstance(spec, dict) and spec.get("added")) or unplaced(spec) or oid in base.objects:
+            continue
+        src = base.objects.get(spec.get("source") or "crane:Machine_Crane")
+        yaw = spec.get("yaw", src["yaw"] if src and src["kind"] == "crane" else None)
+        try:
+            out.append((oid, float(spec["x"]), float(spec["z"]), float(yaw)))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def crane_foot(x, z, yaw):
+    """The world centre (x, z) of the foot outline (CRANE_FOOT) of a crane whose root is at x, z, turned to yaw
+    (degrees, tools/ss.py convention; the outline's rectangle has the same yaw)."""
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    fx, fz = CRANE_FOOT["cx"], CRANE_FOOT["cz"]
+    return x + c * fx + s * fz, z - s * fx + c * fz
+
+
+def apply_crane_pads(H, level, base, fits=None):
+    """With the foundation "rest": a pad under the foot of every crane the level places (crane_places order), made
+    from the ground as it is when its turn comes. Any other foundation: nothing. Returns {crane id: pad height};
+    fits: a dict to fill with {crane id: pad_fit}."""
+    out = {}
+    if ((level or {}).get("settings") or {}).get("foundation") != REST:
+        return out
+    for oid, x, z, yaw in crane_places(level, base):
+        fx, fz = crane_foot(x, z, yaw)
+        fit = {} if fits is not None else None
+        ph = apply_pad(H, base, fx, fz, yaw, CRANE_FOOT["hx"], CRANE_FOOT["hz"], CRANE_PAD["margin"], CRANE_PAD["feather"], None, fit=fit)
+        if ph is not None:
+            out[oid] = ph
+            if fits is not None:
+                fits[oid] = fit
+    return out
+
+
 # ---------------------------------------------------------------- composition
 
 def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=False, foundations=True, bodies=None, follow=None):
@@ -446,7 +510,8 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
 
     sculpt: the sculpt delta grid (600 x 600), or None to read sculpt.f32 from level_dir (zeros if absent).
     stages: also return a dict with the intermediate results, the pad heights, each pad's cut and fill ("pad_fit",
-            see pad_fit), the ground before foundations
+            see pad_fit), the same for the crane pads of the foundation "rest" ("crane_pads", "crane_pad_fit"), the
+            ground before foundations
             ("pre", float64), the foundation plan ("plan"), the game tile with the foundations ("tile") and what
             shaping them returned ("shaped": foundations.apply, None when no building has a foundation).
     foundations: include step 7, the ground the build shapes under placed buildings (editor/foundations.py);
@@ -477,6 +542,8 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         x, z, yaw = place.get("x", bo["x"]), place.get("z", bo["z"]), place.get("yaw", bo["yaw"])
         pads[oid] = apply_pad(H, base, x, z, yaw, bo["hx"], bo["hz"], pad["margin"], pad["feather"], pad["height"],
                               fit=fits.setdefault(oid, {}) if stages else None)
+    crane_fits = {} if stages else None
+    crane_pads = apply_crane_pads(H, level, base, crane_fits)      # foundation "rest" only: after the buildings' pads
     b = base.meta["base"]
     bp = base_place(level, base)                     # where the level puts the base: its plateau goes with it
     X, Z = np.meshgrid(base.xc, base.zc)
@@ -518,6 +585,8 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
     if stages:
         st["pads"] = pads
         st["pad_fit"] = fits
+        st["crane_pads"] = crane_pads
+        st["crane_pad_fit"] = crane_fits
         st["pre"] = pre
         st["plan"] = pl
         st["tile"] = tile

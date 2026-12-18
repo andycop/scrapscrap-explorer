@@ -209,7 +209,7 @@ for mode in ("original", "surface"):
     HM = pre.copy(); oM = FN.apply(HM, *G, SHIPPED, plM, B)
     check(f"\"{mode}\" still shapes and holds ground", oM["held"].sum() > 300 and np.abs(HM - pre).max() > 1e-6 and ("eased" in oM) == (mode == "original"),
           (int(oM["held"].sum()), np.abs(HM - pre).max()))
-check("the footing rule is version 5", FN.FOOTING_RULE == 5, FN.FOOTING_RULE)
+check("the footing rule is version 6", FN.FOOTING_RULE == 6, FN.FOOTING_RULE)
 
 print(f"\n{passed} passed, {len(failures)} failed")
 if failures:

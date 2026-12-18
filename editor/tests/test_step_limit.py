@@ -285,7 +285,7 @@ HS = PRE.copy(); o2 = FN.apply(HS, X0 + 0.5, X0 + 0.5, 1.0, H0, pl2, B2)
 check("with \"surface\" nothing is eased", "step_limit" not in o2 and "eased" not in o2, list(o2))
 
 print("the rule version")
-check("the footing rule is version 5", FN.FOOTING_RULE == 5, FN.FOOTING_RULE)
+check("the footing rule is version 6", FN.FOOTING_RULE == 6, FN.FOOTING_RULE)
 check("the limit is 45 degrees and keeps the samples of every cell a piece touches", FN.STEP_LIMIT_DEG == 45.0
       and abs(FN.STEP_KEEP_CELLS - 2 ** 0.5) < 1e-12, (FN.STEP_LIMIT_DEG, FN.STEP_KEEP_CELLS))
 
