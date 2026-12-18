@@ -52,4 +52,10 @@ The `nomove` section holds the rule that no status readout moves a control: the 
 and of the items of its three menus are the same to the pixel with the level saved, changed, undone, being saved and
 refused by a save, and with more or fewer problems counted, at 1920 and 1366 wide and with a short and a long name.
 
+The `physnote` section holds how a build without physics is shown: the Build window's line before the build, whose
+How to fix this moves nothing in the window when it opens, the report's "Built without physics", and the first
+set-up page's screen for a cause the user can fix. The run's editor has its engines, so the section answers the
+page's requests itself (the physics check, the build and the set-up's state), with the real texts taken from
+`tools/physics_check.py`; no build runs. With `--shots` it also writes its screenshots at 1920 and 1366 wide.
+
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

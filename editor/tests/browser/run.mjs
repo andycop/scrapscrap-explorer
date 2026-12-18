@@ -40,6 +40,7 @@ const SECTIONS = [
   ["t13", "t13-check.mjs", null, []],
   ["t15", "t15-check.mjs", null, []],
   ["nomove", "nomove-check.mjs", null, []],
+  ["physnote", "physnote-check.mjs", null, []],
 ];
 
 if (!fs.existsSync(`${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data/level2`) || fs.lstatSync(`${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data/level2`).isSymbolicLink()) {

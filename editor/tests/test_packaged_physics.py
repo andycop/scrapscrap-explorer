@@ -11,9 +11,10 @@ build says when the physics step fails. No game files, no build.
   2. the packaged apps' PyInstaller specs name every module the key covers among their hidden imports (all of
      tools/*.py), so the compiled code is in the program
   3. a failed physics step (tools/build_level.py physics_failed_warning): the error, its kind and where it was raised
-     go to the build log; the warning it returns is the one the page reads back (editor/static/js/problems.js
-     PHYSICS_FAILED), and the page's build report, Install window and build state do not show such a build as a plain
-     success (the texts are in editor/static/js/main.js); every warning of a build goes to its log (log_warnings)
+     go to the build log; the warning it returns is read back as the cause "failed" (tools/physics_check.py), and the
+     page's build report, Install window and build state show such a build as built without physics, not as a plain
+     success (the texts are in editor/static/js/main.js; editor/tests/test_physics_check.py has the other causes);
+     every warning of a build goes to its log (log_warnings)
 
 Run: python -I editor/tests/test_packaged_physics.py
 """
@@ -169,17 +170,23 @@ src = (TOOLS / "build_level.py").read_text(encoding="utf-8")
 check("the builder logs its warnings when it ends, and the physics failure where it happens",
       "log_warnings(warns, log)" in src and "warns.append(physics_failed_warning(e, log))" in src)
 
+import physics_check as PC  # noqa: E402
 JS = REPO / "editor" / "static" / "js"
 problems, main = (JS / "problems.js").read_text(encoding="utf-8"), (JS / "main.js").read_text(encoding="utf-8")
-m = re.search(r"^const PHYSICS_FAILED = /(.+)/;$", problems, re.M)
-check("the page knows the warning (problems.js PHYSICS_FAILED)", bool(m) and re.search(m.group(1), warning) is not None, m and m.group(1))
-check("  and not another physics warning", bool(m) and re.search(m.group(1), BL.physics_missing_warning(None)) is None)
-check("  it explains it with a next step that names the log", "[PHYSICS_FAILED," in problems and "app.log" in problems.split("[PHYSICS_FAILED,")[1].split("],")[0])
-for what, text in (("the build report's heading", '"Built, but the physics failed"'), ("its tag", '"/ BUILT, WITHOUT THE PHYSICS:"'),
-                   ("its Result row", '"built, but the physics failed: the scrap was only lowered"'),
-                   ("the build state in the Install window", '", but the physics failed"'),
-                   ("the sentence in the build report and before an install", "PHYSICS_FAILED_SAY));")):
-    check(f"  not a plain success: {what}", text in main and "physicsFailed(" in main)
+check("the editor reads the warning back as the cause \"failed\" (tools/physics_check.py cause_of)", PC.cause_of([warning]) == ("failed", warning))
+m = re.search(r"^const WITHOUT_PHYSICS = /(.+)/;$", problems, re.M)
+check("the page knows the warning (problems.js WITHOUT_PHYSICS)", bool(m) and re.search(m.group(1), warning) is not None, m and m.group(1))
+check("  and not a warning of a physics that ran", bool(m) and re.search(m.group(1), "physics: 1,200 areas reused") is None)
+for frozen, where in ((True, "app.log"), (False, "terminal")):
+    step = PC.without_physics([warning], frozen=frozen, mujoco="ready")["step"]
+    check(f"  its next step names the log ({'the app' if frozen else 'run from source'}: {where})",
+          step.startswith("Build again. If it fails again, report it to the author") and where in step, step)
+for what, text in (("the build report's heading", 'const NO_PHYSICS_HEAD = "Built without physics";'), ("its tag", '"/ BUILT, WITHOUT PHYSICS:"'),
+                   ("its Result row", '"built without physics: the scrap was only lowered"'),
+                   ("the build state in the Install window", '", built without physics"'),
+                   ("the sentence in the build report", "body.append(noPhysicsSay(noPhys));"),
+                   ("the sentence before an install", "${NO_PHYSICS_MEANS} ${noPhysicsStep(b.without_physics)}")):
+    check(f"  not a plain success: {what}", text in main)
 
 print(f"\n{passed} checks passed, {len(failures)} failed")
 if failures:
