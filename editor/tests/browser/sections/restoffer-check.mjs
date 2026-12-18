@@ -181,7 +181,7 @@ await page.route(/\/api\/levels\/ro-making\/build$/, async (r) => { if (r.reques
 page.evaluate(() => { window.__editor.commands.build(); });
 for (let i = 0; i < 100 && !asked; i++) {
   await wait(200);
-  const go = await page.evaluate(() => { const m = document.getElementById("modal"); if (m.classList.contains("hidden")) return null; const x = [...m.querySelectorAll("#modal-actions button")].find((q) => /build/i.test(q.textContent)); if (x) x.click(); return !!x; });
+  const go = await page.evaluate(() => { const m = document.getElementById("modal"); if (m.classList.contains("hidden")) return null; const x = [...m.querySelectorAll("#modal-actions button")].find((q) => /build/i.test(q.textContent) && !/cancel/i.test(q.textContent)); if (x) x.click(); return !!x; });
   void go;
 }
 check("a build was asked for", asked);

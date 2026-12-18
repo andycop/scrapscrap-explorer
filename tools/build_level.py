@@ -276,21 +276,34 @@ def box_arrays(boxes):
             np.array([h for _, _, h in boxes], float))
 
 
+class Cancelled(BaseException):
+    """A build stopped by its cancel (build's cancel answered yes), raised where the builder next asks. A BaseException,
+    as KeyboardInterrupt is, so the handlers that let a build carry on past a fault (except Exception) let it through;
+    build catches it."""
+
+
 def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False, physics=None,
-          settle=True, progress=None, indexed=None, physics_cache=True):
+          settle=True, progress=None, indexed=None, physics_cache=True, cancel=None):
     """Build game files for an editor level, atomically. Returns dict(ok, fails, warnings, stats, out[, crashed,
-    error, traceback]). settle=False leaves every piece where the pour put it (no physics, no vertical settle), for
-    tests of the pour itself. progress, optional, is told how far the build is, for a display (the editor's Build
-    window): progress("stage", name) when a stage of stats.json "timings" ends, progress("moved", pieces) once it knows
-    how many pieces the physics and the settle take, and progress("physics", tiles done, tiles, moved pieces, pieces
-    of the tiles done, pieces of the tiles reused, tiles reused) from the physics (tools/physics.py settle). It can
-    never stop the build. indexed: read and write
+    cancelled, error, traceback]). settle=False leaves every piece where the pour put it (no physics, no vertical
+    settle), for tests of the pour itself. progress, optional, is told how far the build is, for a display (the
+    editor's Build window): progress("stage", name) when a stage of stats.json "timings" ends, progress("moved",
+    pieces) once it knows how many pieces the physics and the settle take, and progress("physics", tiles done, tiles,
+    moved pieces, moved pieces of the tiles done (their own), of those the ones of tiles reused, tiles reused) from the
+    physics (tools/physics.py settle). It can never stop the build. indexed: read and write
     sharedassets2 through its index (tools/gamefile_index.py); None takes the setting (gamefile_index.enabled, on by
     default). If an indexed build raises, or its streamed comparison with the original finds a problem, its work folder
     is thrown away and the level is built again without the index; the result then has a warning that says why and
     stats["indexed"]["fallback"]. A file that failed the comparison is never kept. physics_cache: keep the physics'
     results per area in <level_dir>/physics-cache and reuse those whose inputs have not changed (tools/physics.py
     settle cache_dir); False: neither.
+    cancel, optional: a function that answers whether the build has been cancelled (the editor's Cancel). The builder
+    asks it at the end of every stage, between the steps of the longer ones (the physics' set-up and the ends of its
+    passes, the settle's, the checks') and, while the physics' areas run, every quarter of a second (tools/physics.py
+    settle stop): a few seconds apart at most, also on a level of the whole map.
+    Once it answers yes the build stops: the physics' worker processes end at once, the work folder is removed, out_dir
+    is left exactly as it was, and the result has cancelled=True. The physics' results saved before it stay (each tile
+    is saved whole), so the next build takes them.
 
     Everything is written into a sibling work folder (<out_dir>.partial); only when the whole build has finished
     (checks, stats, preview, then finish(work_dir, result) for the caller's own records) is it swapped into out_dir.
@@ -304,9 +317,14 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     old = out_dir.with_name(out_dir.name + ".old")
     shutil.rmtree(work, ignore_errors=True)
     import gc
+    stop, cancelled = None, False
+    if cancel is not None:
+        def stop():                                     # asked by the builder and the physics: raises once cancelled
+            if cancel():
+                raise Cancelled
     try:
         kw = dict(data_dir=data_dir, pristine_dir=pristine_dir, log=log, images=images, details=details, physics=physics,
-                  settle=settle, progress=progress, physics_cache=physics_cache)
+                  settle=settle, progress=progress, physics_cache=physics_cache, stop=stop)
         r, why = None, None
         if GI.enabled(indexed):
             try:
@@ -332,6 +350,8 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
         r["out"] = str(out_dir)
         if finish:
             finish(work, r)
+    except Cancelled:                                   # (not an Exception: neither the retry above nor the handler
+        cancelled = True                                # below takes it)
     except Exception as e:                              # noqa: BLE001 (returned to the caller, never half written)
         tb = traceback.format_exc()
         log(tb)
@@ -345,6 +365,11 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
             why = f"the builder stopped with an error ({type(e).__name__}: {e})"
         return {"ok": False, "crashed": True, "fails": [f"{why}; nothing was written and the previous build is unchanged"],
                 "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb}
+    if cancelled:                                       # out of the handler, the build's frames and the files they
+        gc.collect()                                    # held open can go before the folder is removed (Windows)
+        shutil.rmtree(work, ignore_errors=True)
+        log("the build was cancelled: nothing was written, and the previous build is unchanged")
+        return {"ok": False, "cancelled": True, "fails": [], "warnings": [], "stats": {}, "out": str(out_dir)}
     gc.collect()                                        # free the build's file readers: Windows cannot rename open files
     shutil.rmtree(old, ignore_errors=True)
     try:                                                # swap in; on failure put the previous build back
@@ -382,9 +407,10 @@ def index_trouble(r):
 
 
 def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, details=False, physics=None,
-           settle=True, progress=None, indexed=None, physics_cache=True):
+           settle=True, progress=None, indexed=None, physics_cache=True, stop=None):
     """The build itself (see build()). Writes into out_dir:
-    level2, sharedassets2.assets, stats.json, level_used.json and (images=True) preview.png."""
+    level2, sharedassets2.assets, stats.json, level_used.json and (images=True) preview.png. stop, optional: called
+    where the build may stop (build's cancel), which it does by raising Cancelled."""
     t_start = time.time()
     level_dir, out_dir = Path(level_dir), Path(out_dir)
     data_dir = Path(data_dir) if data_dir else EP.game_data_dir()
@@ -393,8 +419,14 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     stats = {"level": level_dir.name}
     timings, t_lap = {}, [time.perf_counter()]
 
+    def check():
+        """A point where the build may stop: it does when it has been cancelled (build's cancel: Cancelled)."""
+        if stop is not None:
+            stop()
+
     def lap(stage):
-        """Add the time since the last lap to a stage (stats.json "timings", seconds), and tell progress it ended."""
+        """Add the time since the last lap to a stage (stats.json "timings", seconds), tell progress it ended, and stop
+        here if the build has been cancelled."""
         t = time.perf_counter()
         timings[stage] = timings.get(stage, 0.0) + t - t_lap[0]
         t_lap[0] = t
@@ -403,6 +435,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 progress("stage", stage)
             except Exception:                            # noqa: BLE001 (a display never stops the build)
                 pass
+        check()
 
     def done(ok):
         stats["fails"], stats["warnings"] = fails, warns
@@ -1372,6 +1405,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     if n_tot:
         ox_, oy_, oz_ = np.zeros(n_tot), np.zeros(n_tot), np.zeros(n_tot); ok_ = np.zeros(n_tot, np.int64)
         od_, ol_ = np.zeros(n_tot), np.zeros(n_tot, np.int64)
+        check()
         t0 = time.time()
         log(f"pouring {n_q:,} pieces, {nr} relics, {ns} safes")
         P.pour(np.ascontiguousarray(allR[order]), np.ascontiguousarray(allH[order]), allT[order, 0].copy(), allT[order, 1].copy(),
@@ -1380,6 +1414,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                ox, oz, cell, float(pivot[0]), float(pivot[1]), keep_r, float(PP["slope_penalty"]), float(PP["max_climb"]), region.astype(np.uint8),
                ox_, oy_, oz_, ok_, od_, ol_)
         t_pour = time.time() - t0
+        check()
         placed[order] = np.stack([ox_, oy_, oz_], 1); chosen[order] = ok_; seat_depth[order] = od_; seat_lim[order] = ol_
         stats["pour_corrections"] = settle_corrections(placed, allR, allH, chosen, order, H, ox, oz, tcell, ob_C, ob_R, ob_H, float(core.size),
                                                        seated=allSeat.astype(bool))
@@ -1585,7 +1620,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 phys = PH.settle(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell), mvp,
                                  boxes=box_arrays(hold_boxes + relic_boxes), extra=cliff_meshes, log=log, progress=progress,
                                  tmp_dir=out_dir,        # (a build cut off leaves it in the work folder, removed later)
-                                 box3d=b3_path, engine_note=b3_note,
+                                 box3d=b3_path, engine_note=b3_note, stop=stop,
                                  cache_dir=str(Path(level_dir) / PHYSICS_CACHE) if physics_cache else None)
                 if phys[2].get("tiles_reused"):
                     log(f"physics: {phys[2]['tiles_reused']:,} of {phys[2]['tiles']:,} areas reused from the last build, "
@@ -1629,14 +1664,18 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         kept_near = present & budget_mask & ~moved_now & near[cell_of(piv0[:, 0], piv0[:, 2])]
         kc = at_item[np.flatnonzero(kept_near)]
         kf = at_item[np.flatnonzero(present & (lay == 0) & ~in_struct & ~moved_now & ~kept_near)]   # the other kept ones
+        check()
         lines = ST.Lines(piv_new[items], R_new[items], sc0[items], mi0[items], mesh_, H, (ox, oz, tcell),
                          boxes=box_arrays(hold_boxes), extra=cliff_meshes, r=SETTLE_R)
+        check()
         if phys is not None:                             # what the physics left in the ground comes out onto it
             up_ = lines.lift_out(mvp, tol=SETTLE_TOL)
+            check()
             lifted = items[up_[:len(items)] > 0]
             new_pos[lifted, 1] += up_[at_item[lifted]]; piv_new[lifted, 1] += up_[at_item[lifted]]
             st_["lifted_out_of_ground"] = {"pieces": int(len(lifted)), "max_m": round(float(up_.max()), 3)}
-        dropped = lines.settle(np.r_[mv, kc], tol=SETTLE_TOL, follow=kf)    # (and what rested on what came down)
+        dropped = lines.settle(np.r_[mv, kc], tol=SETTLE_TOL, follow=kf, stop=check)    # (and what rested on what came down)
+        check()
         lowered = items[dropped[:len(items)] > 0]
         settle_drop[lowered] = dropped[at_item[lowered]]
         new_pos[lowered, 1] -= settle_drop[lowered]; piv_new[lowered, 1] -= settle_drop[lowered]
@@ -1644,6 +1683,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         # slumped), each with the pieces around it: a relic holds nothing up, so nothing above has to follow it
         st_["relics_lowered_m"] = []
         for k_ in range(len(pour_relics)):
+            check()
             c_, R_, h_ = relic_boxes[len(rl_boxes) + k_]
             reach = float(np.hypot(*(np.abs(R_) @ h_)[[0, 2]])) + RELIC_REACH
             near_ = items[np.hypot(piv_new[items, 0] - c_[0], piv_new[items, 2] - c_[2]) < reach]
@@ -1659,9 +1699,13 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 restate(pour_relics[k_][1], f"poured with the scrap, then lowered {d_:.2f} m onto what is under it")
         followed = kf[dropped[kf] > 0]                   # kept further away, came down with what they rested on
         kk = np.r_[kc, followed]
+        check()
         gap_, _ = lines.check(mv)
+        check()
         gk_, _ = lines.check(kk)
+        check()
         groups_ = lines.hanging_groups(np.r_[mv, kk], tol=SETTLE_TOL)
+        check()
         mesh_gap[items[mv]] = gap_; mesh_below[items[mv]] = lines.below_ground(mv)
         kl = lowered[kept_near[lowered]]
         hang_ = set(mv[gap_ > FLOAT_MESH].tolist()) | set(kk[gk_ > FLOAT_MESH].tolist())
@@ -1819,6 +1863,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 stats["indexed"]["terrain_read_back"] = f"{type(e).__name__}: {e}"
             if stats["indexed"]["terrain_read_back"] != "ok":
                 fails.append(f"terrain read back from sharedassets2: {stats['indexed']['terrain_read_back']}")
+    check()                                              # (between the checks: they take seconds on a whole map)
     for n_ in (SCENE, ASSETS):                           # level2 grows when cranes are added (re-saved by UnityPy);
         want_size = (src / n_).stat().st_size              # sharedassets2 by exactly what the grown baked world needs
         if n_ == ASSETS and stored == "grown":
@@ -1844,6 +1889,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         stats["crane_prices"] = {"set": len(want_price), "read_back_ok": all(
             (r_["power_cost"], r_["ram_cost"]) == tuple(want_price[r_["name"]]) for r_ in stats["cranes"] if r_["name"] in want_price)}
         del S2
+    check()
 
     class _Raw:
         def __init__(self, path, size):
@@ -1890,6 +1936,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                 del e_, sf_, rb_
             except Exception as e:                       # noqa: BLE001
                 fails.append(f"sharedassets2 could not be read back after growing the baked world ({type(e).__name__}: {e})")
+        check()
         try:                                             # the game's own class layouts read the new object back
             tt_pieces, tt_links, tt_size = U.typetree_pieces(out_dir / ASSETS, data_dir, bw_obj.path_id, stream=indexed)
             want_ = ([L.count for L in pristine.layers], [len(L.link_rows) for L in pristine.layers], bw_size)
@@ -1899,6 +1946,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                              f"expected {want_[0]}, {want_[1]}, {want_[2]}")
         except Exception as e:                           # noqa: BLE001 (a failed read-back is a failed check)
             fails.append(f"baked world could not be read back with the game's layouts ({type(e).__name__}: {e})")
+    check()
     if deact:                                            # switched-off objects read back as inactive, every other one as shipped
         import UnityPy
         envs = {}
@@ -1946,6 +1994,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                        "moved": moved_pieces, "unchanged": int((~removed & ~is_clone).sum()) - moved_pieces,
                        "bytes_outside_pos_rot_changed": other}
 
+    check()
     # scrap where the grid asked for it: the loose pieces the grid placed (kept and poured; not the riders travelling
     # on a moved or re-placed building, which go where their building goes), against what it asked of them
     lm = budget_mask & present                           # counted per pivot cell, as the grid
@@ -1968,6 +2017,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     # resting on a piece that was removed or moved), against the shipped map in the same area. Poured pieces have
     # their own check (floating, above). The game leaves baked pieces where they are until something disturbs them,
     # so these would hang in the air until then: a warning, not a failure.
+    check()
     if chg_d.any():
         stayed = present & (np.abs(bpos - pos0).max(1) <= 1e-5)
         sp_ = unsupported(bpos, bR, half, H, in_struct, present, chg_d, cell_of, bil, count=stayed)
@@ -2005,6 +2055,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
                           np.clip((pp_[:, 0] - ox).astype(int), 0, region.shape[1] - 1)]
         stats["outside_region"] = int(outside.sum())
         if outside.any(): warns.append(f"region: {int(outside.sum())} poured pieces outside the painted scrap area")
+        check()
         allP = np.concatenate([bpos[Q], placed[n_q:n_q + nr], bpos[pour_safe_idx]])
         allRR = np.concatenate([bR[Q], allR[n_q:n_q + nr], bR[pour_safe_idx]])
         gap, gapT = P.replay_gaps(np.ascontiguousarray(allP[order]), np.ascontiguousarray(allRR[order]), np.ascontiguousarray(allH[order]),
@@ -2019,6 +2070,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
         # into a part's box where the mesh is open (a porch floor under the roof), not into the part itself, or lean it
         # on a wall with its box's corners in the wall. How far the physics took pieces into the boxes it holds solid
         # (the base's structure, cranes, puzzles, relics): stats["physics"]["into_fixed_boxes_m"]
+        check()
         pen = P.obb_penetration(np.ascontiguousarray(pos_poured[pq]), np.ascontiguousarray(rot_rows(rot_poured[pq])), np.ascontiguousarray(lh),
                                 np.ascontiguousarray(ob_C), np.ascontiguousarray(ob_R), np.ascontiguousarray(ob_H), ox, oz, 2.0, nbg, nbg)
         stats["obstacle_overlap_max_m"] = float(pen.max()) if len(pen) else 0.0

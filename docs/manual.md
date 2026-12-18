@@ -103,12 +103,19 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
   the last build of that level took on this PC when the editor knows it. If the game is running, it stops before the
   install: close the game and press TRY AGAIN (the level is not built again). A reload picks a running build or
   install up again.
+- While the level is being built, **CANCEL** stops the build, with no question: building it again brings back all a
+  build had done. The screen then says the build was cancelled, with **TRY AGAIN**, and **BACK** goes to the level
+  again: nothing in the game was changed, and the level's last build is as it was. If the build had finished just
+  before CANCEL could stop it, the level is not put in the game; the screen says so, and TRY AGAIN puts it in. CANCEL
+  keeps its place on the screen from the start, so it does not move while the build goes on. "Try a level now" on the
+  first-start page has the same **Cancel**.
 - When the level is in the game, the page shows the next steps: a line that the level is now in SCRAPSCRAP in place of the game's own map, then 1. Start the game, with the button **Start SCRAPSCRAP** beside it, and 2. In the game, start a new game; under them it offers **TRY MORE LEVELS** and **EDIT THIS
   LEVEL**. **Start SCRAPSCRAP** asks Steam to start the game on this computer, and only when you click it: the editor hands Steam's own address for the game to the system (Windows, macOS or Linux), and the line under the steps says what came of it: "Asked Steam to start the game.", that the game is already running (go to its window and start a new game there), or that Steam was not found or the start failed, in which case start SCRAPSCRAP from Steam yourself. The button and everything under it stay where they are whatever that line says. The page of a level that is in the game shows the same steps and button.
   Edit this level does what it does on the level's page.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
   original** in the editor) and shows the editor's version.
-- **QUIT** is shown only in the Windows app's own window.
+- **QUIT** is shown only in the Windows app's own window. While a level is being built it asks nothing: the build is
+  cancelled, as CANCEL does, and the app closes once it has stopped (closing the window does the same).
 
 **Builds of levels fetched for playing (the editor's disk rule).** A build is a full copy of the game's big map file,
 about 1 GB. Levels the player page imported for playing (shipped examples and levels from the site) are marked
@@ -1126,6 +1133,17 @@ seconds and 15% shows at once. If the editor's server has not answered for a min
 saving the level first has taken a minute, or the build runs far past its estimate, the window offers **Stop
 waiting**: a build still running on the server goes on, and the Install window shows it once it has finished. Stopped
 while the level is being saved, the build is not started.
+
+The window's one button is **Cancel build**. It asks nothing (Build again brings back all a build had done, and the
+physics keeps the areas it finished, so the next build takes them). The editor stops the build at its next safe point:
+within a quarter of a second while the physics works on its areas (its processes end at once), and otherwise within a
+few seconds, also on a level of the whole map. The window says "Cancelling the build" meanwhile, then that the build was
+cancelled, in the same place, with **Close**. The level's last build, its state (installable or not) and the game are as
+they were, and nothing half-written is left in the level's folder. Pressed while the level is still being saved, the
+build is not started. If the build had finished just before the cancel could stop it, the window says so and the Install
+window does not open by itself. Nothing in the window moves as the build goes on, so Cancel build stays where it is. In
+the Windows app, closing the window during a build cancels the build the same way, with no question, and the app closes
+once it has stopped (its title says "stopping the build" meanwhile).
 
 **Before building**, if Validation has errors, Build first lists them: for example "2 problems will make this build
 fail". Click an entry (or **Go to first problem**) to fix it, or **Build anyway** (just **Build** when none of them makes

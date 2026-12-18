@@ -18,6 +18,8 @@ import numpy as np
 from numba import njit, prange
 
 R_DEFAULT = 0.03                     # line spacing (m)
+STOP_PIECES = 8192                   # pieces lowered between two calls of settle's stop (in a pass over a whole map's
+                                     # pieces, about a second; one go took 20 s)
 STEP = 0.002                         # height unit on a line (m)
 EMPTY = 65535
 CUBE_V = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], np.float64)
@@ -404,19 +406,20 @@ class Lines:
         SUP[movable], GR[movable] = _touching(movable, fixed, float(tol), *self._args())
         return self._groups(movable, SUP, GR)
 
-    def settle(self, movable, tol=0.02, max_drop=60.0, passes=40, follow=()):
+    def settle(self, movable, tol=0.02, max_drop=60.0, passes=40, follow=(), stop=None):
         """Lower the given pieces (item indices) onto what is under them; returns the drop per item (m, >= 0).
         A pass finds the pieces that hang (in parallel) and lowers them lowest first, a piece that moves waking the
         ones over it; then groups that only hold each other up come down together. The first pass looks at every
         movable piece, later ones only at those over or beside what moved; what rests on what is kept up to date
         for the whole level, so a group is found wherever its loss of support began.
         follow (item indices): pieces that stay where they are unless what they rested on came down; then they come
-        down too, as movable pieces (and so on). self.followed: how many did."""
+        down too, as movable pieces (and so on). self.followed: how many did. stop, optional: called before each pass and
+        between its steps (a cancelled build's: it raises, and the settle ends there)."""
         movable = np.asarray(movable, np.int64)
         follow = np.setdiff1d(np.asarray(follow, np.int64), movable)
         self.passes, self.followed = [], 0
         y0_was, box_was = (self.y0.copy(), self.box.copy()) if len(follow) else (None, None)
-        drop = self._run(movable, tol, max_drop, passes)
+        drop = self._run(movable, tol, max_drop, passes, stop)
         while len(follow) and drop.any():
             can_f = np.zeros(len(self.P), np.bool_); can_f[follow] = True
             near = self._over(np.flatnonzero(drop > 0), can_f)
@@ -435,11 +438,11 @@ class Lines:
                 break
             self.followed += len(new)
             movable, follow = np.r_[movable, new], np.setdiff1d(follow, new)
-            drop = drop + self._run(movable, tol, max_drop, passes)
+            drop = drop + self._run(movable, tol, max_drop, passes, stop)
         self._drop = drop
         return drop
 
-    def _run(self, movable, tol, max_drop, passes):
+    def _run(self, movable, tol, max_drop, passes, stop=None):
         """The passes of settle() for the given movable pieces, from where the items are now; returns the drop per item."""
         import time
         self._drop = np.zeros(len(self.P))
@@ -450,16 +453,23 @@ class Lines:
         SUP = np.full((len(self.P), 16), -1, np.int64); GR = np.zeros(len(self.P), np.bool_)
         look = movable
         for _ in range(passes):
+            if stop is not None:
+                stop()
             t0 = time.time(); before = self._drop.copy()
             gap, _ = self.check(look)
             dirty = np.zeros(len(self.P), np.bool_); dirty[look[(gap > tol) & (gap < max_drop)]] = True
             n_dirty = int(dirty.sum())
-            if n_dirty:
-                seq = movable[np.argsort(self.box[movable, 1], kind="stable")]
-                self._drop += _settle(seq, dirty, can_move, *self._args(), float(tol), float(max_drop))
+            if n_dirty:                                  # lowest first, in parts as in one go (what a part changes, the
+                seq = movable[np.argsort(self.box[movable, 1], kind="stable")]   # next one sees), a stop between them
+                for a in range(0, len(seq), STOP_PIECES):
+                    if stop is not None:
+                        stop()
+                    self._drop += _settle(seq[a:a + STOP_PIECES], dirty, can_move, *self._args(), float(tol), float(max_drop))
             t1 = time.time()
             moved = np.flatnonzero(self._drop != before)
             upd = np.union1d(look, self._over(moved, can_move)) if len(moved) else look
+            if stop is not None:
+                stop()
             SUP[upd], GR[upd] = _touching(upd, fixed, float(tol), *self._args())
             ng = 0
             for grp in self._groups(movable, SUP, GR):

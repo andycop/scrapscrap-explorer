@@ -103,14 +103,10 @@ function failed(where, e) {
 const canQuit = () => !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.quit === "function");
 window.addEventListener("pywebviewready", () => { if (route().name === "home") render(); });
 
+// No question while a level is being built: the app cancels the build as CANCEL does (building it again brings back
+// all it had done) and closes once it has stopped.
 async function quit() {
-  const r = await window.pywebview.api.quit(false);
-  if (r && r.building) {
-    show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ QUIT:"), el("div", { class: "panel" },
-      el("h1", {}, "A LEVEL IS BEING BUILT"),
-      el("p", {}, `The level ${r.building} is still being built. Quitting now stops the build; it can be built again later.`),
-      el("div", { class: "actions" }, big("KEEP BUILDING", () => render(), "primary"), big("QUIT ANYWAY", () => window.pywebview.api.quit(true)))))));
-  }
+  await window.pywebview.api.quit();
 }
 
 // The line under the menu says what the game holds. Asking can take a few seconds the first time (the editor checks
@@ -497,8 +493,12 @@ function siteLevelSays(id, l) {
 
 // ---------------------------------------------------------------- getting it ready
 // The wait screen, drawn from what the shared steps report. Overall share: the build is most of it, the install the
-// rest; the dust clears with it.
-const wait = { id: null, name: null, label: "", picture: null, view: null, edit: null, back: null, site: null, count: countdown() };
+// rest; the dust clears with it. CANCEL, while the level is being built, stops the build with no question (building
+// it again brings back all it had done): the shared steps then report it cancelled. Nothing on the screen moves as it
+// goes on, so CANCEL stays where it is: the step has room for two lines, the time left its line, More detail a
+// fixed height, and CANCEL its place while it is not offered.
+const wait = { id: null, name: null, label: "", picture: null, view: null, edit: null, back: null, site: null, cancelling: false,
+  count: countdown() };
 
 const levelHash = () => `#/level/${encodeURIComponent(wait.back || (wait.name ? `level:${wait.name}` : wait.id))}`;
 
@@ -511,14 +511,30 @@ function waitScreen() {
     step: el("div", { class: "step", "aria-live": "polite" }, "GETTING THE LEVEL READY"),
     left: el("div", { class: "left" }),
     keep: el("p", {}, "Please keep this window open: it moves on by itself. Do not start the game until then."),
+    cancel: el("button", { type: "button", class: "big cancel twolabel", onclick: cancelBuild }, el("span", {}, "CANCEL"), el("span", {}, "CANCELLING...")),
     more: el("pre", {}),
   };
+  v.cancel.style.visibility = "hidden";                  // offered while the level is being built
   v.details = el("details", { class: "more" }, el("summary", {}, "More detail"), v.more);
-  show(el("div", { class: "center" }, el("div", { class: "box" }, v.tag, el("div", { class: "panel" },
-    el("h1", {}, upper(wait.label)), el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null), segs), v.step, v.left, v.keep, v.details))));
+  show(el("div", { class: "center" }, el("div", { class: "box" }, v.tag, el("div", { class: "panel waiting" },
+    el("h1", {}, upper(wait.label)), el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null), segs), v.step, v.left, v.keep,
+    el("div", { class: "actions" }, v.cancel), v.details))));
   wait.view = v;
+  wait.cancelling = false;
   wait.count = countdown();
   return v;
+}
+
+async function cancelBuild() {
+  const v = wait.view;
+  if (!v || wait.cancelling) return;
+  wait.cancelling = true;
+  v.cancel.disabled = true; v.cancel.classList.add("busy");
+  v.step.textContent = "CANCELLING THE BUILD"; v.left.textContent = "";
+  if (!(await flow().cancel()) && wait.view === v) {     // no build being followed (it has just ended)
+    wait.cancelling = false;
+    v.cancel.disabled = false; v.cancel.classList.remove("busy");
+  }
 }
 
 function setShare(f) {
@@ -552,12 +568,33 @@ const flowEvents = {
     const v = wait.view;
     const share = stage === "build" ? 0.02 + 0.83 * f : stage === "install" ? 0.85 + 0.15 * f : stage === "wait" ? 0.85 : 0.01;
     v.tag.textContent = stage === "build" ? "/ BUILDING:" : stage === "check" ? "/ GETTING READY:" : "/ PUTTING IT IN:";
+    v.more.textContent = more || "";
+    v.cancel.style.visibility = stage === "build" ? "visible" : "hidden";
+    if (stage === "build" && (wait.cancelling || (p && p.cancelling))) {   // (also when another page cancelled it)
+      v.cancel.disabled = true; v.cancel.classList.add("busy");
+      v.step.textContent = "CANCELLING THE BUILD"; v.left.textContent = "";
+      return;
+    }
     v.step.textContent = stage === "build" ? stepName(p) : stage === "install" ? "PUTTING IT IN THE GAME"
       : stage === "wait" ? "WAITING FOR ANOTHER INSTALL OR RESTORE" : "GETTING THE LEVEL READY";
     if (stage === "build" && p) wait.count.take(p.remaining);
     v.left.textContent = stage === "build" ? timeLeft(p, wait.count.left) : "";
-    v.more.textContent = more || "";
     setShare(share);
+  },
+  // CANCEL stopped the build: said in the screen's place, with TRY AGAIN (builds it again, or puts in the build that
+  // had finished before it could be stopped). BACK, in the bar, goes to the level again, as after a stopped build.
+  cancelled(retry, finished) {
+    if (route().name !== "ready") return;
+    show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ CANCELLED:"), el("div", { class: "panel" },
+      el("h1", {}, finished ? "THE BUILD HAD FINISHED" : "THE BUILD WAS CANCELLED"),
+      el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null),
+        el("p", { style: "text-align:left" }, finished
+          ? "The build had finished before it could be cancelled, so the level is built, but it was not put in the game: nothing in the game was changed. Press TRY AGAIN to put it in the game."
+          : "Nothing in the game was changed, and the level's last build is as it was. Press TRY AGAIN to build it again.")),
+      el("div", { class: "actions" }, big("TRY AGAIN", () => { waitScreen(); retry(); }, "primary"))))));
+    wait.view = null;
+    setBack(levelHash());
+    main.querySelector(".panel .primary").focus({ preventScroll: true });
   },
   problem(kind, more, retry) {
     if (route().name !== "ready") return;
@@ -634,20 +671,23 @@ async function play(id) {
   history.pushState(null, "", `#/ready/${encodeURIComponent(id)}`);
   try { await describe(id); } catch (e) { return failed("This level", e); }
   waitScreen();
-  const prepare = async () => {
-    let name = wait.name;
-    if (wait.site) {
-      name = await fromSite(prepare);
-      if (!name) return null;                            // the page said why, with TRY AGAIN
-    } else if (!name) {
-      name = (await api.playImport(parseId(id).key)).name;
-      wait.name = name; wait.id = `level:${name}`;
-      history.replaceState(null, "", `#/ready/${encodeURIComponent(wait.id)}`);   // a reload finds the level by name
-    }
-    await api.playStart(name, false);                    // played now (the build, if any, applies the disk rule)
-    return name;
-  };
   flow().run(prepare);
+}
+
+// The first step of a run for the level described in wait (the flow's prepare, also for TRY AGAIN after a reload):
+// returns the level's name, or null when the page has shown something else instead.
+async function prepare() {
+  let name = wait.name;
+  if (wait.site) {
+    name = await fromSite(prepare);
+    if (!name) return null;                              // the page said why, with TRY AGAIN
+  } else if (!name) {
+    name = (await api.playImport(parseId(wait.id).key)).name;
+    wait.name = name; wait.id = `level:${name}`;
+    history.replaceState(null, "", `#/ready/${encodeURIComponent(wait.id)}`);   // a reload finds the level by name
+  }
+  await api.playStart(name, false);                      // played now (the build, if any, applies the disk rule)
+  return name;
 }
 
 // The first stage for a site level: GETTING THE LEVEL (the editor fetches it from the site, checks it and imports it;
@@ -704,7 +744,7 @@ async function ready(id) {
   if (state.flow && state.flow.running && wait.id === id) { waitScreen(); return; }
   try { await describe(id); } catch (e) { return go("#/levels"); }
   waitScreen();
-  if (!(await flow().resume(wait.name))) go(`#/level/${encodeURIComponent(id)}`);
+  if (!(await flow().resume(wait.name, prepare))) go(`#/level/${encodeURIComponent(id)}`);
 }
 
 // ---------------------------------------------------------------- options

@@ -112,7 +112,8 @@
       <div><p id="tphase">Starting...</p>
         <div class="meter"><div id="tbar" style="width:0%"></div></div>
         <p class="hint">Please keep this window open: it moves on by itself when it is done. Do not start the game
-          until then.</p></div>
+          until then.</p>
+        <div class="go"><button class="btn twolabel" id="tcancel" style="visibility:hidden"><span>Cancel</span><span>Cancelling...</span></button></div></div>
     </div>
   </div>
 
@@ -402,16 +403,32 @@ function stepLine(n, of, text, f, more) {
   detail(more);
 }
 
-function problem(title, msg, more, retry) {
+function problem(title, msg, more, retry, cancelled = false) {
   only("tproblem");
   $("tptitle").textContent = title; $("tpmsg").textContent = msg; detail(more);
+  $("tptitle").classList.toggle("err", !cancelled);      // a build cancelled on purpose is no error
   $("tretry").onclick = retry;
 }
 
+// Cancel, while the welcome level is being built: no question (building it again brings back all it had done).
+let cancelling = false;
+$("tcancel").addEventListener("click", async () => {
+  if (cancelling) return;
+  cancelling = true;
+  $("tcancel").disabled = true; $("tcancel").classList.add("busy");
+  $("tphase").textContent = "Step 1 of 2: cancelling the build";
+  if (!(await flow.cancel())) { cancelling = false; $("tcancel").disabled = false; $("tcancel").classList.remove("busy"); }
+});
+
 // Plain words for what the shared steps report.
 const flow = playFlow({
-  step(stage, f, more) {
-    if (stage === "check") stepLine(1, 2, "building the level", 0.01, more);
+  step(stage, f, more, p) {
+    $("tcancel").style.visibility = stage === "build" ? "visible" : "hidden";
+    if (stage === "build" && (cancelling || (p && p.cancelling))) {
+      stepLine(1, 2, "cancelling the build", f / 2, more);
+      $("tcancel").disabled = true; $("tcancel").classList.add("busy");
+    }
+    else if (stage === "check") stepLine(1, 2, "building the level", 0.01, more);
     else if (stage === "build") stepLine(1, 2, "building the level", f / 2, more);
     else if (stage === "install") stepLine(2, 2, "putting the level in the game", 0.5 + f / 2, more);
     else stepLine(2, 2, "waiting for another install or restore to finish", 0.5, more);
@@ -428,6 +445,11 @@ const flow = playFlow({
   done(msg) {                                           // the next steps, with the Start SCRAPSCRAP button (startgame.js)
     if (!$("tnext").firstChild) $("tnext").append(nextSteps({ what: "The welcome level" }));
     only("tdone"); detail(msg || "");
+  },
+  cancelled(retry, finished) {
+    cancelling = false; $("tcancel").disabled = false; $("tcancel").classList.remove("busy");
+    if (finished) problem("The build had finished before it could be cancelled", "The welcome level is built, but it was not put in the game: nothing in the game was changed. Press Try again to put it in the game, or open the editor.", "", retry, true);
+    else problem("The build was cancelled", "Nothing in the game was changed. Press Try again to build the welcome level again, or open the editor.", "", retry, true);
   },
 });
 

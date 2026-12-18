@@ -30,6 +30,7 @@ app = Flask(__name__, static_folder=None)
 lock = threading.Lock()
 build_lock = threading.Lock()                          # one build at a time; edits and saves go on meanwhile
 building_level = None                                   # the level being built while build_lock is held
+build_stop = None                                       # its Cancel (threading.Event, cancel_build), meanwhile
 INTERRUPTED = "the build was interrupted (the editor was closed or restarted); build the level again"
 
 
@@ -1435,8 +1436,9 @@ def prior_stats(d):
 
 @app.get("/api/build/progress")
 def build_progress():
-    """How far the running build is (progress_view), or running false when no build runs. Changes nothing but the
-    record's highest share done so far, so the share shown never goes back."""
+    """How far the running build is (progress_view), or running false when no build runs; cancelling true once it has
+    been cancelled (cancel_build), with the step CANCELLING. Changes nothing but the record's highest share done so
+    far, so the share shown never goes back."""
     with progress_lock:
         rec = None
         if PROGRESS:
@@ -1444,14 +1446,16 @@ def build_progress():
                        phys=dict(PROGRESS["phys"]) if PROGRESS.get("phys") else None)
     if rec is None:
         r = jsonify(running=False, level=None, elapsed=0.0, estimate=None, remaining=None, fraction=None, basis=None,
-                    planned=None, step="", line="", early=False)
+                    planned=None, step="", line="", early=False, cancelling=False)
     else:
         v = progress_view(rec, time.time())
         if v["fraction"] is not None:                   # the share done never goes back (a plan made again, a slow
             with progress_lock:                         # physics tile): the most shown so far for this build
                 if PROGRESS.get("started") == rec["started"]:
                     PROGRESS["shown"] = v["fraction"] = max(PROGRESS.get("shown") or 0.0, v["fraction"])
-        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), **v)
+        if rec.get("cancelling"):                       # cancelled (cancel_build): it stops at its next safe point
+            v["step"] = CANCELLING
+        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), cancelling=bool(rec.get("cancelling")), **v)
     r.headers["Cache-Control"] = "no-store"
     return r
 
@@ -1461,23 +1465,60 @@ def level_build(name):
     """Build the level into levels/<name>/build/ with tools/build_level.py, in this process. Also writes the builder's
     inputs to build_input/ for reference. Returns the build summary, failed checks and warnings. One build at a time:
     the lock is taken before anything of the level is written, so a second request cannot touch a running build."""
-    global building_level
+    global building_level, build_stop
     d = level_dir(name)
     if not (d / "level.json").exists():
         abort(404)
     if not build_lock.acquire(blocking=False):
         abort(409, f"this level is already being built" if building_level == name else f"a build is already running (level {building_level})")
-    building_level = name
+    building_level, build_stop = name, threading.Event()
     progress_begin(name)
     try:
-        return run_build(name, d)
+        return run_build(name, d, build_stop)
     finally:
         progress_end()
-        building_level = None
+        building_level = build_stop = None
         build_lock.release()
 
 
-def run_build(name, d):
+CANCELLING = "Cancelling the build"
+
+
+def cancel_build(level=None):
+    """Cancel the running build, or only level's: the builder stops at its next safe point (between the steps of each
+    stage, seconds apart at most, and every quarter of a second while the physics' areas run, whose processes then end
+    at once; tools/build_level.py build cancel), leaves the level's previous build and its record as they were
+    (run_build), and its build request answers cancelled. Returns the name of the level whose build is being
+    cancelled, or None when no such build runs. The Build window's and the player page's Cancel (POST
+    /api/build/cancel), and the Windows app when its window is closed during a build."""
+    stop, name = build_stop, building_level
+    if stop is None or name is None or (level is not None and level != name):
+        return None
+    stop.set()
+    with progress_lock:
+        if PROGRESS.get("level") == name:
+            PROGRESS["cancelling"] = True
+    print(f"[build {name}] cancelled; it stops at its next safe point", flush=True)
+    return name
+
+
+@app.post("/api/build/cancel")
+def build_cancel():
+    """Cancel the running build (cancel_build). Body {"level": name}, optional: only that level's build, so a page that
+    shows an old build cannot cancel a newer one. Answers cancelling true and the level, or cancelling false when no
+    such build runs (it may just have finished: its own request then answers as usual). Nothing to confirm: Build again
+    brings back all a cancelled build had done, and the physics' saved results stay."""
+    want = (request.get_json(silent=True) or {}).get("level")
+    if want is not None and not isinstance(want, str):
+        abort(400, "level: the name of the level whose build to cancel")
+    name = cancel_build(want)
+    return jsonify(cancelling=name is not None, level=name if name is not None else building_level)
+
+
+def run_build(name, d, stop=None):
+    """The build of level name in folder d (level_build holds the lock). stop: a threading.Event that cancels it
+    (cancel_build): the level's build/ is then left as it was by the builder, and build_input/ (the record that says
+    whether that build is installable, and the inputs it was built from) is put back as it was before this build."""
     b = base()
     doc, sculpt, pour = compose.load_level(d)
     try:                                                # the Build window's estimate (GET /api/build/progress)
@@ -1497,6 +1538,7 @@ def run_build(name, d):
     if pour is None:
         pour = np.zeros((N, N), np.float32)
     out = d / "build_input"
+    before = {f.name: f.read_bytes() for f in out.iterdir() if f.is_file()} if out.is_dir() else None   # (cancel)
     out.mkdir(parents=True, exist_ok=True)
     write_atomic(out / "level.json", json.dumps(doc, indent=1))
     write_atomic(out / "height.f32", H.astype("<f4").tobytes())
@@ -1533,11 +1575,15 @@ def run_build(name, d):
             print(f"[build {name}] {m}", flush=True)
             progress_line(m)
         r = build_level.build(d, build_dir, data_dir=paths.game_data_dir(), pristine_dir=paths.pristine_dir(),
-                              log=log, progress=progress_event)
+                              log=log, progress=progress_event, cancel=stop.is_set if stop is not None else None)
     except Exception as ex:                             # noqa: BLE001 (the builder returns its own crashes; this is a fault around it)
         traceback.print_exc()
         r = dict(ok=False, crashed=True, error=f"{type(ex).__name__}: {ex}", warnings=[], stats={},
                  fails=[f"the builder could not start ({type(ex).__name__}: {ex}); nothing was written"])
+    if r.get("cancelled"):                              # build/ untouched: build_input/ as it was, its record last
+        restore_folder(out, before)
+        return jsonify(ok=False, built=False, cancelled=True, fails=[], warnings=[],
+                       message="The build was cancelled. The level's last build is as it was.")
     if r.get("crashed"):                                # previous build files untouched; this record says it failed
         record(crashed=True, fails=list(r["fails"]), error=r.get("error"))
         return jsonify(ok=False, built=False, crashed=True, error=f"builder crashed: {r.get('error')}",
@@ -1548,6 +1594,19 @@ def run_build(name, d):
                    without_physics=without_physics(r["warnings"]),
                    written=paths.display(build_dir), files=sorted(p.name for p in build_dir.iterdir()) if build_dir.exists() else [],
                    preview=(build_dir / "preview.png").exists(), summary=build_summary(st), report=report)
+
+
+def restore_folder(folder, before):
+    """Put a folder's files back as they were (before: {name: bytes}, None: there was no folder), each whole, the
+    build record (built_from.json) last: a cancelled build's inputs and record go, the previous build's come back."""
+    if before is None:
+        shutil.rmtree(folder, ignore_errors=True)
+        return
+    for f in folder.iterdir():
+        if f.is_file() and f.name not in before:
+            f.unlink(missing_ok=True)
+    for n in sorted(before, key=lambda n: n == "built_from.json"):
+        write_atomic(folder / n, before[n])
 
 
 def build_summary(st):

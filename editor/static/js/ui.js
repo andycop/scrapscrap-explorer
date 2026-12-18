@@ -167,6 +167,8 @@ export function toast(msg, isErr = false, ms = 2600) {
 // the window opens, and a held key's repeats always. opts.leaveWhileBusy: Cancel and Escape close the window while
 // check runs; what check gives afterwards is dropped.
 // opts.cls: a class for the window's box (for example "wait", the player page's panel look of the build window).
+// opts.controls: elements put in the button row after the buttons, which do not close the window when pressed (the
+// build window's Cancel: it asks the server, and the window stays to say what came of it).
 // opts.locked: the window closes only through its buttons. Escape does nothing, and no key reaches the editor behind it.
 // Enter presses the primary button, or the button that has the focus (unless noEnter or enterAfter holds it back).
 // A locked window without buttons (a build that is running) stays until the next window replaces it.
@@ -183,7 +185,7 @@ export function modal(title, body, buttons, opts = {}) {
   document.getElementById("modal-title").textContent = title;
   const b = document.getElementById("modal-body"); b.replaceChildren(body);
   const acts = document.getElementById("modal-actions"); acts.replaceChildren();
-  acts.classList.toggle("empty", !buttons.length);
+  acts.classList.toggle("empty", !buttons.length && !(opts.controls || []).length);
   m.classList.remove("hidden");
   const box = m.querySelector(".modal-box");             // focus moves into the window: Space or Enter no longer
   box.className = "modal-box" + (opts.cls ? ` ${opts.cls}` : "");
@@ -258,6 +260,7 @@ export function modal(title, body, buttons, opts = {}) {
     };
     document.addEventListener("keydown", key, true);
     for (const [label, value, primary] of buttons) acts.append(el("button", { class: "btn" + (primary ? " primary" : ""), "data-cancel": value == null ? "1" : null, onclick: () => done(value) }, label));
+    for (const c of opts.controls || []) acts.append(c);
     m.done = done;
     const f = body.querySelector("input"); if (f) setTimeout(() => { f.focus(); f.select && f.select(); }, 0);
   });

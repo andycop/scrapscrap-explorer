@@ -38,7 +38,7 @@ import hashlib
 import json
 import os
 import platform
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait as wait_any
 import sys
 import time
 import tempfile
@@ -82,6 +82,7 @@ DEFAULTS = dict(tile=24.0, margin=12.0, halo=3.0, wave=90, dt=0.01, density=600.
                 settle_max=15.0, v_freeze=0.05, w_freeze=0.15, follow=0.2, wake_ratio=10.0, tip_margin=0.15, v_max=4.0, w_max=8.0,
                 lin_damp=0.3, ang_damp=1.0, pen_tol=0.01, lift_pad=0.02, ccd_tolerance=1e-6, ccd_iterations=35, multiccd=1, pin_ratio=4.0)
 _W = {}                      # the world, in each worker process
+STOP_EVERY = 0.25            # seconds: how often settle's stop is asked while tiles run
 TILE_OFF, TILE_SPAN = 1 << 20, 1 << 21                  # tile ids: (ti + TILE_OFF) * TILE_SPAN + (tj + TILE_OFF)
 
 
@@ -116,13 +117,16 @@ def quat_from_rows(R):
     return q / np.linalg.norm(q, axis=1, keepdims=True)
 
 
-def boxes_of(P, R, SC, mi, V, vo):
-    """World AABB (lo, hi) of every piece, by its mesh. P pivots, R rotation matrices, SC scales, mi mesh indices."""
+def boxes_of(P, R, SC, mi, V, vo, stop=None):
+    """World AABB (lo, hi) of every piece, by its mesh. P pivots, R rotation matrices, SC scales, mi mesh indices.
+    stop, optional: called before each block of pieces (settle's: all of a whole map's take many seconds)."""
     n = len(P)
     lo = np.empty((n, 3)); hi = np.empty((n, 3))
     for m in np.unique(mi):
         idx = np.flatnonzero(mi == m); v = V[vo[m]:vo[m + 1]]
         for a in range(0, len(idx), 4096):
+            if stop is not None:
+                stop()
             k = idx[a:a + 4096]
             w = np.einsum("vj,nij->nvi", v, R[k] * SC[k][:, None, :]) + P[k][:, None, :]
             lo[k] = w.min(1); hi[k] = w.max(1)
@@ -948,13 +952,33 @@ def cache_prune(folder, keep):
                     os.remove(os.path.join(folder, f))
 
 
+def _end_workers(ex):
+    """End a pool's worker processes at once, and the tiles they run with them (a stopped simulation: shutdown alone
+    would wait for those tiles). Python 3.14 has ProcessPoolExecutor.terminate_workers for it; before that, the pool's
+    own table of its processes."""
+    end = getattr(ex, "terminate_workers", None)
+    if end is not None:
+        end()
+        return
+    procs = list((getattr(ex, "_processes", None) or {}).values())
+    ex.shutdown(wait=False, cancel_futures=True)
+    for p in procs:
+        with contextlib.suppress(Exception):
+            p.terminate()
+    for p in procs:                                          # gone before the caller removes their folder (Windows)
+        with contextlib.suppress(Exception):
+            p.join(10)
+
+
 def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
-           box3d=None, engine_note="", cache_dir=None, **opt):
+           box3d=None, engine_note="", cache_dir=None, stop=None, **opt):
     """_settle on Box3D, the library at path box3d (box3d.usable's), else on MuJoCo. A build that fails on Box3D (an
-    error, a worker process that died) runs again on MuJoCo, if MuJoCo loaded. The info says which engine did it
-    (engine) and why not Box3D, if not (engine_note: the reason given, or why Box3D failed)."""
+    error, a worker process that died) runs again on MuJoCo, if MuJoCo loaded; a stop (see _settle) is no failure and
+    ends it. The info says which engine did it (engine) and why not Box3D, if not (engine_note: the reason given, or why
+    Box3D failed)."""
     args = (P, R, SC, mi, mesh, H, geo, movable)
-    kw = dict(boxes=boxes, extra=extra, workers=workers, log=log, progress=progress, tmp_dir=tmp_dir, cache_dir=cache_dir, **opt)
+    kw = dict(boxes=boxes, extra=extra, workers=workers, log=log, progress=progress, tmp_dir=tmp_dir, cache_dir=cache_dir,
+              stop=stop, **opt)
     if box3d is not None:
         import box3d as B3
         try:
@@ -981,7 +1005,7 @@ def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=No
 
 
 def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
-            box3d=None, cache_dir=None, **opt):
+            box3d=None, cache_dir=None, stop=None, **opt):
     """Pivots and rotation matrices of every piece after the movable ones (indices into P) came to rest. P pivots (n, 3),
     R rotation matrices (n, 3, 3), SC scales, mi mesh indices into mesh = (V, T, vo, to) (meshes.Meshes.meshes); H the
     height grid at geo = (ox, oz, cell); boxes = (centres, rotations, half sizes) of fixed boxes; extra = [(V, T)]
@@ -995,7 +1019,11 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     folder keeps only this run's tiles afterwards; the info then says how many were reused (tiles_reused) and how
     many seconds of simulation that saved (seconds_saved). None: nothing saved. tmp_dir: where the world's arrays go for the worker processes (a folder of its own is made
     there and removed afterwards; the builder gives its work folder, which the editor removes if a build is cut off),
-    the system's temporary folder by default."""
+    the system's temporary folder by default.
+    stop, optional: called every STOP_EVERY seconds while tiles run, to stop the simulation (a cancelled build) by
+    raising something that is not an Exception (build_level.Cancelled, as KeyboardInterrupt is not): then the worker
+    processes are ended at once, with the tiles they run, and the exception goes on to the caller. The tiles finished
+    before it are saved (cache_dir) as usual, whole, so the next run takes them."""
     import multiprocessing as mp
     o = dict(DEFAULTS, **opt)
     if not 0 <= float(o["margin"]) <= float(o["tile"]) / 2:
@@ -1004,9 +1032,13 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     P = np.asarray(P, np.float64); R = np.asarray(R, np.float64); SC = np.asarray(SC, np.float64); mi = np.asarray(mi)
     V, _, vo, _ = mesh
     mv = np.asarray(movable, np.int64)
-    lo, hi = boxes_of(P, R, SC, mi, V, vo)
+    lo, hi = boxes_of(P, R, SC, mi, V, vo, stop)
     ukey, key = np.unique(np.round(np.c_[mi, SC], 5), axis=0, return_inverse=True)
-    hp = [hull_points(np.asarray(V[vo[int(u[0])]:vo[int(u[0]) + 1]], np.float64) * u[1:], float(o["hull_tol"])) for u in ukey]
+    hp = []
+    for u in ukey:                                           # (thousands on a whole map: a stop is heard between them)
+        if stop is not None:
+            stop()
+        hp.append(hull_points(np.asarray(V[vo[int(u[0])]:vo[int(u[0]) + 1]], np.float64) * u[1:], float(o["hull_tol"])))
     ho = np.r_[0, np.cumsum([len(h) for h in hp])]
     bc, bR, bh =(np.zeros((0, 3)), np.zeros((0, 3, 3)), np.zeros((0, 3))) if boxes is None else \
         (np.asarray(boxes[0], np.float64).reshape(-1, 3), np.asarray(boxes[1], np.float64).reshape(-1, 3, 3), np.asarray(boxes[2], np.float64).reshape(-1, 3))
@@ -1059,6 +1091,8 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
         for k, a in dict(P=P, R=R, lo=lo, hi=hi, V=np.asarray(V, np.float64), vo=np.asarray(vo), H=np.asarray(H, np.float64),
                          key=key.ravel(), ukey=ukey, hv=np.concatenate(hp), ho=ho, bc=bc, bR=bR, bh=bh,
                          geo=np.asarray(geo, np.float64)).items():
+            if stop is not None:                             # (a stop is heard between the arrays)
+                stop()
             np.save(os.path.join(wd, k + ".npy"), a)
         # A pool that fails (BrokenProcessPool: on Box3D the physics then runs again on MuJoCo, see settle; on MuJoCo
         # the build warns and only lowers the pieces) when one of its processes dies, out of memory for one, where
@@ -1081,7 +1115,9 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                 sq = np.flatnonzero(static)
                 pq = np.flatnonzero(~static)                                  # movable pieces not simulated yet
                 jobs = []
-                for t in keys:
+                for t in keys:                                        # (a stop is heard between the tiles' set-ups:
+                    if stop is not None:                              # a whole pass's take seconds on a whole map)
+                        stop()
                     (a, b), ids = t, tiles[t]
                     region = (a * ts - m, b * ts - m, (a + 1) * ts + m, (b + 1) * ts + m)
                     k = (bhi[sq, 0] >= region[0]) & (blo[sq, 0] <= region[2]) & (bhi[sq, 2] >= region[1]) & (blo[sq, 2] <= region[3])
@@ -1099,7 +1135,11 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                     jobs.append((np.array(ids, np.int64), region, st, halo, watch, unst))
                 jobs.sort(key=lambda j: -len(j[0]))                   # the biggest first: they set the pass's time
                 tp, got, n0 = time.time(), [], len(stats)
-                keys = [_job_key(j, world) for j in jobs] if world is not None else [None] * len(jobs)
+                keys = []
+                for j in jobs:                                        # (a stop is heard between the digests)
+                    if stop is not None:
+                        stop()
+                    keys.append(_job_key(j, world) if world is not None else None)
                 saved = [cache_read(cache_dir, k) if k else None for k in keys]
                 with _main_hidden():
                     futs = {ex.submit(_job, j): k for j, k, r in zip(jobs, keys, saved) if r is None}
@@ -1108,11 +1148,16 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                     for r, k in zip(saved, keys):
                         if r is not None:
                             yield r, k
-                    for fut in as_completed(futs):
-                        r = fut.result()
-                        if futs[fut]:
-                            cache_write(cache_dir, futs[fut], r)
-                        yield r, futs[fut]
+                    todo = set(futs)
+                    while todo:                                       # (stop asked between tiles and while they run;
+                        done, todo = wait_any(todo, timeout=None if stop is None else STOP_EVERY, return_when=FIRST_COMPLETED)
+                        for fut in done:                              # the tiles that have just finished are saved first)
+                            r = fut.result()
+                            if futs[fut]:
+                                cache_write(cache_dir, futs[fut], r)
+                            yield r, futs[fut]
+                        if stop is not None:
+                            stop()
                 for (ids, P2, R2, lf, sh, s, kept, dep), k in results():
                     newP[ids] = P2; newR[ids] = R2; lifts[ids] += lf; shifts[ids] += sh; stats.append(s); got.append(ids)
                     if k:
@@ -1132,10 +1177,14 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                 pending = {q: (s & left, sp) for q, (s, sp) in pending.items() if s & left}
                 g = np.concatenate(got)
                 static[g] = True
-                blo[g], bhi[g] = boxes_of(newP[g], newR[g], SC[g], mi[g], V, vo)
+                blo[g], bhi[g] = boxes_of(newP[g], newR[g], SC[g], mi[g], V, vo, stop)
                 log(f"physics pass {c + 1} of 4: {len(jobs)} tiles, {sum(len(j[0]) for j in jobs):,} pieces, "
                     f"{sum(s['again'] for s in stats[n0:]):,} pieces of earlier passes fell again, {time.time() - tp:.1f} s"
                     + (f"; {sum(r is not None for r in saved)} of the tiles reused from the last build" if world is not None else ""))
+        except BaseException as e:
+            if not isinstance(e, Exception):                     # a stop (or Ctrl+C): the tiles running now are not
+                _end_workers(ex)                                 # wanted, and shutdown would wait for them to finish
+            raise
         finally:
             ex.shutdown(wait=True, cancel_futures=True)
     if cache_dir is not None:                                # the folder keeps this run's tiles only

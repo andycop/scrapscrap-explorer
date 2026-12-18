@@ -680,12 +680,17 @@ function aboutDuration(s) {
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 // The build window: it opens when a build starts and stays until the build's report (or the install, or the reason it
-// failed) replaces it. It cannot be closed meanwhile: there is nothing to press, and a click outside it shakes it. It
-// shows the estimate, the time left and what the build is doing, as the server reports them (api.buildProgress); the
+// failed) replaces it. It cannot be closed meanwhile: its one button is Cancel build, and a click outside it shakes it.
+// It shows the estimate, the time left and what the build is doing, as the server reports them (api.buildProgress); the
 // time left counts down between its answers (countdown.js: a small rise stops the count rather than showing).
 // There is no time limit (a build's physics can take many minutes). ctl stops the wait for the build request when the
 // server says it no longer builds this level, or when the user presses Stop waiting, which shows only when the server
 // has not answered for a minute, saving the level first has taken a minute, or the build runs far past its estimate.
+// Cancel build asks no question (Build again brings back all a build had done, and the physics' saved results stay):
+// the server stops the build at its next safe point and leaves the level's last build as it was, and this window says
+// so in place (cancelled). Pressed while the level is still being saved, the build is not started. Nothing in the
+// window moves as the build goes on, so Cancel build stays where it is: the step has room for two lines and the Stop
+// waiting line its room from the start.
 // Drawn as the player page's wait panel: the level's name, its picture (from its last build) when it has one, five
 // segments that fill as the server reports the share done (never going back), the step in capitals and the time left;
 // the estimate, the time it has run and the step in words under More detail.
@@ -748,37 +753,57 @@ function noPhysicsSay(np) {
   return el("div", { class: "physnote after" }, el("p", { class: "warn" }, NO_PHYSICS_MEANS), el("p", {}, noPhysicsStep(np)),
     np.detail ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, np.detail)) : null);
 }
+const CANCELLING = "Cancelling the build";              // (the server's step once it has the cancel: server.CANCELLING)
 function buildWindow(name, ctl, np = null) {
   const left = el("span", {}, "working it out"), est = el("span", {}, "worked out when the build starts");
-  const stopRow = el("p", { class: "hint stop" });
+  const stopRow = el("p", { class: "hint stop idle" }, "\u00a0", el("button", { class: "btn", type: "button", tabindex: "-1" }, "Stop waiting"));
   const took = el("span", {}, "0:00"), step = el("span", {}, "Saving the level");
   const segs = segments(), big = el("div", { class: "step", "aria-live": "polite" }, step.textContent);
   const setStep = (t) => { step.textContent = t; big.textContent = t; };
-  const scene = buildScene();
+  const scene = buildScene(), wtag = el("div", { class: "wtag" }, "/ BUILDING:");
+  const STAYS = "This window stays open until the build has finished, and the editor cannot be used meanwhile.";
+  const say = el("p", {}, STAYS);
+  const cancelBtn = el("button", { class: "btn twolabel", type: "button", onclick: () => cancel() },
+    el("span", {}, "Cancel build"), el("span", {}, "Cancelling..."));    // (one size for both labels: it does not move)
   const body = el("div", { class: "install-box build-progress waitpanel" },
     scene,
-    el("div", { class: "wtag" }, "/ BUILDING:"),
+    wtag,
     el("h1", {}, name),
     el("div", { class: "lead" }, levelPicture(name), segs),
     big,
     el("div", { class: "left" }, "Time left: ", left),
     physicsNote(np),
-    el("p", {}, "This window stays open until the build has finished, and the editor cannot be used meanwhile."),
+    say,
     stopRow,
     el("details", { class: "more" }, el("summary", {}, "More detail"),
       el("p", {}, `The editor is building ${name}.`),
       el("div", { class: "kv" }, el("span", {}, "Estimated in all"), est, el("span", {}, "Running for"), took, el("span", {}, "Now"), step),
       el("p", { class: "hint" }, "Most of a large build is the physics: the poured scrap comes to rest on several processor cores at once, so the computer's fans may speed up.")));
-  stopRow.hidden = true;
-  modal(`Building ${name}`, body, [], { locked: true, cls: "wait scene" });
+  modal(`Building ${name}`, body, [], { locked: true, cls: "wait scene", controls: [cancelBtn] });
   const t0 = performance.now();
   const count = countdown();                            // the time left between the server's answers
   let shown = 0, misses = 0, over = false, planned = null, polling = false, share = null;
-  let seen = false, gone = 0, sentAt = null, failSince = null, reason = null;
+  let seen = false, gone = 0, sentAt = null, failSince = null, reason = null, cancelAsked = false;
   const offerStop = (why) => {
-    if (over || !stopRow.hidden) return;
-    stopRow.replaceChildren(why, " ", el("button", { class: "btn", onclick: () => { reason = "stopped"; ctl.abort(); } }, "Stop waiting"));
-    stopRow.hidden = false;
+    if (over || !stopRow.classList.contains("idle")) return;
+    stopRow.replaceChildren(why, " ", el("button", { class: "btn", type: "button", onclick: () => { reason = "stopped"; ctl.abort(); } }, "Stop waiting"));
+    stopRow.classList.remove("idle");
+  };
+  // Cancel build: asked of the server once the build request has gone out (before, the build is not started: runBuild),
+  // and asked again by poll while the server builds this level without having it (the cancel came before the build).
+  const cancel = async () => {
+    if (over || cancelAsked) return;
+    cancelAsked = true;
+    cancelBtn.disabled = true; cancelBtn.classList.add("busy");
+    setStep(CANCELLING);
+    say.textContent = "This window stays open until the build has stopped, and the editor cannot be used meanwhile.";
+    if (sentAt == null) return;
+    try { await api.buildCancel(name); }
+    catch (e) {                                         // the server did not take it: Cancel build can be pressed again
+      if (over) return;
+      cancelAsked = false; cancelBtn.disabled = false; cancelBtn.classList.remove("busy"); say.textContent = STAYS;
+      toast(`The build could not be cancelled: ${e.message}`, true, 6000);
+    }
   };
   const show = () => {
     const now = performance.now(), t = (now - t0) / 1000;
@@ -786,6 +811,7 @@ function buildWindow(name, ctl, np = null) {
     if (failSince != null && now - failSince > 60000) offerStop("The editor's server has not answered for a minute.");
     if (sentAt == null && t > 60) offerStop("Saving the level has taken over a minute.");
     if (planned != null && t > Math.max(2 * planned, planned + 600)) offerStop("The build is taking much longer than estimated.");
+    if (cancelAsked) { left.textContent = "none, the build is stopping"; return; }
     const r = count.left;
     if (r == null) { if (misses > 2) left.textContent = "not known (the editor's server does not say)"; return; }
     left.textContent = r < 1 ? "finishing" : aboutDuration(r);
@@ -808,6 +834,10 @@ function buildWindow(name, ctl, np = null) {
         return;
       }
       seen = true; gone = 0;
+      if (cancelAsked) {                                 // the step stays Cancelling the build
+        if (!p.cancelling && sentAt != null) api.buildCancel(name).catch(() => { /* asked again at the next poll */ });
+        return;
+      }
       if (p.step) setStep(p.step);
       if (p.fraction != null) share = p.fraction;
       if (p.planned != null) planned = p.planned;        // the plan (made again once the build knows what it moves)
@@ -824,14 +854,31 @@ function buildWindow(name, ctl, np = null) {
   const win = {
     body,
     get reason() { return reason; },                     // why the wait was stopped: "lost", "stopped" or null
-    started() { if (!over) { setStep("Starting the build"); sentAt = performance.now(); } },
+    get cancelAsked() { return cancelAsked; },           // Cancel build was pressed
+    started() {
+      if (over) return;
+      sentAt = performance.now();
+      if (!cancelAsked) setStep("Starting the build");
+    },
     stop(ok) {
       if (over) return;
       over = true;
-      stopRow.hidden = true;
+      stopRow.classList.add("idle");
+      cancelBtn.disabled = true;
       clearInterval(ticker); clearInterval(poller);
       if (ok) { show(); setStep("Finished"); left.textContent = "none"; big.classList.add("ok"); fillSegments(segs, 1); sceneDust(scene, 1); }
       else scene.classList.add("failed");                // the colour stops: grey, under all its dust
+    },
+    // The build stopped on Cancel build (started: its request answered cancelled), or Cancel build came while the
+    // level was being saved (not started): said in this window, in place, until Close.
+    cancelled(started) {
+      win.stop(false);
+      wtag.textContent = "/ CANCELLED:";
+      setStep("Build cancelled");
+      left.textContent = "none";
+      say.textContent = started ? "The build was cancelled. The level's last build is as it was, and nothing was changed in the game."
+        : "The build was cancelled before it started. Nothing was built, and nothing was changed in the game.";
+      return modal(`Build cancelled: ${name}`, body, [["Close", null, true]], { locked: true, cls: "wait scene" });
     },
   };
   buildWin = win;
@@ -893,13 +940,27 @@ async function runBuild() {
       S.dirty = true; updateSaveState();                 // that save may not have reached the server
       throw Object.assign(e, { gaveUp: win.reason, notStarted: true });
     }
+    if (win.cancelAsked) {                               // Cancel build while the level was being saved: not started
+      failedBuilds.delete(name);
+      await win.cancelled(false);
+      return null;
+    }
     win.started();
     const t0 = performance.now();
     const r = await api.build(name, ctl.signal).catch((e) => { throw Object.assign(e, { elapsed: performance.now() - t0, gaveUp: e.aborted ? win.reason : null }); });
+    if (r && r.cancelled) {                              // stopped: the level's last build and its record are as they were
+      failedBuilds.delete(name);
+      await win.cancelled(true);
+      return null;
+    }
     if (!r || r.ok === false) throw Object.assign(new Error((r && (r.error || r.message)) || "the build gave no result"), { data: r || {} });
     failedBuilds.delete(name);
     win.stop(true);
     loadCliffBuild(name, app.view).then(() => app.renderLayers());
+    if (win.cancelAsked) {                               // it finished before the cancel reached it: its report, no install
+      r.cancelAsked = true;
+      toast("The build had finished before it could be cancelled.", false, 6000);
+    }
     return r;                                            // the window stays until the report or the install replaces it
   } catch (e) {
     win.stop(false);
@@ -983,8 +1044,8 @@ async function installDialog() {
   if (v === "build") {
     if (!(await preflight())) return;
     const r = await runBuild();
-    if (r && r.built) return afterBuild(installFlow);
-    if (r) return afterBuild(() => commands.showReport(r));   // problems: the report lists them, nothing to install
+    if (r && r.built && !r.cancelAsked) return afterBuild(installFlow);
+    if (r) return afterBuild(() => commands.showReport(r));   // problems (or Cancel build pressed): the report, no install
   }
 }
 

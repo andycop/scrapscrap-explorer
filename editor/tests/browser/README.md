@@ -109,4 +109,14 @@ wide, with EDIT THIS LEVEL on a site level fetching it first and saying a failed
 a site that needs a newer editor and a refused file in its own line. The build, the install, the site and the edit
 copy are answered by the section itself.
 
+The `cancel` section holds Cancel build (#103) as the pages show it: in the Build window, Cancel build in the same
+place to the pixel from the moment the window opens, with the window the same size, as the level is saved, the step
+changes (to two lines too) and the time left counts, and when it is pressed; one request to the server for that level
+and no question; Cancelling the build, then Build cancelled in the same window with Close only; pressed while the
+level is saved, no build started; a build that had finished first, its report and no install. On the player page, CANCEL
+in a fixed place on the wait screen, the cancelled screen, TRY AGAIN after a reload building the level again, and the
+screen for a build that had finished first; on the first set-up page, its Cancel and the cancelled screen. As in
+`physnote`, the section answers the build, progress, cancel and install status requests itself, so no build runs, and
+the wait screens are reached as a reload finds a build running: PLAY and Try a level now are never pressed.
+
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.
