@@ -35,6 +35,7 @@ For installation and the first start, see the [README](../README.md).
 - [Sharing a level on the site](#sharing-a-level-on-the-site)
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
+- [The Mac app (trial build)](#the-mac-app-trial-build)
 - [Where the editor keeps its files](#where-the-editor-keeps-its-files)
 - [Troubleshooting](#troubleshooting)
 
@@ -1297,6 +1298,54 @@ the cliff stays.
   install it on (shared world files work across all three). Builds of the same level on different machines can differ
   slightly in where the poured scrap lands.
 - Levels cannot be renamed or deleted from within the editor.
+
+## The Mac app (trial build)
+
+This section is about the trial build of the Mac app only. The trial is not signed by a developer known to Apple, so
+macOS refuses to open it until you allow it, once, as described below. When a signed build replaces it, those steps
+go away and this section will be shortened.
+
+The app is the same editor in a window of its own, as on Windows: no Python to install and no browser tab. It is for
+Macs with Apple silicon; it does not run on an Intel Mac. It has been tried on one Mac, with macOS 27.
+
+**What to download and where to put it.** The trial is one zip file, `SCRAPSCRAP-Levels-mac-arm64-trial.zip` (about
+100 MB). Double-click it in Finder to unpack it: you get `SCRAPSCRAP Levels` (about 265 MB), the app. Drag it into
+your Applications folder. The app keeps nothing beside itself, so any other folder works too.
+
+**Opening it the first time.** These are the steps on macOS 27; the wording on an earlier macOS can differ.
+
+1. Double-click **SCRAPSCRAP Levels**. macOS shows a window titled **"SCRAPSCRAP Levels" Not Opened**, saying that
+   Apple could not verify that the app is free of malware. Click **Done**. (Do not click **Move to Trash**.)
+2. Open the Apple menu, choose **System Settings**, then click **Privacy & Security** in the sidebar.
+3. Scroll down to **Security**. It says **"SCRAPSCRAP Levels" was blocked to protect your Mac.** Click **Open
+   Anyway** beside it. Apple's instructions say this button is there for about an hour after step 1; if it is gone,
+   do step 1 again.
+4. Confirm that you want to open it and enter your login password when macOS asks.
+
+After that the app opens with a double-click like any other. You do this once for each copy you download, so again
+after you download a newer trial.
+
+Steps 1 to 3 are as the trial showed them on macOS 27, up to the **Open Anyway** button's name. That name and step
+4 are from Apple's instructions, "Open a Mac app from an unknown developer" in the Mac User Guide: nobody has clicked
+through them with this app yet.
+
+**The first start** is the editor's usual one, described in the [README](../README.md): the app looks for the game
+in Steam's usual folder, says what it is about to do and waits for you before it copies anything.
+
+**Where it keeps things.** Everything the app writes goes into one folder for your user, shared by every copy and
+version of the app: `~/Library/Application Support/SCRAPSCRAP Levels` (in Finder: **Go**, **Go to Folder**, and
+paste that). It holds the same things as on Windows, listed under
+[Where the editor keeps its files](#where-the-editor-keeps-its-files), except the window's own memory (the last
+level, your author name), which macOS keeps in `~/Library/WebKit/com.scrapscrap-explorer.levels` and
+`~/Library/Caches/com.scrapscrap-explorer.levels`. The pairing with the level site is kept apart, in
+`~/Library/Application Support/scrapedit`. The app runs one copy at a time.
+
+**Removing it.** Put the game's original files back first (**OPTIONS** on the player page, or **Install or restore
+original** in the editor's **Game** menu and then **Restore original**). Then move the app to the Trash and delete
+`~/Library/Application Support/SCRAPSCRAP Levels` (keep its `levels` folder if you want your levels), the two
+`com.scrapscrap-explorer.levels` folders named above, `~/Library/Caches/numba` if no other program of yours uses it
+(the app keeps compiled code there), and `~/Library/Application Support/scrapedit` if you
+paired with the site.
 
 ## Where the editor keeps its files
 
