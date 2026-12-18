@@ -68,13 +68,14 @@ function server(dir, cfg, port, log) {
 }
 async function up(port, ms = 600000) {
   const t0 = Date.now();
-  while (Date.now() - t0 < ms) { try { const r = await fetch(`http://127.0.0.1:${port}/editor`); if (r.ok) return true; } catch (_) { /* not yet */ } await new Promise((r) => setTimeout(r, 500)); }
+  while (Date.now() - t0 < ms) { if (procs.some((p) => p.exitCode !== null && p.spawnargs.includes(String(port)))) throw new Error(`the editor on ${port} stopped; see its server log in the run folder`); try { const r = await fetch(`http://127.0.0.1:${port}/editor`); if (r.ok) return true; } catch (_) { /* not yet */ } await new Promise((r) => setTimeout(r, 500)); }
   throw new Error(`the editor on ${port} did not start`);
 }
 const stop = (p) => new Promise((ok) => { if (!p || p.exitCode !== null) return ok(); p.once("exit", ok); p.kill(); setTimeout(ok, 5000); });
 let browserSrv = null;
 async function cleanup() { await Promise.all(procs.map(stop)); if (browserSrv) await browserSrv.close().catch(() => {}); }
 process.on("SIGINT", async () => { await cleanup(); process.exit(130); });
+process.on("unhandledRejection", async (e) => { console.error(`FAIL the run stopped: ${e && e.message ? e.message : e}`); await cleanup(); process.exit(2); });
 
 // ---------------------------------------------------------------- the levels the sections use
 async function post(port, url, body) {

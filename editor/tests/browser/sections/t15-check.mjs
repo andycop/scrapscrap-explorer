@@ -6,7 +6,7 @@
 // the real site. Nothing is uploaded: Share is never pressed.
 // usage: node t15-check.mjs OUTDIR [noshots]
 import { start, fs, BASE } from "../lib.mjs";
-import { spawn } from "child_process";
+import { spawn, execFileSync } from "child_process";
 import path from "path";
 const OUT = process.argv[2] || "/tmp/t15-out";
 const SHOTS = !process.argv.includes("noshots");
@@ -51,7 +51,10 @@ const [cells0, hash0] = await physCells();
 const painted = await exportFile("compass-test", `${R}/t15-compass.scrapworld`);
 const plain = await exportFile("seven-cranes", `${R}/t15-seven.scrapworld`);
 const info = await page.evaluate(async (b64) => { const buf = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer; const r = await fetch("/api/world/inspect", { method: "POST", body: buf, headers: { "Content-Type": "application/octet-stream" } }); return r.json(); }, fs.readFileSync(painted).toString("base64"));
-check("export of a painted level: the file is world format 3 and states the area (physics_m2 = painted cells)", info.world && info.world.format === 3 && info.counts.physics_m2 === cells0, JSON.stringify({ format: info.world?.format, m2: info.counts?.physics_m2, cells0 }));
+const fmtOf = (file) => JSON.parse(execFileSync(PY, ["-I", "-c", "import json, sys, zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read('world.json'))['format'])", file], { encoding: "utf8" }));
+const f3 = fmtOf(painted), f2 = fmtOf(plain);
+check("export of a painted level: world format 3, and the file states the area (physics_m2 = painted cells)", f3 === 3 && info.counts.physics_m2 === cells0, JSON.stringify({ format: f3, m2: info.counts?.physics_m2, cells0 }));
+check("  export of a level with nothing painted: an older format, as before", f2 < 3, String(f2));
 
 // the Import window, through Import world and the file chooser
 async function importVia(file) {
@@ -111,6 +114,7 @@ try {
   const dead = "http://127.0.0.1:9";
   await new Promise((ok, no) => { const p = spawn(PY, ["-I", path.join(HERE, "fakesite-run.py"), REPO, `${R}/pairing-dead`, "pair", dead], { stdio: "inherit" }); p.on("exit", (c) => c === 0 ? ok() : no(new Error(`pairing exit ${c}`))); });
   let e2 = await editor2(dead, `${R}/pairing-dead`, "dead");
+  const errsBefore = h.errors.length;
   await openOn(PORT2, "seven-cranes");
   await shareOpen();
   const a = await page.evaluate(() => ({ err: document.querySelector("#modal .share-box .err:not([hidden])")?.textContent || "", buttons: [...document.querySelectorAll("#modal-actions button")].map((b) => b.textContent) }));
@@ -118,6 +122,9 @@ try {
   check("  with a way to try again, and no Share button", a.buttons.some((t) => /try again/i.test(t)) && !a.buttons.some((t) => /^share$/i.test(t)), a.buttons.join(" | "));
   if (SHOTS) await h.shot("03-share-not-answering");
   await press("Close"); await wait(300);
+  // the editor answers "not answering" with 502, which the browser logs as a failed request: expected here, only here
+  const expected = h.errors.splice(errsBefore).filter((x) => !/status of 502/.test(x));
+  h.errors.push(...expected);
   await stop(e2);
 
   // b. the fake site, and a level whose source.json names the member's own level there
