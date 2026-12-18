@@ -14,7 +14,8 @@ Composition order (compose_heightmap):
                puts the base (level.json "base", see base_place): the shipped plateau's ground carried there, + lift
   6. clamp to the range the terrain can store
   7. foundations: the ground the build shapes under placed buildings (editor/foundations.py, shared with the build;
-     with "original" it ends with the editor's step limit on the ground they hold outside the pieces),
+     with "original" it ends with the editor's step limit on the ground they hold outside the pieces; with the
+     experimental "rest" nothing is shaped: the ground stays as steps 1 to 6 made it),
      shaped on the game tile and read back at the cell centres: the result is the ground the build writes
 
 Notes for the builder: the game tile has 1025 x 1025 samples. To keep the tile seams exact, apply the change rather
@@ -374,10 +375,12 @@ def pad_params(place):
     return p
 
 
-def apply_pad(H, base, x, z, yaw, hx, hz, margin, feather, height=None):
+def apply_pad(H, base, x, z, yaw, hx, hz, margin, feather, height=None, fit=None):
     """Flatten an oriented rectangle (centre x, z; half extents hx, hz; yaw in degrees, tools/ss.py convention)
     plus margin, feathered over `feather` metres. Height: the given value, else the median ground inside the
-    rectangle. Returns the pad height."""
+    rectangle. Returns the pad height.
+    fit: a dict to fill with how far the pad cuts and fills the ground it is made on (pad_fit); the pad itself is
+    the same with or without it."""
     margin, feather = max(float(margin), 0.0), max(float(feather), 0.5)
     R = float(np.hypot(hx, hz)) + margin + feather + 1
     i0 = max(0, int(np.floor(x - R - base.x0))); i1 = min(N - 1, int(np.ceil(x + R - base.x0)))
@@ -395,8 +398,45 @@ def apply_pad(H, base, x, z, yaw, hx, hz, margin, feather, height=None):
     else:
         ph = float(height)
     w = 1 - sstep(margin, margin + feather, d)
+    before = sub.copy() if fit is not None else None
     sub += (ph - sub) * w
+    if fit is not None:
+        fit.update(pad_fit(before, sub, ph, d, np.maximum(np.abs(lx) - hx, np.abs(lz) - hz), lx, lz, margin, feather))
     return ph
+
+
+def pad_fit(before, after, ph, d, ds, lx, lz, margin, feather):
+    """How far a pad (height ph) cuts and fills the ground it is made on, from the 1 m cells of its window: before and
+    after (the ground before and after this pad), d (distance outside the footprint rectangle, 0 inside), ds (the
+    same, negative inside), lx and lz (the cells in the rectangle's own frame). Figures of the editor's ground only.
+      footprint   cells inside the rectangle: the ground's lowest and highest height before the pad, the most the pad
+                  cuts (ground above it) and fills (ground below it), and the slope in degrees of the plane that
+                  fits the ground there best
+      edge        the same cut and fill over the outermost 1 m of the pad's level part (the rectangle grown by the
+                  margin), where the blend to the ground round it starts
+      feather     the steepest slope in degrees between neighbouring cells in the blend band after the pad, and before
+    None for a part with no cells."""
+    def cutfill(m):
+        if not m.any():
+            return None
+        g = before[m]
+        return {"cells": int(m.sum()), "ground_min": float(g.min()), "ground_max": float(g.max()),
+                "cut_m": float(max(g.max() - ph, 0.0)), "fill_m": float(max(ph - g.min(), 0.0))}
+
+    def steepest(A, m):
+        gz, gx = np.gradient(A) if min(A.shape) > 1 else (np.zeros_like(A), np.zeros_like(A))
+        return float(np.degrees(np.arctan(np.hypot(gx, gz)[m].max()))) if m.any() else None
+    inside = d <= 0
+    dd = np.where(inside, ds, d)
+    foot = cutfill(inside)
+    if foot is not None and foot["cells"] >= 3:
+        A = np.stack([lx[inside], lz[inside], np.ones(foot["cells"])], 1)
+        co = np.linalg.lstsq(A, before[inside], rcond=None)[0]
+        foot["slope_deg"] = float(np.degrees(np.arctan(np.hypot(co[0], co[1]))))
+    band = (d > margin) & (d <= margin + feather)
+    return {"pad_height": float(ph), "margin": float(margin), "feather": float(feather), "footprint": foot,
+            "edge": cutfill((dd <= margin) & (dd > margin - 1.0)),
+            "feather_band": {"max_slope_deg": steepest(after, band), "max_slope_before_deg": steepest(before, band)}}
 
 
 # ---------------------------------------------------------------- composition
@@ -405,7 +445,8 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
     """The final 600 x 600 float32 heightmap of a level document.
 
     sculpt: the sculpt delta grid (600 x 600), or None to read sculpt.f32 from level_dir (zeros if absent).
-    stages: also return a dict with the intermediate results, the pad heights, the ground before foundations
+    stages: also return a dict with the intermediate results, the pad heights, each pad's cut and fill ("pad_fit",
+            see pad_fit), the ground before foundations
             ("pre", float64), the foundation plan ("plan"), the game tile with the foundations ("tile") and what
             shaping them returned ("shaped": foundations.apply, None when no building has a foundation).
     foundations: include step 7, the ground the build shapes under placed buildings (editor/foundations.py);
@@ -424,7 +465,7 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         H += np.asarray(sculpt, dtype=np.float64)
     for road in level.get("roads") or []:
         apply_road(H, road, base)
-    pads = {}
+    pads, fits = {}, {}
     objs = level.get("objects") or {}
     for oid, bo in base.objects.items():
         if bo["kind"] != "building":
@@ -434,7 +475,8 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         if not pad["enabled"] or unplaced(place):
             continue
         x, z, yaw = place.get("x", bo["x"]), place.get("z", bo["z"]), place.get("yaw", bo["yaw"])
-        pads[oid] = apply_pad(H, base, x, z, yaw, bo["hx"], bo["hz"], pad["margin"], pad["feather"], pad["height"])
+        pads[oid] = apply_pad(H, base, x, z, yaw, bo["hx"], bo["hz"], pad["margin"], pad["feather"], pad["height"],
+                              fit=fits.setdefault(oid, {}) if stages else None)
     b = base.meta["base"]
     bp = base_place(level, base)                     # where the level puts the base: its plateau goes with it
     X, Z = np.meshgrid(base.xc, base.zc)
@@ -475,6 +517,7 @@ def compose_heightmap(level, sculpt=None, base=None, level_dir=None, stages=Fals
         follow[...] = 1
     if stages:
         st["pads"] = pads
+        st["pad_fit"] = fits
         st["pre"] = pre
         st["plan"] = pl
         st["tile"] = tile

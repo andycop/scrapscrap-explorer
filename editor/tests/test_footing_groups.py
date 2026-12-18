@@ -189,7 +189,7 @@ check("grouped up to a gap of a few metres, never beyond 6 m", last is not None 
 print(f"  pairs share a footing up to a gap of {last} m between their walls")
 
 print("the rule version")
-check("the footing rule is version 4", FN.FOOTING_RULE == 4, FN.FOOTING_RULE)
+check("the footing rule is version 5", FN.FOOTING_RULE == 5, FN.FOOTING_RULE)
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

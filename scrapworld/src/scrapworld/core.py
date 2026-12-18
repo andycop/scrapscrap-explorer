@@ -73,7 +73,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CTRL_RE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f​-‏‪-‮⁦-⁩﻿]")
 
 # The editor's own vocabulary (editor/compose.py; editor/tests/test_format_split.py checks they agree).
-FOUNDATIONS = ("original", "surface", "conform")
+FOUNDATIONS = ("original", "surface", "conform", "rest")
 TERRAIN_MODES = ("original", "generated")
 TERRAIN_KEYS = ("mode", "seed", "mean", "broad", "rolling", "detail", "micro", "ridge", "edge_keep", "edge_blend")
 OLD_RELIEF = ("smooth", "keep")

@@ -21,6 +21,9 @@ Steps:
                original  the building's own relief comes with it (clipped to 2.5 m when moved)
                surface   a flat pad at the footing height
                conform   the ground follows the building's underside (tools/foundation.py)
+               rest      experimental: nothing is shaped here. The ground stays the level's own (with the pads of
+                         compose step 4, made from the level's ground), and each building is set on it without a
+                         lift (rest_seat)
 
 The foundations are always shaped on the game tile (the editor keeps a copy of the original tile in the base
 cache); the editor samples the result at its 1 m cell centres (compose.compose_heightmap), so it shows and analyses
@@ -38,7 +41,8 @@ paths.tools_on_path()
 from ss import yaw_quat, quat_mul, yaw_xz          # noqa: E402
 from scrap import rot_rows                          # noqa: E402
 
-FOUNDATIONS = ("original", "surface", "conform")
+FOUNDATIONS = ("original", "surface", "conform", "rest")
+REST = "rest"                 # experimental: the building rests on the level's own ground (rest_seat)
 DEFAULT = "original"
 TERRAIN_TOL = 0.02          # m: ground change below this counts as unchanged
 FOLLOW_PTP = 0.5            # m: ground change under a building with less spread than this: it follows the ground
@@ -66,7 +70,9 @@ GROUP_CORE = 0.99           # blend weight of a foundation's core: neighbours wh
 #      16 nearest piece centres, which missed long pieces and left single samples far above or below their
 #      neighbours); and with "original" the ground a foundation holds outside the pieces is eased to the editor's step
 #      limit (limit_steps, STEP_LIMIT_DEG)
-FOOTING_RULE = 4
+#   5  the experimental foundation "rest" (REST, rest_seat). "original", "surface" and "conform" give the same ground
+#      and the same building heights as under rule 4
+FOOTING_RULE = 5
 # The scrap rule, recorded with each build in the same way (built_from.json scrap_rule; records without one are rule 1).
 # A build made under an older rule stays installable; the Install window shows a note (server.build_info).
 #   1  loose scrap poured and kept on its record boxes (editor 1.1.0 and earlier)
@@ -382,7 +388,7 @@ def plan(doc, pre, base, B):
     for b in np.flatnonzero(pl.placed):
         cnx, cnz = pl.place[b].xz(B.c_old[b, 0], B.c_old[b, 2])
         pl.footing[b] = float(bilinear(pre, ox, oz, 1.0, cnx, cnz))
-    pl.groups = footing_groups(pl, B, base) if mode != "conform" else []
+    pl.groups = footing_groups(pl, B, base) if mode not in ("conform", REST) else []    # rest: each on its own ground
     for grp in pl.groups:                                # one footing: the group's highest lift, shipped differences kept
         ref = {b: shipped_ground(pl, B, b) for b in grp}
         lift = max(pl.footing[b] - ref[b] for b in grp)
@@ -705,6 +711,7 @@ def apply(H, ox, oz, c, H0, pl, B, keep=None, ease=True):
     kept for the pieces; out["held"]: every node some building has. ease=False leaves the limit out (ease_held
     does it afterwards; compose keeps the ground between the two for its measure of how far it follows a brush). surface: a flat pad with the margin and feather the level gives
     it, left as the level asks.
+    rest: nothing is shaped: H is left as it is, to the bit, and no node is held.
     conform: each building's vertical shift is decided by the first grid the plan is applied to (the editor grid, in
     compose_heightmap) and reused on any other grid, so both agree."""
     n = H.shape[0]
@@ -713,6 +720,9 @@ def apply(H, ox, oz, c, H0, pl, B, keep=None, ease=True):
     mode = pl.mode
     if mode == "conform":
         return apply_conform(H, ox, oz, c, pl, B, out)
+    if mode == REST:                                     # nothing is shaped and nothing is held: H stays as it is
+        out["held"] = np.zeros(H.shape, bool)
+        return out
     own_w, own_t, own_d = np.zeros_like(H), np.zeros_like(H), np.full_like(H, np.inf)
     own_p = np.zeros(H.shape, bool)                      # the node goes to a placed building's foundation
     under = np.zeros(H.shape, bool)                      # the node is under a piece of a building, or next to one
@@ -750,6 +760,25 @@ def ease_held(H, c, out):
     return out
 
 
+def rest_seat(pl, B, b, s=None):
+    """Where the foundation "rest" puts the pieces s of building b (default: its structure pieces): (positions,
+    rotations as quaternions). The building is turned and moved as the level places it, and set at the height that
+    puts its ground reference on its footing, with no lift and no sinking after that:
+      ground reference  the shipped ground at the centre of its structure pieces (B.h0c[b])
+      footing           the level's ground at that centre where the building now stands (pl.footing[b]: the ground
+                        before foundations, so with a pad on, the pad's height there)
+    So every piece keeps the height above or below the footing that it had above or below the ground reference: a
+    piece set 2 m into the reference is 2 m into a level pad. The reference is one point. Where the shipped ground
+    under a building was not level, its pieces stood on or in ground at other heights than the reference, and on a
+    level pad those hang above it or sit deeper by that difference. The build (tools/build_level.py) seats placed
+    buildings this way under "rest" and checks its result against this function."""
+    s = B.struct_sel[b] if s is None else s
+    p = pl.place[b]
+    a_old = np.array([B.c_old[b, 0], B.h0c[b], B.c_old[b, 2]])
+    cnx, cnz = p.xz(B.c_old[b, 0], B.c_old[b, 2])
+    return np.array([cnx, pl.footing[b], cnz]) + (B.pos[s] - a_old) @ p.R.T, p.q(B.rot[s])
+
+
 def shaping_order(pl):
     """The placed buildings in the order apply weighs their foundations: unmoved ones without a pad, then padded and
     moved ones (pl.order: moved last). An earlier one keeps a node on a tie of both weight and distance."""
@@ -772,7 +801,7 @@ def shaped_over(H0, ox, oz, c, pl, B, b, x, z):
     with the highest weight there, the nearest building's on a tie. [(body, weight)]: each such building with its
     largest weight at the points it holds, the largest first. Grid nodes at x = ox + i c, z = oz + j c; H0: the
     original heights on that grid. (original and surface; conform shapes each building's own ground.)"""
-    if pl.mode == "conform":
+    if pl.mode in ("conform", REST):
         return []
     n = H0.shape[0]
     xs = ox + np.arange(n) * c; zs = oz + np.arange(H0.shape[0]) * c

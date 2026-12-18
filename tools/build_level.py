@@ -20,6 +20,8 @@ What it does
                          stay in the ground: the contact with the ground is as in the original map
                surface   flat pad, lowest corner just into it, nothing buried
                conform   ground follows the building's underside (tools/foundation.py)
+               rest      experimental: the level's own ground (with its pads), the building set on it with
+                         no lift (editor/foundations.py rest_seat)
              Loose scrap resting on or inside a building (riders) moves with it.
   objects    puzzles, relics, cranes and safes go to their own x, z, yaw. Height above ground as in the original;
              something that stood on a building (or crane) keeps its height on it if it is still within that
@@ -105,7 +107,7 @@ POUR_DEFAULTS = {
     "checks": {"float_gap": 0.3, "under_terrain_fail": 0.10, "obstacle_fail": 0.25, "burial_radius": 1.5},
 }
 
-FOUNDATIONS = ("original", "surface", "conform")
+FOUNDATIONS = FN.FOUNDATIONS
 DEFAULT_FOUNDATION = "original"
 SG8 = FD.SG8
 TERRAIN_TOL = 0.02          # m: ground change below this counts as unchanged (1 m grid)
@@ -574,6 +576,9 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
     conform_shift = np.zeros(nb) if conform_shift is None else conform_shift
     if getattr(fplan, "stats", None):
         stats["conform"] = fplan.stats
+    if foundation == FN.REST:                            # how far each placed building's pad cuts and fills the level's ground
+        stats["rest"] = {"buildings": [dict(id=bodies[b], name=base.objects[bodies[b]]["name"], footing=float(footing[b]),
+                                            pad=est["pad_fit"].get(bodies[b]) or None) for b in np.flatnonzero(placed_b)]}
     if (est.get("shaped") or {}).get("step_limit"):      # the editor's step limit on held ground (foundations.limit_steps)
         stats["step_limit"] = est["shaped"]["step_limit"]
 
@@ -649,6 +654,14 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             m = np.flatnonzero(struct_body == b)
             gmin, _ = FD.corner_gaps(new_pos[m], R_new[m], half[m], H, ox, oz, tcell)
             shift[b] = -(gmin.min() + float(SP["surface_sink"]))
+    elif foundation == FN.REST:                          # no lift: the ground reference goes to the footing (shift 0)
+        for b in np.flatnonzero(placed_b):
+            m = np.flatnonzero(struct_body == b)
+            want, _ = FN.rest_seat(fplan, B, b)
+            # B holds the same pieces in the same order (Bodies.from_build), on their record positions
+            off = float(np.abs((new_pos[m] - pos0[m] @ place[bodies[b]].R.T) - (want - piv0[m] @ place[bodies[b]].R.T)).max()) if len(want) == len(m) else np.inf
+            if off > 1e-6:
+                fails.append(f"rest foundation: {base.objects[bodies[b]]['name']} is not seated as foundations.rest_seat puts it ({off:.4f} m)")
     else:
         shift = conform_shift.copy()
     shift[follow] = follow_dy[follow]
@@ -2360,7 +2373,7 @@ def main(argv):
     r = build(args[0], args[1], data_dir=opts.get("data"), pristine_dir=opts.get("pristine"), details=True,
               physics={"on": True, "off": False}.get(opts.get("physics")), physics_cache=opts.get("physics-cache") != "off")
     st = r["stats"]
-    for k in ("foundation", "terrain", "buildings", "scrap", "pour", "pour_corrections", "physics", "settle", "added_cranes", "grid_fidelity", "pieces", "under_terrain", "floating_replay",
+    for k in ("foundation", "rest", "terrain", "buildings", "scrap", "pour", "pour_corrections", "physics", "settle", "added_cranes", "grid_fidelity", "pieces", "under_terrain", "floating_replay",
               "obstacle_overlap_max_m", "keepout_violations", "outside_region", "ground_contact_placed_buildings", "buried_buildings", "no_contact_buildings", "stay_put",
               "unchanged", "identical_to_pristine"):
         if k in st:
