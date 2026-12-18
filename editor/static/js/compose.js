@@ -176,9 +176,40 @@ export function applyPad(H, x0, z0, x, z, yaw, hx, hz, margin, feather, height, 
   return ph;
 }
 
+// ---------------------------------------------------------------- crane pads (foundation "rest" only)
+// compose.py CRANE_FOOT, CRANE_PAD, crane_places, crane_foot and apply_crane_pads are the reference: the outline of a
+// crane's foot in the crane's own frame, and the pad the editor makes under it with the experimental foundation
+// "rest" (the figures of the pad are the editor's own choice).
+export const CRANE_FOOT = { cx: 0.214, cz: 1.138, hx: 2.805, hz: 3.428 };
+export const CRANE_PAD = { margin: 2, feather: 6 };
+
+// The cranes a level puts in the game as [{ id, x, z, yaw }]: the shipped ones that are not unplaced, then the added.
+export function cranePlaces(level, base) {
+  const objs = level.objects || {}, out = [], byId = new Map(base.meta.objects.map((o) => [o.id, o]));
+  for (const bo of base.meta.objects) {
+    if (bo.kind !== "crane" || bo.added) continue;     // (the page lists added cranes in the base objects as well)
+    const place = objs[bo.id] || {};
+    if (place.unplaced === true) continue;
+    out.push({ id: bo.id, x: +(place.x ?? bo.x), z: +(place.z ?? bo.z), yaw: +(place.yaw ?? bo.yaw) });
+  }
+  for (const [id, spec] of Object.entries(objs)) {
+    if (!spec || typeof spec !== "object" || !spec.added || spec.unplaced === true || (byId.has(id) && !byId.get(id).added)) continue;
+    const src = byId.get(spec.source || "crane:Machine_Crane");
+    const yaw = spec.yaw ?? (src && src.kind === "crane" ? src.yaw : null);
+    if (typeof spec.x !== "number" || typeof spec.z !== "number" || typeof yaw !== "number") continue;
+    out.push({ id, x: spec.x, z: spec.z, yaw });
+  }
+  return out;
+}
+
+export function craneFoot(x, z, yaw) {
+  const c = Math.cos(yaw * Math.PI / 180), s = Math.sin(yaw * Math.PI / 180);
+  return [x + c * CRANE_FOOT.cx + s * CRANE_FOOT.cz, z - s * CRANE_FOOT.cx + c * CRANE_FOOT.cz];
+}
+
 // ---------------------------------------------------------------- composition
 
-// terrain: stage 1 grid from the server (original or generated + edge blend). Returns {H, roads, pads}.
+// terrain: stage 1 grid from the server (original or generated + edge blend). Returns {H, roads, pads, cranePads}.
 // infl (optional, filled here): how much each cell's ground follows the sculpt layer, 1 = fully, 0 = not at all
 // (a road, pad or the base plateau wins there). The sculpt brushes scale their effect by it.
 // inflB (optional, needs infl): the same for pads and the base plateau alone (the ground buildings and the base hold).
@@ -200,6 +231,13 @@ export function composeHeightmap(ctx) {
     const x = place.x ?? bo.x, z = place.z ?? bo.z, yaw = place.yaw ?? bo.yaw;
     pads[bo.id] = applyPad(H, x0, z0, x, z, yaw, bo.hx, bo.hz, pad.margin, pad.feather, pad.height, inflB);
   }
+  const cranePads = {};                    // foundation "rest" only: a pad under each placed crane's foot
+  if ((level.settings || {}).foundation === "rest")
+    for (const cr of cranePlaces(level, base)) {
+      const [fx, fz] = craneFoot(cr.x, cr.z, cr.yaw);
+      const ph = applyPad(H, x0, z0, fx, fz, cr.yaw, CRANE_FOOT.hx, CRANE_FOOT.hz, CRANE_PAD.margin, CRANE_PAD.feather, null, inflB);
+      if (ph != null) cranePads[cr.id] = ph;
+    }
   // the base plateau, at the level's base (level.base {x, z, lift}; compose.py base_place is the reference): the
   // shipped plateau's ground carried to the new centre and raised by lift; nothing is restored at the old place
   const b = base.meta.base, H0 = base.H0, lb = level.base;
@@ -228,7 +266,7 @@ export function composeHeightmap(ctx) {
   if (infl) for (let k = 0; k < N * N; k++) infl[k] *= inflB[k];
   const [lo, hi] = base.meta.height_storable || [-140, 559];
   for (let k = 0; k < N * N; k++) { const v = H[k]; if (v < lo + 0.01) H[k] = lo + 0.01; else if (v > hi - 0.01) H[k] = hi - 0.01; }
-  return { H, roads, pads };
+  return { H, roads, pads, cranePads };
 }
 
 // ---------------------------------------------------------------- sane sculpt values

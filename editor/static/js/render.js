@@ -7,7 +7,7 @@
 // Canvas cost notes (measured on a 4K screen at scale 2): stroking many segments wider than one device pixel is
 // very slow in Chrome (Skia's general stroker, about 0.5 s for the contours), while device-pixel hairlines are
 // roughly ten times cheaper. Contours and building piece outlines are therefore drawn as hairlines.
-import { N } from "./compose.js";
+import { N, CRANE_FOOT, CRANE_PAD, craneFoot } from "./compose.js";
 import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO, BASE_ID, baseAt, startAt, baseKey, PHYS_PAINTED } from "./state.js";
 import { liveClashes } from "./clash.js";
 import { drawCliffs, drawCliffFocus, cliffState } from "./cliffs.js";
@@ -361,6 +361,14 @@ export class View {
     for (const bo of S.base.meta.objects) {
       if (bo.kind !== "crane" || !this.keep(bo.id)) continue;
       const p = place(bo.id), pad = padOf(bo.id), strong = this.only === bo.id;
+      if (S.level.settings.foundation === "rest") {      // the pad under its foot (compose.js cranePads), drawn as a building's
+        const [fx, fz] = craneFoot(p.x, p.z, p.yaw), m = CRANE_PAD.margin, f = CRANE_PAD.feather;
+        this.rectPath(fx, fz, p.yaw, CRANE_FOOT.hx + m, CRANE_FOOT.hz + m);
+        ctx.fillStyle = "rgba(205,184,154,0.16)"; ctx.fill();
+        ctx.strokeStyle = "rgba(205,184,154,0.65)"; ctx.lineWidth = 1; ctx.setLineDash([5, 3]); ctx.stroke();
+        this.rectPath(fx, fz, p.yaw, CRANE_FOOT.hx + m + f, CRANE_FOOT.hz + m + f);
+        ctx.strokeStyle = "rgba(205,184,154,0.25)"; ctx.stroke(); ctx.setLineDash([]);
+      }
       const [sx, sy] = this.toScreen(p.x, p.z), [px, py] = this.toScreen(pad.x, pad.z), R = REACH_MAX * sc;
       const dy = S.H ? craneGeom(bo.id).dy : 0, bad = dy > PAD_HI, padCol = bad ? "#ff4d4d" : col;
       if (!this.visible(p.x, p.z, Math.max(R, Math.hypot(px - sx, py - sy)) + 12)) continue;
@@ -410,7 +418,7 @@ export class View {
 
   // everything the cached object layer depends on, apart from the view
   objectSig(sel) {
-    const L = this.layers, parts = [sel || "", sel === BASE_ID ? "" : baseKey(), this.gen.issues, this.gen.cover, S.level.settings.cover_min];
+    const L = this.layers, parts = [sel || "", sel === BASE_ID ? "" : baseKey(), this.gen.issues, this.gen.cover, S.level.settings.cover_min, S.level.settings.foundation];
     for (const id of ["ghost", "building", "puzzle", "relic", "crane", "safe", "spawn", "labels"]) parts.push(L[id].on ? L[id].opacity : "-");
     const objs = S.level.objects;
     for (const id in objs) {

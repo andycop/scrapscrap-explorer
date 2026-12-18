@@ -10,10 +10,13 @@ import { footprintRadius } from "./analysis.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
+// With the experimental foundation "rest" a crane has a pad under its foot (compose.js cranePads): the ground follows it.
+const craneHasPad = (bo) => bo.kind === "crane" && S.level.settings.foundation === "rest";
+
 export function afterObjectChange(id, live = false) {
   const bo = S.base.objById.get(id);
   if (S.selection === id && isUnplaced(id)) select(null);                 // put away (or undone back to unplaced)
-  if (bo.kind === "building") live ? requestCompose() : recompose();     // foundations follow the building
+  if (bo.kind === "building" || craneHasPad(bo)) live ? requestCompose() : recompose();     // foundations follow the building
   else scheduleAnalysis();
   emit("objects");
   app.view.request();
@@ -102,7 +105,7 @@ export function deleteObject(id) {
   history.push({ label: `Delete ${name}`, undo: put, redo: del });
   del();
 }
-function afterCranesChanged() { scheduleAnalysis(); emit("objects"); app.view.request(); document.dispatchEvent(new CustomEvent("panel-refresh")); }
+function afterCranesChanged() { S.level.settings.foundation === "rest" ? recompose() : scheduleAnalysis(); emit("objects"); app.view.request(); document.dispatchEvent(new CustomEvent("panel-refresh")); }
 
 // ---- the loose scrap resting on a building
 // Its pieces, or null when the server does not count them (then nothing below touches the scrap grid).
