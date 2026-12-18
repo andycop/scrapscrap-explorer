@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import needs  # noqa: E402
@@ -258,9 +259,9 @@ try:
 
     print("refused before downloading")
     FS.clear()
-    serve("format-three", 1, WORLD, meta=describe("format-three", 1, WORLD, world_format=3))
-    code, r = post("/api/site/open", {"link": f"{O}/levels/format-three/versions/1"})
-    check("world format 3: refused with a message", code == 400 and "newer editor" in r["error"], (code, r))
+    serve("format-four", 1, WORLD, meta=describe("format-four", 1, WORLD, world_format=4))
+    code, r = post("/api/site/open", {"link": f"{O}/levels/format-four/versions/1"})
+    check("world format 4: refused with a message", code == 400 and "newer editor" in r["error"], (code, r))
     check("  info and the description asked, the file not", [c.path.rsplit("/", 1)[-1] for c in FS.requests] == ["info", "1"],
           FS.requests)
     FS.clear()
@@ -525,6 +526,28 @@ try:
         code, r2 = post("/api/site/import", {"id": r["id"], "name": "from-site"})
         check("a second import of the same name gets a free name, never replaces", code == 200
               and r2["name"] == "from-site-2" and json.loads((d / "source.json").read_text()) == sj, r2)
+
+        print("a format 3 level (a painted physics area) through the player page: PLAY, then Edit this level")
+        FS.clear()
+        C3 = (REPO / "levels" / "examples" / "compass-test.scrapworld").read_bytes()
+        area_file = server.compose.PHYSICS_AREA_FILE
+
+        def painted(p):
+            a = np.fromfile(p, "<f4") if p.exists() else np.zeros(0, "<f4")
+            return int((a >= 0.5).sum())
+        m3 = serve("compass-three", 1, C3, meta=describe("compass-three", 1, C3, world_format=3))
+        code, r = post("/api/play/site/play", {"slug": "compass-three", "number": 1})
+        p3 = LEVELS / (r.get("name") or "-")
+        check("PLAY on a format 3 level: imported with its painted area (456 m2, as the file holds)",
+              code == 200 and r["ok"] and painted(p3 / area_file) == 456, (code, r))
+        check("  the level on this PC is the site's version (its export has the site's content hash)",
+              siteopen.level_hash(server.site_host(), p3) == m3["content_hash"])
+        code, r = post("/api/play/edit", {"level": p3.name})
+        e3 = LEVELS / (r.get("name") or "-")
+        check("  Edit this level: a copy with the same painted area, byte for byte", code == 200 and r["copied"]
+              and (e3 / area_file).read_bytes() == (p3 / area_file).read_bytes(), (code, r))
+        check("  and its export is still the site's version (the area is not dropped or doubled)",
+              siteopen.level_hash(server.site_host(), e3) == m3["content_hash"])
 
         print("Fetch and open: the page's two calls (fetch, then import under site_name)")
         gb = json.loads(__import__("zipfile").ZipFile(io.BytesIO(WORLD)).read("world.json"))["game_build"]

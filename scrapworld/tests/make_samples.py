@@ -239,13 +239,24 @@ def with_signature_in_end_fields(b):
     return b[:i + 4] + b"PK\x05\x06" + b[i + 8:]
 
 
+def physics_area():
+    """level.json physics_area for a painted 40 x 30 m block (scrapworld physics_area_text)."""
+    m = np.zeros((N, N), bool)
+    m[280:310, 280:320] = True
+    return {"cells": S.physics_area_text(m)}
+
+
 def samples():
     """[(file name, bytes, ok, expect, editor)]"""
     C, D, M = cleared_level(), delta_level(), minimal_level()
+    global PHYSICS_AREA
+    PHYSICS_AREA = physics_area()
     c = zbytes(C)
     out = [
         ("valid-cleared-format2", c, True, "", "accepted"),
         ("valid-delta-format1", zbytes(D), True, "", "accepted"),
+        ("valid-physics-area-format3", zbytes(edit_json(edit_json(C, "world.json", lambda w: w.update(format=3)), "level.json",
+                                                         lambda d: d.update(physics_area=PHYSICS_AREA))), True, "", "accepted"),
         ("valid-minimal-stored", zbytes(M, compress={n: zipfile.ZIP_STORED for n in ("world.json", "level.json", "preview.png")}),
          True, "", "accepted"),
         ("valid-text-is-cleaned", zbytes(edit_json(C, "world.json", lambda w: w.update(
@@ -271,7 +282,7 @@ def samples():
         ("broken-sculpt-size", zbytes(with_member(C, "sculpt.f32", bytes(599 * 600 * 4))), False, "600 x 600", "same"),
         # world.json
         ("broken-world-not-object", zbytes(with_member(C, "world.json", b"[]")), False, "world.json must be an object", "same"),
-        ("broken-world-format-3", zbytes(edit_json(C, "world.json", lambda w: w.update(format=3))), False, "unsupported world file format", "same"),
+        ("broken-world-format-4", zbytes(edit_json(C, "world.json", lambda w: w.update(format=4))), False, "unsupported world file format", "same"),
         ("broken-world-kind", zbytes(edit_json(C, "world.json", lambda w: w.update(kind="zip"))), False, "unsupported world file format", "same"),
         ("broken-pour-f64-in-format-1", zbytes(edit_json(C, "world.json", lambda w: w.update(format=1))), False, "pour.f64 needs world file format 2", "same"),
         ("broken-world-game-build", zbytes(edit_json(C, "world.json", lambda w: w.update(game_build={"level2": "zz"}))), False, "sha256", "same"),
@@ -287,6 +298,11 @@ def samples():
         ("broken-level-deep-nesting", zbytes(with_member(C, "level.json", b"[" * 100000 + b"]" * 100000)), False, "level.json is nested too deeply", "refused"),
         ("broken-level-nesting-40", zbytes(edit_json(C, "level.json", lambda d: d["settings"].update(notes=json.loads("[" * 40 + "]" * 40)))), False, "level.json is nested too deeply", "refused"),
         ("broken-level-unknown-field", zbytes(edit_json(C, "level.json", lambda d: d.update(build_dir="/tmp/x"))), False, "level has unknown fields: build_dir", "same"),
+        ("broken-physics-area-in-format-2", zbytes(edit_json(C, "level.json", lambda d: d.update(physics_area=PHYSICS_AREA))),
+         False, "physics_area needs world file format 3", "same"),
+        ("broken-physics-area-short", zbytes(edit_json(edit_json(C, "world.json", lambda w: w.update(format=3)), "level.json",
+                                                       lambda d: d.update(physics_area={"cells": PHYSICS_AREA["cells"][:-4]}))),
+         False, "physics_area must be a 600 x 600 grid", "same"),
         ("broken-level-format", zbytes(edit_json(C, "level.json", lambda d: d.update(format=2))), False, "unsupported level format", "same"),
         ("broken-level-notes-long", zbytes(edit_json(C, "level.json", lambda d: d["settings"].update(notes="A" * 4001))), False, "notes is longer than 4000", "same"),
         ("broken-level-number-as-text", zbytes(edit_json(C, "level.json", lambda d: d["settings"].update(cover_min="1"))), False, "must be a number", "same"),

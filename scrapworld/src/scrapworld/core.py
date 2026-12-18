@@ -5,7 +5,8 @@ primitives, the world.json check, the level document check and the grid checks.
 A world file is a zip (deflate) holding exactly these members and nothing else:
   world.json       format, name, author, notes, timestamps (UTC), editor version, the game build the level was
                    authored against (sha256 of the two pristine files) and summary counts for display
-  level.json       the level document (schema below, anything machine-specific left out)
+  level.json       the level document (schema below, anything machine-specific left out). In world file format 3
+                   it also holds physics_area: the area painted with the editor's Physics brush (physics_area_text)
   sculpt.f32       the sculpt delta grid, 600 x 600 float32 little endian (already a difference from the terrain)
   pour_delta.f64   the scrap grid as a difference from the shipped scrap grid, 600 x 600 float64 little endian.
                    Both grids are float32, so their difference is exact in float64 and float32(base + delta)
@@ -19,6 +20,8 @@ Some checks need the editor's base data (the map's object ids, its origin, where
 them from a GameData object; without one it runs the format-only checks (FormatOnly), which the website's light check
 uses. The two share every other line, so their messages and their order are the same.
 """
+import base64
+import binascii
 import datetime
 import json
 import math
@@ -29,11 +32,15 @@ import numpy as np
 N = 600                                                # grid cells per side (1 m cells)
 FORMAT = 1                                             # level.json "format", and the world file format of most levels
 LEVEL_FORMAT = FORMAT
-FORMATS = (1, 2)                                       # world file formats this package reads
+FORMATS = (1, 2, 3)                                    # world file formats this package reads
 # Format 2 is written only when a level uses what format 1 cannot hold: objects left out of the game
 # (objects[id].unplaced, the clean map), a building's rider scrap released or laid at a pose (objects[id].riders,
 # riders_at), settings.sink_all_cliffs, terrain old_relief "keep", pour pieces "mix" or a seed, or a base moved or
 # lifted (level "base"). Everything else is written as format 1, so older editors keep reading it.
+# Format 3 is written only when a level has a painted physics area (level.json "physics_area"), so a level with nothing
+# painted stays readable by editors that read format 2. The area travels inside level.json, not as a member of its
+# own: a reader of formats 1 and 2 refuses a file with a sixth member before it reads world.json ("must contain
+# exactly ..."), and refuses a format it does not know with "unsupported world file format (made by a newer editor?)".
 KIND = "scrapworld"
 EXT = ".scrapworld"
 GAME_FILES = ("level2", "sharedassets2.assets")        # world.json game_build keys
@@ -90,6 +97,11 @@ POUR_MAX = float(2 ** 31 - 1)                          # pieces per cell
 TEXT_MAX = {"name": 64, "author": 80, "notes": 4000, "object_name": 64, "road_name": 64, "grid_text": 200}
 WORLD_KEYS = ("format", "kind", "name", "author", "notes", "created", "exported", "editor_version", "game_build", "counts")
 COUNT_KEYS = ("pieces", "added_cranes", "moved_objects", "roads")
+# level.json "physics_area" (format 3): {"cells": text}, text the base64 (standard alphabet, no line breaks) of the
+# painted cells as a bit mask of the 600 x 600 grid in the order of the level's grid files (sculpt.f32), one bit a
+# cell, 8 cells a byte, the first cell in the byte's highest bit (numpy packbits). At least one cell is painted.
+PHYSICS_AREA_BYTES = N * N // 8
+PHYSICS_AREA_CHARS = PHYSICS_AREA_BYTES * 4 // 3       # 60,000: 45,000 is a multiple of 3, so no padding
 
 
 class WorldError(ValueError):
@@ -295,7 +307,7 @@ def check_level(doc, world_format=max(FORMATS), game=None):
     the format-only checks. Raises WorldError."""
     game = FORMAT_ONLY if game is None else game
     d = _dict(doc, "level", ("format", "name", "created", "modified", "grid", "settings", "terrain", "sculpt", "roads",
-                             "objects", "pour", "game", "base"),
+                             "objects", "pour", "game", "base", "physics_area"),
               ("format", "settings", "terrain", "roads", "objects", "pour"))
     if d["format"] != LEVEL_FORMAT or isinstance(d["format"], bool):
         raise WorldError("unsupported level format")
@@ -546,6 +558,12 @@ def check_level(doc, world_format=max(FORMATS), game=None):
             sto.append(so2)
         pro["strokes"] = sto
     out["pour"] = pro
+    if "physics_area" in d:                             # the painted physics area (format 3)
+        if world_format < 3:
+            raise WorldError("physics_area needs world file format 3")
+        pa = _dict(d["physics_area"], "physics_area", ("cells",), ("cells",))
+        physics_area_mask(pa["cells"])
+        out["physics_area"] = {"cells": pa["cells"]}
     return out
 
 
@@ -583,6 +601,32 @@ def check_stated_pieces(raw, counts):
     total = int(round(float(np.frombuffer(raw["pour.f64"], "<f8").sum())))
     if total != counts.get("pieces"):
         raise WorldError("counts pieces does not match the scrap grid's total")
+
+
+def physics_area_text(mask):
+    """level.json physics_area "cells" for a painted area (a 600 x 600 grid, true or non-zero where painted; it must
+    paint at least one cell)."""
+    m = np.asarray(mask).astype(bool).reshape(N, N)
+    if not m.any():
+        raise WorldError("physics_area paints no cell")
+    return base64.b64encode(np.packbits(m.ravel()).tobytes()).decode("ascii")
+
+
+def physics_area_mask(text):
+    """The painted cells (600 x 600 bool grid) of level.json physics_area "cells". Refuses anything physics_area_text
+    does not write: another length, characters outside the base64 alphabet, or no cell painted. Raises WorldError."""
+    if not isinstance(text, str) or len(text) != PHYSICS_AREA_CHARS:
+        raise WorldError("physics_area must be a 600 x 600 grid")
+    try:
+        b = base64.b64decode(text.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error, ValueError):
+        raise WorldError("physics_area is not valid base64")
+    if len(b) != PHYSICS_AREA_BYTES or base64.b64encode(b).decode("ascii") != text:    # one spelling only
+        raise WorldError("physics_area must be a 600 x 600 grid")
+    m = np.unpackbits(np.frombuffer(b, np.uint8)).astype(bool).reshape(N, N)
+    if not m.any():
+        raise WorldError("physics_area paints no cell")
+    return m
 
 
 def check_sculpt(sculpt):

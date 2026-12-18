@@ -97,7 +97,7 @@ export default {
     if (cells) body.append(details("physics", "Details", (box) => box.append(el("div", { class: "kv" }, el("span", {}, "Painted"), el("span", {}, `${fmt.int(cells)} m2`),
       el("span", {}, "Scrap poured in it"), el("span", {}, `${fmt.int(pieces)} pieces`))), { status: "painted, scrap in it" }));
     help("physics", [
-      "X switches between Paint and Erase, Alt+click too, [ and ] change the radius. The Physics area layer shows the area while this brush is off. The area is kept with the level on this computer: exported and shared files leave it out, so a copy opened from one builds with the physics all over the map.",
+      "X switches between Paint and Erase, Alt+click too, [ and ] change the radius. The Physics area layer shows the area while this brush is off. The area is saved with the level and goes with it into exported world files.",
     ]);
   },
 };

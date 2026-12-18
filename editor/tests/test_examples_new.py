@@ -9,8 +9,8 @@ physics alone takes about 8 minutes on Box3D, 15 on MuJoCo); the others build wi
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
                in the built baked world)
   seven-cranes its edits (4 added cranes, 16 moved objects, 3 roads) and every loose piece it pours
-  compass-test  a blank map with 6 moved objects (5 safes, 1 puzzle terminal), two sculpted ramps and 66 poured
-               pieces; nothing else placed
+  compass-test  a blank map with 6 moved objects (5 safes, 1 puzzle terminal), two sculpted ramps and 3,742 poured
+               pieces, a physics area of 456 m2 painted over part of them; nothing else placed
 
 Reads the base data, the pristine backup and the game folder (read only); writes only to a temporary folder (a
 config override, SCRAPEDIT_CONFIG). Never installs. About three minutes.
@@ -225,13 +225,16 @@ check("every shipped object placed, and the 4 added cranes", all(v["unplaced"] =
 print("compass-test (a test yard: one test at each compass point around the base)")
 world, st, (pos, half) = import_and_build("compass-test.scrapworld", clean_map=False)
 lc = st["level_contents"]
-check("its edits come through: 6 moved objects, no added cranes, no roads, 66 pieces",
+check("its edits come through: 6 moved objects, no added cranes, no roads, 3,742 pieces, 456 m2 of physics area",
       world["counts"].get("moved_objects") == 6 and world["counts"].get("added_cranes") == 0 and world["counts"].get("roads") == 0
-      and world["counts"].get("pieces") == 66, world["counts"])
+      and world["counts"].get("pieces") == 3742 and world["counts"].get("physics_m2") == 456, world["counts"])
 check("placed: 5 safes and 1 puzzle terminal, nothing else",
       {k: v["placed"] for k, v in lc["objects"].items()} == {"building": 0, "crane": 0, "puzzle": 1, "relic": 0, "safe": 5}, lc["objects"])
-check("the build holds 71 pieces (66 poured, 5 safes)", st["pieces"]["in_build"] == 71 and len(pos) == 71
-      and st["scrap"]["in_level"] == 66, (st["pieces"], len(pos)))
+check("the build holds the poured pieces and the 5 safes", st["pieces"]["in_build"] == st["scrap"]["in_level"] + 5 == len(pos)
+      and abs(st["scrap"]["in_level"] - 3742) <= 1, (st["pieces"], st["scrap"].get("in_level"), len(pos)))
+pa = st.get("physics_area") or {}
+check("the painted physics area comes through: the physics takes only the moved pieces in its 456 m2",
+      pa.get("painted_m2") == 456 and 0 < pa.get("moved_pieces_in_area", 0) < pa.get("moved_pieces", 0), pa)
 check("the sculpting comes through (two ramps)", float(world["sculpt"].max()) > 0, float(world["sculpt"].max()))
 
 print(f"\n{passed} passed, {len(failures)} failed")

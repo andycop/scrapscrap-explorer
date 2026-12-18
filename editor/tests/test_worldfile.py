@@ -373,7 +373,7 @@ rejected("pour file name with a path", edit_json(data, "level.json", lambda d: d
 rejected("road with too many points", edit_json(data, "level.json", lambda d: d.update(roads=[{"points": [[0, 0]] * 1000}])), "more than")
 rejected("road id with markup", edit_json(data, "level.json", lambda d: d.update(roads=[{"id": "<img src=x>", "points": [[0, 0], [1, 1]]}])), "id")
 rejected("deeply nested JSON", replace(data, "level.json", b"[" * 100000 + b"]" * 100000), "")
-rejected("wrong world format", edit_json(data, "world.json", lambda w: w.update(format=3)), "format")
+rejected("wrong world format", edit_json(data, "world.json", lambda w: w.update(format=4)), "format")
 rejected("bad game build hash", edit_json(data, "world.json", lambda w: w.update(game_build={"level2": "zz"})), "sha256")
 rejected("preview not a PNG", replace(data, "preview.png", b"<svg onload=alert(1)>"), "PNG")
 from PIL import Image  # noqa: E402
@@ -441,6 +441,70 @@ for route in ("inspect", "import"):
 check("the refused file wrote no level", not (LEVELS / "lying").exists())
 for f in sorted(EXAMPLES.glob("*.scrapworld")):
     accepted(f"shipped example {f.name}", f.read_bytes())
+
+print("the painted physics area travels in the file (level.json physics_area, world file format 3)")
+lvd = LEVELS / src
+before = client.post(f"/api/levels/{src}/world", json={"author": ""}).data       # nothing painted
+area = np.zeros(600 * 600, "<f4")
+area[300 * 600 + 280: 300 * 600 + 300] = 1.0              # 20 cells in one row, and a block
+for row in range(100, 110):
+    area[row * 600 + 50: row * 600 + 60] = 1.0
+(lvd / "physics.f32").write_bytes(area.tobytes())
+r = client.post(f"/api/levels/{src}/world", json={"author": ""})
+padata = r.data
+check("painted: export answers 200", r.status_code == 200, r.status_code)
+zp = zipfile.ZipFile(io.BytesIO(padata))
+wp, lp = json.loads(zp.read("world.json")), json.loads(zp.read("level.json"))
+check("painted: still exactly the five members (an editor that reads format 2 refuses format 3 by its number)",
+      sorted(zp.namelist()) == sorted(W.MEMBERS), zp.namelist())
+check("painted: world file format 3", wp["format"] == 3, wp["format"])
+check("painted: level.json holds the area as physics_area cells",
+      np.array_equal(W.physics_area_mask(lp.get("physics_area", {}).get("cells")).ravel(), area >= 0.5))
+check("painted: world.json counts as before (no new count keys)", set(wp["counts"]) <= set(W.F.COUNT_KEYS) | {"unplaced_objects"},
+      sorted(wp["counts"]))
+check("painted: a new content hash (the area changes the build)", W.content_hash(padata) != W.content_hash(before))
+r = client.post("/api/world/inspect", data=padata, content_type="application/octet-stream")
+check("painted: the import window says how much is painted", r.status_code == 200 and r.get_json()["counts"].get("physics_m2") == 120,
+      (r.status_code, (r.get_json() or {}).get("counts")))
+code, j = import_http(padata, f"{src}-area")
+check("painted: imports as a level", code == 200 and j.get("ok"), j)
+got = LEVELS / j.get("name", "x") / "physics.f32"
+check("painted: physics.f32 of the imported level is byte for byte the original",
+      got.exists() and got.read_bytes() == (lvd / "physics.f32").read_bytes())
+doc_a = json.loads((LEVELS / j.get("name", "x") / "level.json").read_text(encoding="utf-8"))
+check("painted: the imported level.json does not hold the area (it is in physics.f32)", "physics_area" not in doc_a)
+r2 = client.post(f"/api/levels/{j.get('name')}/world", json={"author": ""})
+check("painted: exported again, the same content hash", r2.status_code == 200 and W.content_hash(r2.data) == W.content_hash(padata))
+(lvd / "physics.f32").write_bytes(np.zeros(600 * 600, "<f4").tobytes())
+r = client.post(f"/api/levels/{src}/world", json={"author": ""})
+check("nothing painted (a file of zeros): the file is the one without an area, format as before",
+      r.status_code == 200 and r.data == before and json.loads(dict(members_of(before))["world.json"])["format"] < 3)
+(lvd / "physics.f32").unlink()
+code, j = import_http(data, f"{src}-noarea")
+check("a file without an area imports with no physics.f32", code == 200 and not (LEVELS / j["name"] / "physics.f32").exists(), j)
+(lvd / "physics.f32").write_bytes(b"\0" * 100)
+r = client.post(f"/api/levels/{src}/world", json={"author": ""})
+check("a damaged physics.f32: export refused with a reason", r.status_code == 400 and "physics area" in r.get_data(as_text=True),
+      (r.status_code, r.get_data(as_text=True)[:200]))
+(lvd / "physics.f32").unlink()
+cells = lp["physics_area"]["cells"]
+rejected("physics_area in a format 2 file", edit_json(padata, "world.json", lambda w: w.update(format=2)), "needs world file format 3")
+rejected("physics_area of the wrong size", edit_json(padata, "level.json", lambda d: d.update(physics_area={"cells": cells[:-8]})),
+         "600 x 600")
+rejected("physics_area not base64", edit_json(padata, "level.json", lambda d: d.update(physics_area={"cells": "*" * len(cells)})),
+         "base64")
+rejected("physics_area painting no cell", edit_json(padata, "level.json", lambda d: d.update(
+    physics_area={"cells": "A" * len(cells)})), "paints no cell")
+rejected("physics_area with an unknown field", edit_json(padata, "level.json", lambda d: d["physics_area"].update(extra=1)),
+         "unknown fields")
+r = client.post("/api/world/inspect", data=edit_json(padata, "level.json", lambda d: d.update(physics_area={"cells": cells[:-8]})),
+                content_type="application/octet-stream")
+check("a malformed area: inspect answers 400 with the reason for the import window",
+      r.status_code == 400 and "physics_area must be a 600 x 600 grid" in r.get_data(as_text=True), r.get_data(as_text=True)[:200])
+full = W.export_world(*compose.load_level(lvd), base, game_build={}, area=np.ones((600, 600), bool))
+plain = W.export_world(*compose.load_level(lvd), base, game_build={})
+print(f"    a fully painted map adds {len(full) - len(plain):,} bytes; 120 cells add {len(padata) - len(before):,} bytes")
+check("a fully painted map adds under 4 KB to the file", 0 < len(full) - len(plain) < 4096, len(full) - len(plain))
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

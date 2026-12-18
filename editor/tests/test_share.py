@@ -9,7 +9,9 @@ already_shared_by_other, 422 unsupported_world_format, 429 with its time, 503 si
 back as a message in the editor's own reply with the prepared share kept for another Confirm; a resend keeps the
 record unless the site proves nothing was made, and one send per level at a time; a look never uploads, even when the
 record cannot be saved; a record knows its level and what was shown, and one that cannot be read is only discarded; New version of <title> only for the paired member's
-own level; site text comes back as plain text; a foreign page cannot share.
+own level; share, change, share again sends update_of the first share's slug (source.json written on ready), also for a
+draft, a remix and an update, and nothing written for a refused, failed, discarded or replaced one; site text comes
+back as plain text; a foreign page cannot share.
 
 Most parts use the shipped example four-piles.scrapworld as the exported file and need no game files. The last part
 exports a real level, which needs the editor's base data (made from the game files); without it that part is skipped
@@ -793,6 +795,219 @@ try:
     check("a source.json for another site: ignored, no call about it", r["draft"]["update"] is None
           and r["draft"]["remix_line"] == "" and not calls("GET", "levels/"), r)
     (LEVELS / "mine" / "source.json").unlink()
+
+    print("share, change, share again: a new version of the same level")
+    SRC = LEVELS / "mine" / "source.json"
+
+    def source():
+        return json.loads(SRC.read_text(encoding="utf-8")) if SRC.exists() else None
+
+    def ready(slug="desolate-spiral", number=1, draft=True, **over):
+        d = fakesite.example("share.ready.response")
+        d.update(over, result=dict(d["result"], slug=slug, number=number, draft=draft,
+                                   page_url=f"{O}/levels/{slug}/versions/{number}"))
+        return Reply(200, d)
+
+    def version_of(slug, number, member=ME, title="Desolate Spiral"):
+        v = dict(fakesite.example("level-version.response"), slug=slug, number=number, current_number=number,
+                 title=title, maker={"member_id": member, "display_name": "Me"})
+        return Reply(200, v)
+
+    def sent_meta():
+        p = shares_posts()[-1]
+        return json.loads(fakesite.parse_multipart(p.body, p.headers["content-type"])[0]["data"])
+
+    def edit(notes):
+        lj.write_text(json.dumps({"created": "2026-12-01T10:00:00Z", "notes": notes}), encoding="utf-8")
+
+    edit("first")
+    restart()
+    code, r = prepare()
+    fp1 = server.source_fingerprint(LEVELS / "mine")
+    check("a level without source.json: New level only", r["draft"]["update"] is None and source() is None, r)
+    FS.push("POST", "shares", share("checking"))
+    confirm(r["draft"]["id"])
+    edit("changed while the site was checking")
+    FS.clear()
+    FS.push("GET", "shares/sh_5n8q2w7e", ready())
+    code, r = post("/api/site/share/check", {"level": "mine"})
+    s = source() or {}
+    check("the share ends ready: source.json names the level and version the site made",
+          r["state"] == "ready" and s.get("site_url") == O and s.get("slug") == "desolate-spiral" and s.get("number") == 1
+          and s.get("shared_by") == ME, (r, s))
+    check("  it names what was sent, not the level as changed since (content hash, file, fingerprint at Share)",
+          s.get("content_hash") == server.worldfile.content_hash(WORLD) and s.get("file_sha256") == hashlib.sha256(WORLD).hexdigest()
+          and s.get("local_fingerprint") == fp1 and fp1 != server.source_fingerprint(LEVELS / "mine"), s)
+    check("  the contract's fields are all there and checked as the editor reads them",
+          server.siteopen.read_source(LEVELS / "mine") == {k: s[k] for k in server.siteopen.SOURCE_FIELDS}, s)
+    check("  the site was not asked anything more for it", [c.path for c in calls()]
+          == [fakesite.PREFIX + "shares/sh_5n8q2w7e"], [c.path for c in calls()])
+
+    edit("changed again")
+    restart()
+    FS.push("GET", "levels/desolate-spiral/versions/1", error(404, "level_not_found", "No level."))
+    code, r = prepare()
+    d = r["draft"]
+    check("Share again while the level is a draft on the site (404 to the editor): New version of it offered",
+          d["update"] == {"slug": "desolate-spiral", "title": "desolate-spiral"}, d)
+    js = (EDITOR / "static" / "js" / "siteshare.js").read_text(encoding="utf-8")
+    check("  and picked in the window unless the maker picks New level", "d.chosenUpdate = !!d.update" in js
+          and 'value: "new", checked: !d.chosenUpdate' in js)
+    FS.push("POST", "shares", ready(number=2, draft=False))
+    code, r = confirm(d["id"], update=True)
+    m = sent_meta()
+    check("  the request: update_of the first share's slug, no remix_of", m["update_of"] == "desolate-spiral"
+          and m["remix_of"] is None, m)
+    check("  the update ends ready: source.json moves on to version 2", r["state"] == "ready"
+          and (source() or {}).get("number") == 2 and source()["slug"] == "desolate-spiral", (r, source()))
+
+    restart()
+    FS.push("GET", "levels/desolate-spiral/versions/2", version_of("desolate-spiral", 2))
+    code, r = prepare()
+    d = r["draft"]
+    check("published: New version of <title> by the site's title, New level still offered with the remix line",
+          d["update"] == {"slug": "desolate-spiral", "title": "Desolate Spiral"}
+          and d["remix_line"] == "Remix of Desolate Spiral by Me (version 2)", d)
+    FS.push("POST", "shares", ready("desolate-spiral-2", 1))
+    code, r = confirm(d["id"])
+    m = sent_meta()
+    check("  the maker picks New level: no update_of, a new level", m["update_of"] is None
+          and m["remix_of"] == {"slug": "desolate-spiral", "number": 2} and source()["slug"] == "desolate-spiral-2", m)
+
+    restart()
+    FS.push("GET", "levels/desolate-spiral-2/versions/1", error(410, "level_hidden", "Hidden."))
+    code, r = prepare()
+    check("hidden by the site's moderators (410 level_hidden): still offered to its maker",
+          r["draft"]["update"] is not None, r)
+    restart()
+    FS.push("GET", "levels/desolate-spiral-2/versions/1", error(410, "level_removed", "Removed."))
+    code, r = prepare()
+    check("removed (410 level_removed): New level only", r["draft"]["update"] is None, r)
+
+    unpair()
+    pair(member="m_other0001")
+    restart()
+    FS.push("GET", "levels/desolate-spiral-2/versions/1", error(404, "level_not_found", "No level."))
+    code, r = prepare()
+    check("paired as another member: a draft shared by the first is not offered as theirs", r["draft"]["update"] is None, r)
+    restart()
+    FS.push("GET", "levels/desolate-spiral-2/versions/1", version_of("desolate-spiral-2", 1))
+    code, r = prepare()
+    check("  nor a published one (the site's maker wins)", r["draft"]["update"] is None
+          and r["draft"]["remix_line"].startswith("Remix of Desolate Spiral"), r)
+    unpair()
+    pair()
+
+    src_other = {"site_url": O, "slug": "seven-cranes", "number": 2, "content_hash": "a" * 64, "file_sha256": "b" * 64,
+                 "imported_at": "2026-12-15T10:00:00Z", "local_fingerprint": "c" * 64}
+    SRC.write_text(json.dumps(src_other), encoding="utf-8")
+    restart()
+    FS.push("GET", "levels/seven-cranes/versions/2", error(404, "version_not_found", "No version."))
+    code, r = prepare()
+    check("a source.json without shared_by whose level the site does not show: New level only",
+          r["draft"]["update"] is None, r)
+    restart()
+    code, r = prepare()                                  # the default answer: ExampleMaker's level
+    FS.push("POST", "shares", ready("my-remix", 1))
+    code, r = confirm(r["draft"]["id"])
+    m = sent_meta()
+    check("a remix of someone else's level shared as a new level: remix_of sent (the site records the parent)",
+          m["remix_of"] == {"slug": "seven-cranes", "number": 2} and m["update_of"] is None, m)
+    check("  source.json now names the maker's own new level", (source() or {}).get("slug") == "my-remix"
+          and source()["shared_by"] == ME, source())
+    restart()
+    FS.push("GET", "levels/my-remix/versions/1", error(404, "level_not_found", "No level."))
+    code, r = prepare()
+    FS.push("POST", "shares", ready("my-remix", 2, draft=True))
+    code, r = confirm(r["draft"]["id"], update=True)
+    check("  the next share is a new version of the remix (its parent stays on the site, set by its first version)",
+          sent_meta()["update_of"] == "my-remix" and sent_meta()["remix_of"] is None and source()["number"] == 2,
+          (sent_meta(), source()))
+
+    before = SRC.read_text(encoding="utf-8")
+    for name, rep in (("refused", share("refused", messages=["no"])), ("failed", share("failed", message="Crashed."))):
+        restart()
+        code, r = prepare()
+        FS.push("POST", "shares", rep)
+        code, r = confirm(r["draft"]["id"])
+        check(f"a share {name}: source.json untouched", r["state"] == name and SRC.read_text(encoding="utf-8") == before, r)
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", error(429, "rate_limited", "Too many.", retry_after=60))
+    code, r = confirm(r["draft"]["id"])
+    check("a share the site refuses outright: source.json untouched", code == 409 and SRC.read_text(encoding="utf-8") == before,
+          (code, r))
+    post("/api/site/share/discard", {"level": "mine"})
+    SRC.unlink()
+
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", share("checking"))
+    confirm(r["draft"]["id"])
+    lj.write_text('{"created": "2026-12-16T09:00:00Z"}', encoding="utf-8")
+    FS.push("GET", "shares/sh_5n8q2w7e", ready("not-this-one", 1))
+    code, r = post("/api/site/share/check", {"level": "mine"})
+    check("the level made again under the name before the share ended: nothing written into the new one",
+          r["state"] == "ready" and source() is None, (r, source()))
+    edit("back")
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", share("checking"))
+    confirm(r["draft"]["id"])
+    (LEVELS / "mine").rename(LEVELS / "mine-away")
+    try:
+        FS.push("GET", "shares/sh_5n8q2w7e", ready("not-this-one", 1))
+        code, r = post("/api/site/share/check", {"level": "mine"})
+        check("  the level deleted (or renamed away) before the share ended: no folder made, nothing written",
+              r["state"] == "ready" and not (LEVELS / "mine").exists()
+              and not (LEVELS / "mine-away" / "source.json").exists(), r)
+    finally:
+        (LEVELS / "mine-away").rename(LEVELS / "mine")
+
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", share("checking"))
+    confirm(r["draft"]["id"])
+    stale = siteshare.load_record("mine")
+    post("/api/site/share/discard", {"level": "mine"})
+    late = fakesite.example("share.ready.response")
+    late["result"] = dict(late["result"], slug="discarded")
+    siteshare._take_share(sitelink.client(), stale, late, sent=False, host=fake_host())
+    check("  a ready answer for a share discarded meanwhile: nothing written", source() is None, source())
+
+    real_write = server.siteopen.write_source
+
+    def cannot_write(d, rec):
+        raise OSError(13, "Permission denied")
+    server.siteopen.write_source = cannot_write
+    try:
+        restart()
+        code, r = prepare()
+        FS.push("POST", "shares", ready("cannot-note", 1))
+        code, r = confirm(r["draft"]["id"])
+        check("source.json cannot be written: said in the window's outcome, the share still ready",
+              r["state"] == "ready" and any("could not note" in w for w in r["warnings"]) and source() is None, r)
+    finally:
+        server.siteopen.write_source = real_write
+
+    restart()
+    code, r = prepare()
+    FS.push("POST", "shares", Reply(200, dict(fakesite.example("share.ready.response"), already_shared=True,
+                                              result=dict(fakesite.example("share.ready.response")["result"],
+                                                          slug="had-it", number=3, draft=False))))
+    code, r = confirm(r["draft"]["id"])
+    check("already shared by me: source.json names that version", r["already_shared"] is True
+          and (source() or {}).get("slug") == "had-it" and source()["number"] == 3, (r, source()))
+
+    code, r = post("/api/levels/mine/copy", {"to": "mine-copy"})
+    restart()
+    FS.push("GET", "levels/had-it/versions/3", version_of("had-it", 3))
+    code, r = prepare("mine-copy")
+    check("a copy of the level keeps source.json (as Copy does for a level from the site): New version offered",
+          r.get("draft", {}).get("update", {}) and r["draft"]["update"]["slug"] == "had-it", r)
+    __import__("shutil").rmtree(LEVELS / "mine-copy")
+    SRC.unlink()
+    lj.write_text(MINE_JSON, encoding="utf-8")
 
     print("the window and the manual")
     js = (EDITOR / "static" / "js" / "siteshare.js").read_text(encoding="utf-8")
