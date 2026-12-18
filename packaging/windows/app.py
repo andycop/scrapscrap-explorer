@@ -368,6 +368,51 @@ def dataroot_tell(text):
     onecopy.tell(TITLE, text)
 
 
+WINDOW_SIZE = (1400, 900)                                # the size the window opens at where the screen allows it
+WINDOW_LEAST = (900, 600)                                # the smallest the window can be made (the editor's choice)
+
+
+def opening_window(area, scale=1.0, want=WINDOW_SIZE, least=WINDOW_LEAST):
+    """How the window opens, as arguments for webview.create_window: {"width", "height"} and, only when the size had
+    to be reduced, "x" and "y". area: the screen's work area (x, y, width, height), the part not taken by a taskbar,
+    in the screen's own pixels, or None when it is not known; scale: screen pixels per pixel of the window's sizes
+    (1.5 at a display scaling of 150%). The window is never larger than the work area and never smaller than least;
+    reduced, it is centred in the work area, and on a work area smaller than least it starts at the area's top left
+    corner so that its title bar can be reached. Where the wanted size fits, or the area is not known, the answer is
+    the wanted size and no place: the window opens as it did before."""
+    plain = dict(width=int(want[0]), height=int(want[1]))
+    try:
+        ax, ay, aw, ah = (int(v / scale) for v in area)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return plain
+    if aw <= 0 or ah <= 0:
+        return plain
+    w = max(int(least[0]), min(int(want[0]), aw))
+    h = max(int(least[1]), min(int(want[1]), ah))
+    if (w, h) == (plain["width"], plain["height"]):
+        return plain
+    return dict(width=w, height=h, x=ax + max(0, (aw - w) // 2), y=ay + max(0, (ah - h) // 2))
+
+
+def screen_area():
+    """(the main screen's work area (x, y, width, height), its scale) for opening_window, or (None, 1.0) where
+    pywebview does not give a work area (it gives one on Windows only: Screen.frame is the WorkingArea there) or
+    anything about the screens cannot be read."""
+    try:
+        scale = 1.0
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.user32.SetProcessDPIAware()    # as pywebview does when it makes the window: real pixels
+            scale = ctypes.windll.user32.GetDpiForSystem() / 96 or 1.0
+        import webview
+        screens = list(webview.screens)
+        s = next((s for s in screens if s.x == 0 and s.y == 0), screens[0])
+        f = s.frame
+        return (int(f.X), int(f.Y), int(f.Width), int(f.Height)), scale
+    except Exception:                                    # noqa: BLE001 (then the window opens as it always did)
+        return None, 1.0
+
+
 def main():
     global _window
     t0 = time.monotonic()
@@ -467,8 +512,10 @@ def main():
 
     if sys.platform == "win32":
         guard_links(lambda: state.get("url", "http://127.0.0.1:0/"))   # outside links: default browser
-    window = _window = webview.create_window(TITLE, html=STARTING, width=1400, height=900, min_size=(900, 600),
-                                             js_api=PageApi())
+    area, scale = screen_area()
+    opening = opening_window(area, scale)                # never larger than the screen's work area
+    print(f"window: opens {opening} (work area {area}, scale {scale:g})", flush=True)
+    window = _window = webview.create_window(TITLE, html=STARTING, min_size=WINDOW_LEAST, js_api=PageApi(), **opening)
     window.events.closing += closing
     storage = home / "webview"                           # keeps the page's own memory (last level, author name)
     webview.start(show, window, private_mode=False, storage_path=str(storage))

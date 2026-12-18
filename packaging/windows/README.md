@@ -23,6 +23,10 @@ no Python install, no console window, no browser tab. Nothing here is published 
   (`editor/static/play.html`); the editor is at `/editor`. The player page's QUIT closes the window through the one
   function the window gives its page (`PageApi.quit` in `app.py`, `window.pywebview.api.quit`); while a level is being
   built it asks first.
+- Window size: it opens at 1400 x 900 where the screen's work area (the screen without the taskbar) allows, else at
+  the size of the work area, placed inside it, and never under the 900 x 600 minimum (`opening_window()` in `app.py`;
+  these sizes are the editor's own choice). The work area comes from pywebview's screen list, on Windows only;
+  elsewhere, or when it cannot be read, the window opens at 1400 x 900 as before. `app.log` has a line "window: opens".
 
 ## Build (on Windows, Python 3.13 from python.org)
 
