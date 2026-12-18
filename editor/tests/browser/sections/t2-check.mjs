@@ -262,7 +262,7 @@ if (DO_CHECK) {
   const toolBefore = await S("S.tool"), lt = [];
   for (const k of ["e", "i", "c", "n", "o", "s", "k"]) { await page.keyboard.press(k); await wait(80); lt.push(`${k}:${(await focusInfo()).text}`); }
   const toolAfter = await S("S.tool");
-  check("typing a letter jumps to the next item starting with it; other letters do nothing", lt.join(" ") === "e:Export world i:Import world c:Clear map n:New level o:Open s:Save as k:Save as", lt.join(" "));
+  check("typing a letter jumps to the next item starting with it; other letters do nothing", lt.join(" ") === "e:New level i:New level c:Clear map n:New level o:Open s:Save as k:Save as", lt.join(" "));
   check("letters typed in a menu do not reach the editor's shortcuts", toolBefore === toolAfter && (await openMenus()).length === 1, `${toolBefore} -> ${toolAfter}`);
   await page.keyboard.press("o"); await page.keyboard.press("Enter"); await wait(150);
   const tEnter = await waitModal(5000);

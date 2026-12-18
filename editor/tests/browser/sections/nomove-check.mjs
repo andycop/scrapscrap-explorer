@@ -1,6 +1,6 @@
 // No status readout may move a control: the top bar's buttons and menu titles, and the items of its three menus, are
 // at the same pixels whether the level is saved, has unsaved changes, is being saved or could not be saved, whatever
-// undo and redo have to offer, and however many problems the count beside GAME lists. Measured at 1920 and 1366 wide,
+// undo and redo have to offer, and however many problems the count beside GAME lists. Measured at 1920, 1366 and 900 wide,
 // with a short and a long level name. Saves reach the run's own editor and its own copy of the levels only.
 // usage: node nomove-check.mjs OUTDIR [noshots]
 import { start } from "../lib.mjs";
@@ -9,7 +9,7 @@ const h = await start(OUT, { width: 1920, height: 1080, allowSave: true });
 const { page, check, wait, E } = h;
 const PUZZLE = "puzzle:Puzzle_CableMatch";
 const LEVELS = ["seven-cranes", "the-long-level-name-for-the-top-bar-test"];
-const SIZES = [[1920, 1080], [1366, 768]];
+const SIZES = [[1920, 1080], [1366, 768], [900, 600]];
 const SHOTS = !process.argv.includes("noshots");
 const MENUS = ["mb-level", "mb-site", "mb-game"];
 

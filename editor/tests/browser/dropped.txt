@@ -35,3 +35,9 @@ Changed to match the page as it is now (still run, same subject)
   3f66cdf.
 - [t15] new with the merge of the 1.5 line: the Export window's format 3 line, export and import of a painted area,
   the Import window's Physics area row, and the Share window (not answering; New version of chosen by default).
+- [t2] the letters typed in the LEVEL menu: Export world and Import world are buttons of the bar now, so e and i find
+  no item and the focus stays on New level.
+- [nomove] measured at 900 wide too (the smallest window of the packaged app), where Import and Export are glyphs and
+  the problem count keeps a least width.
+- [fb102] new: Import and Export on the bar, the SITE menu's first item paired and not paired, and the pairing
+  window's code (kept selected through the countdown, Copy, Copied).
