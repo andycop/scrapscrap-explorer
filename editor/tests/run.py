@@ -2,7 +2,7 @@
 """Run the editor's tests, each in its own process, and print one line per test file.
 
   python -I editor/tests/run.py           the fast core (about 4 minutes): file-format soundness and unit checks
-                                           (world files, the format package, terrain rule, cliffs, cranes, footings,
+                                           (world files, the format package, terrain rule, cliffs, cranes, footings, the step limit,
                                            installer, first start, migration, lookups, platforms, added cranes, cliff
                                            removal, game file references, shape table, puzzle seating, install log,
                                            level copy, local server guard, seating rule, the site client against a
@@ -46,7 +46,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs", "test_cranes", "test_footing_groups",
+FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs", "test_cranes", "test_footing_groups", "test_step_limit",
         "test_crane_cost", "test_installer", "test_firstrun", "test_migrate", "test_lookups", "test_platforms",
         "test_added_cranes", "test_cliff_removal", "test_references", "test_shape_table", "test_puzzle_seat",
         "test_install_log", "test_copy_source", "test_localguard", "test_seat_rule", "test_sitetoken",
@@ -54,7 +54,7 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_physics", "test_box3d", "test_physics_cache", "test_build_progress", "test_gamefile_index",
         "test_index_fallback", "test_physics_area", "test_player", "test_play_site", "test_dataroot")
 # --tier fast: the files that need no game files (the rest form the build tier)
-TIER_FAST = ("test_cranes", "test_footing_groups", "test_installer", "test_install_log", "test_firstrun",
+TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_installer", "test_install_log", "test_firstrun",
              "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_site_offline",
              "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_physics_cache", "test_build_progress",
              "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_play_site",
