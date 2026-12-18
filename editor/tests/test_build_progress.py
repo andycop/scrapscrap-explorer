@@ -10,7 +10,8 @@ GET /api/build/progress), on made-up timelines. No game files, no build.
      Physics setting off leaves the physics out; a previous build's stats the estimate cannot read are passed over;
      made again once the build says how many pieces it moves (replan): the physics and the settle for those, none when
      nothing moves; the engine: Box3D's speed by its version, MuJoCo's for any version, a previous build's physics
-     only when it ran on the same engine (one that names none ran on MuJoCo); which engine a build will use
+     only when it ran on the same engine (one that names none ran on MuJoCo) and simulated every tile (not one that
+     took saved results from the build before it, whose physics time is short for them); which engine a build will use
      (server.physics_engine), with stand-ins for tools/box3d.py and tools/physics.py, then with the real
      tools/box3d.py (no game; SCRAPSCRAP_BOX3D=off)
   2. the time left along a whole-map build: before the physics, while its tiles finish (from the plan at first, then
@@ -189,6 +190,22 @@ check("made again for the moved pieces: the engine's speed",
 q = server.build_plan(dict(PRIOR, physics=dict(PRIOR["physics"], engine=["not", "a", "name"])), 225100, workers=16,
                       engine="Box3D 0.1.0")
 check("an engine name the estimate cannot read counts as MuJoCo", abs(q["physics"] - fresh["physics"]) < 1e-6)
+# the whole-map build on Box3D 0.1 again, having taken most of its tiles from the build before it (tools/physics.py
+# saved results): its physics took 31 s, for the tiles it simulated
+REUSED = dict(ON_B1, timings=dict(ON_B1["timings"], physics=31.0, total=121.27),
+              physics=dict(ON_B1["physics"], seconds=31.0, tiles=640, tiles_reused=600, cpu_seconds=210.0,
+                           seconds_saved=3098.0))
+q = server.build_plan(REUSED, 225100, workers=16, engine="Box3D 0.1.0")
+check("a previous build that took tiles from the one before it: the physics by the engine's speed, not by its time",
+      abs(q["physics"] - fresh["physics"]) < 1e-6 and q["rate"] == fresh["rate"] and q["basis"] == "last build"
+      and abs(q["pre"] - p["pre"]) < 1e-6, f"({q['physics']:.0f} s, not 31 s)")
+q = server.replan(server.build_plan(REUSED, 225100, workers=16, engine="Box3D 0.1.0"), SEVEN)
+check("  made again for the moved pieces: the engine's speed",
+      abs(q["physics"] - (server.PHYS_FIXED + SEVEN * fresh["rate"])) < 1e-6, f"({q['physics']:.0f} s)")
+q = server.build_plan(dict(ON_B1, physics=dict(ON_B1["physics"], tiles=640, tiles_reused=0, seconds_saved=0)), 225100,
+                      engine="Box3D 0.1.0")
+check("a previous build that kept its tiles' results but took none: its time and its speed, as before",
+      abs(total(q) - 679.66) < 0.5 and abs(q["rate"] - RATE) < 1e-9, f"({total(q):.1f} s)")
 
 print("which engine a build will use (server.physics_engine)")
 import types  # noqa: E402
