@@ -457,11 +457,43 @@ def cached_footprint(B, b, s, f0, f1, H0, xs, zs, ox, oz, c, shape, p, mode):
     return hit
 
 
+NEAREST = 16                    # piece centres looked up per point before the pieces with a longer reach are added
+
+
+def piece_distance(mx, mz, reach, x, z):
+    """Distance from each point (x, z) to the nearest piece's edge: the smallest, over ALL the pieces, of the distance
+    to a piece's centre (mx, mz) less that piece's reach. Negative inside a piece's circle.
+    The NEAREST centres of each point come from a tree. A piece that is not among them is at least as far as the
+    last of them (dist_k), so its edge is no nearer than dist_k less its reach: it can only give a smaller distance
+    than the one found (d) if its reach is over dist_k - d. Those pieces are then tried, longest reach first, at the
+    points where that holds, so the result is the smallest over every piece. (Up to footing rule 3 only the 16 nearest
+    centres counted: a long piece further off was missed at some points and not at their neighbours, and the blend
+    weight jumped between them.)"""
+    from scipy.spatial import cKDTree
+    mx, mz, reach = np.asarray(mx, np.float64), np.asarray(mz, np.float64), np.asarray(reach, np.float64)
+    x, z = np.asarray(x, np.float64), np.asarray(z, np.float64)
+    n = len(mx)
+    k = min(NEAREST, n)
+    dist, near = cKDTree(np.stack([mx, mz], 1)).query(np.stack([x, z], 1), k=k)
+    if k == 1:
+        dist, near = dist[:, None], near[:, None]
+    d = (dist - reach[near]).min(1)
+    if n > k:
+        far = dist[:, -1]
+        order = np.argsort(-reach, kind="stable")
+        for a in range(0, n, 32):
+            blk = order[a:a + 32]
+            m = np.flatnonzero(far - d < reach[blk[0]])      # points a piece with this reach (or less) could still win
+            if not len(m):
+                break
+            d[m] = np.minimum(d[m], (np.hypot(x[m, None] - mx[blk], z[m, None] - mz[blk]) - reach[blk]).min(1))
+    return d
+
+
 def footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c):
     """Blend weight and relief of one building's foundation on a grid window: (j0, j1, i0, i1, w, relief, d) or None.
     d: each node's distance to the nearest piece's edge (its centre less its reach; negative inside), which w is made
     from and apply breaks ties by."""
-    from scipy.spatial import cKDTree
     mx, mz = p.xz(B.pos[s, 0], B.pos[s, 2])
     reach = B.reach[s]
     padr = float(reach.max()) + f1 + 1
@@ -469,12 +501,7 @@ def footprint(B, b, s, p, mode, f0, f1, H0, xs, zs, ox, oz, c):
     if i0 >= i1 or j0 >= j1:
         return None
     sx, sz = np.meshgrid(xs[i0:i1], zs[j0:j1])
-    # distance to the footprint: to the nearest piece's edge (its centre less its reach), over the nearest pieces
-    kq = min(16, len(mx))
-    dist, near = cKDTree(np.stack([mx, mz], 1)).query(np.stack([sx.ravel(), sz.ravel()], 1), k=kq)
-    if kq == 1:
-        dist, near = dist[:, None], near[:, None]
-    d = (dist - reach[near]).min(1).reshape(sx.shape)
+    d = piece_distance(mx, mz, reach, sx.ravel(), sz.ravel()).reshape(sx.shape)
     w = 1 - sstep(f0, f1, d)
     if mode == "surface":
         relief = 0.0
