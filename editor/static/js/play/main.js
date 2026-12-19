@@ -405,7 +405,7 @@ async function level(id) {
       + (l.build_seconds ? ` Last time, building it took ${minutes(l.build_seconds)} on this PC.` : "")));
   }
   if (site && l.readable && l.other_build) {
-    say.append(el("p", {}, "This level was made for a different build of the game than the one on this PC. It can still be played, but some objects, scrap or ground may not come out as the maker made them."));
+    say.append(el("p", {}, "This level was made for a different build of the game than the one on this PC. It can still be played and edited, but some objects, scrap or ground may not come out as the maker made them."));
   }
   if (site && l.status === "newer") {
     say.append(el("p", {}, `A newer version is on the site. You have an earlier one on this PC${l.older_level ? ` (${upper(l.older_level)})` : ""}; PLAY gets the newer one.`));
@@ -422,15 +422,55 @@ async function level(id) {
     small.append(el("p", {}, el("a", { href: l.page_url, target: "_blank", rel: "noopener noreferrer" }, "See this level on the site",
       el("span", { "aria-hidden": "true" }, " ↗"))));
   }
-  const editName = site ? l.level : l.name;
+  // PLAY and EDIT THIS LEVEL, first in the column and each in its own place whatever the level's status (a button that
+  // is not offered keeps its place, unseen), with one line under them for what EDIT THIS LEVEL will do and how it went.
+  const onPc = l.kind === "level" ? l.name : l.level || null;      // the level's name on this PC, when it is there
+  const editSay = !onPc && site ? `EDIT THIS LEVEL downloads this level (${kb(l.size_bytes)}) and opens your own copy in the editor. Nothing is put in the game.`
+    : l.fetched || l.kind === "example" || site ? "EDIT THIS LEVEL opens your own copy of it in the editor: you can change it and build it again."
+      : "EDIT THIS LEVEL opens it in the editor: you can change it and build it again.";
+  const editNote = el("p", { class: "editnote", "aria-live": "polite" }, canPlay ? editSay : "");
+  const playBtn = big("PLAY", () => play(id), "primary"), editBtn = big("EDIT THIS LEVEL", () => editFromPage(l, id, onPc, editNote, editSay));
+  const unseen = (b) => { b.classList.add("none"); b.disabled = true; b.setAttribute("aria-hidden", "true"); };
+  if (l.status === "in_game" || !canPlay) unseen(playBtn);
+  if (!canPlay) unseen(editBtn);
   show(el("div", { class: "head" }, tag(site ? "/ LEVEL FROM THE SITE:" : "/ LEVEL:"), el("h1", {}, upper(l.name))),
     el("div", { class: "level" }, el("div", { class: "pic" }, l.picture ? picture(l.picture, `Picture of ${l.name}`, "") : "NO PICTURE YET"),
-      el("div", { class: "facts-wrap" }, facts, say,
-        el("div", { class: "actions start" },
-          l.status === "in_game" ? big("EDIT THIS LEVEL", () => editLevel(editName)) : canPlay ? big("PLAY", () => play(id), "primary") : null),
-        small)));
-  const first = main.querySelector(".actions .primary");
+      el("div", { class: "facts-wrap" }, el("div", { class: "actions start" }, playBtn, editBtn), editNote, say, facts, small)));
+  const first = main.querySelector(".actions .primary:not(.none)") || main.querySelector(".actions .big:not(.none)");
   if (first) first.focus({ preventScroll: true });
+}
+
+// EDIT THIS LEVEL on a level's page, said in the line under the buttons from start to end. A level that is not on this
+// PC yet is got first, and nothing is built or put in the game: a site level is fetched through the editor with the
+// checks PLAY uses (POST /api/play/site/play: the site's description, the file's size and SHA-256, the editor's full
+// check; a version already here is used as it is), a shipped example is imported. Then POST /api/play/edit gives the
+// level to open: a level that was fetched is copied under a free name (a new copy each time), so the listed one stays
+// as it came; your own level opens as it is. What goes wrong is said in the same line, and the button tries again.
+let editing = false;
+async function editFromPage(l, id, onPc, note, before) {
+  if (editing) return;
+  editing = true;
+  const say = (text, cls = "", detail = "") => { note.textContent = text; note.className = `editnote ${cls}`.trim(); note.title = detail; };
+  let name = onPc;
+  try {
+    if (!name && l.kind === "site") {
+      say(`Getting the level from the site (${kb(l.size_bytes)}) and checking it...`, "busy");
+      try { name = (await api.playSitePlay(l.slug, l.number)).name; }
+      catch (e) {
+        const kind = e.data && e.data.kind !== undefined ? e.data.kind : "editor";
+        const words = (SITE_PROBLEMS[kind] || [null, "The level could not be got from the site. Nothing was changed on this PC. Press TRY AGAIN."])[1];
+        return say(words.replace(/[Pp]ress TRY AGAIN/g, (m) => `${m[0]}ress EDIT THIS LEVEL again`), "err", e.message);
+      }
+    } else if (!name) {
+      say("Getting the level ready...", "busy");
+      name = (await api.playImport(parseId(id).key)).name;
+    }
+    say("Opening it in the editor...", "busy");
+    const r = await api.playEdit(name);
+    location.href = `/editor?level=${encodeURIComponent(r.name)}`;
+  } catch (e) {
+    say(`The editor could not open it (${e.message}). Press EDIT THIS LEVEL again.`, "err", e.message);
+  } finally { editing = false; if (!note.classList.contains("err") && !note.classList.contains("busy")) say(before); }
 }
 
 // A level that is not there any more (404): a site level the site no longer has, or a level removed meanwhile.

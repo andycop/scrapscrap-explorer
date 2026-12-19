@@ -85,7 +85,16 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
   game. If something goes wrong (the download, a file that does not match, a file the checks refuse, a full disk), the
   page says what in plain words, with TRY AGAIN, and nothing is written. **EDIT THIS LEVEL** opens your own copy, which
   keeps where it came from for Share.
-- A level's page shows its picture, its scrap pieces, when it was built and the size of its build. **PLAY** builds the
+- A level's page has **PLAY** and **EDIT THIS LEVEL** first, at the same place whatever the level's status, then what
+  PLAY will do and the level's facts: its scrap pieces, when it was built and the size of its build. A level that is in the game has no PLAY
+  (its place stays empty) and shows the next steps instead. **EDIT THIS LEVEL** opens the level in the editor; the
+  line under the buttons says first what it will do, then how it goes. Your own level opens as it is. A level the
+  player page fetched (a shipped example or a level from the site) is copied first under a free name, so the listed
+  one stays as its maker made it; each click makes a new copy (-2, -3 and so on). A level from the site that is not on
+  this PC yet is downloaded first, with the same checks as PLAY, and nothing is built or put in the game; a shipped
+  example is imported first. If the download fails, the level is gone from the site, the site needs a newer editor or
+  the editor refuses the file, the line says so and the page stays: press EDIT THIS LEVEL again where that can help. A
+  level in a format this editor does not read has neither button. **PLAY** builds the
   level if it has no up-to-date build, then puts it in the game, on one screen with one progress line (the editor's
   own build steps and messages are under More detail). The line moves on with the build's steps in their order and never
   goes back; it shows a time left only when the estimate comes from the level's last build or from the scrap the build
@@ -95,8 +104,7 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
   install up again.
 - When the level is in the game, the page shows the next steps: a line that the level is now in SCRAPSCRAP in place of the game's own map, then 1. Start the game, with the button **Start SCRAPSCRAP** beside it, and 2. In the game, start a new game; under them it offers **TRY MORE LEVELS** and **EDIT THIS
   LEVEL**. **Start SCRAPSCRAP** asks Steam to start the game on this computer, and only when you click it: the editor hands Steam's own address for the game to the system (Windows, macOS or Linux), and the line under the steps says what came of it: "Asked Steam to start the game.", that the game is already running (go to its window and start a new game there), or that Steam was not found or the start failed, in which case start SCRAPSCRAP from Steam yourself. The button and everything under it stay where they are whatever that line says. The page of a level that is in the game shows the same steps and button.
-  Edit this level opens the level in the editor. A level the player page fetched (a shipped example it imported, or a level from the site) is
-  copied first under a free name, as importing an example again does, so the copy is yours to change and build.
+  Edit this level does what it does on the level's page.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
   original** in the editor) and shows the editor's version.
 - **QUIT** is shown only in the Windows app's own window.

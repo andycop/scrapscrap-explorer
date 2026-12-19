@@ -44,6 +44,7 @@ const SECTIONS = [
   ["fb102", "fb102-check.mjs", null, []],
   ["p3d", "p3d-check.mjs", null, []],
   ["startgame", "startgame-check.mjs", null, []],
+  ["nav", "nav-check.mjs", null, []],
 ];
 
 if (!fs.existsSync(`${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data/level2`) || fs.lstatSync(`${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data/level2`).isSymbolicLink()) {

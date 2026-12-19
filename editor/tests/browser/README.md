@@ -92,4 +92,16 @@ said in the block's own line, and that no control moves whatever that line says.
 are answered by the section itself and never reach the run's editor, which also runs with `SCRAPEDIT_NO_GAME_START`;
 nothing is installed and the game is never started.
 
+The `nav` section holds the navigation that is pinned in place and EDIT THIS LEVEL on a level's page: the PLAY | EDIT
+switch at the same pixels in the editor and on every screen of the player page (menu, list, level, options, a level
+the site no longer has, getting a level ready, done, a stopped install) at 1920, 1366 and 900 wide, with the same look
+and the page you are on marked; BACK at the same pixels on each of those screens, its place kept on the menu, and no
+BACK or HOME among any screen's own buttons; that nothing on the editor's top bar is off the bar, cut or overlapping
+at those widths; that the switch saves unsaved changes first and stays when the save fails, comes back to the level
+and to the player screen that were open, is greyed and inert with BACK while a build or install runs, and stays live
+in the 3D preview; and that PLAY and EDIT THIS LEVEL are at the same pixels in every status of a level at 1366 and 900
+wide, with EDIT THIS LEVEL on a site level fetching it first and saying a failed download, a level gone from the site,
+a site that needs a newer editor and a refused file in its own line. The build, the install, the site and the edit
+copy are answered by the section itself.
+
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

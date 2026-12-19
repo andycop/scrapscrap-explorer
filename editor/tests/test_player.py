@@ -357,6 +357,12 @@ chk("the switch from the editor saves unsaved changes first and stays when the s
 chk("BACK: one control in the top bar, no BACK or HOME among a screen's buttons, Escape does the same",
     '<a id="back" class="navback none"' in page and 'link("BACK"' not in js and '"BACK TO THE LEVEL"' not in js and 'big("HOME"' not in js
     and "goBack();" in js and "setBack(levelHash(), true);" in js)
+chk("the level page: PLAY and EDIT THIS LEVEL in every status, each keeping its place, with the line for what EDIT does",
+    'el("div", { class: "actions start" }, playBtn, editBtn), editNote, say, facts, small' in js and "unseen(playBtn)" in js
+    and "downloads this level (" in js and "Nothing is put in the game." in js)
+chk("EDIT THIS LEVEL on a site level uses the play route's fetch and the edit route, never the build or the install",
+    all(s in fn("editFromPage") for s in ("api.playSitePlay(l.slug, l.number)", "api.playImport(", "api.playEdit(name)"))
+    and not any(s in fn("editFromPage") for s in ("api.build", "api.install", "flow()")))
 
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)
