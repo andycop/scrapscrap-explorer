@@ -69,11 +69,19 @@ page's requests itself (the physics check, the build and the set-up's state), wi
 
 The `p3d` section holds the 3D preview: the one 2D / 3D button at the map's bottom right (a click anywhere on it flips the
 view, it names the view the click goes to, clear of the drag-to-remove bin for every object, nothing of it on the top
-bar), that switching moves no control, the button included, at 1920, 1366 and 900 wide, that 3D opens on what was at the middle of the map or on the selected object and the map comes
-back centred on what the view looked at, that W, A, S, D and the arrow keys never change the height while the wheel
-does, that the level's state is the same after a storm of clicks, drags and editing keys in 3D, that Ctrl+S still
-saves there, the opening times, and the words shown where the window cannot draw WebGL (a second page whose WebGL is
-taken away). Its saves are answered by the section itself and never reach the run's editor. It needs a headless
+bar), that switching moves no control, the button included, at 1920, 1366 and 900 wide, that 3D opens on what was at
+the middle of the map or on the selected object and the map comes back centred on what the view looked at, that W, A,
+S, D and the arrow keys never change the height while the wheel does, that the level's state is the same after a
+storm of clicks, drags and editing keys in 3D, that Ctrl+S still saves there, the opening times, and the words shown
+where the window cannot draw WebGL (a second page whose WebGL is taken away). It also holds the side column in 3D:
+the view's panel in the place of the map's tabs (heading, small map, readout, switches, controls) with nothing
+written over the view, the column back exactly as it was (tab, scroll, open help), the ? never showing the map's
+hints in 3D, the switches doing what their keys do, the small map north up and not a control, and the panel at 900
+wide; that everything which only works on the map is switched off in 3D (greyed or covered, never clicked, never a
+Tab stop, no key) and back as it was, with the same rectangles before, during and after, while the menus, Save,
+Import, Export and Build stay live; and that buildings near the camera are drawn from their own pieces, read once
+from `/api/base/pieces.bin`, each piece inside its building's footprint, with the bytes and frame times printed
+(`PIECES`). Its saves are answered by the section itself and never reach the run's editor. It needs a headless
 browser that can draw WebGL in software, as the headless Chromium does.
 
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

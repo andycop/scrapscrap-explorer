@@ -358,6 +358,7 @@ export function setupLayersDrawer() {
   window.addEventListener("keydown", (e) => {
     if (!S.level || e.ctrlKey || e.metaKey || e.altKey) return;
     if (!document.getElementById("modal").classList.contains("hidden") || e.target.closest?.('[role="menu"]')) return;
+    if (btn.hasAttribute("inert")) return;             // the button is switched off (the 3D preview is showing): so is its key
     const inside = box.contains(e.target) || e.target === btn;
     if (e.key === "Escape" && !box.hidden && inside) { e.preventDefault(); e.stopPropagation(); set(false, "button"); return; }
     if ((e.key === "l" || e.key === "L") && !e.repeat) {

@@ -9,7 +9,11 @@ Node on made-up ground, and what the page's files say. No browser, no game files
      on the 2D map) where the ground allows; the distances and the map scale going back keep their limits
   3. the shapes: the far ground's triangle count, the north arrow inside the base's ring and pointing north, a box's
      turn matching the 2D map's, and nothing in the snapshot changed by making them
-  4. the page: the 2D / 3D button is one button and not on the top bar, the view's files are loaded, and they never write to the level
+  4. a building's own pieces (the answer of /api/base/pieces.bin read back, the pieces moved and turned with their
+     building), and the small map (north up, east right)
+  5. the page: the 2D / 3D button is one button and not on the top bar, the view's files are loaded, they never write
+     to the level and read the server once (the pieces); the side column's panel and the one list of what is switched
+     off in 3D
 
 The Node part is skipped (and said so) where Node is not installed. Every number checked is the editor's own choice.
 
@@ -36,7 +40,7 @@ def check(msg, ok, extra=None):
 
 NODE_SCRIPT = r"""
 import { Nav, CLEAR, MOVE, entryDistance, objectDistance, exitScale, ENTRY } from "./nav.mjs";
-import { makeWorld, buildTerrain, buildPatch, buildGhost, buildRiders, buildSel, buildNorth, boxV, roadMask, things, NORTH, RING_BAND, STEP } from "./scene.mjs";
+import { makeWorld, buildTerrain, buildPatch, buildGhost, buildPieces, parsePieces, pieceCorners, miniImage, miniAt, buildRiders, buildSel, buildNorth, boxV, roadMask, things, NORTH, RING_BAND, STEP, NEAR_PIECES } from "./scene.mjs";
 const out = [], check = (name, ok, extra = "") => out.push([name, !!ok, String(extra)]);
 const N = 600, x0 = -327, z0 = -337;
 // made-up ground: flat at 10 m, one hill 40 m high at (100, 100), a ridge south of (-200, -200)
@@ -47,7 +51,7 @@ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
 }
 const pile = new Float32Array(N * N); pile[300 * N + 300] = 3;
 const snap = { N, x0, z0, H, pile, road: roadMask([{ pts: [[0, 0], [1, 0], [2, 0]], hw: 3 }], N, x0, z0), base: { x: -12.9, z: -13.5, r: 20 }, spawn: { x: -12.9, z: -13.5, heading: 0 },
-  objects: [{ id: "building:a", kind: "building", name: "Hut", x: 50, z: -40, yaw: 30, hx: 6, hz: 9, h: 7, riders: [0, 0, 1, 2] },
+  objects: [{ id: "building:a", kind: "building", name: "Hut", x: 50, z: -40, yaw: 30, hx: 6, hz: 9, h: 7, riders: [0, 0, 1, 2], bx: 20, bz: 10, byaw: -60 },
     { id: "crane:a", kind: "crane", name: "Crane", x: -60, z: 20, yaw: 90, pad: { x: -70, z: 40 } },
     { id: "relic:a", kind: "relic", name: "Relic", x: 20, z: 60, yaw: 0, hx: 1.5, hz: 1.5, h: 3 }] };
 const frozen = JSON.stringify(snap.objects) + JSON.stringify(snap.base) + H.reduce((a, v) => a + v, 0);
@@ -139,12 +143,51 @@ const onSight = (nav, x, y, z) => { const { f } = nav.basis(), c = nav.cam, d = 
   const v = boxV(0, 0, 0, 1, 5, 2, 90);
   check("a box turns as the 2D map turns a footprint: at yaw 90 its long side lies east-west", Math.abs(v[2][0] - 5) < 1e-9 && Math.abs(Math.abs(v[2][2]) - 1) < 1e-9, JSON.stringify(v[2]));
   const g = buildGhost(w, snap);
-  check("boxes for the building, the crane with its pad, the relic, the base and the start; names for all but the start", g.lines.n === (1 + 4 + 2 + 1 + 2) * 24 && g.labels.length === 4 && g.labels.map((l) => l.text).join() === "Hut,Crane,Relic,Base", `${g.lines.n} ${g.labels.map((l) => l.text)}`);
+  check("boxes for the building, the crane with its pad, the relic, the base and the start; names for all but the start", g.hull.n === 24 && g.lines.n === (4 + 2 + 1 + 2) * 24 && g.buildings.length === 1 && g.buildings[0].hn === 24 && g.labels.length === 4 && g.labels.map((l) => l.text).join() === "Hut,Crane,Relic,Base", `${g.lines.n} ${g.labels.map((l) => l.text)}`);
   check("the scrap riding on a building: one outline a cell, on the box's top", buildRiders(w, snap).cells === 2);
   check("the selected thing's outline; nothing for an id that is not there", buildSel(w, snap, "crane:a").lines.n === 4 * 24 && buildSel(w, snap, "base").thing.kind === "base" && buildSel(w, snap, "nope").lines.n === 0);
   check("scrap piles lift the ground only while they are shown", w.surface(x0 + 300.5, z0 + 300.5) === 10 && (w.showPile = true, Math.abs(w.surface(x0 + 300.5, z0 + 300.5) - 13) < 1e-6) && w.bare(x0 + 300.5, z0 + 300.5) === 10 && w.has.pile);
   check("a road's cells are marked", snap.road && snap.road[(0 - z0 | 0) * N + (1 - x0 | 0)] === 1 && snap.road[10 * N + 10] === 0);
   check("making the shapes changes nothing in the snapshot", frozen === JSON.stringify(snap.objects) + JSON.stringify(snap.base) + H.reduce((a, v) => a + v, 0) && things(snap).length === 5);
+}
+// 4. a building's own pieces, and the small map
+{
+  // the answer of /api/base/pieces.bin, made here as server.py makes it: a length, a JSON head padded to four bytes, float32 x 3 and int16 x 9 a piece
+  let head = JSON.stringify({ n: 2, buildings: { "building:a": [0, 2] } }); while ((4 + head.length) % 4) head += " ";
+  const buf = new ArrayBuffer(4 + head.length + 2 * 30), dv = new DataView(buf);
+  dv.setUint32(0, head.length, true); for (let i = 0; i < head.length; i++) dv.setUint8(4 + i, head.charCodeAt(i));
+  // piece 0: 4 m east of the building's place and 2 m up, a box 2 x 1 x 6 m lying along north; piece 1: 3 m north, 5 m up
+  [[4, 2, 0], [0, 5, 3]].forEach((c, i) => c.forEach((v, k) => dv.setFloat32(4 + head.length + (i * 3 + k) * 4, v, true)));
+  [[1000, 0, 0, 0, 500, 0, 0, 0, 3000], [500, 0, 0, 0, 500, 0, 0, 0, 500]].forEach((a, i) => a.forEach((v, k) => dv.setInt16(4 + head.length + 24 + (i * 9 + k) * 2, v, true)));
+  const P = parsePieces(buf);
+  check("the pieces' answer reads back: how many, whose, where and how big", P.n === 2 && P.buildings["building:a"].join() === "0,2" && P.ctr[0] === 4 && P.ctr[5] === 3 && P.ax[8] === 3000 && P.ax.length === 18);
+  let short = false; try { parsePieces(buf.slice(0, buf.byteLength - 8)); } catch (e) { short = true; }
+  check("an answer cut short is refused", short);
+  const c0 = pieceCorners(P, 0, 100, 20, 200, 0), mid = (c) => [0, 1, 2].map((k) => c.reduce((a, v) => a + v[k], 0) / 8), m0 = mid(c0);
+  check("a building where the base data has it: its piece 4 m east, 2 m over the ground there, 6 m long north to south", Math.abs(m0[0] - 104) < 1e-6 && Math.abs(m0[1] - 22) < 1e-6 && Math.abs(m0[2] - 200) < 1e-6
+    && Math.abs(Math.max(...c0.map((v) => v[2])) - Math.min(...c0.map((v) => v[2])) - 6) < 1e-6 && Math.abs(Math.max(...c0.map((v) => v[0])) - Math.min(...c0.map((v) => v[0])) - 2) < 1e-6);
+  const c9 = pieceCorners(P, 0, 100, 20, 200, 90), m9 = mid(c9);
+  check("turned 90 degrees with its building (as the 2D map turns a footprint): the piece is 4 m south now, and lies east to west", Math.abs(m9[0] - 100) < 1e-6 && Math.abs(m9[2] - 196) < 1e-6
+    && Math.abs(Math.max(...c9.map((v) => v[0])) - Math.min(...c9.map((v) => v[0])) - 6) < 1e-6);
+  const turned = boxV(100, 0, 200, 0.1, 0.1, 1, 90, 4)[0];          // the 2D map's own turn of a point 4 m ahead (north at yaw 0)
+  const c1 = mid(pieceCorners(P, 1, 100, 0, 200, 90));
+  check("the same turn as a footprint's: a piece 3 m north goes 3 m east at 90 degrees, where the map puts a point ahead of the building", Math.abs(c1[0] - 103) < 1e-6 && Math.abs(c1[2] - 200) < 1e-6 && turned[0] > 103.8);
+  const g = buildGhost(w, snap), bp = buildPieces(w, snap, P, g.buildings), b = g.buildings[0];
+  check("the building's pieces as outlines: twelve edges a piece, its part of them noted for the close view", bp.pieces === 2 && bp.lines.n === 2 * 24 && b.p0 === 0 && b.pn === 48 && NEAR_PIECES === 170);
+  // the Hut stands at (50, -40) turned 30, the base data has it at (20, 10) turned -60: its pieces turn 90 with it
+  const first = [bp.lines.a[0], bp.lines.a[1], bp.lines.a[2]], want = pieceCorners(P, 0, 50, w.bare(50, -40), -40, 90)[0];
+  check("they stand where the building stands now, turned by as much as it was turned, on today's ground", first.every((v, k) => Math.abs(v - want[k]) < 1e-4) && Math.abs(w.bare(50, -40) - 10) < 0.01, JSON.stringify([first, want]));
+  const none = buildPieces(w, snap, null, buildGhost(w, snap).buildings);
+  check("without the pieces every building stays its one box", none.pieces === 0 && none.lines.n === 0);
+  w.showPile = false;
+  const S = 60, im = miniImage(w, S), px = (x, z) => { const [u, v] = miniAt(w, S, x, z), o = (Math.floor(v) * S + Math.floor(u)) * 4; return [im[o], im[o + 1], im[o + 2], im[o + 3]]; };
+  const lum = (c) => c[0] + c[1] + c[2];
+  check("the small map: one opaque pixel a place, the hill at (100, 100) paler than the flat ground", im.length === S * S * 4 && px(0, 0)[3] === 255 && lum(px(100, 100)) > lum(px(-100, -100)) + 60, JSON.stringify([px(100, 100), px(-100, -100)]));
+  const [ux, uy] = miniAt(w, S, x0 + 300, z0 + 300), [nx, ny] = miniAt(w, S, x0 + 300, z0 + 500), [ex, ey] = miniAt(w, S, x0 + 500, z0 + 300);
+  check("north is up on it and east is right: the middle of the level at its middle", ux === 30 && uy === 30 && nx === 30 && ny === 10 && ex === 50 && ey === 30);
+  const ridge = px(-200, -230), mirror = px(-200, 230);
+  check("the ridge in the south-west is drawn in the south-west, not mirrored", lum(ridge) > lum(mirror) + 60, JSON.stringify([ridge, mirror]));
+  check("making them changes nothing in the snapshot", frozen === JSON.stringify(snap.objects) + JSON.stringify(snap.base) + H.reduce((a, v) => a + v, 0));
 }
 console.log(JSON.stringify(out));
 """
@@ -176,7 +219,7 @@ check("the page loads the view's script beside main.js and its style sheet",
       and page.index("/static/js/main.js") < page.index("/static/js/preview3d.js"))
 check("nothing of the 3D preview is on the top bar", "3D" not in bar and "p3d" not in bar)
 main = (JS / "preview3d.js").read_text(encoding="utf-8")
-parts = {n: (JS / "preview3d" / f"{n}.js").read_text(encoding="utf-8") for n in ("nav", "scene", "viewer")}
+parts = {n: (JS / "preview3d" / f"{n}.js").read_text(encoding="utf-8") for n in ("nav", "scene", "viewer", "panel")}
 check("one button flips the view: it says 3D on the map and 2D in the view, with a name for each, and the view is labelled 3D preview",
       'to3: "3D", to3Name: "Switch to 3D preview"' in main and 'to2: "2D", to2Name: "Switch to the 2D map"' in main and 'tag: "3D preview"' in main
       and main.count('el("button"') == 1 and 'id: "p3d-switch"' in main and "onclick: () => { toggle(); }" in main
@@ -190,13 +233,34 @@ check("the button has one fixed size, and no state of it changes its size, its p
 check("no WebGL is said in the map's place, in the agreed words", "3D preview is not available here: ${why}." in main and "unavailable(why)" in main)
 check("the view says it is the editor's own picture, and claims nothing of the game's", "The editor's own picture of this level's ground." in main)
 everything = main + "".join(parts.values())
-check("the view's files never talk to the server and never write to the level",
-      "api.js" not in everything and "fetch(" not in everything and not re.search(r"(?<![.\w])place\(", main.replace("state.js place()", ""))
+api_js = (JS / "api.js").read_text(encoding="utf-8")
+check("the view's files read the server once, the buildings' pieces by GET, and never write to it or to the level",
+      "fetch(" not in everything and re.findall(r"\bapi\.(\w+)\(", everything) == ["pieces"] and "api.js" not in "".join(parts.values())
+      and 'pieces() { return fetch("/api/base/pieces.bin").then(' in api_js and not re.search(r"(?<![.\w])place\(", main.replace("state.js place()", ""))
       and not re.search(r"\bS\.[\w.\[\]]+\s*(=[^=]|\+=|-=)", everything) and "S.dirty" not in everything and "history.js" not in everything)
 check("the camera and the shapes need no page (no document, no window in them)",
       all(w not in parts[n] for n in ("nav", "scene") for w in ("document.", "window.", "\nimport ")))
 check("no library: the view's files import only the editor's own", all(
     line.split(" from ")[-1].strip().startswith('"./') for src in (main, parts["viewer"]) for line in src.splitlines() if line.startswith("import ")))
+panel = parts["panel"]
+check("the side column's panel is the view's own, made once: the small map, the readout, the switches and the controls from the one list of the view's words",
+      "makePanel(el, TEXT," in main and "TEXT.switches.map(" in panel and "TEXT.keys.flatMap(" in panel and len(re.findall(r"TEXT\.keys\b", panel)) == 1 and not re.search(r"TEXT\.keys\b", main)
+      and 'keys: [["Drag", "look"], ["W A S D / arrows", "move level"], ["Wheel", "height (Q E)"], ["Shift", "fast"], ["- =", "speed"], ["Esc / 2D button", "back to the map"]]' in main
+      and all(f'key: "{k}"' in main for k in ("1", "X", "M", "R")))
+check("the small map is a picture, not a control: nothing listens on it and the pointer passes through it",
+      "pointer-events: none" in style[style.index(".p3d-mini {"): style.index("}", style.index(".p3d-mini {"))] and "addEventListener" not in panel and panel.count("onclick") == 1)
+check("nothing is written over the view any more: the label, the readout and the key legend are the panel's",
+      all(w not in main for w in ("p3d-tag", "p3d-read", "p3d-foot")) and all(w not in style for w in (".p3d-tag", ".p3d-read ", ".p3d-foot")))
+off = re.search(r"export const OFF = (\[.*?\]);", main, re.S).group(1)
+check("one list says what is switched off in 3D, one mechanism does it (inert and a mark) and one rule greys it",
+      all(q in off for q in ('"#toolbar"', 'data-cmd=\"undo\"', 'data-cmd=\"redo\"', 'data-cmd=\"fit\"', '"#checks"', '"#side-help"', '"#side-tabs"', '"#options-body"', '"#objects-body"', '"#layers-btn"', '"#layers"', '"#status"'))
+      and not any(q in off for q in ("save", "build", "mb-", "p3d-switch", "importworld", "exportworld"))
+      and main.count('setAttribute("inert"') == 1 and main.count('removeAttribute("inert")') == 1 and '#app.p3d-on [data-p3d-off="grey"] { opacity: .32; }' in style
+      and len(re.findall(r"opacity", style)) == 1, off)
+check("a control that is switched off has no key: the Layers key asks its button",
+      'if (btn.hasAttribute("inert")) return;' in (JS / "panels.js").read_text(encoding="utf-8"))
+server = (EDITOR / "server.py").read_text(encoding="utf-8")
+check("the server answers the pieces by GET only, from the base data", '@app.get("/api/base/pieces.bin")' in server and "B.struct_sel[k]" in server[server.index("def _pieces_blob"): server.index("def base_pieces")])
 check("Ctrl+S still saves while the view is open, and Esc goes back", 'if (ctrl && e.key.toLowerCase() === "s") return;' in main and 'if (e.key === "Escape") { e.preventDefault(); close(); return; }' in main)
 
 print(f"\n{'FAIL' if fails else 'PASS'}: {fails} failed")

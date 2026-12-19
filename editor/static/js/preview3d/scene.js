@@ -7,7 +7,8 @@
 //   { N, x0, z0, H: Float32Array N*N (the composed ground, cell (j, i) centred at x0 + i + 0.5, z0 + j + 0.5),
 //     pile: Float32Array N*N or null (the editor's pile estimate, m), road: Uint8Array N*N or null,
 //     base: { x, z, r }, spawn: { x, z, heading },
-//     objects: [{ id, kind, name, x, z, yaw, hx, hz, h, pad: { x, z } | null, riders: [lx, lz, ...] | null }] }
+//     objects: [{ id, kind, name, x, z, yaw, hx, hz, h, pad: { x, z } | null, riders: [lx, lz, ...] | null,
+//                 bx, bz, byaw (a building: where the base data has it, which its pieces are counted from) }] }
 
 export const KIND_COLOR = { building: "#cdb89a", puzzle: "#5ac8ff", relic: "#ffd23f", crane: "#ff7a3c", safe: "#e07bff", base: "#f2b632", spawn: "#78ff8c" };
 export const hex = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
@@ -190,19 +191,88 @@ export function things(snap) {
   return [...snap.objects, { id: "base", kind: "base", name: "Base", x: b.x, z: b.z, yaw: 0, hx: 1.5, hz: 1.5, h: MARK_H.base },
     { id: "spawn", kind: "spawn", name: "Player start", x: sp.x, z: sp.z, yaw: sp.heading || 0, hx: 0.4, hz: 0.4, h: MARK_H.spawn }];
 }
-// fill: the faint faces; lines: the outlines; labels: where each name goes
+// fill: the faint faces; lines: the outlines of everything but the buildings; hull: the buildings' outlines, one box
+// each; buildings: [{ id, x, y, z (the middle of its box), h0, hn (its part of hull) }]; labels: where each name goes
 export function buildGhost(w, snap) {
-  const F = new Buf(), Ln = new Buf(1 << 14), labels = [];
+  const F = new Buf(), Ln = new Buf(1 << 13), Hl = new Buf(1 << 12), labels = [], buildings = [];
   for (const o of things(snap)) {
-    const col = hex(KIND_COLOR[o.kind]);
-    for (const [v, fa, ea] of shapeOf(w, o)) ghostBox(F, Ln, v, col, fa, ea);
+    const col = hex(KIND_COLOR[o.kind]), isB = o.kind === "building", h0 = Hl.n;
+    for (const [v, fa, ea] of shapeOf(w, o)) ghostBox(F, isB ? Hl : Ln, v, col, fa, ea);
+    if (isB) buildings.push({ id: o.id, x: o.x, y: w.bare(o.x, o.z) + o.h / 2, z: o.z, h0, hn: Hl.n - h0, p0: 0, pn: 0 });
     if (o.kind === "spawn") continue;
-    const top = o.kind === "building" ? o.h + 2 : o.kind === "crane" ? CRANE.mast + 3 : o.kind === "base" ? MARK_H.base + 2 : MARK_H.pin + 1;
+    const top = isB ? o.h + 2 : o.kind === "crane" ? CRANE.mast + 3 : o.kind === "base" ? MARK_H.base + 2 : MARK_H.pin + 1;
     labels.push({ x: o.x, y: w.bare(o.x, o.z) + top, z: o.z, text: o.name, color: KIND_COLOR[o.kind],
-      far: o.kind === "building" ? 110 : o.kind === "crane" ? 500 : o.kind === "base" ? 900 : o.kind === "safe" ? 120 : 300 });
+      far: isB ? 110 : o.kind === "crane" ? 500 : o.kind === "base" ? 900 : o.kind === "safe" ? 120 : 300 });
   }
-  return { fill: F, lines: Ln, labels };
+  return { fill: F, lines: Ln, hull: Hl, buildings, labels };
 }
+
+// ---------------------------------------------------------------- a building's own pieces, for the close view
+// A building nearer the camera than this (m, to the middle of its box) is drawn piece by piece, a farther one as
+// its one box: the editor's choice, for speed.
+export const NEAR_PIECES = 170;
+// What /api/base/pieces.bin answers (server.py base_pieces), read into arrays: { n, buildings: { id: [first, count] },
+// ctr: Float32Array n*3 (east, up, north of the building's place in the base data), ax: Int16Array n*9 (mm) }
+export function parsePieces(buf) {
+  const dv = new DataView(buf), L = dv.getUint32(0, true);
+  let txt = ""; const bytes = new Uint8Array(buf, 4, L); for (let i = 0; i < L; i++) txt += String.fromCharCode(bytes[i]);
+  const head = JSON.parse(txt), n = head.n | 0, o = 4 + L;
+  if (buf.byteLength < o + n * 30) throw new Error("the building pieces came short");
+  return { n, buildings: head.buildings || {}, ctr: new Float32Array(buf.slice(o, o + n * 12)), ax: new Int16Array(buf.slice(o + n * 12, o + n * 30)) };
+}
+// The eight corners of piece i of a building standing at (x, y0, z), turned by `turn` degrees from where the base
+// data has it (as the 2D map turns a footprint: clockwise seen from above).
+export function pieceCorners(P, i, x, y0, z, turn) {
+  const c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180), q = i * 9, a = P.ax, out = [];
+  const e = P.ctr[i * 3], u = P.ctr[i * 3 + 1], n = P.ctr[i * 3 + 2];
+  const cx = x + c * e + s * n, cy = y0 + u, cz = z - s * e + c * n;
+  for (let k = 0; k < 8; k++) {
+    const s0 = k & 4 ? 1 : -1, s1 = k & 2 ? 1 : -1, s2 = k & 1 ? 1 : -1;
+    const de = (s0 * a[q] + s1 * a[q + 1] + s2 * a[q + 2]) / 1000, du = (s0 * a[q + 3] + s1 * a[q + 4] + s2 * a[q + 5]) / 1000, dn = (s0 * a[q + 6] + s1 * a[q + 7] + s2 * a[q + 8]) / 1000;
+    out.push([cx + c * de + s * dn, cy + du, cz - s * de + c * dn]);
+  }
+  return out;
+}
+// The outlines of every placed building's structure pieces. A building keeps its pieces as the base data has them,
+// moved and turned with it, and as high over today's ground at its place as they were over the shipped ground
+// there: the editor's choice for this picture, not the build's own placing. Fills in p0, pn of each entry of
+// `buildings` (buildGhost) that has pieces; one without stays a box at any distance.
+export function buildPieces(w, snap, P, buildings) {
+  const Ln = new Buf(P ? Math.max(4096, P.n * 24) : 16), by = new Map(buildings.map((b) => [b.id, b]));
+  let pieces = 0;
+  if (P) for (const o of snap.objects) {
+    const r = o.kind === "building" && P.buildings[o.id], b = by.get(o.id);
+    if (!r || !b || o.bx == null) continue;
+    const col = hex(KIND_COLOR.building), y0 = w.bare(o.x, o.z), turn = o.yaw - o.byaw;
+    b.p0 = Ln.n;
+    for (let i = r[0]; i < r[0] + r[1]; i++) {
+      const v = pieceCorners(P, i, o.x, y0, o.z, turn);
+      for (let k = 0; k < 8; k++) for (const bit of [1, 2, 4]) if (!(k & bit)) Ln.seg(v[k], v[k | bit], col, EDGE_A, 1);
+    }
+    b.pn = Ln.n - b.p0; pieces += r[1];
+  }
+  return { lines: Ln, pieces };
+}
+
+// ---------------------------------------------------------------- the small map
+// The whole level from straight above, north up, east right, as a picture of size x size pixels (RGBA bytes, row 0
+// the north edge): the ground's own colours and shading, roads, and the scrap piles while they are shown.
+export function miniImage(w, size = 200) {
+  const N = w.N, H = w.H, out = new Uint8ClampedArray(size * size * 4), sp = w.showPile && w.pile, st = N / size;
+  for (let r = 0; r < size; r++) for (let q = 0; q < size; q++) {
+    const i = Math.min(N - 2, Math.max(1, Math.floor((q + 0.5) * st))), j = Math.min(N - 2, Math.max(1, Math.floor((size - r - 0.5) * st))), k = j * N + i;
+    const h = H[k], t = (h - w.range[0]) / (w.range[1] - w.range[0]);
+    let c = PALETTE[Math.round(Math.min(Math.max(t, 0), 1) * BANDS)];
+    if (w.road && w.road[k]) c = mix(c, C.road, 0.45);
+    if (sp && sp[k] > 0.25) c = mix(c, C.scrap, 0.6);
+    const hx = H[k + 1] - H[k - 1], hz = H[k + N] - H[k - N], l = Math.hypot(hx, 2, hz), sh = shade(-hx / l, 2 / l, -hz / l), o = (r * size + q) * 4;
+    out[o] = c[0] * sh * 255; out[o + 1] = c[1] * sh * 255; out[o + 2] = c[2] * sh * 255; out[o + 3] = 255;
+  }
+  return out;
+}
+// where a place of the level is on that picture, in pixels from its top left
+export const miniAt = (w, size, x, z) => [(x - w.x0) / w.N * size, size - (z - w.z0) / w.N * size];
+
 // The loose scrap riding on the placed buildings: the editor knows which 1 m cells of a building carry scrap, not
 // how high each piece sits, so each cell is a low outline on the top of the building's box.
 export function buildRiders(w, snap) {
