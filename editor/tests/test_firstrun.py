@@ -642,7 +642,7 @@ chk("welcome: the shared steps use the editor's build, progress and install rout
     all(s in flowjs for s in ("api.build(name)", "api.buildProgress()", "api.installStatus(name)", "api.install(name)", "api.installJob()"))
     and all(s in apijs for s in ("/api/levels/${enc(name)}/build", "/api/build/progress", '"/api/install"', '"/api/install/job"', "/api/install/status")))
 chk("welcome: the done screen says how to play and offers Try more levels and Edit this level, and names the restore controls",
-    all(s in page for s in ("<li>Start a new game.</li>", 'id="tmore">Try more levels', 'id="tedit">Edit this level',
+    all(s in page for s in ('<div id="tnext"></div>', 'nextSteps({ what: "The welcome level" })', 'id="tmore">Try more levels', 'id="tedit">Edit this level',
                             "you can change it and build it again", "PUT THE ORIGINAL GAME", "Restore original", 'id="tryoffer"',
                             "Open the editor", 'id="levels">See all levels', 'location.href = "/play#/levels"', "/editor?level=")))
 chk("welcome picture: on the Ready, progress and done screens, with an alt text, above the text in a narrow window",

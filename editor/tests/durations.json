@@ -34,5 +34,6 @@
   "test_floating": 115,
   "test_gamefile_index": 1,
   "test_indexed_build": 220,
-  "test_index_fallback": 3
+  "test_index_fallback": 3,
+  "test_gamestart": 3
 }

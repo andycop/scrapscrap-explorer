@@ -285,12 +285,13 @@ chk("the player page: screens and wording of the mock-up (menu, list, level, wai
     all(s in js for s in ('"PLAY A LEVEL"', '"MAKE A LEVEL", "/editor"', '"OPTIONS"', '"QUIT"', "Unofficial. Not made by the game's developers.",
                           "Get SCRAPSCRAP on Steam", '"/ LEVELS:"', '"ON THIS PC"', '"FROM THE SITE"', "See the site in your browser", "IN THE GAME NOW", "ON THE SITE",
                           "READY TO PLAY", "NOT BUILT YET", '"/ LEVEL:"', '"/ BUILDING:"', "Do not start the game until then.",
-                          "<summary>More detail" if False else '"More detail"', "Start SCRAPSCRAP from Steam.", "Start a new game.",
+                          "<summary>More detail" if False else '"More detail"', 'nextSteps({ what: "The level", button: startButton })', 'nextSteps({ what: "This level", button: startButton })',
                           '"TRY MORE LEVELS"', '"EDIT THIS LEVEL"', "you can change it and build it again", "PUT THE ORIGINAL GAME BACK",
                           "it will be built again when you play it")))
 chk("the player page: QUIT only inside the app's window", "canQuit() ? big(\"QUIT\"" in js and "window.pywebview.api.quit" in js)
-chk("the player page uses the shared build-and-install steps and the API helper only",
-    'from "../playflow.js"' in js and 'from "../api.js"' in js and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 2)
+chk("the player page uses the shared build-and-install steps, next steps and PLAY | EDIT switch, and the API helper only",
+    'from "../playflow.js"' in js and 'from "../api.js"' in js and 'from "../startgame.js"' in js and 'from "../modeswitch.js"' in js
+    and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 4)
 
 
 def fn(name):
@@ -312,7 +313,7 @@ chk("list: the page shows at once with the plain line in the list's place, the r
     and '"aria-busy": "true"' in levels_js and "if (!main.contains(list)) return;" in levels_js)
 chk("list: a list that cannot be loaded is said in its place, BACK and the filters still work",
     "The levels on this PC could not be loaded." in levels_js and 'big("TRY AGAIN", () => render(), "small primary")' in levels_js
-    and 'failed("The list of levels"' not in js and 'link("BACK", "#/")' in levels_js)
+    and 'failed("The list of levels"' not in js and 'setBack("#/");' in levels_js)
 chk("list: the last list is shown straight away while the new one is asked for",
     "if (state.lastLevels) fillPc(state.lastLevels, true);" in levels_js)
 chk("wait: a time left only from a trusted estimate, and no \"less than a minute\" before the pour has ended",
@@ -339,7 +340,29 @@ chk("the player page's sky and dust colours are css/scene.css's, used by the pla
     and "var(--scene-sky)" in ecss and "var(--scene-dust)" in ecss and "linear-gradient(#3c6a9e" not in css + ecss)
 paths = __import__("re").findall(r'<path d="([^"]+)"', page)
 chk("the build window's scene has the player page's shapes", len(paths) >= 6 and all(f"d='{d}'" in ecss for d in paths), len(paths))
-chk("the editor page links back to the player page", '<a class="playlink" href="/play"' in editor_page and "Play levels" in editor_page)
+chk("the editor page and the player page both have the place of the PLAY | EDIT switch, and the editor has no second link",
+    '<span id="mode-slot" class="mode-slot">' in editor_page and '<span id="mode-slot" class="mode-slot">' in page
+    and "playlink" not in editor_page and "Play levels" not in editor_page)
+sw = (static / "js" / "modeswitch.js").read_text(encoding="utf-8")
+ejs = (static / "js" / "main.js").read_text(encoding="utf-8")
+chk("the switch: two halves PLAY and EDIT to /play and /editor, the current one marked with aria-current",
+    all(s in sw for s in ('half("play", "PLAY", "/play"', 'half("edit", "EDIT", "/editor"', 'a.setAttribute("aria-current", "page")')))
+chk("the switch: greyed with the reason while a build or an install runs (asked with two reads), and a click then does nothing",
+    all(s in sw for s in ("/api/build/progress", "/api/install/job", 'other.setAttribute("aria-disabled", "true")', "if (a !== other || why() || going) return;")))
+chk("the switch: both pages mount the same module, and the slot has the same size in both style sheets",
+    'modeSwitch("play")' in js and 'modeSwitch("edit", { leave:' in ejs
+    and ".mode-slot { flex: none; width: 104px; height: 28px; margin-left: 8px; }" in css and "#menubar .mode-slot { flex: none; width: 104px; height: 28px; margin-left: 8px; }" in ecss)
+chk("the switch from the editor saves unsaved changes first and stays when the save fails",
+    "leave: async () => { if (S.dirty) await save(); return true; }" in ejs and "if (leave && !(await leave())) return;" in sw)
+chk("BACK: one control in the top bar, no BACK or HOME among a screen's buttons, Escape does the same",
+    '<a id="back" class="navback none"' in page and 'link("BACK"' not in js and '"BACK TO THE LEVEL"' not in js and 'big("HOME"' not in js
+    and "goBack();" in js and "setBack(levelHash(), true);" in js)
+chk("the level page: PLAY and EDIT THIS LEVEL in every status, each keeping its place, with the line for what EDIT does",
+    'el("div", { class: "actions start" }, playBtn, editBtn), editNote, say, facts, small' in js and "unseen(playBtn)" in js
+    and "downloads this level (" in js and "Nothing is put in the game." in js)
+chk("EDIT THIS LEVEL on a site level uses the play route's fetch and the edit route, never the build or the install",
+    all(s in fn("editFromPage") for s in ("api.playSitePlay(l.slug, l.number)", "api.playImport(", "api.playEdit(name)"))
+    and not any(s in fn("editFromPage") for s in ("api.build", "api.install", "flow()")))
 
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

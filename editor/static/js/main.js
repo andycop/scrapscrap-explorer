@@ -3,6 +3,8 @@
 import { N, sculptClampAll, storable } from "./compose.js";
 import { S, on, emit, fmt, BASE_ID, KIND_INFO, PHYS_PAINTED } from "./state.js";
 import { api } from "./api.js";
+import { nextSteps } from "./startgame.js";
+import { modeSwitch } from "./modeswitch.js";
 import { history } from "./history.js";
 import { app, setTool, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
 import { View } from "./render.js";
@@ -439,13 +441,18 @@ app.save = save;
 // (the longest of its words: index.html holds them again, unseen, to keep a place of that width, so nothing moves)
 function updateSaveState() {
   const e = document.getElementById("save-state"), n = document.getElementById("lvl-name");
-  e.textContent = S.dirty ? "Unsaved changes" : S.savedAt ? "Saved" : "";
+  // "Unsaved changes"; its second word is not shown in a window 1500 wide or less (editor.css, .sv-more), where the
+  // bar needs the room for the PLAY | EDIT switch (the tooltip says it in full)
+  if (S.dirty) e.replaceChildren("Unsaved", el("span", { class: "sv-more" }, " changes")); else e.textContent = S.savedAt ? "Saved" : "";
   e.title = S.dirty ? `Not saved yet${S.savedAt ? ` (last saved ${S.savedAt.slice(11, 19)})` : ""}. Save (Ctrl+S); the editor also saves every 15 seconds.` : S.savedAt ? `Saved ${S.savedAt.slice(11, 19)}` : "";
   e.classList.toggle("dirty", S.dirty);
   n.title = S.name || "";
 }
 
 setInterval(() => { if (S.dirty && !pointerDown && !saving) save().catch(() => {}); }, 15000);
+// The PLAY | EDIT switch: going to the player page saves unsaved changes first, as opening another level does; if the
+// save fails, save() says why and the editor stays. The level reopens when the user comes back.
+document.getElementById("mode-slot").append(modeSwitch("edit", { leave: async () => { if (S.dirty) await save(); return true; } }));
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 function doUndo(which) {
@@ -1084,7 +1091,14 @@ async function followJob(title) {
   if (shown) document.getElementById("modal").done(null);
   refreshGameState();
   if (!j) return;
-  if (j.state === "done") { toast(j.message, false, 6000); if (shown) await modal(title, el("div", { class: "install-box" }, el("p", { class: "ok" }, j.message)), [["Close", "ok", true]]); }
+  if (j.state === "done") {
+    toast(j.message, false, 6000);
+    // an install ends with the next steps and the Start SCRAPSCRAP button (startgame.js); a restore with its message
+    const into = j.kind === "install" && /^level /.test(j.label || "");
+    if (shown) await modal(into ? "The level is in the game" : title, el("div", { class: "install-box" },
+      into ? nextSteps({ what: `Level ${j.label.slice(6)}` }) : el("p", { class: "ok" }, j.message),
+      into ? el("p", { class: "hint" }, "To put the original game back later: Game menu, Install or restore original, then Restore original.") : null), [["Close", "ok", !into]]);
+  }
   else await errorBox(title, j.message);
 }
 

@@ -127,8 +127,9 @@ async function extraEffect(base, what) {
     return `tool ${await S("S.tool")}`;
   }
   if (what === "player page link") {
-    const href = await page.evaluate(() => document.querySelector("a.playlink").getAttribute("href"));
-    await act(base, "a.playlink"); await page.waitForURL(/\/play/, { timeout: 10000 }).catch(() => {});
+    const link = base === NEW ? '#mode-slot a[data-mode="play"]' : "a.playlink";   // the PLAY | EDIT switch took the Game menu's link's place
+    const href = await page.evaluate((s) => document.querySelector(s).getAttribute("href"), link);
+    await act(base, link); await page.waitForURL(/\/play/, { timeout: 10000 }).catch(() => {});
     const u = new URL(page.url()).pathname;
     return `href ${href}, went to ${u}`;
   }
