@@ -263,12 +263,29 @@ same size in the same place, and nothing else on the screen moves.
 
 Your place is kept. 3D opens close in on what was at the middle of the map, or on the selected object or base if
 there is one, seen from the south with north ahead as on the map (from higher up, or from another side, where a hill
-is in the way). Going back centres the map, zoomed in, on what the view was looking at. Choosing an object in the
-[Objects list](#the-objects-list) while 3D is open takes the view to it.
+is in the way). Going back centres the map, zoomed in, on what the view was looking at.
 
-It is for looking only. Nothing can be selected, moved or changed in the view, and a click does nothing. While it
-is open the tool palette is dimmed and the editor's own shortcuts (tools, undo, moving the selection) do not run;
-Ctrl+S still saves. The top bar and the side column still work, and the view follows what they change.
+It is for looking only. Nothing can be selected, moved or changed in the view, and a click does nothing.
+
+While 3D shows, the side column shows the view's own panel in the place of the tool's panel and the Objects list.
+They are back exactly as you left them when the map is back: the same tab, the same scroll, the same sections open.
+From the top, the panel holds:
+
+- **A small map** of the whole level, north up. The teal dot is the camera and the wedge is where it looks; the pale
+  arrow marked W shows where W takes you, the short bar marked D where D does. It is a picture, not a control: a
+  click on it does nothing.
+- **A readout**: the camera's position, its height above the ground, the way it looks and its speed. If an object
+  was selected when the view opened, its name is on the first line; it is the one outlined in white.
+- **View**: four buttons, each with its key. Scrap piles (1), Riding scrap (X) and W = north (M) show whether they
+  are on; Reset view (R) goes back to the view as it opened. A line under them says what a switch has just done.
+- **Controls**: the keys and mouse moves of the table below.
+
+Everything on the page that only works on the map is switched off while 3D shows, and comes back as it was: the
+tool palette, Undo, Redo, Fit, the problem count and the side column's ? are greyed and cannot be clicked or reached
+with Tab; the Layers button and the footer's hints are out of sight. The editor's own shortcuts (tools, undo,
+moving the selection, Layers) do not run. The Level, Site and Game menus, Save (and Ctrl+S), Import, Export and
+Build still work, and the view follows a change they make to the level. In a narrow or short window the panel
+scrolls; the small map and the buttons stay at its top.
 
 | Action | How |
 |---|---|
@@ -276,11 +293,11 @@ Ctrl+S still saves. The top bar and the side column still work, and the view fol
 | Move | W A S D or the arrow keys: W goes where you look. Moving is level: it never changes your height, however steeply you look up or down. |
 | Higher, lower | Mouse wheel, in finer steps near the ground; also E or Space (up) and Q (down) |
 | Faster | Hold Shift (4 times). - and = set the speed; it also grows with height. |
-| W = north | M switches W A S D to the map's directions (W north, D east) and back |
+| W = north | M, or the panel's button, switches W A S D to the map's directions (W north, D east) and back |
 | Go round a place | Drag with the right button, or hold Alt and drag |
-| Back to how it opened | R |
-| Scrap piles | 1 shows and hides the editor's pile estimate on the ground |
-| Scrap on buildings | X shows and hides the loose scrap riding on buildings |
+| Back to how it opened | R, or Reset view |
+| Scrap piles | 1, or the panel's button, shows and hides the editor's pile estimate on the ground |
+| Scrap on buildings | X, or Riding scrap, shows and hides the loose scrap riding on buildings |
 | Back to the map | Esc, or the 2D button |
 
 What it shows:
@@ -289,7 +306,11 @@ What it shows:
   (paler), building pads and the base plateau. Every 1 m cell is drawn near what you look at, every third cell
   farther away, so small features far off show less.
 - **The base**: its 20 m ring on the ground, and inside the ring a flat arrow pointing north with N, E, S and W.
-- **Buildings** as one see-through box each, over the building's footprint and as high as its top. **Cranes** as a
+- **Buildings** as one see-through box each, over the building's footprint and as high as its top. A building
+  within 170 m of the camera is drawn from its own pieces instead: the outline of each structure piece's box, as
+  the editor's building data has them, moved and turned with the building and standing as high over the ground at
+  its place as they stood over the original ground. These are boxes round the pieces, not their shapes, and where
+  the editor puts them here is not the build's own placing of a moved building. **Cranes** as a
   mast and a jib of the game's lengths (18 m and 40 m, with 6.5 m behind the mast), with the drop-off pad as a low
   box and a pin; which way the jib points is the editor's choice. **Puzzle terminals, relics and safes** as small
   boxes of a fixed height with a pin, and the **player start** as a small green box that points the way it faces.
@@ -298,7 +319,7 @@ What it shows:
   scrap layer); the scrap riding on buildings is drawn as one low outline for each 1 m cell that carries scrap, on
   top of the building's box, because the editor knows the cells but not the height of each piece.
 
-It leaves out the buildings' real shapes, anything beyond the 600 m map, textures and everything else of the game's
+It leaves out the buildings' real shapes (near ones are boxes round their pieces), anything beyond the 600 m map, textures and everything else of the game's
 look. The camera keeps 1.5 m above the ground and rides over hills, coming back down after.
 
 The view needs WebGL. Where the window cannot draw it, 3D says "3D preview is not available here" in the map's

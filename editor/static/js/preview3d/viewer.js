@@ -3,7 +3,7 @@
 // camera (nav.js) into a canvas it makes inside the element it is given, and turns the pointer and the wheel into
 // camera moves. Looking only: nothing here reads a click as a choice, and nothing writes to the level.
 import { Nav, MOVE, FOV, SPEED, entryDistance, objectDistance } from "./nav.js";
-import { makeWorld, buildTerrain, buildPatch, buildGhost, buildRiders, buildSel, buildNorth, things, PATCH_HALF, MARK_H, CRANE } from "./scene.js";
+import { makeWorld, buildTerrain, buildPatch, buildGhost, buildPieces, buildRiders, buildSel, buildNorth, things, PATCH_HALF, MARK_H, CRANE, NEAR_PIECES } from "./scene.js";
 
 const VS = `attribute vec3 aP; attribute vec3 aC; uniform mat4 uM; uniform vec3 uCam; varying vec3 vC; varying float vD; varying vec2 vW;
 void main() { vC = aC; vD = distance(aP, uCam); vW = aP.xz; gl_Position = uM * vec4(aP, 1.0); }`;
@@ -76,7 +76,8 @@ export class Viewer {
     this.gp = this.program(G_VS, G_FS, ["aP", "aC", "aK"], ["uM", "uCam", "uPass"]);
     this.sky = this.program(SKY_VS, SKY_FS, ["aP"], ["uPitch", "uHalf"]);
     this.sky.buf = this.buffer(new Float32Array([-1, -1, 3, -1, -1, 3]));
-    this.m = { terrain: null, patch: null, fill: null, lines: null, riders: null, sel: null, northF: null, northL: null };
+    this.m = { terrain: null, patch: null, fill: null, lines: null, hull: null, pieces: null, riders: null, sel: null, northF: null, northL: null };
+    this.buildings = []; this.pieceData = null; this.pieceCount = 0; this.near = 0; this.groundRev = 0;
     this.patch = { on: false, cx: 1e9, cz: 1e9, rect: null };
     this.show = { riders: false };
     this.dirty = true; this.frameMs = 0; this.frames = 0; this.last = 0; this.alive = true; this.note = "";
@@ -120,7 +121,8 @@ export class Viewer {
     this.ground();
     const t2 = performance.now();
     const g = buildGhost(this.world, snap);
-    this.put("fill", g.fill.data(), g.fill.n); this.put("lines", g.lines.data(), g.lines.n); this.labels = g.labels;
+    this.put("fill", g.fill.data(), g.fill.n); this.put("lines", g.lines.data(), g.lines.n); this.put("hull", g.hull.data(), g.hull.n);
+    this.labels = g.labels; this.buildings = g.buildings; this.pieces();
     this.ridersBuilt = false; if (this.show.riders) this.riders();
     this.select(this.selected || null);
     if (keep) { this.nav.keepAbove(); this.nav.groundRef(); }
@@ -132,7 +134,15 @@ export class Viewer {
     this.put("terrain", t.A.subarray(0, t.n * 6), t.n);
     const n = this.north = buildNorth(w, this.snap.base);
     this.put("northF", n.fill.data(), n.fill.n); this.put("northL", n.lines.data(), n.lines.n);
-    this.patch.on = false; this.dirty = true;
+    this.patch.on = false; this.dirty = true; this.groundRev++;
+  }
+  // The buildings' own pieces (scene.js parsePieces), when the page has them: a building near the camera is then
+  // drawn piece by piece. Without them every building stays its one box.
+  setPieces(data) { this.pieceData = data || null; if (this.snap) { this.pieces(); this.dirty = true; } }
+  pieces() {
+    for (const b of this.buildings) { b.p0 = 0; b.pn = 0; }
+    const t0 = performance.now(), p = buildPieces(this.world, this.snap, this.pieceData, this.buildings);
+    this.put("pieces", p.lines.data(), p.lines.n); this.pieceCount = p.pieces; this.piecesMs = performance.now() - t0;
   }
   riders() {
     const r = buildRiders(this.world, this.snap);
@@ -170,7 +180,7 @@ export class Viewer {
     if (MOVE[e.code]) { if (!e.repeat) nav.keys.add(e.code); return true; }   // a key still held from before the view opened does not move it
     if (e.key === "Shift") { this.dirty = true; return true; }
     if (e.repeat && ["KeyM", "Digit1", "KeyX", "KeyR"].includes(e.code)) return true;
-    if (e.code === "KeyM") { nav.mode = nav.mode === "map" ? "heading" : "map"; this.dirty = true; return true; }
+    if (e.code === "KeyM") { this.toggleMode(); return true; }
     if (e.code === "Minus" || e.code === "NumpadSubtract") { nav.setSpeed(1 / SPEED.key); this.dirty = true; return true; }
     if (e.code === "Equal" || e.code === "NumpadAdd") { nav.setSpeed(SPEED.key); this.dirty = true; return true; }
     if (e.code === "Digit1" || e.code === "Numpad1") { this.togglePile(); return true; }
@@ -180,6 +190,7 @@ export class Viewer {
   }
   keyup(e) { this.nav.keys.delete(e.code); if (this.nav.fast !== e.shiftKey) { this.nav.fast = e.shiftKey; this.dirty = true; } }
   releaseKeys() { this.nav.keys.clear(); this.nav.fast = false; }
+  toggleMode() { this.nav.mode = this.nav.mode === "map" ? "heading" : "map"; this.dirty = true; }
   togglePile() {
     const w = this.world;
     if (!w.has.pile) { this.say(w.pile ? "No scrap piles in this level" : "The scrap piles are still being worked out"); return; }
@@ -280,15 +291,25 @@ export class Viewer {
     const G = this.gp;
     gl.useProgram(G.p); gl.uniformMatrix4fv(G.uM, false, M); gl.uniform3f(G.uCam, cam.x, cam.y, cam.z);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enableVertexAttribArray(2);
-    const list = [[m.northF, gl.TRIANGLES], [m.northL, gl.LINES], [m.fill, gl.TRIANGLES], [m.lines, gl.LINES], [this.show.riders ? m.riders : null, gl.LINES], [m.sel, gl.LINES]];
+    // a building near the camera piece by piece, a far one (or one without pieces) as its box: runs of each buffer
+    const near = [], far = [], run = (L, a, n) => { const t = L[L.length - 1]; if (t && t[0] + t[1] === a) t[1] += n; else L.push([a, n]); };
+    let nearN = 0;
+    for (const b of this.buildings) {
+      if (b.pn && Math.hypot(b.x - cam.x, b.y - cam.y, b.z - cam.z) < NEAR_PIECES) { run(near, b.p0, b.pn); nearN++; } else run(far, b.h0, b.hn);
+    }
+    this.near = nearN;
+    const list = [[m.northF, gl.TRIANGLES], [m.northL, gl.LINES], [m.fill, gl.TRIANGLES], [m.lines, gl.LINES], [m.hull, gl.LINES, far], [m.pieces, gl.LINES, near],
+      [this.show.riders ? m.riders : null, gl.LINES], [m.sel, gl.LINES]];
     for (const pass of [0, 1]) {
       gl.depthFunc(pass ? gl.GREATER : gl.LEQUAL); gl.uniform1f(G.uPass, pass);
-      for (const [b, mode] of list) {
-        if (!b || !b.n || (pass && mode === gl.TRIANGLES)) continue;
+      for (const [b, mode, runs] of list) {
+        if (!b || !b.n || (pass && mode === gl.TRIANGLES) || (pass && runs)) continue;     // kind 1 outlines draw nothing in pass 1
         gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
         gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 12); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 32, 28);
-        gl.drawArrays(mode, 0, b.n);
-        if (!pass) { if (mode === gl.TRIANGLES) tris += b.n / 3; else segs += b.n / 2; }
+        for (const [a, n] of runs || [[0, b.n]]) {
+          gl.drawArrays(mode, a, n);
+          if (!pass) { if (mode === gl.TRIANGLES) tris += n / 3; else segs += n / 2; }
+        }
       }
     }
     gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.BLEND); gl.disableVertexAttribArray(2);
@@ -312,7 +333,7 @@ export class Viewer {
       }
       if (hidden) continue;
       const [sx, sy, ok] = this.project(o.x, o.y, o.z, M);
-      if (!ok || sx < 0 || sy < 34 || sx > this.w - 40 || sy > this.h - 44) continue;
+      if (!ok || sx < 0 || sy < 8 || sx > this.w - 40 || sy > this.h - 8) continue;
       g.fillStyle = o.color; g.strokeText(o.text, sx + 5, sy); g.fillText(o.text, sx + 5, sy);
     }
     g.textAlign = "center"; g.strokeStyle = "rgba(0,0,0,.9)";
@@ -327,7 +348,7 @@ export class Viewer {
     const hd = ((cam.yaw % 360) + 360) % 360;
     return { x: cam.x, z: cam.z, ground: g, above: on ? cam.y - g : NaN, heading: Math.round(hd) % 360, point: COMPASS[Math.round(hd / 45) % 8],
       speed: nav.speedNow(), fast: nav.fast, mode: nav.mode, pile: w.showPile, riders: this.show.riders, note: this.note,
-      triangles: this.tris || 0, lines: this.segs || 0, frameMs: this.frameMs, size: [this.cv.width, this.cv.height] };
+      selected: this.selected || null, near: this.near, pieces: this.pieceCount, triangles: this.tris || 0, lines: this.segs || 0, frameMs: this.frameMs, size: [this.cv.width, this.cv.height] };
   }
   status() { if (this.alive && this.hooks.status && this.nav) this.hooks.status(this.info()); }
 
@@ -343,6 +364,6 @@ export class Viewer {
       for (const p of this.progs) { for (const s of p.sh) gl.deleteShader(s); gl.deleteProgram(p.p); }
     } catch (_) { /* a context already lost has nothing left to free */ }
     this.cv.classList.remove("drag"); this.cv.width = this.cv.height = 1; this.cv.remove(); this.over.remove();
-    this.snap = this.world = this.labels = this.north = null; this.m = {}; this.bufs = []; this.progs = [];
+    this.snap = this.world = this.labels = this.north = null; this.buildings = []; this.m = {}; this.bufs = []; this.progs = [];
   }
 }
