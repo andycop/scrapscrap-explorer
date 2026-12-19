@@ -21,6 +21,7 @@ import os
 import re
 import socket
 import subprocess
+import threading
 import sys
 import time
 import urllib.request
@@ -131,6 +132,7 @@ sys.path.insert(0, str(EDITOR))
 
 print("a set-up editor, nothing stored: one check at start")
 r = run_editor("fresh", FS.origin, linger=6.0)
+usual = r["took"]                                        # how long a start takes on this machine when the site answers
 check("the editor started and answered its own page", r["answered"] and r["answered"][0] == 200
       and r["answered"][1]["needed"] is False, (r["answered"], r["out"]))
 check("it asked the site once, GET info, and nothing else", len(r["calls"]) == 1 and r["calls"][0].method == "GET"
@@ -168,8 +170,8 @@ check("the choice stays in the file", r["stored"] is not None and r["stored"].ge
 print("offline: the site does not answer")
 dead = free_port()                                       # nothing listens there: the connection is refused
 r = run_editor("offline", f"http://127.0.0.1:{dead}")
-check("the editor started and answered its own page at once", r["answered"] and r["answered"][0] == 200
-      and r["took"] < 20, (r["answered"], r["took"], r["out"]))
+check("the editor started and answered its own page as soon as with a site that answers", r["answered"]
+      and r["answered"][0] == 200 and r["took"] < usual + 8, (r["took"], usual, r["answered"], r["out"]))
 check("the failed check is only noted", r["stored"] is not None and r["stored"]["last_check"]["auto"] is True
       and r["stored"]["last_check"]["result"] == "not_answering" and r["stored"]["version"] is None, r["stored"])
 check("nothing was reached off this computer", r["rep"] is not None and r["rep"]["blocked"] == [], r["rep"])
@@ -202,10 +204,12 @@ try:
     check("a test that drives the routes without launching the editor asks no site", asked == ["ready"], asked)
     del asked[:]
     server.LAUNCHED = True
-    check("at launch, while the first start is needed: nothing is asked", server.launch_first_start("http://x/")
-          is not None and asked == [], asked)
-    firstrun.STATE.update(state="idle")
     firstrun.run = lambda *a, **k: {"state": "problem", "title": "t", "message": "m"}
+    began = server.launch_first_start("http://x/")       # waits for the page's button, or runs beside the server
+    if isinstance(began, threading.Thread):
+        began.join(30)
+    check("at launch, while the first start is needed: nothing is asked", began is not None and asked == [], asked)
+    firstrun.STATE.update(state="idle")
     server._first_start()
     check("a first start that stopped with a problem: nothing is asked", asked == [], asked)
     firstrun.run = lambda *a, **k: (asked.append("set-up"), {"state": "ok"})[1]
