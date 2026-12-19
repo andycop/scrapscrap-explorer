@@ -7,16 +7,26 @@
   --font: "Space Mono", "DejaVu Sans Mono", "Cascadia Mono", Consolas, "Liberation Mono", Menlo, monospace;
   --dust: 1;
 }
-html, body { margin: 0; min-height: 100%; background: #46352a; color: var(--cream); font-family: var(--font); }
-body { overflow-y: auto; }
+html, body { margin: 0; height: 100%; background: #46352a; color: var(--cream); font-family: var(--font); }
+body { overflow: hidden; }                    /* the screen scrolls under the bar (main), so the bar never shifts */
+/* the top bar: as high as the editor's (42px with its line), BACK at the left, the PLAY | EDIT switch at the right */
+#bar { position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 42px; box-sizing: border-box; display: flex; align-items: center;
+  justify-content: space-between; padding: 0 8px 0 8px; background: var(--veil); border-bottom: 2px solid rgba(28, 27, 26, .5); }
+.mode-slot { flex: none; width: 104px; height: 28px; margin-left: 8px; }
+.navback { display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; height: 30px; width: 96px; padding: 0 10px; font-size: 14px; font-weight: 700;
+  letter-spacing: .08em; color: var(--cream); text-decoration: none; text-shadow: none; background: rgba(28, 27, 26, .55); border: 2px solid var(--cream); }
+.navback:hover { color: var(--yellow); border-color: var(--yellow); }
+.navback[aria-disabled="true"], .navback[aria-disabled="true"]:hover { color: rgba(246, 239, 221, .4); border-color: rgba(246, 239, 221, .3); cursor: default; }
+.none { visibility: hidden; }                 /* not offered here: its place is kept, so nothing beside it moves */
 .sky, .dust { position: fixed; inset: 0; z-index: 0; }
 .sky { background: var(--scene-sky); }        /* css/scene.css */
 .dust { background: var(--scene-dust); opacity: var(--dust); transition: opacity 1.2s ease; }
 .sky svg, .dust svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 @media (prefers-reduced-motion: reduce) { .dust, .seg i { transition: none !important; } }
 
-main { position: relative; z-index: 1; min-height: 100vh; box-sizing: border-box; padding: clamp(20px, 5vh, 56px) 32px 20px;
+main { position: fixed; z-index: 1; top: 42px; left: 0; right: 0; bottom: 0; overflow-y: auto; box-sizing: border-box; padding: clamp(14px, 4vh, 44px) 32px 20px;
   display: flex; flex-direction: column; align-items: center; text-shadow: 0 2px 0 rgba(0, 0, 0, .45); }
+main > * { flex-shrink: 0; }
 .noscript { position: relative; z-index: 1; padding: 40px; }
 a { color: var(--cream); }
 a:hover, button:hover { color: var(--yellow); }
@@ -51,7 +61,7 @@ a:hover, button:hover { color: var(--yellow); }
 
 /* level list */
 .list { margin-top: 20px; width: min(760px, 100%); display: flex; flex-direction: column; gap: 6px;
-  max-height: calc(100vh - 380px); min-height: 136px; scrollbar-color: var(--sand) rgba(28, 27, 26, .4); overflow-y: auto; padding: 4px; box-sizing: border-box; }
+  max-height: calc(100vh - 410px); min-height: 136px; scrollbar-color: var(--sand) rgba(28, 27, 26, .4); overflow-y: auto; padding: 4px; box-sizing: border-box; }
 .row { display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 170px) 200px; gap: 14px; align-items: center;
   min-height: 60px; padding: 4px 14px 4px 6px; background: rgba(28, 27, 26, .28); border: 2px solid transparent; font: inherit;
   font-size: 20px; font-weight: 700; letter-spacing: .06em; color: var(--cream); text-shadow: inherit; text-align: left; cursor: pointer; }
@@ -95,7 +105,11 @@ a:hover, button:hover { color: var(--yellow); }
 .notes { font-size: 15px; line-height: 1.5; color: var(--sand); margin: 4px 0 0; display: -webkit-box; -webkit-box-orient: vertical;
   -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .facts-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.actions.start { justify-content: flex-start; margin-top: 16px; }
+.actions.start { justify-content: flex-start; margin-top: 0; flex-wrap: nowrap; }
+/* what EDIT THIS LEVEL will do and how it went: four lines kept, so nothing under it moves */
+.editnote { margin: 8px 0 0; min-height: 84px; font-size: 14px; line-height: 21px; color: var(--sand); overflow-wrap: anywhere; }
+.editnote.err { color: var(--red); }
+.editnote.busy { color: var(--cream); }
 .actions.start .big:first-child { padding: 0 36px; }
 .small-print { margin-top: 14px; font-size: 14px; line-height: 1.5; color: var(--sand); }
 .small-print p { margin: 0 0 6px; }
@@ -144,7 +158,15 @@ details.more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit
 @media (max-height: 700px) {
   .head h1 { font-size: 30px; }
   .actions { margin-top: 12px; }
-  .list { max-height: calc(100vh - 350px); }
+  .list { max-height: calc(100vh - 380px); }
   .sitelink { margin-top: 8px; }
   .filters { margin-top: 8px; }
 }
+
+/* the next steps once a level is in the game (js/startgame.js): left-aligned, its button a size down */
+.nextsteps .big { font-size: 20px; min-height: 44px; padding: 0 18px; }
+.panel .nextsteps { align-self: stretch; }
+.panel .nextsteps p { text-align: left; }
+.panel .nextsteps ol { align-self: stretch; }
+.nextsteps .ns-note.err { color: var(--red); }
+.facts-wrap .say + .facts { margin-top: 12px; }

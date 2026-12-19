@@ -32,7 +32,8 @@
   .setup details p { font-size: 12.5px; }
   .setup #mtext { white-space: pre-wrap; overflow-wrap: anywhere; }
   .setup .kv span:nth-child(even) { overflow-wrap: anywhere; }
-  .setup ol.todo { padding-left: 22px; font-size: 13.5px; line-height: 1.7; }
+  .setup ol.todo, .setup .nextsteps ol { padding-left: 22px; font-size: 13.5px; line-height: 1.7; }
+  .setup .nextsteps .btn.primary { font-size: 14px; padding: 8px 18px; }
   /* the welcome level's picture beside its text; above it in a narrow window; without a picture only the text */
   .setup .withpic { display: flex; gap: 18px; align-items: flex-start; }
   .setup .withpic > div { flex: 1; min-width: 0; }
@@ -126,14 +127,10 @@
     <h2>The level is in the game</h2>
     <div class="withpic">
       <img class="pic hidden" alt="Map of the welcome level, seen from above">
-      <div><p>The welcome level is now in SCRAPSCRAP, in place of the game's own map. To play it:</p>
-        <ol class="todo">
-          <li>Start SCRAPSCRAP from Steam.</li>
-          <li>Start a new game.</li>
-        </ol></div>
+      <div id="tnext"></div>
     </div>
     <p>What next?</p>
-    <div class="go"><button class="btn primary" id="tmore">Try more levels</button>
+    <div class="go"><button class="btn" id="tmore">Try more levels</button>
       <button class="btn" id="tedit">Edit this level</button></div>
     <p class="hint">Edit this level opens your own copy of it in the editor: you can change it and build it again.</p>
     <p id="teditnote" class="err hidden"></p>
@@ -162,6 +159,7 @@
 <script type="module">
 import { api } from "/static/js/api.js";
 import { playFlow } from "/static/js/playflow.js";
+import { nextSteps } from "/static/js/startgame.js";
 const $ = (id) => document.getElementById(id);
 // The editor runs on this computer, so the browser's system is the game's system: show that system's game folder.
 const SYS = (() => { const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
@@ -427,7 +425,10 @@ const flow = playFlow({
     }[kind] || ["Something went wrong", "Nothing in the game was changed. Press Try again, or open the editor."];
     problem(t, m, more, retry);
   },
-  done(msg) { only("tdone"); detail(msg || ""); },
+  done(msg) {                                           // the next steps, with the Start SCRAPSCRAP button (startgame.js)
+    if (!$("tnext").firstChild) $("tnext").append(nextSteps({ what: "The welcome level" }));
+    only("tdone"); detail(msg || "");
+  },
 });
 
 // The page's own first step: the welcome level, imported for playing when it is not there yet.

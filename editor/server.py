@@ -1644,6 +1644,23 @@ def _game_setup_export():
     _game_update_seen.clear()
 
 
+@app.post("/api/game/start")
+def game_start():
+    """Ask Steam to start the game (editor/gamestart.py), for the Start SCRAPSCRAP button shown once a level is in the
+    game. Takes no input: the one address it opens is fixed in gamestart.py, and a request that sends anything is
+    refused. Not started while the game runs or an install or restore runs. Replies {"state", "detail"}."""
+    import gamestart
+    if request.args or request.get_json(silent=True) or (request.get_data() or b"").strip() not in (b"", b"{}"):
+        abort(400, "this request takes no input")
+
+    def busy():
+        j = installer.job()
+        return bool(j and j.get("state") == "running")
+    out = gamestart.start(running=installer.game_running, busy=busy)
+    print(f"start the game: {out['state']}" + (f" ({out['detail']})" if out["detail"] else ""), flush=True)
+    return jsonify(ok=out["state"] == "asked", **out)
+
+
 @app.get("/api/game/setup/job")
 def game_setup_job():
     import gamesetup

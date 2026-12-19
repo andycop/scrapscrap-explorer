@@ -44,8 +44,22 @@ For installation and the first start, see the [README](../README.md).
 
 The editor's own address (`http://127.0.0.1:8765/` unless you chose another port) opens the **player page** once the
 editor is set up: a simple start page for playing levels, made to look like a game menu. The editor itself is at
-`/editor` (for example `http://127.0.0.1:8765/editor`); **MAKE A LEVEL** on the player page and **Play levels** in the
-editor's **Game** menu go back and forth. `/play` always opens the player page. Links into the editor from the level site
+`/editor` (for example `http://127.0.0.1:8765/editor`). `/play` always opens the player page.
+
+**Going between the two: the PLAY | EDIT switch.** Both pages have the same switch at the right end of their top bar,
+at the same place and with the same look: two halves, **PLAY** and **EDIT**, with the page you are on marked. Click the
+other half to go there. From the editor, unsaved changes are saved first (as when you open another level); if that
+save fails the editor says why and stays, with your changes. The editor reopens the level you had open, and the
+player page comes back to the screen it showed (the list, a level or the options). While a level is being built, or
+an install or restore runs, the other half is greyed and does nothing; hover over it for the reason. The switch needs
+no browser Back button or address bar, so it works the same in the app's own window. **MAKE A LEVEL** on the player
+page's menu opens the editor too.
+
+**BACK.** The player page's top bar has **BACK** at its left end, at the same place on every screen: it goes one
+screen up (from a level to the list, from the list or the options to the menu, from a finished or stopped PLAY to
+the level). The menu has nowhere to go back to, so its place stays empty there. **Esc** does the same. While a level
+is made ready, BACK is greyed and does nothing, like the switch. The buttons in a screen's own rows (OPEN, PLAY, EDIT
+THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Links into the editor from the level site
 (`/site/open`) open the editor as before.
 
 - **PLAY A LEVEL** lists the levels in two parts. **ON THIS PC**: the levels in your levels folder and the shipped
@@ -71,7 +85,16 @@ editor's **Game** menu go back and forth. `/play` always opens the player page. 
   game. If something goes wrong (the download, a file that does not match, a file the checks refuse, a full disk), the
   page says what in plain words, with TRY AGAIN, and nothing is written. **EDIT THIS LEVEL** opens your own copy, which
   keeps where it came from for Share.
-- A level's page shows its picture, its scrap pieces, when it was built and the size of its build. **PLAY** builds the
+- A level's page has **PLAY** and **EDIT THIS LEVEL** first, at the same place whatever the level's status, then what
+  PLAY will do and the level's facts: its scrap pieces, when it was built and the size of its build. A level that is in the game has no PLAY
+  (its place stays empty) and shows the next steps instead. **EDIT THIS LEVEL** opens the level in the editor; the
+  line under the buttons says first what it will do, then how it goes. Your own level opens as it is. A level the
+  player page fetched (a shipped example or a level from the site) is copied first under a free name, so the listed
+  one stays as its maker made it; each click makes a new copy (-2, -3 and so on). A level from the site that is not on
+  this PC yet is downloaded first, with the same checks as PLAY, and nothing is built or put in the game; a shipped
+  example is imported first. If the download fails, the level is gone from the site, the site needs a newer editor or
+  the editor refuses the file, the line says so and the page stays: press EDIT THIS LEVEL again where that can help. A
+  level in a format this editor does not read has neither button. **PLAY** builds the
   level if it has no up-to-date build, then puts it in the game, on one screen with one progress line (the editor's
   own build steps and messages are under More detail). The line moves on with the build's steps in their order and never
   goes back; it shows a time left only when the estimate comes from the level's last build or from the scrap the build
@@ -79,11 +102,11 @@ editor's **Game** menu go back and forth. `/play` always opens the player page. 
   the last build of that level took on this PC when the editor knows it. If the game is running, it stops before the
   install: close the game and press TRY AGAIN (the level is not built again). A reload picks a running build or
   install up again.
-- When the level is in the game, the page lists how to play it and offers **TRY MORE LEVELS** and **EDIT THIS LEVEL**.
-  Edit this level opens the level in the editor. A level the player page fetched (a shipped example it imported, or a level from the site) is
-  copied first under a free name, as importing an example again does, so the copy is yours to change and build.
+- When the level is in the game, the page shows the next steps: a line that the level is now in SCRAPSCRAP in place of the game's own map, then 1. Start the game, with the button **Start SCRAPSCRAP** beside it, and 2. In the game, start a new game; under them it offers **TRY MORE LEVELS** and **EDIT THIS
+  LEVEL**. **Start SCRAPSCRAP** asks Steam to start the game on this computer, and only when you click it: the editor hands Steam's own address for the game to the system (Windows, macOS or Linux), and the line under the steps says what came of it: "Asked Steam to start the game.", that the game is already running (go to its window and start a new game there), or that Steam was not found or the start failed, in which case start SCRAPSCRAP from Steam yourself. The button and everything under it stay where they are whatever that line says. The page of a level that is in the game shows the same steps and button.
+  Edit this level does what it does on the level's page.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
-  original** in the editor), shows the editor's version and opens the editor.
+  original** in the editor) and shows the editor's version.
 - **QUIT** is shown only in the Windows app's own window.
 
 **Builds of levels fetched for playing (the editor's disk rule).** A build is a full copy of the game's big map file,
@@ -122,8 +145,14 @@ On the right:
   one kind shows its numbers only, in their colours, for example "2 · 7"; hover over it for the words.
 - **Game**, a menu. Its dot shows what is installed in the game right now, and its first line says it in words, for
   example "Game: original files", with ", running" while the game runs; click that line or **Install or restore
-  original** to open the install window. **Play levels** opens the [player page](#the-player-page).
+  original** to open the install window.
 - **Build**: saves the level and builds the game files.
+- the **PLAY | EDIT** switch, at the very end, with EDIT marked: **PLAY** goes to the [player page](#the-player-page)
+  (see there). It stays in use in the 3D preview.
+
+In a window 1500 pixels wide or less the bar makes room for the switch: the tag at the left shows only its slash and
+the save state shows its first word ("Saved" or "Unsaved"; hover over it for the rest). At 1000 pixels or less Build
+is set tighter too.
 
 Every button and menu item says more when you hover over it.
 
@@ -1153,6 +1182,9 @@ Every install and restore asks for confirmation and names the two files it will 
 - Install changes two of the game's data files. The editor made a verified backup of the originals on its first
   start, and checks that backup before every install and restore. It never overwrites the backup.
 - Progress is shown in a window that you can hide and keep editing.
+- When an install has finished, that window shows the next steps with the **Start SCRAPSCRAP** button, as the player
+  page does (see [the player page](#the-player-page)), and how to put the original game back. If you hid the window,
+  a short message at the bottom says the install is done instead.
 - **Start a new game** after installing or restoring, unless the level only adds scrap. A saved game lists the
   pieces you already destroyed by their numbers, so an old save still loads on a changed level:
   - A level that only **adds** scrap to the map you already played can be continued from an old save. The new
@@ -1612,7 +1644,8 @@ set-up is complete either way. A cause you cannot fix is only a line under More 
 
 The Ready page also offers **Try a level now**: it imports the welcome level (one of the shipped examples, scrap-scrap-welcome), builds it
 and installs it into the game, on the same page, with the level's own preview picture beside one progress line and the build's and install's own messages
-under More detail. It then lists how to play it and offers **Try more levels** (the player page's list) and **Edit
+under More detail. It then shows the same next steps as the player page, with the **Start SCRAPSCRAP** button (see
+[the player page](#the-player-page)), and offers **Try more levels** (the player page's list) and **Edit
 this level** (your own copy of it in the editor). Installing replaces the game's map until you put the original back:
 **OPTIONS** on the player page, or **Install or restore original** in the editor's **Game** menu and then **Restore
 original**. The welcome level is
