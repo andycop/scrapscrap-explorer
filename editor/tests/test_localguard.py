@@ -349,17 +349,17 @@ try:
         check("  and can be saved", send("PUT", "/api/levels/NUL", own(), doc)[0] == 200)
         r = send("POST", "/api/levels/NUL/copy", own(), json.dumps({"to": "was-nul"}))
         check("  and can be copied to a level name", r[0] == 200 and (LEVELS / "was-nul" / "level.json").exists(), r)
-        check("  while another device name still makes no level", send("PUT", "/api/levels/nul", own(), doc)[0] == 400
+        check("  while another device name still makes no level", send("PUT", "/api/levels/aux", own(), doc)[0] == 400
               and send("PUT", "/api/levels/PRN/grid/pour", own(ctype="application/octet-stream"), "\0" * 16)[0] == 400
-              and not (LEVELS / "PRN").exists())
+              and not (LEVELS / "PRN").exists() and not (LEVELS / "aux").exists())
 
     print("the name rule and the safe join (the helpers themselves)")
     V, J = server.worldfile.valid_name, server.paths.safe_join
     for n in ("a", "A1", "level-2026-12-16", "Desolate-Spiral", "a_b", "0", "a" * 64, "CONSOLE", "COM10", "nul-2", "LPT", "aux_1"):
         check(f"{n[:20]!r} is a level name", V(n) and V(n, existing=True))
-    for n in ("", "a\n", "a\r", "\n", "a\0", "a b", "a.", " a", "-a", "_a", ".a", "a/b", "a\\b", "..", "C:", "a" * 65, "é", "a\u2028",
-              "１", 5, None, True, b"a", ["a"], {"a": 1}, ("a",)):
-        check(f"{n!r:.30} is not a level name", not V(n) and not V(n, existing=True))
+    for n in ("", "a\n", "a\r", "\n", "a\0", "a b", "a.", " a", "-a", "_a", ".a", "a/b", "a\\b", "..", "C:", "a" * 65, "\u00e9", "a\u2028",
+              "\uff11", 5, None, True, b"a", ["a"], {"a": 1}, ("a",)):
+        check(f"{ascii(n)[:30]} is not a level name", not V(n) and not V(n, existing=True))
     for n in DEVICES + ["Con", "nUL", "LPT0"]:
         check(f"{n!r} is a device name: no new level, an existing one may be named", not V(n) and V(n, existing=True))
     for n in ("CON.txt", "nul.", "aux ", "COM1.tar.gz", "prn .txt"):
