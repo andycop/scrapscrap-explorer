@@ -1,7 +1,7 @@
 # Browsing the site from the editor (contract 1.4, sections 2.11 and 2.12)
 
 Copied word for word from the site repository, `contract/contract.md`, commit
-`30585363568627c89fa16a91d8556c59b37cbb75` (contract 1.4), on 2026-12-17. The site owns this text; where this copy and
+`422b47fe026bbfea5999b171a9c66ced2e021bf5` (contract 1.4), on 2026-12-19. The site owns this text; where this copy and
 the site's differ, the site's wins. The editor's side is `editor/sitelist.py` (the player page's list) and
 `editor/siteclient.py` (`Client.levels`, `Client.preview`).
 

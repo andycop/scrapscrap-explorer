@@ -3,14 +3,13 @@
 The level site owns the contract between the editor and the site. This folder holds the editor's pinned copy of its
 machine-readable parts, which the editor's tests check the site client against (`editor/tests/test_siteclient.py`).
 
-- Copied from: the site repository, folder `contract/`, commit `30585363568627c89fa16a91d8556c59b37cbb75`
-  (contract 1.4: browsing the site's levels, with the edge rules proposed in its section 8.4), on 2026-12-17.
-- `openapi.yaml` and `examples/`: byte for byte as in that commit, with one addition made here that the site's
-  contract does not hold yet: three optional request headers on `GET info` (`Scrapworld-First`, `Scrapworld-System`,
-  `Scrapworld-Kind`, and `Cache-Control: no-cache` with a first check; `editor/firstcheck.py`). They are optional
-  request headers, which the contract's rule for changes within `/v1/` allows as an additive change (contract.md
-  section 3). The contract version here stays 1.4: the site gives the change its version number. When the site's
-  contract holds the headers, copy the files again and take this note out.
+- Copied from: the site repository, folder `contract/`, commit `422b47fe026bbfea5999b171a9c66ced2e021bf5`
+  (contract 1.4, as amended on 2026-12-19: three optional request headers on `GET info`, and when editors up to
+  1.4.3 and from 1.5.0 send that call; the folder last changed in commit `f0c15c3de7e9f19fd872762baa5fbdfb3345a8e1`),
+  on 2026-12-19.
+- `openapi.yaml` and `examples/`: byte for byte as in that commit. The editor's side of the three headers
+  (`Scrapworld-First`, `Scrapworld-System`, `Scrapworld-Kind`, and `Cache-Control: no-cache` with a first check) is
+  `editor/firstcheck.py`.
 - `browse.md`: the text of contract.md sections 2.11 and 2.12 (GET levels and a version's preview), word for word from
   that commit, for the player page's list of the site's levels.
 - `openapi.json`: the same document converted to JSON, so the tests need no YAML reader. Made with

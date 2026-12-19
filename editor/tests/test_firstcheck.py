@@ -9,6 +9,7 @@ Run: python -I editor/tests/test_firstcheck.py
 """
 import json
 import os
+import re
 import sys
 import threading
 import uuid
@@ -382,9 +383,10 @@ for q in ALL_REQUESTS:
 check("every request made here matches the pinned contract (the header values included)", not errs, errs[:5])
 p = [fakesite._resolve(x) for x in fakesite.operation("GET", fakesite.PREFIX + "info")[1]["parameters"]]
 by = {x["name"]: x for x in p if x["in"] == "header"}
-check("the pinned contract names the three headers as optional, with these values",
+check("the pinned contract names the three headers as optional, and takes these values and no other word",
       all(by.get(k, {}).get("required") is False for k in ("Scrapworld-First", "Scrapworld-System", "Scrapworld-Kind"))
-      and set(by["Scrapworld-First"]["schema"]["enum"]) == allowed
+      and all(re.search(by["Scrapworld-First"]["schema"]["pattern"], v) for v in allowed)
+      and not any(re.search(by["Scrapworld-First"]["schema"]["pattern"], v) for v in ("", "year", "none, day"))
       and set(by["Scrapworld-System"]["schema"]["enum"]) == {"windows", "macos", "linux"}
       and set(by["Scrapworld-Kind"]["schema"]["enum"]) == {"app", "source"}, by)
 
