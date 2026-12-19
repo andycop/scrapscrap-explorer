@@ -43,13 +43,15 @@ update needs no new version of the editor. These are the game versions it has be
 - After a game update, open each of your levels, let the editor carry it over to the new version, and build it
   again. If an update changes how the game stores its levels, the editor's checks fail and it stops without
   touching the game.
-- There is no installer or single program file yet. You run it from source with Python (see below).
+- From 1.5.0 there are two apps that need no Python: a Windows app and a Mac app for Apple silicon, each a zip on the
+  release's page. Neither is signed, so Windows and macOS warn before they run it. On Linux, and on any system if
+  you prefer, you run the editor from source with Python (see below).
 - Tested in Chromium-based browsers.
 
 ## What you need
 
 - Your own copy of SCRAPSCRAP, installed through Steam. The editor works on your copy; it ships nothing from the game.
-- Python 3.12 or later (developed with Python 3.13). On a Mac the Python that comes with macOS is too old.
+- To run from source (not for the apps): Python 3.12 or later (developed with Python 3.13). On a Mac the Python that comes with macOS is too old.
   Check with `python3 --version` first: on an older Python the install step fails with
   "No matching distribution found for numpy".
 - About 2 GB of free disk space: about 0.9 GB for a backup of the original game files, and about 0.9 GB for each
@@ -60,7 +62,21 @@ update needs no new version of the editor. These are the game versions it has be
 
 ## Installing
 
-### Windows
+### The apps (Windows, and Macs with Apple silicon)
+
+Download the app's zip from this project's **Releases** page on GitHub: `SCRAPSCRAP-Levels-1.5.0-windows.zip` or
+`SCRAPSCRAP-Levels-1.5.0-mac-arm64.zip` for 1.5.0. No Python is needed, and the editor opens in a window of its own.
+
+- **Windows:** unzip it anywhere and run `SCRAPSCRAP Levels.exe` in the `SCRAPSCRAP Levels` folder; it needs the
+  whole folder. The app is not signed, so Windows warns before it runs it.
+- **Mac:** unpack the zip and drag `SCRAPSCRAP Levels` into Applications. The app is not signed, so macOS refuses to
+  open it until you allow it once: the steps are in the manual, under [The Mac app](docs/manual.md#the-mac-app).
+
+Each app keeps its settings, your levels and its backup of the game's files in one folder for your user, see
+[Where the editor keeps its files](docs/manual.md#where-the-editor-keeps-its-files). The rest of this section is
+about running the editor from source.
+
+### Windows, from source
 
 1. Install Python 3.13 from python.org. In the installer, tick **Add python.exe to PATH**.
 2. Download the latest release from this project's **Releases** page on GitHub and unzip it, for example to
@@ -79,7 +95,7 @@ py -m venv .venv
 .venv\Scripts\python editor\server.py
 ```
 
-### Linux
+### Linux, from source
 
 1. Install Python 3 and its venv module from your distribution (on Debian and Ubuntu: `python3-venv`).
 2. Clone the repository with git, or download it as a zip (on its GitHub page: **Code**, **Download ZIP**) and unpack
@@ -92,7 +108,7 @@ py -m venv .venv
    .venv/bin/python editor/server.py
    ```
 
-### macOS
+### macOS, from source
 
 1. Install Python 3.13 (or 3.12) with the macOS installer from python.org. This is the documented way; the Python
    that comes with macOS is too old.
