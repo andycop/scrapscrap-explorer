@@ -419,6 +419,7 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 .waitpanel > p.say, .waitpanel > p.hint { text-align: left; align-self: stretch; }
 .waitpanel > .step-say { text-align: center; }
 .waitpanel > p.err { color: var(--err); }
+.waitpanel > p.warn { color: var(--warn); }
 .waitpanel details.more { align-self: stretch; color: var(--sand); font-size: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
 .waitpanel details.more summary { cursor: pointer; min-height: 26px; line-height: 26px; color: var(--dim); }
 .waitpanel details.more summary:hover { color: var(--yellow); }

@@ -2,7 +2,9 @@
 """Closing the app's window (packaging/windows/app.py window_closing, stop_build_then_close, PageApi.quit): with no
 build it closes at once; while the data of an earlier copy is moved it asks first; while a level is being built it
 asks nothing, cancels the build (server.cancel_build) and closes once the build has stopped, or after its wait when
-the build does not stop; a second close meanwhile changes nothing; the player page's QUIT does the same. A stand-in
+the build does not stop; a second close meanwhile changes nothing; the player page's QUIT does the same. From the
+moment the close begins the server is told to start no new build (server.refuse_builds), before the build is
+cancelled, so none can start while the window waits to close; with no build running nothing is refused. A stand-in
 window and server: no window, no pywebview and no game files are needed.
 
 Run: python -I editor/tests/test_app_close.py
@@ -50,10 +52,16 @@ def server(building=None, stops_after=0.3):
     """A stand-in for editor/server.py: a build of building that stops stops_after seconds after it is cancelled
     (None: never)."""
     s = types.ModuleType("server")
-    s.building_level, s.cancels = building, []
+    s.building_level, s.cancels, s.refused, s.order = building, [], [], []
+
+    def refuse_builds(why="closing"):
+        s.refused.append(why)
+        s.order.append("refuse")
+    s.refuse_builds = refuse_builds
 
     def cancel_build(level=None):
         s.cancels.append(level)
+        s.order.append("cancel")
         if stops_after is not None:
             threading.Timer(stops_after, lambda: setattr(s, "building_level", None)).start()
         return s.building_level
@@ -67,9 +75,10 @@ def fresh():
 
 
 fresh()
-server(None)
+s = server(None)
 w = Window()
 check("no build: the window closes at once, nothing asked", launcher.window_closing(w) is True and not w.asked)
+check("  and no build is refused", not s.refused)
 
 fresh()
 launcher._moving = True
@@ -84,12 +93,14 @@ w = Window()
 t0 = time.monotonic()
 first = launcher.window_closing(w)
 check("a build running: nothing asked, the window stays for now", first is False and not w.asked)
+check("  new builds are refused from that moment (before the closing event has answered)", len(s.refused) == 1, s.refused)
 check("  the title says why it stays", w.titles == [f"{launcher.TITLE}: stopping the build..."], w.titles)
 second = launcher.window_closing(w)
 check("  a second close meanwhile changes nothing", second is False and not w.asked)
 closed = w.destroyed.wait(5)
 check("  the build is cancelled once, and the window closes once it has stopped",
       closed and s.cancels == [None] and 0.25 < time.monotonic() - t0 < 3, (s.cancels, round(time.monotonic() - t0, 2)))
+check("  builds were refused once, before the build was cancelled", s.order == ["refuse", "cancel"], s.order)
 
 fresh()
 s = server("seven-cranes", stops_after=None)
@@ -115,6 +126,15 @@ launcher._window = w
 r = launcher.PageApi().quit()
 check("QUIT during a build: no question, the build is cancelled and the window closes once it has stopped",
       r == {"closing": True} and not w.destroyed.is_set() and not w.asked and w.destroyed.wait(5) and s.cancels == [None])
+check("  and new builds were refused first", s.order == ["refuse", "cancel"], s.order)
+
+fresh()
+s = server("four-piles", stops_after=0.3)
+del s.refuse_builds                                      # (a server without it: the close goes on as before)
+w = Window()
+launcher.stop_build_then_close(w, s, wait=2)
+check("a server that cannot refuse builds: the build is still cancelled and the window closes",
+      w.destroyed.wait(5) and s.cancels == [None])
 
 fresh()
 s = server("four-piles", stops_after=0.3)

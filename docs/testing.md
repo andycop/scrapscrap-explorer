@@ -19,8 +19,9 @@ copy, local server guard, the physics on made-up scenes and its processes ending
 physics on Box3D (its parts that need the game's library skip without it), the physics' saved results on made-up
 scenes and its stop when a build is cancelled, the physics area as the editor keeps it, the Build window's estimate,
 its time left on recorded builds replayed (`test_estimate_replay`, below), the indexed build's file writer and
-comparison on a made-up file, its fallback to a build without the index, and the Windows app's window closing during a
-build) plus the scrapworld package's tests. A minute or two.
+comparison on a made-up file, its fallback to a build without the index, the app's window closing during a build (the Windows
+and the Mac app share that code; a stand-in window), and what a cancelled build leaves when the tidying up after it
+fails (`test_cancel_cleanup`: stand-ins for the builder and the build)) plus the scrapworld package's tests. A minute or two.
 
 `test_estimate_replay` replays builds recorded with `editor/tests/recorded_builds/record.py` (the plan and when each
 stage and physics area ended: no game data) through the server's progress route, at the speed they were recorded at

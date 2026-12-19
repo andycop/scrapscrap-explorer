@@ -159,6 +159,23 @@ export function toast(msg, isErr = false, ms = 2600) {
   toastTimer = setTimeout(() => (t.className = ""), ms);
 }
 
+// The controls of box that Tab can stop at, in the page's order: the ring a window's Tab goes round (modal). Only what
+// can take the focus and is in sight: nothing disabled, with tabindex -1, inert or inside something inert, hidden
+// (display none, visibility hidden, or inside closed details), or without any size. A control that keeps its room
+// while it is hidden (visibility hidden) is therefore not in the ring.
+const TAB_STOPS = "button, input, select, textarea, a[href], summary, [tabindex]";
+export function tabStops(box) {
+  return [...box.querySelectorAll(TAB_STOPS)].filter((x) => {
+    if (x.disabled || x.tabIndex < 0 || x.type === "hidden") return false;
+    if (x.closest("[inert]") || x.closest("fieldset[disabled]")) return false;
+    if (x.tagName === "SUMMARY" && !(x.parentElement && x.parentElement.tagName === "DETAILS" && x.parentElement.querySelector(":scope > summary") === x)) return false;
+    if (x.offsetParent === null && getComputedStyle(x).position !== "fixed") return false;   // (display none)
+    if (typeof x.checkVisibility === "function" ? !x.checkVisibility({ visibilityProperty: true }) : getComputedStyle(x).visibility !== "visible") return false;
+    const r = x.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+}
+
 // Modal dialog. buttons: [[label, value, primary]]. body: element. Returns a promise of the chosen value.
 // opts.check(value), optional: called before the window closes on any value but null (Cancel, Escape). It may be async;
 // a text it returns (or the message of an error it throws) is shown inside the window, next to opts.input, and the
@@ -245,11 +262,19 @@ export function modal(title, body, buttons, opts = {}) {
         return;
       }
       if (e.key === "Tab") {                            // Tab goes round the window's own controls
-        const items = [...box.querySelectorAll("button:not([disabled]), input:not([disabled]), select, textarea, a[href], summary")]
-          .filter((x) => x.offsetParent !== null);
-        const i = items.indexOf(document.activeElement);
+        const items = tabStops(box), a = document.activeElement;
+        const i = items.indexOf(a);
+        // at the ring's end (or with the focus on nothing of the window): round to its other end. From something of
+        // the window that is no stop of the ring (a list that scrolls, a button that has just been switched off) the
+        // browser goes on to the next stop itself, unless none follows on that side.
+        let edge = true;
+        if (i >= 0) edge = e.shiftKey ? i === 0 : i === items.length - 1;
+        else if (a && a !== box && box.contains(a)) {
+          const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+          edge = !items.some((x) => (a.compareDocumentPosition(x) & side) && !a.contains(x));
+        }
         if (!items.length) e.preventDefault();
-        else if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === items.length - 1)) { e.preventDefault(); items[e.shiftKey ? items.length - 1 : 0].focus(); }
+        else if (edge) { e.preventDefault(); items[e.shiftKey ? items.length - 1 : 0].focus(); }
         if (opts.locked) e.stopPropagation();
         return;
       }

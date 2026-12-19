@@ -4,17 +4,25 @@
 // Pressed, it asks the server once (POST /api/build/cancel with the level) and no question; the window says Cancelling
 // the build, and Build cancelled in the same window when the build request answers cancelled, with Close only. Pressed
 // while the level is being saved: the build is not started. A build that had finished before the cancel reached it:
-// its report, a line that says so, and no install.
+// its report, a line in the report that says so (no toast), and no install.
+// The keys: Tab and Shift+Tab from the open Build window reach Cancel build and More detail and never leave the window
+// (the hidden Stop waiting line is no stop), and the same in the cancelled window.
+// A cancel the server does not take: said in the window's own line (no toast), nothing moves, Cancel build can be
+// pressed again. A cancelled build whose work folder could not be removed, or whose kept files could not be put back:
+// said in the same window, which keeps its size, with where under More detail.
 // The player page: CANCEL on the wait screen, in a fixed place, while the level is being built; CANCELLING...; the
 // cancelled screen with TRY AGAIN, BACK in the bar live again; TRY AGAIN after a reload builds the level again (the page
-// starts the run with PLAY's own first step); the screen for a build that had finished first. The first-start page:
+// starts the run with PLAY's own first step); the screen for a build that had finished first; after a
+// reload, a cancelled build said as cancelled although the level's build before it is ready and up to date (the
+// server's progress answer says how the last build ended); what the server adds to a cancelled build, on the cancelled
+// screen. The first-start page:
 // its Cancel, in a fixed place, and the cancelled screen.
 // How: as in physnote, the server's answers to the build, its progress, the cancel and the install status are made
 // here, so no build runs and nothing is cancelled on the server. PLAY and Try a level now are never pressed: the wait
 // screens are reached as a reload finds a build running (#/ready/<id>, /welcome). Install and restore requests are
 // refused, and counted.
 // usage: node cancel-check.mjs OUTDIR [noshots]
-import { start, BASE } from "../lib.mjs";
+import { start, BASE, ringCheck } from "../lib.mjs";
 const OUT = process.argv[2] || "/tmp/cancel-out";
 const SHOTS = !process.argv.includes("noshots");
 const LEVEL = "four-piles";
@@ -51,6 +59,7 @@ async function serve(pg) {
     if (r.request().method() !== "POST") return r.fallback();
     const b = JSON.parse(r.request().postData() || "{}");
     s.cancels.push(b);
+    if (s.cancelFails) return json(r, { error: "the stand-in server refuses this cancel" }, 500);
     if (s.finishedFirst) s.prog = IDLE;                 // (as the server: its build had ended, so it builds nothing now)
     if (s.finishedFirst || !s.prog.running || b.level !== s.prog.level) return json(r, { cancelling: false, level: null });
     s.prog = { ...s.prog, cancelling: true, step: "Cancelling the build" };
@@ -119,6 +128,9 @@ const pressCancel = async () => {
   for (const x of b) if (/^Cancel/.test(await x.textContent())) { await x.click(); break; }
   await wait(300);
 };
+const toastText = () => page.evaluate(() => { const t = document.getElementById("toast"); return t.classList.contains("show") ? t.textContent : ""; });
+const noteText = () => page.evaluate(() => document.querySelector("#modal-body details.more .note").textContent);
+const sayLine = () => page.evaluate(() => { const p = [...document.querySelectorAll("#modal-body > .waitpanel > p")].find((x) => !x.classList.contains("stop") && !x.classList.contains("physnote")); return { text: p.textContent, err: p.classList.contains("err"), role: p.getAttribute("role") }; });
 const closeWindow = async () => { await page.evaluate(() => [...document.querySelectorAll("#modal-actions button")].find((b) => b.textContent === "Close").click()); await wait(300); };
 
 await h.open(LEVEL);
@@ -132,12 +144,37 @@ for (const [w, hh] of SIZES) {
   const r0 = await rects(), b0 = await cancelBtn();
   check(`${tag}: the Build window has Cancel build in its button row from the moment it opens, and nothing else to press`,
     !!r0.cancel && b0 && b0.text === "Cancel build" && !b0.disabled && same(await buttons(), ["Cancel build"]), JSON.stringify(await buttons()));
+  // -- the keys in the open Build window
+  const stopIdle = await page.evaluate(() => { const p = document.querySelector("#modal-body .stop"), b = p.querySelector("button");
+    return { hidden: getComputedStyle(p).visibility === "hidden", inert: p.hasAttribute("inert"), disabled: b.disabled, focusable: (b.focus(), document.activeElement === b) }; });
+  check(`${tag}: the Stop waiting line keeps its room but is no control while it is not offered (hidden, inert, its button disabled, cannot take the focus)`,
+    stopIdle.hidden && stopIdle.inert && stopIdle.disabled && !stopIdle.focusable && r0.stop && r0.stop[3] > 0, JSON.stringify([stopIdle, r0.stop]));
+  const keys = await ringCheck(page, check, `${tag}: Build window`);
+  check(`${tag}: Tab reaches Cancel build and More detail, and so does Shift+Tab; Stop waiting is not among the stops`,
+    ["Tab", "Shift+Tab"].every((k) => keys[k].some((w) => /^button\[Cancel build/.test(w)) && keys[k].some((w) => /^summary\[More detail/.test(w)))
+    && keys.ring.length === 2 && !keys.ring.some((w) => /Stop waiting/.test(w)), JSON.stringify(keys));
+  check(`${tag}: the keys asked for no cancel and moved nothing`, S.cancels.length === 0 && same(r0, await rects()), JSON.stringify(S.cancels));
   const moved = [];
   for (const p of STEPS) {
     S.prog = p; await wait(1700);
     const r = await rects();
     if (!same(r, r0)) moved.push([p.step, p.remaining, r]);
   }
+  // -- a cancel the server does not take: said in the window, Cancel build can be pressed again
+  S.cancelFails = true;
+  const nErr = h.errors.length;
+  await pressCancel(); await wait(400);
+  const f1 = await sayLine(), fb = await cancelBtn();
+  check(`${tag}: a cancel the server does not take is said in the window's own line, as an alert, and in no toast`,
+    /^The build could not be cancelled and is still running\./.test(f1.text) && f1.err && f1.role === "alert" && (await toastText()) === ""
+    && (await noteText()).includes("the stand-in server refuses this cancel"), JSON.stringify([f1, await toastText(), await noteText()]));
+  check(`${tag}: nothing moved, and Cancel build can be pressed again (and has the focus)`,
+    same(r0, await rects()) && fb.text === "Cancel build" && !fb.disabled && S.cancels.length === 1
+    && await page.evaluate(() => /^Cancel build/.test(document.activeElement.textContent)), JSON.stringify([r0, await rects(), fb]));
+  h.errors.splice(nErr);                                 // (the browser's own line for the refused request)
+  S.cancelFails = false; S.cancels = [];
+  await wait(1700);
+  check(`${tag}: the window is back at the build's own step, and the build goes on`, (await stepText()) !== "Cancelling the build" && !!(await page.$(".build-progress")), await stepText());
   check(`${tag}: nothing in the window moved as the build went on (short and two-line steps, the time left, the first guess)`,
     moved.length === 0 && S.builds === 1, JSON.stringify([r0, moved.slice(0, 2)]));
   S.prog = STEPS[2]; await wait(1700);
@@ -150,6 +187,9 @@ for (const [w, hh] of SIZES) {
     (await stepText()) === "Cancelling the build" && b1 && b1.text === "Cancelling..." && b1.disabled && (await leftText()).includes("none, the build is stopping"),
     JSON.stringify([await stepText(), b1, await leftText()]));
   check(`${tag}: and nothing moved when it was pressed`, same(r0, r1), JSON.stringify([r0, r1]));
+  const s1 = await sayLine();
+  check(`${tag}: pressed again after a cancel that was not taken: the line is the usual one again, More detail's line is empty`,
+    !s1.err && s1.role === null && /stays open until the build has stopped/.test(s1.text) && (await noteText()).trim() === "", JSON.stringify([s1, await noteText()]));
   await wait(1700);                                     // the server says it is cancelling: nothing asked again
   check(`${tag}: while the server cancels, the window stays as it is and asks nothing more`,
     S.cancels.length === 1 && (await stepText()) === "Cancelling the build" && same(r0, await rects()));
@@ -165,6 +205,8 @@ for (const [w, hh] of SIZES) {
     same(r0.window, r2.window) && await page.evaluate((c) => { const b = [...document.querySelectorAll("#modal-actions button")].find((x) => x.textContent === "Close").getBoundingClientRect();
       return Math.abs(b.top - c[1]) < 1 && b.left < c[0] + c[2] && b.right > c[0]; }, r0.cancel), JSON.stringify([r0.window, r2.window]));
   if (SHOTS) await h.shot(`build-window-cancelled-${tag}`);
+  const ck = await ringCheck(page, check, `${tag}: cancelled window`);
+  check(`${tag}: the cancelled window's stops are More detail and Close`, ck.ring.length === 2 && /^summary/.test(ck.ring[0]) && /^button\[Close/.test(ck.ring[1]), JSON.stringify(ck.ring));
   await closeWindow();
   check(`${tag}: Close: the editor is free again, with no report and nothing installed`,
     !(await modalOpen()) && !(await page.$(".report-bar")) && S.installs === 0 && dialogs.length === 0);
@@ -185,6 +227,28 @@ for (const [w, hh] of SIZES) {
     && same(await buttons(), ["Close"]), t2.slice(0, 300));
   await closeWindow();
 
+  // -- cancelled, with something the editor could not tidy up: said in the same window, which keeps its size
+  for (const [what, extra, want, detail] of [
+    ["a work folder that could not be removed", { leftover: "levels/four-piles/build.partial" }, /a work folder was left behind: see More detail\.$/, /still there: levels\/four-piles\/build\.partial\. The next build of this level removes it/],
+    ["the kept files not put back", { restore_problem: "The editor could not put back the files it keeps about the level's last build (another program may hold one open, or the disk is full), so it no longer knows whether that build can be installed. Build the level again before installing it." }, /could not tidy up fully: see More detail\.$/, /Build the level again before installing it\./]]) {
+    S.prog = STEPS[2]; S.cancels = []; S.builds = 0; S.installs = 0;
+    await startBuild();
+    await wait(1700);
+    const w0 = await rects();
+    await pressCancel();
+    await S.end({ ...CANCELLED, ...extra });
+    await page.waitForFunction(() => (document.querySelector(".modal-box .wtag") || {}).textContent === "/ CANCELLED:", null, { timeout: 10000 });
+    await wait(300);
+    const w1 = await rects(), l1 = await sayLine();
+    check(`${tag}: cancelled with ${what}: still Build cancelled, said in the window and in no toast, with the rest under More detail`,
+      (await stepText()) === "Build cancelled" && want.test(l1.text) && detail.test(await noteText()) && (await toastText()) === "" && same(await buttons(), ["Close"]), JSON.stringify([l1, await noteText()]));
+    check(`${tag}: cancelled with ${what}: the window kept its place and size, and its lines their places`,
+      same(w0.window, w1.window) && same(w0.more, w1.more) && same(w0.stop, w1.stop) && same(w0.step, w1.step), JSON.stringify([w0, w1]));
+    if (SHOTS) await h.shot(`build-window-cancelled-${extra.leftover ? "leftover" : "notrestored"}-${tag}`);
+    await closeWindow();
+    check(`${tag}: cancelled with ${what}: Close frees the editor, nothing installed`, !(await modalOpen()) && S.installs === 0);
+  }
+
   // -- the build had finished before the cancel reached it
   S.finishedFirst = true; S.cancels = []; S.builds = 0; S.prog = STEPS[5];
   await startBuild();
@@ -193,9 +257,9 @@ for (const [w, hh] of SIZES) {
   await S.end(BUILT);
   await page.waitForSelector(".build-report", { timeout: 20000 });
   await wait(300);
-  const toast = await page.evaluate(() => document.getElementById("toast").textContent);
-  check(`${tag}: a build that had finished before the cancel reached it: its report, a line that says so, nothing installed`,
-    S.cancels.length === 1 && toast === "The build had finished before it could be cancelled." && /Built/i.test(await windowText()) && S.installs === 0, toast);
+  const fline = await page.evaluate(() => (document.querySelector("#modal-body .build-report .finished-first") || {}).textContent || "");
+  check(`${tag}: a build that had finished before the cancel reached it: its report, with a line in the report that says so (no toast), nothing installed`,
+    S.cancels.length === 1 && /^The build had finished before it could be cancelled/.test(fline) && (await toastText()) === "" && /Built/i.test(await windowText()) && S.installs === 0, JSON.stringify([fline, await toastText()]));
   await closeWindow();
   S.finishedFirst = false;
 }
@@ -259,6 +323,8 @@ for (const [w, hh] of SIZES) {
   Q.prog = IDLE;                                        // the build has stopped: no build of the level, the last build as it was
   await pp.waitForFunction(() => document.getElementById("screen").innerText.includes("THE BUILD WAS CANCELLED"), null, { timeout: 15000 });
   const t1 = await ptext();
+  // (BACK is live once the page has asked the editor again whether a build runs: at once, but not in the same instant)
+  await pp.waitForFunction(() => document.getElementById("back").getAttribute("aria-disabled") !== "true", null, { timeout: 5000 }).catch(() => {});
   const b1 = await pback();
   check(`${tag}: THE BUILD WAS CANCELLED, in the screen's place, with TRY AGAIN, and BACK in the bar live again for the level; nothing put in the game`,
     t1.includes("/ CANCELLED:") && t1.includes("Nothing in the game was changed, and the level's last build is as it was.") && same(await pbuttons(), ["TRY AGAIN"])
@@ -279,6 +345,39 @@ for (const [w, hh] of SIZES) {
   await pp.waitForFunction(() => document.getElementById("screen").innerText.includes("THE BUILD WAS CANCELLED"), null, { timeout: 15000 });
   check(`${tag}: cancelled again, its build request answering cancelled: the same screen, nothing put in the game`, Q.cancels.length === 1 && Q.installs === 0);
 
+  // after a reload, a rebuild of a level whose build before it is ready and up to date, cancelled: the server says the
+  // last build was cancelled, and the screen says cancelled (not that the build had finished)
+  Q.cancels = []; Q.upToDate = true; Q.installs = 0;
+  await reloadInto(STEPS[2]);
+  await pp.click(".panel.waiting .big.cancel");
+  await pp.waitForTimeout(1300);
+  Q.prog = { ...IDLE, last: { level: LEVEL, cancelled: true } };
+  await pp.waitForFunction(() => /THE BUILD (WAS CANCELLED|HAD FINISHED)/.test(document.getElementById("screen").innerText), null, { timeout: 15000 });
+  const t5 = await ptext();
+  check(`${tag}: after a reload, a cancelled rebuild of a level with an up-to-date build says THE BUILD WAS CANCELLED, not that it had finished; nothing put in the game`,
+    t5.includes("THE BUILD WAS CANCELLED") && !t5.includes("THE BUILD HAD FINISHED") && same(await pbuttons(), ["TRY AGAIN"]) && Q.cancels.length === 1 && Q.installs === 0, t5.slice(0, 300));
+  // the same reload, but a build of another level ended last: not taken for this level's
+  Q.cancels = [];
+  await reloadInto(STEPS[5]);
+  await pp.click(".panel.waiting .big.cancel");
+  Q.prog = { ...IDLE, last: { level: "another-level", cancelled: true } };
+  await pp.waitForFunction(() => /THE BUILD (WAS CANCELLED|HAD FINISHED)/.test(document.getElementById("screen").innerText), null, { timeout: 15000 });
+  check(`${tag}: what the server says of another level's build is not taken for this one`, (await ptext()).includes("THE BUILD HAD FINISHED"), (await ptext()).slice(0, 200));
+  Q.upToDate = false;
+
+  // a cancelled build whose work folder could not be removed: the cancelled screen says where it is
+  Q.prog = STEPS[0]; Q.builds = 0; Q.cancels = [];
+  await pp.click("#screen .panel .big.primary");
+  await cancelShown();
+  await pp.waitForTimeout(400);
+  await pp.click(".panel.waiting .big.cancel");
+  await pp.waitForTimeout(300);
+  await Q.end({ ...CANCELLED, leftover: "levels/four-piles/build.partial" });
+  await pp.waitForFunction(() => document.getElementById("screen").innerText.includes("THE BUILD WAS CANCELLED"), null, { timeout: 15000 });
+  const t6 = await ptext();
+  check(`${tag}: a cancelled build whose work folder could not be removed: the cancelled screen says so and where`,
+    t6.includes("could not be removed and is still there: levels/four-piles/build.partial") && same(await pbuttons(), ["TRY AGAIN"]) && Q.installs === 0, t6.slice(0, 400));
+
   // the build had finished before the cancel reached it: the level is built, and not put in the game
   Q.cancels = []; Q.upToDate = false;
   await reloadInto(STEPS[5]);
@@ -286,6 +385,7 @@ for (const [w, hh] of SIZES) {
   await pp.click(".panel.waiting .big.cancel");
   await pp.waitForFunction(() => document.getElementById("screen").innerText.includes("THE BUILD HAD FINISHED"), null, { timeout: 15000 });
   const t3 = await ptext();
+  await pp.waitForFunction(() => document.getElementById("back").getAttribute("aria-disabled") !== "true", null, { timeout: 5000 }).catch(() => {});
   check(`${tag}: a build that had finished first: THE BUILD HAD FINISHED, it was not put in the game, TRY AGAIN puts it in`,
     t3.includes("it was not put in the game: nothing in the game was changed. Press TRY AGAIN to put it in the game.") && same(await pbuttons(), ["TRY AGAIN"]) && (await pback()).live && Q.installs === 0,
     t3.slice(0, 300));

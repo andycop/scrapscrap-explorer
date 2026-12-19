@@ -113,10 +113,21 @@ The `cancel` section holds Cancel build (#103) as the pages show it: in the Buil
 place to the pixel from the moment the window opens, with the window the same size, as the level is saved, the step
 changes (to two lines too) and the time left counts, and when it is pressed; one request to the server for that level
 and no question; Cancelling the build, then Build cancelled in the same window with Close only; pressed while the
-level is saved, no build started; a build that had finished first, its report and no install. On the player page, CANCEL
-in a fixed place on the wait screen, the cancelled screen, TRY AGAIN after a reload building the level again, and the
-screen for a build that had finished first; on the first set-up page, its Cancel and the cancelled screen. As in
+level is saved, no build started; a build that had finished first, its report with a line that says so and no install;
+Tab and Shift+Tab from the open Build window reaching Cancel build and More detail and never leaving the window; a
+cancel the server does not take, and a cancelled build whose work folder or kept files could not be tidied up, said
+inside the window with nothing moving. On the player page, CANCEL
+in a fixed place on the wait screen, the cancelled screen, TRY AGAIN after a reload building the level again, the
+screen for a build that had finished first, and a build cancelled after a reload said as cancelled although the level
+already had an up-to-date build; on the first set-up page, its Cancel and the cancelled screen. As in
 `physnote`, the section answers the build, progress, cancel and install status requests itself, so no build runs, and
 the wait screens are reached as a reload finds a build running: PLAY and Try a level now are never pressed.
+
+The `ring` section holds the Tab ring of the editor's windows: in each window it opens (New level, Open level, Save
+as, Clear the map, Export world, Install into the game, Share, The level site, the Build window on the map and in the
+3D preview, a build report, a build that did not finish) every stop of the ring can take the focus and is in sight,
+and Tab and Shift+Tab reach every control of the window and never leave it; and on a made-up window, that the ring
+leaves out what is hidden with its room kept, not shown, inert, disabled, with tabindex -1 or without size. The build
+and the site's changing routes are answered by the section itself.
 
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

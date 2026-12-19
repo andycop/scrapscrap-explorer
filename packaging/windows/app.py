@@ -263,12 +263,17 @@ def window_closing(window):
 
 def stop_build_then_close(window, server, wait=None):
     """Cancel the build that runs and close the window once it has stopped, on a thread of its own (the window's
-    closing event must answer at once). A second close meanwhile changes nothing. After wait seconds (STOP_WAIT) it
-    closes anyway: the editor then cleans up at its next start, as after any build that was cut off."""
+    closing event must answer at once). A second close meanwhile changes nothing. From the first moment the server
+    starts no new build (server.refuse_builds), so the wait cannot be for one build and the close over another. After
+    wait seconds (STOP_WAIT) it closes anyway: the editor then cleans up at its next start, as after any build that
+    was cut off."""
     global _stopping
     if _stopping:
         return
     _stopping = True
+    refuse = getattr(server, "refuse_builds", None)
+    if refuse is not None:                               # no new build from here on: the window is closing, and a
+        refuse()                                         # build started now (TRY AGAIN) would be closed over
     wait = STOP_WAIT if wait is None else wait
     name = getattr(server, "building_level", None)
     print(f"window: closing; cancelling the build of {name} first", flush=True)
