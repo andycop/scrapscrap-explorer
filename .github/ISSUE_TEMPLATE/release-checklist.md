@@ -17,7 +17,8 @@ Release branch: `release/<version>`. Candidate commit: `<sha>`, proposed by ... 
 - [ ] Code scanning, secret scanning and Dependabot alerts triaged: none open without a decision
 - [ ] In-game checks listed here, each with its test sheet, and each done by a person: ...
 - [ ] New SEEN facts from those checks merged into `docs/game-facts.md`
-- [ ] The manual's and README's pictures show the editor as it now is
+- [ ] The manual's and README's pictures show the editor as it now is: taken again with
+      `editor/tests/browser/pictures.mjs` (see `docs/testing.md`), each one looked at beside its caption
 - [ ] Release notes agreed (pull request #...)
 - [ ] Both maintainers agree on the candidate commit
 
