@@ -130,6 +130,23 @@ and Tab and Shift+Tab reach every control of the window and never leave it; and 
 leaves out what is hidden with its room kept, not shown, inert, disabled, with tabindex -1 or without size. The build
 and the site's changing routes are answered by the section itself.
 
+The `waitline` section holds the Build window's line for a long wait (#115): nothing for the first minute of a
+server that does not answer, then the line with for how long and what Stop waiting does; the line gone within two
+seconds of the server answering again; a build the server knows is running but that has reported nothing for a
+minute said as a long step, with Stop waiting not offered (hidden, disabled, no stop for Tab); ten minutes without a
+report; a build far past its estimate; a save of over a minute; Stop waiting pressed. The window, Cancel build, More
+detail and the line stay at the same pixels throughout. The section answers the build, its progress and the save
+itself and moves the page's clock on by the minute, so it takes seconds and no build runs.
+
+The `saved` section holds "Saved" and "Unsaved changes" on the top bar (#116, #100): the large example opened and
+left alone for 35 seconds, reloaded, and the small example after a build's report is closed, stay "Saved" with
+nothing sent and the level's files the same to the byte; a real change shows at once, with what changed in the
+tooltip; undo back to the level as saved reads "Saved" and redo "Unsaved changes"; the autosave still saves; a save
+that fails and an undo during a save leave the level unsaved. It also holds Save as and the level's `source.json`
+(its link to a level on the site; a made-up one, and no site is asked): the copy keeps it, also over a level that
+exists, and the level it was made from stays as it was saved. Its saves go to the run's own copy of the levels; the
+build's answers are made by the section.
+
 `pictures.mjs` is not a check: it takes the manual's and the README's pictures (`docs/img`) again, with the same
 stand-in game folder, base data, Playwright and headless browser as the checks, on its own port (8796). See "The
 manual's pictures" in `docs/testing.md`.

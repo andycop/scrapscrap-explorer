@@ -301,6 +301,8 @@ def stop_build_then_close(window, server, wait=None):
 class LogFile(io.TextIOBase):
     """Where a windowed app's output goes: logs/app.log, kept to LOG_LIMIT bytes; a full log is renamed app.1.log and
     older ones move up to app.<LOG_KEEP>.log, the oldest is dropped (the editor's choice: at most about 8 MB of logs).
+    The limit counts the bytes the file gets: a line ending is written as LINE_END (two bytes on Windows), and a
+    character can take several bytes.
     The editor never writes the site pairing's token, device codes or the settings' contents to its output."""
 
     def __init__(self, folder, limit=None, keep=None):
@@ -313,8 +315,14 @@ class LogFile(io.TextIOBase):
             self._rotate()
 
     def _open(self):
-        self._fh = open(self.folder / "app.log", "a", encoding="utf-8", errors="replace", buffering=1)
+        # newline: said outright (it is what a text file does by itself), so that _bytes counts what is written
+        self._fh = open(self.folder / "app.log", "a", encoding="utf-8", errors="replace", buffering=1, newline=LINE_END)
         self._size = self._fh.tell()
+
+    @staticmethod
+    def _bytes(s):
+        """The bytes s takes in the file: each "\n" is written as LINE_END, the rest as UTF-8."""
+        return len(s.encode("utf-8", "replace")) + s.count("\n") * (len(LINE_END) - 1)
 
     def _rotate(self):
         self._fh.close()
@@ -328,10 +336,11 @@ class LogFile(io.TextIOBase):
 
     def write(self, s):
         with self._lock:
-            if self._size + len(s) > self.limit and self._size:
+            n = self._bytes(s)
+            if self._size + n > self.limit and self._size:
                 self._rotate()
             self._fh.write(s)
-            self._size += len(s.encode("utf-8", "replace"))
+            self._size += n
         return len(s)
 
     def flush(self):
@@ -364,6 +373,7 @@ class LogFile(io.TextIOBase):
 
 
 LOG_LIMIT, LOG_KEEP = 2 << 20, 3
+LINE_END = os.linesep                                    # what a line ending is written as in the log ("\r\n" on Windows)
 
 
 def page(text):

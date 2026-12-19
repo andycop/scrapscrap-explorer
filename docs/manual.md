@@ -152,7 +152,9 @@ The window has five parts.
   less they show as two icons, an arrow into a tray and an arrow out of one; hover over one for its name.
 - **Site**, a menu: Pair to the level site (it reads The level site once the editor is paired) and Share this level.
 - Undo and Redo (the two arrow icons) and **Fit**.
-- "Saved" (hover over it for the time) or "Unsaved changes". It comes last so that no button moves when it changes.
+- "Saved" (hover over it for the time) or "Unsaved changes" (hover over it for what last changed the level). Undo
+  and redo that bring the level back to what was saved read "Saved" again. It comes last so that no button moves
+  when it changes.
 
 On the right:
 
@@ -270,7 +272,8 @@ New level, Open, Save as, Clear map and Undo clear are in the **Level** menu; Sa
 - **Open** lists your levels with their notes and when they were last saved, and under them the example levels
   that come with the editor (Examples), each with an Open button.
 - **Save** (Ctrl+S) saves the open level. **Save as** saves it under a new name and continues with the copy. The
-  old level stays as it was saved.
+  old level stays as it was saved. The copy keeps the level's link to the level site, if it has one (see
+  [Sharing a level on the site](#sharing-a-level-on-the-site)).
 - Level names may use letters, digits, `-` and `_`, up to 64 characters, and start with a letter or digit.
   The editor does not give a level one of the names Windows keeps for devices (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to
   `COM9`, `LPT0` to `LPT9`, in any case) on any system, so that a levels folder can be moved between systems. A level
@@ -1141,10 +1144,21 @@ as about to end: its time left stops going down, then grows by a quarter of what
 physics are taken to be as much longer (or shorter) than planned as the physics was, so on a computer busy with other
 work the time left after the physics grows with it. Between the editor's answers the time left counts down by itself;
 when an answer is a little higher, the count stops where it is instead of going up, and only a rise of more than 15
-seconds and 15% shows at once. If the editor's server has not answered for a minute,
-saving the level first has taken a minute, or the build runs far past its estimate, the window offers **Stop
-waiting**: a build still running on the server goes on, and the Install window shows it once it has finished. Stopped
-while the level is being saved, the build is not started.
+seconds and 15% shows at once.
+
+When a wait is long, a line above More detail says what the window knows; its room is kept from the start, so nothing
+moves when it shows, and it goes as soon as its reason does.
+
+- If the build has reported nothing for a minute, or runs far past its estimate, while the editor's server still
+  answers, the line says the build is in a long step and still running, and since when. There is nothing to press:
+  wait, or use Cancel build.
+- If the editor's server has not answered for a minute, the line says so, with for how long, and offers **Stop
+  waiting**. Stop waiting closes the window and does not stop the build: a build still running on the server goes
+  on, and the Install window shows it once it has finished. The line goes if the server answers again.
+- If the build has reported nothing for ten minutes although the server answers (the editor's choice of time), the
+  line says so and offers Stop waiting beside Cancel build.
+- If saving the level first has taken over a minute, the line offers Stop waiting; the build is then not started, and
+  your changes stay in the editor, marked as unsaved.
 
 The window's one button is **Cancel build**. It asks nothing (Build again brings back all a build had done, and the
 physics keeps the areas it finished, so the next build takes them). The editor stops the build at its next safe point:
@@ -1519,7 +1533,8 @@ window says so.
 
 **Sharing again.** When the site has taken the level, the editor writes its `source.json`, naming the level and
 version the share made, so the next Share of the level offers **New version of** it, also while it is a draft or
-taken back to draft on the site. A copy of the level made with Save as keeps that file and offers the same; a level you
+taken back to draft on the site. A copy of the level made with Save as keeps that file and offers the same (saved
+over a level that exists, the copy has this level's file in place of that level's own); a level you
 export and import again, or copy for a new game version, does not have it. If you shared a level before this
 editor wrote the file, open it, click **Open** and **Look this level up on the site**: this finds a published
 version with exactly this content, so do it before you change the level.

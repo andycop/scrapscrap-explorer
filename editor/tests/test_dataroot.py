@@ -396,6 +396,37 @@ check("logs: each within the limit", all((L / f).stat().st_size <= 10_000 for f 
 check("logs: the newest lines are in app.log", "line 1999" in (L / "app.log").read_text())
 check("logs: it looks like a text file to code that asks", log.encoding == "utf-8" and log.writable() and not log.isatty())
 log.close()
+# The limit counts the bytes written: with Windows line endings (two bytes each) and with characters of several bytes,
+# on every system (LINE_END is what the log's line endings are written as; the system's own by default).
+for label, end, text in (("Windows line endings", "\r\n", "x" * 40), ("Unix line endings", "\n", "x" * 40),
+                         ("characters of several bytes, Windows line endings", "\r\n", "\u00e9\u20ac" * 20)):
+    L2 = ROOT / f"logs-{len(end)}-{len(text.encode())}"
+    was, launcher.LINE_END = launcher.LINE_END, end
+    try:
+        log = launcher.LogFile(L2, limit=10_000, keep=3)
+        for i in range(2000):
+            log.write(f"line {i} " + text + "\n")
+        log.write("several\nlines in\none write\n")
+        log.close()
+    finally:
+        launcher.LINE_END = was
+    sizes = {f.name: f.stat().st_size for f in sorted(L2.iterdir())}
+    raw = (L2 / "app.log").read_bytes()
+    check(f"logs, {label}: each file within the limit, and nearly full before the next is started",
+          sorted(sizes) == ["app.1.log", "app.2.log", "app.3.log", "app.log"] and all(v <= 10_000 for v in sizes.values())
+          and all(sizes[f"app.{i}.log"] > 10_000 - 200 for i in (1, 2, 3)), sizes)
+    check(f"logs, {label}: the file holds those line endings, and its newest lines",
+          raw.endswith(b"several" + end.encode() + b"lines in" + end.encode() + b"one write" + end.encode())
+          and (b"\r\n" in raw) == (end == "\r\n") and b"\r\r" not in raw, raw[-60:])
+# a log from an earlier start is counted from its size on disk
+L3 = ROOT / "logs-old"
+L3.mkdir()
+(L3 / "app.log").write_bytes(b"y" * 9_990)
+log = launcher.LogFile(L3, limit=10_000, keep=3)
+log.write("more than ten bytes\n")
+log.close()
+check("logs: a log left by an earlier start is counted from its size, and moved on when the next line would pass the limit",
+      (L3 / "app.1.log").stat().st_size == 9_990 and (L3 / "app.log").read_text() == "more than ten bytes\n")
 
 # ---------------------------------------------------------------- the macOS launcher (packaging/macos/mac_app.py)
 # Its own parts, with stand-ins for pywebview's Cocoa delegate and for WebKit's objects (no window, any system).
