@@ -9,7 +9,10 @@ cells from the scrap (scrap_per_cube scrap make a cube, settings.cubes_per_cell 
 """
 import compose
 
-ECON = {"upgradeCells": 6289, "upgradeRam": 23, "upgradeFloppies": 99, "ramSupply": 28, "floppySupply": 108}
+# Buying everything, before crane prices: 6,405 power cells (4,000 of them the four mega unlocks), 23 RAM and 109
+# floppies (docs/game-facts.md F-126 and F-123, read from the game's StatUpgradeConfig).
+ECON = {"upgradeCells": 6405, "megaCells": 4000, "upgradeRam": 23, "upgradeFloppies": 109, "ramSupply": 28,
+        "floppySupply": 108}
 CRANE_COST = {"power": 7, "ram": 1}
 PUZZLE_RAM, PUZZLE_FLOPPIES, SAFE_FLOPPIES = 2, 2, 4
 KINDS = ("building", "puzzle", "relic", "safe", "crane")

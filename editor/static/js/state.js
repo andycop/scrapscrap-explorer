@@ -119,7 +119,9 @@ export function normYaw(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
 // What it costs to buy everything in the game, and what the shipped map supplies. Power cells come from the scrap
 // (10 scrap make a cube, cubes per cell from the level settings); RAM and floppies come from the puzzle terminals
 // (2 RAM and 2 floppies each) and the safes (4 floppies each), whose numbers a level cannot change.
-export const ECON = { upgradeCells: 6289, upgradeRam: 23, upgradeFloppies: 99, ramSupply: 28, floppySupply: 108 };
+// Buying everything, before crane prices: docs/game-facts.md F-126 (the four mega unlocks: F-123). Kept equal to
+// ECON in editor/economy.py by test_cleanmap.
+export const ECON = { upgradeCells: 6405, megaCells: 4000, upgradeRam: 23, upgradeFloppies: 109, ramSupply: 28, floppySupply: 108 };
 export const CRANE_COST = { power: 7, ram: 1 };     // unlock price of every shipped crane (power cells, RAM)
 
 // An object left out of the game (the clean map): not drawn, not checked, not counted. It keeps its place, so

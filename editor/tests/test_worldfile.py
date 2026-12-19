@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for world files (.scrapworld): exact round trip, and rejection of malicious or malformed files.
+"""Tests for world files (.scrapworld): exact round trip, and rejection of malicious or malformed files. A level that
+keeps nothing of the shipped map (the blank map and levels made from it) imports on any game build without a
+warning (GitHub issue 18); one that keeps any of it is warned as before.
 
 Runs against the editor's base cache and the example levels in levels/examples (read only). Everything it writes goes to a
 temporary levels folder, chosen with a config override (SCRAPEDIT_CONFIG). Never touches the game or backup.
@@ -208,6 +210,23 @@ r = client.post("/api/world/inspect", data=edit_json(data, "world.json", lambda 
                 content_type="application/octet-stream")
 check("no game build marks: the import window says the file does not say which build",
       r.status_code == 200 and any("does not say which game build" in m for m in r.get_json()["warnings"]), r.get_json())
+
+print("a level that keeps nothing of the shipped map: no build warning on any game build (issue 18)")
+OTHER_GB = {"level2": "0" * 64, "sharedassets2.assets": "1" * 64}
+for ex, quiet in (("blank-map", True), ("four-piles", True), ("compass-test", False), ("seven-cranes", False)):
+    exd = (EXAMPLES / f"{ex}.scrapworld").read_bytes()
+    unsaid = edit_json(exd, "world.json", lambda w: w.update(game_build={}))
+    for what, d, local in (("on another game build", exd, OTHER_GB), ("with no local backup", exd, {}),
+                           ("from a file that does not say its build", unsaid, server.local_build())):
+        got = W.read_world(d, base, local)["warnings"]
+        check(f"{ex} {what}: {'no warning' if quiet else 'warned'}", (got == []) is quiet, got)
+blank = (EXAMPLES / "blank-map.scrapworld").read_bytes()
+a_safe = next(oid for oid, o in base.objects.items() if o["kind"] == "safe")
+got = W.read_world(edit_json(blank, "level.json", lambda d: d["objects"][a_safe].pop("unplaced")), base, OTHER_GB)["warnings"]
+check("a blank map with one safe of the map put back, on another build: warned", any("different build" in w for w in got), got)
+got = W.read_world(edit_json(blank, "level.json", lambda d: d["objects"].pop(a_safe)), base, OTHER_GB)["warnings"]
+check("a blank map whose file leaves one map object out of its list (in the game as shipped): warned",
+      any("different build" in w for w in got), got)
 
 print("what an exported file leaves out (every export: Export world, Share, the examples)")
 import time  # noqa: E402

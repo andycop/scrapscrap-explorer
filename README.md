@@ -6,10 +6,9 @@ add cranes and set their unlock price, pour the scrap where you want it, and ins
 play it.
 
 The status bar keeps the level's economy in view, as plain numbers: the power cells, RAM, floppies, relics, cranes
-and scrap pieces the level has, and the editor's figures for what buying everything costs (power cells 6,289 for every
-player upgrade, RAM 23 for every PC level, floppies 99 for every robot and machine upgrade, plus each crane's price, 7
-power cells and 1 RAM for a shipped crane). The current game data gives 6,405 power cells, 23 RAM and 109 floppies
-before crane prices, and the editor's figures are being corrected. The map supplies about
+and scrap pieces the level has, and what buying everything costs in the game's data (power cells 6,405 for every
+player upgrade, 4,000 of them the four mega unlocks; RAM 23 for every PC level; floppies 109 for every robot and
+machine upgrade; plus each crane's price, 7 power cells and 1 RAM for a shipped crane). The map supplies about
 8,600 power cells from its scrap, 28 RAM and 108 floppies.
 
 ![The editor with a level open](docs/img/overview.webp)
@@ -251,7 +250,8 @@ A world file holds only the level's own changes and settings, never any game fil
 own copy of the game, and builds and installs it as usual. The editor checks every imported file and refuses
 anything that is not a well-formed world file. Even so, only open world files from people you trust. If the file
 was made for a different version of the game, the import goes ahead with a warning, and the level may need
-adjusting before it builds cleanly.
+adjusting before it builds cleanly. A level that keeps nothing of the game's own map, such as one made from the
+blank map, imports without that warning.
 
 ## Limits and quirks of custom levels
 

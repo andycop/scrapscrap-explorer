@@ -378,7 +378,8 @@ export function setupLayersDrawer() {
 // ---------------------------------------------------------------- the three currencies, in plain words
 export const CURRENCY = {
   power: (e) => `Power cells: the level's scrap makes about ${fmt.int(e.cells)} (10 scrap make a cube, ${e.cpc} cubes make a cell). ` +
-    `Buying every player upgrade costs ${fmt.int(ECON.upgradeCells)}, and unlocking the placed cranes ${fmt.int(e.cranePower)} more.`,
+    `Buying every player upgrade costs ${fmt.int(ECON.upgradeCells)} (${fmt.int(ECON.megaCells)} of them the four mega unlocks), ` +
+    `and unlocking the placed cranes ${fmt.int(e.cranePower)} more.`,
   ram: (e) => `RAM: the ${e.puzzles} placed puzzle terminals give ${e.ram.have} (${YIELD.puzzleRam} each). Every PC level costs ${ECON.upgradeRam} in all, and unlocking the placed cranes ${e.craneRam} more.`,
   floppies: (e) => `Floppies: the ${e.puzzles} placed puzzle terminals (${YIELD.puzzleFloppies} each) and ${e.safes} placed safes (${YIELD.safeFloppies} each) give ${e.floppies.have}. ` +
     `Every robot and machine upgrade costs ${ECON.upgradeFloppies} in all.`,
