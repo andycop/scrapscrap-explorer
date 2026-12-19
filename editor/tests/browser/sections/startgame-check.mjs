@@ -84,7 +84,7 @@ async function block(name, what, restore, shot) {
   check(`${name}: step 1 has the Start SCRAPSCRAP button beside it, step 2 is to start a new game`,
     b0.steps.length === 2 && /^Start the game\. ?Start SCRAPSCRAP$/i.test(b0.steps[0]) && b0.steps[1] === "In the game, start a new game." && b0.inStep1, JSON.stringify(b0.steps));
   check(`${name}: the button is the primary one, the only primary one of its page or window, and in view`,
-    b0.primary && b0.inWindow && /^start scrapscrap$/i.test(b0.button) && (await page.evaluate(() => [...(document.querySelector("#modal:not(.hidden) .modal-box") || document).querySelectorAll("button.primary, a.primary")].filter((e) => e.getBoundingClientRect().width > 0).length)) === 1, b0.button);
+    b0.primary && b0.inWindow && /^start scrapscrap$/i.test(b0.button) && (await page.evaluate(() => [...(document.querySelector("#modal:not(.hidden) .modal-box") || document).querySelectorAll("button.primary, a.primary")].filter((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== "hidden").length)) === 1, b0.button);
   check(`${name}: before any click the line says what the button will do, and nothing was asked to start`, b0.note === T.before && fake.starts.length === 0, b0.note);
   check(`${name}: putting the original game back is still explained`, (await page.evaluate(() => document.body.innerText.replace(/\s+/g, " "))).includes(restore));
   if (SHOTS && shot) await h.shot(`${shot}-1-before`);

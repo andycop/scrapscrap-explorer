@@ -13,7 +13,7 @@
 <body>
 <div id="app">
   <header id="menubar">
-    <div class="brand" title="SCRAPSCRAP level editor">/ LEVEL:</div>
+    <div class="brand" title="SCRAPSCRAP level editor">/<span class="bword">&nbsp;LEVEL:</span></div>
     <div class="levelname"><span id="lvl-name">-</span></div>
     <div class="bar">
       <button class="dd-btn" id="mb-level" data-menu="m-level" title="New, open, save as, clear map">Level<span class="caret">&#9660;</span></button>
@@ -26,11 +26,12 @@
       <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z" class="icon">&#x21B7;</button>
       <button data-cmd="fit" title="Fit map to view (F)">Fit</button>
     </div>
-    <span class="save-slot"><span class="save-size" aria-hidden="true">Unsaved changes</span><span id="save-state" class="save-state"></span></span>
+    <span class="save-slot"><span class="save-size" aria-hidden="true">Unsaved<span class="sv-more"> changes</span></span><span id="save-state" class="save-state"></span></span>
     <span class="grow"></span>
     <button id="checks" class="checks" title="Open Validation (K)"></button>
     <button class="dd-btn" id="mb-game" data-menu="m-game" title="What the game currently has installed, install and restore"><span id="game-dot" class="gdot"></span>Game<span class="caret">&#9660;</span></button>
     <button data-cmd="build" class="primary" title="Save and hand the level to the builder">Build</button>
+    <span id="mode-slot" class="mode-slot"></span><!-- the PLAY | EDIT switch (js/modeswitch.js), where the player page has it -->
 
     <div class="dd-menu" id="m-level" role="menu" hidden>
       <button role="menuitem" data-cmd="new" title="New level: the game's map or a blank map">New level</button>
@@ -48,8 +49,6 @@
       <button role="menuitem" id="game-state" class="game-state" title="What the game currently has installed (click for install and restore)"></button>
       <hr>
       <button role="menuitem" data-cmd="install" title="Install this level's build into the game, or restore the original files">Install or restore original</button>
-      <hr>
-      <a class="playlink" href="/play" role="menuitem" title="The player page: pick a level on this PC and put it in the game">Play levels</a>
     </div>
   </header>
 

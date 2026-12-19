@@ -12,6 +12,7 @@
 import { api } from "../api.js";
 import { playFlow } from "../playflow.js";
 import { nextSteps } from "../startgame.js";
+import { modeSwitch, hold, release, onBusy, remember } from "../modeswitch.js";
 
 const STEAM = "https://store.steampowered.com/app/5279840/SCRAPSCRAP/";
 const main = document.getElementById("screen");
@@ -37,6 +38,32 @@ const link = (text, href, cls = "") => el("a", { class: `big ${cls}`.trim(), hre
 const upper = (s) => String(s || "").toUpperCase();
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 function dust(f) { document.documentElement.style.setProperty("--dust", String(Math.max(0, Math.min(1, f)))); }
+
+// ---------------------------------------------------------------- the top bar: BACK and the PLAY | EDIT switch
+// Navigation is pinned in the bar, the same place on every screen; the buttons in a screen's own rows only do things.
+// BACK goes one screen up (setBack says where; none on the menu, where its place stays empty). While a level is made
+// ready, or a build, install or restore runs, BACK and the switch are greyed and do nothing, with the reason as
+// their tooltip. Escape does what BACK does.
+const backBtn = document.getElementById("back");
+const WAITING = "A level is being made ready. This works again when it has finished.";
+const nav = { to: null, busy: "", waiting: false };
+function paintBack() {
+  backBtn.classList.toggle("none", !nav.to);
+  backBtn.href = nav.to || "#/";
+  if (nav.to) backBtn.removeAttribute("tabindex"); else backBtn.tabIndex = -1;
+  if (nav.to && nav.busy) { backBtn.setAttribute("aria-disabled", "true"); backBtn.title = nav.busy; }
+  else { backBtn.removeAttribute("aria-disabled"); backBtn.title = "Back (Esc)"; }
+}
+function setBack(to, waiting = false) {
+  nav.to = to;
+  if (waiting && !nav.waiting) hold(WAITING); else if (!waiting && nav.waiting) release();
+  nav.waiting = waiting;
+  paintBack();
+}
+function goBack() { if (nav.to && !nav.busy) go(nav.to); }
+backBtn.addEventListener("click", (e) => { e.preventDefault(); goBack(); });
+document.getElementById("mode-slot").append(modeSwitch("play"));
+onBusy((w) => { nav.busy = w; paintBack(); });
 
 function show(...kids) {
   main.replaceChildren(...kids);
@@ -66,7 +93,8 @@ function failed(where, e) {
   show(el("div", { class: "head narrow" }, tag("/ STOPPED:"), el("h1", {}, "THE EDITOR DOES NOT ANSWER")),
     el("div", { class: "opts" }, el("p", {}, `${where} could not be loaded. Is the editor still running? Press TRY AGAIN.`),
       el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, e.message || String(e)))),
-    el("div", { class: "actions" }, big("TRY AGAIN", () => render(), "primary"), big("HOME", () => go("#/"))));
+    el("div", { class: "actions" }, big("TRY AGAIN", () => render(), "primary")));
+  setBack("#/");
 }
 
 // ---------------------------------------------------------------- home
@@ -90,6 +118,7 @@ const CHECKING = "Checking what is in the game...";
 
 async function home() {
   dust(1);
+  setBack(null);
   const nav = el("nav", { class: "menu", "aria-label": "Main menu" },
     link("PLAY A LEVEL", "#/levels"), link("MAKE A LEVEL", "/editor"), link("OPTIONS", "#/options"),
     canQuit() ? big("QUIT", quit, "quit") : null);
@@ -123,6 +152,7 @@ const playable = (l) => l.status === "ready" || l.status === "in_game";
 
 async function levels() {
   dust(1);
+  setBack("#/");
   if (!FILTERS.some(([k]) => k === state.filter)) state.filter = "all";
   const list = el("div", { class: "list", role: "group", "aria-label": "Levels" });
   const pcHead = el("h2", { class: "part" }, "ON THIS PC"), pcBox = el("div", { class: "part-rows", "aria-busy": "true" },
@@ -138,8 +168,7 @@ async function levels() {
     el("span", { "aria-hidden": "true" }, " ↗"));
   show(el("div", { class: "head narrow" }, tag("/ LEVELS:"), el("h1", {}, "PLAY A LEVEL")),
     list, el("div", { class: "filters", role: "group", "aria-label": "Show" }, ...FILTERS.map(([k, t]) => filt(k, t))),
-    el("div", { class: "actions" }, big("OPEN", () => state.selected && go(`#/level/${encodeURIComponent(state.selected)}`), "primary"),
-      link("BACK", "#/")),
+    el("div", { class: "actions" }, big("OPEN", () => state.selected && go(`#/level/${encodeURIComponent(state.selected)}`), "primary")),
     siteLink);
 
   const visible = () => [...list.querySelectorAll(".row")];
@@ -340,10 +369,13 @@ function day(iso) {
 
 async function level(id) {
   dust(1);
+  setBack("#/levels");
   const p = parseId(id);
   if (!p) return go("#/levels");
   let l;
-  try { l = await getLevel(id); } catch (e) { if (e.status === 404) return gone(id, e); return failed("This level", e); }
+  const here = () => route().name === "level" && route().arg === id;     // the page moved on while the editor was asked
+  try { l = await getLevel(id); } catch (e) { if (!here()) return; if (e.status === 404) return gone(id, e); return failed("This level", e); }
+  if (!here()) return;
   if (p.kind === "site" && l.ok === false) return siteLevelSays(id, l);
   if (l.kind === "example" && l.level) return go(`#/level/${encodeURIComponent(`level:${l.level}`)}`);   // imported meanwhile
   const site = l.kind === "site";
@@ -395,8 +427,7 @@ async function level(id) {
     el("div", { class: "level" }, el("div", { class: "pic" }, l.picture ? picture(l.picture, `Picture of ${l.name}`, "") : "NO PICTURE YET"),
       el("div", { class: "facts-wrap" }, facts, say,
         el("div", { class: "actions start" },
-          l.status === "in_game" ? big("EDIT THIS LEVEL", () => editLevel(editName)) : canPlay ? big("PLAY", () => play(id), "primary") : null,
-          link("BACK", "#/levels")),
+          l.status === "in_game" ? big("EDIT THIS LEVEL", () => editLevel(editName)) : canPlay ? big("PLAY", () => play(id), "primary") : null),
         small)));
   const first = main.querySelector(".actions .primary");
   if (first) first.focus({ preventScroll: true });
@@ -419,7 +450,8 @@ function siteLevelSays(id, l) {
     el("div", { class: "opts" }, el("p", {}, words),
       l.download_page_url ? el("p", {}, el("a", { href: l.download_page_url, target: "_blank", rel: "noopener noreferrer" }, "Get the newer editor from the site")) : null,
       l.message && l.state !== "too_old" ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, l.message)) : null),
-    el("div", { class: "actions" }, l.state === "gone" ? null : big("TRY AGAIN", () => render(), "primary"), link("BACK", "#/levels")));
+    l.state === "gone" ? null : el("div", { class: "actions" }, big("TRY AGAIN", () => render(), "primary")));
+  setBack("#/levels");
 }
 
 // ---------------------------------------------------------------- getting it ready
@@ -427,7 +459,10 @@ function siteLevelSays(id, l) {
 // rest; the dust clears with it.
 const wait = { id: null, name: null, label: "", picture: null, view: null, edit: null, back: null, site: null };
 
+const levelHash = () => `#/level/${encodeURIComponent(wait.back || (wait.name ? `level:${wait.name}` : wait.id))}`;
+
 function waitScreen() {
+  setBack(levelHash(), true);
   const segs = el("div", { class: "segs", role: "progressbar", "aria-label": "How far it is", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" },
     ...[0, 1, 2, 3, 4].map(() => el("div", { class: "seg" }, el("i", { style: "transform:scaleX(0)" }))));
   const v = {
@@ -490,15 +525,16 @@ const flowEvents = {
     }[kind] || ["SOMETHING WENT WRONG", "Nothing in the game was changed. Press TRY AGAIN."];
     show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ STOPPED:"), el("div", { class: "panel" },
       el("h1", {}, title), el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null), el("p", { style: "text-align:left" }, msg)),
-      el("div", { class: "actions" }, big("TRY AGAIN", () => { waitScreen(); retry(); }, "primary"),
-        big("BACK TO THE LEVEL", () => go(`#/level/${encodeURIComponent(wait.back || (wait.name ? `level:${wait.name}` : wait.id))}`))),
+      el("div", { class: "actions" }, big("TRY AGAIN", () => { waitScreen(); retry(); }, "primary")),
       more ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, more)) : null))));
     wait.view = null;
+    setBack(levelHash());
     main.querySelector(".panel .primary").focus({ preventScroll: true });
   },
   done(msg) {
     if (route().name !== "ready") return;
     dust(0);
+    setBack(levelHash());
     const note = el("p", { class: "hint err hidden" });
     show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ READY:"), el("div", { class: "panel" },
       el("h1", {}, upper(wait.label)),
@@ -611,11 +647,12 @@ function siteProblem(kind, more, retry) {
   const fixed = kind === "format" || kind === "too_large" || kind === "too_old" || kind === "gone";
   show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ STOPPED:"), el("div", { class: "panel" },
     el("h1", {}, title), el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null), el("p", { style: "text-align:left" }, msg)),
-    el("div", { class: "actions" }, fixed ? null : big("TRY AGAIN", retry, "primary"),
-      big("BACK TO THE LEVEL", () => go(`#/level/${encodeURIComponent(wait.back || wait.id)}`), fixed ? "primary" : "")),
+    fixed ? el("p", {}, "BACK, at the top left, goes back to the level.") : el("div", { class: "actions" }, big("TRY AGAIN", retry, "primary")),
     more ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, more)) : null))));
   wait.view = null;
-  main.querySelector(".panel .primary").focus({ preventScroll: true });
+  setBack(levelHash());
+  const first = main.querySelector(".panel .primary");
+  if (first) first.focus({ preventScroll: true }); else backBtn.focus({ preventScroll: true });
 }
 
 // #/ready/<id> opened by a reload or by going back to it: pick up what runs, else show the level page.
@@ -632,6 +669,7 @@ async function options() {
   let st, site = null;
   try { st = await api.installStatus(); } catch (e) { return failed("The options", e); }
   try { site = await api.siteStatus(); } catch (_) { /* no version line then */ }
+  if (route().name !== "options") return;                // the page moved on while the editor was asked
   const i = st.installed || {};
   const holds = i.kind === "original" ? "THE GAME'S OWN MAP" : i.kind === "build" && i.level ? upper(i.level)
     : i.kind === "busy" ? "AN INSTALL OR RESTORE IS RUNNING" : i.kind === "missing" ? "THE GAME WAS NOT FOUND" : "FILES THE EDITOR DOES NOT KNOW";
@@ -642,10 +680,9 @@ async function options() {
     el("div", { class: "fact" }, el("span", {}, "IN THE GAME NOW"), el("b", {}, holds)),
     i.kind === "original" ? el("p", {}, "The game has its own map, so there is nothing to put back.") : el("div", {}, restore),
     out,
-    el("div", { class: "fact" }, el("span", {}, "EDITOR VERSION"), el("b", {}, site ? site.editor_version : "-")),
-    el("div", {}, el("a", { href: "/editor", class: "big small", style: "justify-content:flex-start;padding:0;display:inline-flex" }, "OPEN THE EDITOR")));
-  show(el("div", { class: "head narrow" }, tag("/ OPTIONS:"), el("h1", {}, "OPTIONS")), box,
-    el("div", { class: "actions" }, link("BACK", "#/")));
+    el("div", { class: "fact" }, el("span", {}, "EDITOR VERSION"), el("b", {}, site ? site.editor_version : "-")));
+  show(el("div", { class: "head narrow" }, tag("/ OPTIONS:"), el("h1", {}, "OPTIONS")), box);
+  setBack("#/");
 
   function confirmRestore() {
     restore.classList.add("hidden");
@@ -686,6 +723,7 @@ function route() {
 
 function render() {
   const r = route();
+  remember(location.hash);
   if (r.name === "levels") return levels();
   if (r.name === "level") return level(r.arg);
   if (r.name === "ready") return ready(r.arg);
@@ -694,10 +732,8 @@ function render() {
 }
 
 window.addEventListener("hashchange", render);
-document.addEventListener("keydown", (e) => {                   // Escape: back, except while a level is made ready
+document.addEventListener("keydown", (e) => {                   // Escape: what BACK does (nothing while a level is made ready)
   if (e.key !== "Escape" || e.defaultPrevented) return;
-  const r = route().name;
-  if (r === "levels" || r === "options") go("#/");
-  else if (r === "level") go("#/levels");
+  goBack();
 });
 render();

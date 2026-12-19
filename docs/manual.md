@@ -44,8 +44,22 @@ For installation and the first start, see the [README](../README.md).
 
 The editor's own address (`http://127.0.0.1:8765/` unless you chose another port) opens the **player page** once the
 editor is set up: a simple start page for playing levels, made to look like a game menu. The editor itself is at
-`/editor` (for example `http://127.0.0.1:8765/editor`); **MAKE A LEVEL** on the player page and **Play levels** in the
-editor's **Game** menu go back and forth. `/play` always opens the player page. Links into the editor from the level site
+`/editor` (for example `http://127.0.0.1:8765/editor`). `/play` always opens the player page.
+
+**Going between the two: the PLAY | EDIT switch.** Both pages have the same switch at the right end of their top bar,
+at the same place and with the same look: two halves, **PLAY** and **EDIT**, with the page you are on marked. Click the
+other half to go there. From the editor, unsaved changes are saved first (as when you open another level); if that
+save fails the editor says why and stays, with your changes. The editor reopens the level you had open, and the
+player page comes back to the screen it showed (the list, a level or the options). While a level is being built, or
+an install or restore runs, the other half is greyed and does nothing; hover over it for the reason. The switch needs
+no browser Back button or address bar, so it works the same in the app's own window. **MAKE A LEVEL** on the player
+page's menu opens the editor too.
+
+**BACK.** The player page's top bar has **BACK** at its left end, at the same place on every screen: it goes one
+screen up (from a level to the list, from the list or the options to the menu, from a finished or stopped PLAY to
+the level). The menu has nowhere to go back to, so its place stays empty there. **Esc** does the same. While a level
+is made ready, BACK is greyed and does nothing, like the switch. The buttons in a screen's own rows (OPEN, PLAY, EDIT
+THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Links into the editor from the level site
 (`/site/open`) open the editor as before.
 
 - **PLAY A LEVEL** lists the levels in two parts. **ON THIS PC**: the levels in your levels folder and the shipped
@@ -84,7 +98,7 @@ editor's **Game** menu go back and forth. `/play` always opens the player page. 
   Edit this level opens the level in the editor. A level the player page fetched (a shipped example it imported, or a level from the site) is
   copied first under a free name, as importing an example again does, so the copy is yours to change and build.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
-  original** in the editor), shows the editor's version and opens the editor.
+  original** in the editor) and shows the editor's version.
 - **QUIT** is shown only in the Windows app's own window.
 
 **Builds of levels fetched for playing (the editor's disk rule).** A build is a full copy of the game's big map file,
@@ -123,8 +137,14 @@ On the right:
   one kind shows its numbers only, in their colours, for example "2 · 7"; hover over it for the words.
 - **Game**, a menu. Its dot shows what is installed in the game right now, and its first line says it in words, for
   example "Game: original files", with ", running" while the game runs; click that line or **Install or restore
-  original** to open the install window. **Play levels** opens the [player page](#the-player-page).
+  original** to open the install window.
 - **Build**: saves the level and builds the game files.
+- the **PLAY | EDIT** switch, at the very end, with EDIT marked: **PLAY** goes to the [player page](#the-player-page)
+  (see there). It stays in use in the 3D preview.
+
+In a window 1500 pixels wide or less the bar makes room for the switch: the tag at the left shows only its slash and
+the save state shows its first word ("Saved" or "Unsaved"; hover over it for the rest). At 1000 pixels or less Build
+is set tighter too.
 
 Every button and menu item says more when you hover over it.
 
