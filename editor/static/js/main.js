@@ -17,7 +17,7 @@ import { siteWindow, siteMenuItem } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
-import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, updateKeys, fitKeys, validateTool, settingsTool } from "./panels.js";
+import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, updateKeys, fitKeys, validateTool, settingsTool, setFoundation } from "./panels.js";
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
 import { ICON } from "./icons.js";
 import { setupTabs, currentTab, showTab, showFirst, holdTab, restoreScroll, mark as markTabs } from "./sidetabs.js";
@@ -264,6 +264,7 @@ document.addEventListener("keyup", (e) => { if (e.key === " ") { spaceDown = fal
 
 // ---------------------------------------------------------------- level load / save
 function normalize(doc) {
+  // a level that stores no foundation is on "original" (foundations.py UNSET), never the default of new levels
   doc.settings = Object.assign({ notes: "", foundation: "original", cubes_per_cell: 3, max_walk_slope: 45, cover_min: 1, pile_volume_per_piece: S.base.meta.calibration.pile_volume_per_piece_m3, pile_blur: 1.5 }, doc.settings || {});
   doc.terrain = Object.assign({ mode: "original", seed: 1, mean: -24, broad: 7.5, rolling: 2, detail: 0.5, micro: 0.08, ridge: 1.8, edge_keep: 40, edge_blend: 100 }, doc.terrain || {});
   doc.roads ||= []; doc.objects ||= {};
@@ -358,7 +359,53 @@ async function loadLevel(name) {
   if (over) toast(`${over.what} ${over.why}`, true, 12000);
   const far = farPads();
   if (far.length) toast(`${far.map((c) => `${c.name}: its drop-off pad is ${c.dist.toFixed(0)} m away`).join("; ")}, out of the crane's reach. Open Validation (K) and click Plan pad.`, true, 9000);
+  loadRestOffer(name);                                  // not awaited: the offer comes when the server has answered
 }
+
+// ---------------------------------------------------------------- the offer to switch a level to "rest"
+// A level on the foundation "original" (stored, or none stored: normalize) is offered "rest" once: a bar over the
+// map, never a window, with one button that changes the setting exactly as Level settings does (one undo step) and
+// one that keeps the level as it is, which the server remembers beside the level (prompts.json, copied with it; not
+// part of level.json, so no build, world file or other reader sees it). Not offered: any other foundation (so no new
+// level, which starts with "rest"), and while a build, an install or a restore runs. The bar lies over the map and
+// under every window; nothing is laid out around it, so no control moves when it comes or goes.
+const restOffer = { name: null, asked: undefined, el: null, error: "", busy: false };   // asked: undefined until the server has said
+async function loadRestOffer(name) {
+  Object.assign(restOffer, { name, asked: undefined, error: "", busy: false });
+  updateRestOffer();
+  let asked;
+  try { asked = (await api.prompts(name)).rest_offer || null; } catch (_) { return; }   // not known: not offered this time
+  if (restOffer.name !== name) return;
+  restOffer.asked = asked;
+  updateRestOffer();
+}
+function updateRestOffer() {
+  const show = !!S.level && restOffer.name === S.name && restOffer.asked === null && S.level.settings.foundation === "original"
+    && !building && !jobRunning && !setupRunning;
+  if (!show) { if (restOffer.el) { restOffer.el.remove(); restOffer.el = null; } return; }
+  const name = S.name;
+  const err = restOffer.error ? el("div", { class: "offer-err", role: "alert" }, restOffer.error) : null;
+  const bar = el("div", { class: "offer-bar", id: "rest-offer", role: "region", "aria-label": "Foundation of this level" },
+    el("div", { class: "offer-say" }, "This level uses the editor's older foundation, \"original\". The newer one, \"rest\", makes a flat pad from the level's own ground under each crane and each building whose Pad is on."),
+    err,
+    el("div", { class: "offer-acts" },
+      el("button", { class: "btn primary", id: "rest-offer-switch", title: "Sets Foundation to rest in Level settings. Undo (Ctrl+Z) puts it back.", ...(restOffer.busy ? { disabled: "" } : {}), onclick: () => {
+        if (S.name !== name) return;
+        try { setFoundation("rest"); }
+        catch (e) { restOffer.error = `The level was not switched (${e.message}). You can set Foundation in Level settings instead.`; updateRestOffer(); return; }
+        toast(`${name} now uses the foundation "rest". Undo (Ctrl+Z) puts it back.`, false, 6000);
+      } }, "Switch this level to rest"),
+      el("button", { class: "btn", id: "rest-offer-keep", title: "The level stays as it is and the editor does not ask again. Foundation stays in Level settings.", ...(restOffer.busy ? { disabled: "" } : {}), onclick: async () => {
+        restOffer.busy = true; restOffer.error = ""; updateRestOffer();
+        try { await api.declineRestOffer(name); if (restOffer.name === name) restOffer.asked = "declined"; }
+        catch (e) { if (restOffer.name === name) restOffer.error = `The editor could not note your answer (${e.message}), so it will ask again. Check that the editor still runs in its terminal, then press Keep as it is again.`; }
+        restOffer.busy = false; updateRestOffer();
+      } }, "Keep as it is")));
+  if (restOffer.el) restOffer.el.replaceWith(bar); else document.getElementById("viewport").append(bar);
+  restOffer.el = bar;
+}
+on("history", updateRestOffer);                          // the setting changed (here, in Level settings, by undo or redo)
+document.addEventListener("panel-refresh", updateRestOffer);
 
 let saving = null;
 async function save(announce = false, asName = null) {
@@ -374,7 +421,8 @@ async function save(announce = false, asName = null) {
       await api.putGrid(name, "physics", S.phys);      // (nothing painted: the server keeps no file)
       const r = await api.putLevel(name, Object.assign({}, S.level, { name }));
       S.level.modified = r.modified; S.savedAt = r.modified;
-      if (asName) { S.name = asName; S.level.name = asName; localStorage.setItem("scrapedit.level", asName); document.getElementById("lvl-name").textContent = asName; refreshUndoClear(); }
+      if (asName && restOffer.asked) api.declineRestOffer(asName).catch(() => {});   // the copy is not asked again either
+      if (asName) { restOffer.name = asName; S.name = asName; S.level.name = asName; localStorage.setItem("scrapedit.level", asName); document.getElementById("lvl-name").textContent = asName; refreshUndoClear(); }
       if (announce) toast(`Saved ${name}`);
     } catch (err) {
       S.dirty = S.dirty || wasDirty;
@@ -429,15 +477,19 @@ async function askName(title, value) {
   return name;
 }
 
-// The two ways to start a new level, one sentence each.
+// The two ways to start a new level: two lines each in the window (a longer text would move its controls), and more
+// as the choice's tooltip. A new level starts with the foundation "rest" (compose.py NEW_LEVEL_FOUNDATION, the
+// editor's own choice), so the game's map is not the shipped map to the bit: each crane stands on a pad.
 const STARTS = [
-  ["map", "The game's map", "An exact copy of the shipped map, with every object and all its scrap, ready to change."],
-  ["blank", "Blank map", "Plain ground with nothing placed and no scrap poured; every object waits in the Unplaced list."],
+  ["map", "The game's map", "The game's map with its objects and scrap. Each crane is set on a flat pad (Foundation \"rest\").",
+    "Starts from the game's map, with its buildings, cranes and scrap where the game has them. The editor sets each crane on a flat pad made from the ground under it, and each building too once you turn its Pad on: that is the Foundation \"rest\", the editor's own choice for a new level. Choose \"original\" under Foundation in Level settings to build the map as shipped."],
+  ["blank", "Blank map", "Plain ground with nothing placed and no scrap poured; every object waits in the Unplaced list.",
+    "Starts from plain ground. The level has the Foundation \"rest\", the editor's own choice for a new level; you can change it in Level settings."],
 ];
 function startChoice(value = "map") {
   const box = el("div", { class: "starts" });
-  for (const [v, title, line] of STARTS)
-    box.append(el("label", {}, el("input", { type: "radio", name: "start", value: v, checked: v === value }), el("b", {}, title), el("div", { class: "hint" }, line)));
+  for (const [v, title, line, more] of STARTS)
+    box.append(el("label", { title: more }, el("input", { type: "radio", name: "start", value: v, checked: v === value }), el("b", {}, title), el("div", { class: "hint" }, line)));
   box.value = () => box.querySelector("input:checked").value;
   return box;
 }
@@ -824,6 +876,7 @@ function reportBar(r) {
 async function runBuild() {
   if (building) { toast("A build is already running", true); return null; }
   building = true;
+  updateRestOffer();
   hideReportBar();
   const name = S.name, ctl = new AbortController();
   const win = buildWindow(name, ctl, await physicsBefore());
@@ -866,7 +919,7 @@ async function runBuild() {
       detail ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, detail)) : null), [["Close", null, true]], { locked: true, cls: "wait scene" });
     return null;
   }
-  finally { win.stop(false); building = false; refreshGameState(); }
+  finally { win.stop(false); building = false; updateRestOffer(); refreshGameState(); }
 }
 
 const kv = (...rows) => el("div", { class: "kv" }, ...rows.flatMap(([k, v, cls]) => [el("span", {}, k), el("span", cls ? { class: cls } : {}, v)]));
@@ -1014,8 +1067,13 @@ async function restoreFlow() {
 }
 
 // start an install or restore on the server and follow its progress
+let jobRunning = false;                                 // an install or a restore runs (its window can be hidden meanwhile)
 async function runJob(title, start) {
   try { await start(); } catch (e) { refreshGameState(); return errorBox(title, e.message); }
+  jobRunning = true; updateRestOffer();
+  try { return await followJob(title); } finally { jobRunning = false; updateRestOffer(); }
+}
+async function followJob(title) {
   const bar = el("div", { style: "width:0%" }), phase = el("div", { class: "hint" }, "Starting");
   const body = el("div", { class: "install-box" }, phase, el("div", { class: "meter" }, bar),
     el("div", { class: "hint" }, "This runs in the background, you can hide this and keep editing. Do not start the game until it is done."));
@@ -1321,7 +1379,7 @@ function buildReport(r, onLeave) {
     row("Files", Object.values(s.identical_to_pristine || {}).every(Boolean) ? "identical to the original game files" : "differ from the original game files", Object.values(s.identical_to_pristine || {}).every(Boolean) ? "ok" : "err");
   } else {
     const t = s.terrain || {}, b = s.buildings || {}, sc = s.scrap || {}, gf = s.grid_fidelity || {}, cl = (s.stay_put || {}).cliffs || {};
-    row("Foundation", `${s.foundation} (${{ original: "holds in game", surface: "panel buildings collapse in game", conform: "experimental", rest: "experimental" }[s.foundation] || "untested"})`, s.foundation === "surface" ? "warn" : "");
+    row("Foundation", `${s.foundation} (${{ original: "holds in game", surface: "panel buildings collapse in game", conform: "experimental", rest: "pads from the level's own ground" }[s.foundation] || "untested"})`, s.foundation === "surface" ? "warn" : "");
     const pa = s.parity;
     if (pa) row("Editor match", `the built ground is within ${pa.max_m.toFixed(2)} m of what the editor shows`, pa.max_m > pa.fail_m ? "err" : pa.max_m > pa.warn_m ? "warn" : "ok");
     row("Terrain", t.changed ? `changed over ${n(Math.round(t.changed_area_m2))} m2, up to ${t.max_change_m.toFixed(1)} m` : "unchanged");

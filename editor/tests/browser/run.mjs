@@ -43,6 +43,7 @@ const SECTIONS = [
   ["physnote", "physnote-check.mjs", null, []],
   ["fb102", "fb102-check.mjs", null, []],
   ["p3d", "p3d-check.mjs", null, []],
+  ["restoffer", "restoffer-check.mjs", null, []],
   ["startgame", "startgame-check.mjs", null, []],
   ["nav", "nav-check.mjs", null, []],
 ];
@@ -91,7 +92,11 @@ async function post(port, url, body) {
 }
 async function fixtures() {
   for (const f of ["seven-cranes", "compass-test", "four-piles", "blank-map"]) {
-    const [st, t] = await post(PORT, "/api/examples/import", { file: `${f}.scrapworld` });
+    let [st, t] = await post(PORT, "/api/examples/import", { file: `${f}.scrapworld` });
+    for (let i = 0; st === 503 && i < 300; i++) {        // the editor still checks the stand-in's original files
+      await new Promise((ok) => setTimeout(ok, 2000));
+      [st, t] = await post(PORT, "/api/examples/import", { file: `${f}.scrapworld` });
+    }
     if (st !== 200) throw new Error(`importing ${f}: ${st} ${t.slice(0, 200)}`);
     const name = JSON.parse(t).name || f;
     if (name !== f) fs.renameSync(`${R}/levels/${name}`, `${R}/levels/${f}`);

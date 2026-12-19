@@ -84,6 +84,11 @@ from `/api/base/pieces.bin`, each piece inside its building's footprint, with th
 (`PIECES`). Its saves are answered by the section itself and never reach the run's editor. It needs a headless
 browser that can draw WebGL in software, as the headless Chromium does.
 
+The `restoffer` section holds the offer to switch a level on the foundation "original" to "rest": who is asked, the
+one-click switch and its undo, the remembered "Keep as it is", an error staying in the bar, no bar while a build runs,
+and every control's rectangle the same before, with and after the bar. With `--shots` it writes `prompt-1366.png` and
+`after-switch-1366.png`.
+
 The `startgame` section holds the next steps shown once a level is in the game, at the end of each route that puts
 one there (the first-start page's Try a level now, the player page's PLAY and its page of the level in the game, the
 editor's Install window): the line, the two steps, the Start SCRAPSCRAP button as the one primary button, that nothing

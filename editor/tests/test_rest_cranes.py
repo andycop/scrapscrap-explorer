@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Crane pads of the experimental foundation "rest" (editor/compose.py CRANE_FOOT, CRANE_PAD, crane_places, crane_foot,
+"""Crane pads of the foundation "rest" (editor/compose.py CRANE_FOOT, CRANE_PAD, crane_places, crane_foot,
 apply_crane_pads; static/js/compose.js mirrors them). Everything here is the editor's own choice, not a rule of the
 game; the outline of a crane's foot is measured from the game's files (docs/game-facts.md F-192).
 
