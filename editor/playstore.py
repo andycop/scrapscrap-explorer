@@ -61,7 +61,7 @@ def _modified(d):
 
 def mark_fetched(d, fingerprint, source, maker=""):
     """Write the record for a level the player page has just imported. source: what it was made from, e.g.
-    {"example": "compass-test.scrapworld"}."""
+    {"example": "scrap-scrap-welcome.scrapworld"}."""
     _write(d, dict(kind="fetched", name=Path(d).name, source=source, maker=maker or "", fingerprint=fingerprint,
                    modified=_modified(d), imported=now(), played=None))
 

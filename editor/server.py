@@ -1757,7 +1757,7 @@ def import_world(r, wanted, created=None):
 
 # ---------------------------------------------------------------- example levels (levels/examples/*.scrapworld)
 
-EXAMPLE_ORDER = ("blank-map", "four-piles", "seven-cranes", "compass-test")     # listed first, in this order; any other example after, by name
+EXAMPLE_ORDER = ("blank-map", "four-piles", "seven-cranes", "compass-test", "scrap-scrap-welcome")     # listed first, in this order; any other example after, by name
 # Examples an earlier release shipped and this one does not, by file name and the SHA-256 of the file as shipped. A user
 # who unpacks a new release over an old folder keeps them; a file that is still byte for byte the old example is left
 # out of the list (never deleted). A file of that name with any other content is listed as usual.
@@ -1769,7 +1769,8 @@ RETIRED_EXAMPLES = {
 # creation time, which is how the Examples window knows it (example_level). Exported files hold no times since 1.3.0, so
 # an example's time comes from here, and an example imported now gets the same time as one imported before.
 EXAMPLE_CREATED = {"blank-map": "2026-12-11T20:51:24", "four-piles": "2026-12-11T20:51:58",
-                   "seven-cranes": "2026-12-09T20:40:08", "compass-test": "2026-12-14T16:30:00"}
+                   "seven-cranes": "2026-12-09T20:40:08", "compass-test": "2026-12-14T16:30:00",
+                   "scrap-scrap-welcome": "2026-12-19T14:31:13"}
 _example_cache = {}
 _retired_cache = {}
 
@@ -1881,7 +1882,7 @@ def examples_import():
 # The welcome level: the shipped example the first-start page offers under "Try a level now" (setup.html), by its file
 # name in levels/examples. To offer another level, put its .scrapworld file in levels/examples and name it here. When
 # the file is missing or cannot be read, the page offers only "Open the editor".
-WELCOME_EXAMPLE = "compass-test.scrapworld"
+WELCOME_EXAMPLE = "scrap-scrap-welcome.scrapworld"
 
 
 @app.get("/api/welcome")
