@@ -225,21 +225,72 @@ class PageApi:
     """What the page in this window may call (window.pywebview.api). Only quit."""
 
     def quit(self, force=False):
-        """Close the app. While a level is being built, only with force (the page asks first): returns
-        {"building": name} instead."""
+        """Close the app (the player page's QUIT), as closing the window does: while a level is being built, the build
+        is cancelled first and the window closes once it has stopped, with no question (window_closing). force: no
+        longer used (pages before this one asked first, then sent it)."""
         server = sys.modules.get("server")
-        name = getattr(server, "building_level", None)
-        if name and force is not True:
-            return {"building": name}
-        global _forced
-        _forced = True
-        if _window is not None:
+        if _window is not None and getattr(server, "building_level", None) and not _forced:
+            stop_build_then_close(_window, server)       # not destroy(): window_closing would refuse it, and pywebview
+        elif _window is not None:                        # 6.2.1 releases its script wait even after a refused close
             _window.destroy()
         return {"closing": True}
 
 
-_forced = False
+_forced = False                                          # True once the window may close at once
 _moving = False                                          # True while data of an earlier copy is being moved
+_stopping = False                                        # True while a closing window waits for its build to stop
+STOP_WAIT = 60                                           # seconds it waits at most (the editor's choice; a cancelled
+                                                         # build stops at its next safe point, within seconds)
+
+
+def window_closing(window):
+    """The window is about to close (its close button, Alt+F4, or the page's QUIT): True lets it close.
+
+    While the data of an earlier copy is moved: asks first (nothing is lost; the next start finishes the move).
+    While a level is being built: no question (building it again brings back all it had done). The build is
+    cancelled as the build window's Cancel does, and the window closes once it has stopped, so the level's last build
+    stays as it was and nothing half-written is left in its folder (stop_build_then_close)."""
+    if _moving:
+        return window.create_confirmation_dialog(
+            TITLE, "The editor is still moving your levels and settings. Close anyway? Nothing is lost: the move "
+                   "goes on when you start the app again.")
+    server = sys.modules.get("server")
+    if getattr(server, "building_level", None) and not _forced:
+        stop_build_then_close(window, server)
+        return False
+    return True
+
+
+def stop_build_then_close(window, server, wait=None):
+    """Cancel the build that runs and close the window once it has stopped, on a thread of its own (the window's
+    closing event must answer at once). A second close meanwhile changes nothing. After wait seconds (STOP_WAIT) it
+    closes anyway: the editor then cleans up at its next start, as after any build that was cut off."""
+    global _stopping
+    if _stopping:
+        return
+    _stopping = True
+    wait = STOP_WAIT if wait is None else wait
+    name = getattr(server, "building_level", None)
+    print(f"window: closing; cancelling the build of {name} first", flush=True)
+    try:
+        window.set_title(f"{TITLE}: stopping the build...")   # the window stays a moment: say why
+    except Exception:
+        pass
+
+    def run():
+        global _forced
+        t = time.monotonic()
+        try:
+            server.cancel_build()
+            while getattr(server, "building_level", None) and time.monotonic() - t < wait:
+                time.sleep(0.1)
+            print(f"window: the build {'stopped' if not getattr(server, 'building_level', None) else 'did not stop'} "
+                  f"({time.monotonic() - t:.1f} s); closing", flush=True)
+        finally:
+            _forced = True
+            window.destroy()
+
+    threading.Thread(target=run, name="close after the build", daemon=True).start()
 
 
 class LogFile(io.TextIOBase):
@@ -500,17 +551,7 @@ def main(link_guard=None):
         window.load_url(url)
 
     def closing():
-        """Ask before closing while a build runs (closing ends it; the editor recovers the level at its next start)
-        or while the data of an earlier copy is moved (the next start finishes the move)."""
-        if _moving:
-            return window.create_confirmation_dialog(
-                TITLE, "The editor is still moving your levels and settings. Close anyway? Nothing is lost: the move "
-                       "goes on when you start the app again.")
-        server = sys.modules.get("server")
-        if getattr(server, "building_level", None) and not _forced:   # QUIT on the page has asked already
-            return window.create_confirmation_dialog(
-                TITLE, f"The level {server.building_level} is still being built. Close anyway? The build will stop.")
-        return True
+        return window_closing(window)
 
     if link_guard is not None:
         link_guard(lambda: state.get("url", "http://127.0.0.1:0/"))

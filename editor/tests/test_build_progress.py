@@ -16,7 +16,11 @@ GET /api/build/progress), on made-up timelines. No game files, no build.
      tools/box3d.py (no game; SCRAPSCRAP_BOX3D=off)
   2. the time left along a whole-map build: before the physics, while its tiles finish (from the plan at first, then
      more and more from how fast they finish, by pieces, as of the last tile that finished, so between two tiles it
-     counts down), after it; a build that runs slower than planned gets a later estimate;
+     counts down: from 30% done on only after a first guess; after the last build's physics time, the rest at a pace
+     between that build's and the one so far, which counts in step with the share done), after it; a build that runs slower than planned gets a later estimate; a stage that runs past its
+     time is not taken as about to end (its time left grows by a quarter of what it overruns); the stages after the
+     physics take as much longer or shorter than planned as the physics did (a short physics says little, and the
+     pace stays within its limits);
      the stages after it one by one (one that ends early brings the end forward); a build without the physics; the
      time left is never negative, never under 2 s before the build ends; the share done goes by the stages, near the
      share of the planned time when the build keeps to its plan, never back, under 1 until the end; a small level
@@ -30,7 +34,8 @@ GET /api/build/progress), on made-up timelines. No game files, no build.
      pieces in it only (replan, and the builder's moved event with their count), and the first plan for its share of
      the scrap (build_plan)
   4. the physics reports its tiles: once before the first (0 done) and after each, the last with all done, with the
-     pieces of the tiles done and of those reused (MuJoCo; skipped without it)
+     pieces of the tiles done and of those reused; a tile that simulates pieces of an earlier pass again (resting on
+     its own) counts its own pieces only, so the count ends at the moved pieces (MuJoCo; skipped without it)
 
 Run: python -I editor/tests/test_build_progress.py
 """
@@ -320,14 +325,39 @@ check("half the tiles in half the planned time: the plan holds", abs(v["remainin
       f"({v['remaining']} s left)")
 ph_slow = dict(phys, done=89, t_last=1042.5 + 400.0)
 v_slow = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph_slow), 1042.5 + 400.0)
-check("half the tiles in 400 s: 400 s more", abs(v_slow["remaining"] - (400 + p["post"])) < 2, f"({v_slow['remaining']} s left)")
+EST0 = phys["est"]                                          # 589.3 s, as the plan from the previous build says
+check("the physics' time from the previous build", p["phys_basis"] == "last build" and p4["phys_basis"] == "engine", p["phys_basis"])
+half = 400 + 0.5 * EST0 * (1 + 0.5 * (800 / EST0 - 1))      # half done in 400 s: the other half at a pace halfway
+check("half the tiles in 400 s, after the last build's physics time: the other half at a pace halfway between the "
+      "plan's and the one so far (800 s for the whole), and the stages after it take as much longer",
+      abs(v_slow["remaining"] - (half - 400 + server.pace(half, EST0) * p["post"])) < 2, f"({v_slow['remaining']} s left)")
+ph_busy = dict(phys, done=89, t_last=1042.5 + 1000.0)      # half done in 1000 s: a computer much busier than then
+v_busy = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph_busy), 1042.5 + 1000.0)
+busy = 1000 + 0.5 * EST0 * (1 + 0.5 * (2000 / EST0 - 1))
+check("  half in 1000 s, on a computer much busier than at the last build: the other half takes over twice its plan",
+      abs(v_busy["remaining"] - (busy - 1000 + server.pace(busy, EST0) * p["post"])) < 2 and busy - 1000 > EST0,
+      f"({v_busy['remaining']} s left)")
+v_first = server.progress_view(rec(plan=dict(p, phys_basis="engine"), stages=pre_ph, phys=ph_slow), 1042.5 + 400.0)
+check("  after a first guess: 400 s more (the pace so far, from 30% done on)",
+      abs(v_first["remaining"] - (400 + server.pace(800, EST0) * p["post"])) < 2, f"({v_first['remaining']} s left)")
+old_plan = {k: x for k, x in p.items() if k != "phys_basis"}   # a plan made before plans said where the physics' time is from
+check("  a plan that does not say: as after a first guess",
+      server.progress_view(rec(plan=old_plan, stages=pre_ph, phys=ph_slow), 1042.5 + 400.0)["remaining"] == v_first["remaining"])
 v_on = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph_slow), 1042.5 + 430.0)
 check("30 s on with no tile finished: 30 s less left (it counts down, it does not grow)",
       abs(v_on["remaining"] - (v_slow["remaining"] - 30)) < 0.2, f"({v_on['remaining']} s left)")
 ph_pc = dict(phys, done=20, t_last=1042.5 + 400.0, pieces_done=221995 // 2)
 v_pc = server.progress_view(rec(plan=p, stages=pre_ph, phys=ph_pc), 1042.5 + 400.0)
 check("the share done counts pieces, not areas (20 big areas hold half the pieces)",
-      abs(v_pc["remaining"] - (400 + p["post"])) < 2, f"({v_pc['remaining']} s left)")
+      abs(v_pc["remaining"] - v_slow["remaining"]) < 0.5, f"({v_pc['remaining']} s left)")
+ph_over = dict(phys, done=170, t_last=1042.5 + 560.0, pieces_done=int(221995 * 0.95))   # the last tiles run long
+v_end = server.progress_view(rec(plan=dict(p, phys_basis="engine"), stages=pre_ph, phys=ph_over), 1042.5 + 589.5)
+v_over = server.progress_view(rec(plan=dict(p, phys_basis="engine"), stages=pre_ph, phys=ph_over), 1042.5 + 700.0)
+est_over = 560.0 / 0.95
+check("the physics past its estimate with tiles still running: not taken as about to end, its time left grows by a "
+      "quarter of what it overruns", abs(v_over["remaining"] - (server.OVERRUN * (700 - est_over)
+      + server.pace(700 + server.OVERRUN * (700 - est_over), EST0) * p["post"])) < 0.5
+      and v_over["remaining"] > v_end["remaining"], (v_end["remaining"], v_over["remaining"]))
 v_early = server.progress_view(rec(plan=p, stages=pre_ph, phys=dict(phys, done=5)), 1042.5 + 60.0)
 check("very few tiles done: still the plan (a slow first tile does not swing it)",
       abs(v_early["remaining"] - (589.3 - 60 + p["post"])) < 2, f"({v_early['remaining']} s left)")
@@ -349,6 +379,24 @@ v = server.progress_view(rec(plan=p, stages=end, phys=done_ph), 1680.7)
 check("at the end: finishing, 2 s left until the build says it is done", v["step"] == "Finishing" and v["remaining"] == 2.0, v)
 v = server.progress_view(rec(plan=p, stages=end, phys=done_ph), 1900.0)
 check("a build that overruns its plan: never less than 2 s left", v["remaining"] == 2.0, v)
+SETTLE = p["post_parts"][0][1]
+v = server.progress_view(rec(plan=p, stages=post, phys=done_ph), 1632.0 + SETTLE + 40.0)
+check("a settle that runs 40 s past its time: a quarter of that still to come, then writing, the checks and the preview",
+      abs(v["remaining"] - (server.OVERRUN * 40.0 + AFTER)) < 0.1, v)
+check("  it grows as the settle goes on (it does not stand at a few seconds)",
+      server.progress_view(rec(plan=p, stages=post, phys=done_ph), 1632.0 + SETTLE + 100.0)["remaining"] > v["remaining"] + 10)
+check("a stage on time counts down to its end, then grows by a quarter of what it overruns",
+      server.stage_left(10, 4) == 6 and server.stage_left(10, 10) == 0 and server.stage_left(10, 30) == 5.0
+      and server.OVERRUN == 0.25)
+slow_ph = dict(phys, done=178)                              # the physics took twice its plan
+post2 = pre_ph + [("physics", 1042.5 + 2 * EST0)]
+v = server.progress_view(rec(plan=p, stages=post2, phys=slow_ph), 1042.5 + 2 * EST0)
+k2 = server.pace(2 * EST0, EST0)
+check("a physics that took twice its plan: the stages after it planned as much longer (damped: 30 s on both sides)",
+      abs(v["remaining"] - k2 * p["post"]) < 0.1 and abs(k2 - (2 * EST0 + 30) / (EST0 + 30)) < 1e-9, (v["remaining"], k2))
+check("  a physics of a few seconds says little about the rest", abs(server.pace(6.0, 2.0) - 36 / 32) < 1e-9)
+check("  the pace stays within its limits", server.pace(10000, 10) == 3.0 and server.pace(0, 1000) == 0.5
+      and server.PACE_LIMITS == (0.5, 3.0) and server.PACE_DAMP == 30.0)
 v = server.progress_view(rec(plan=p, stages=pre + [("settle", 1050.0), ("writing_files", 1051.0)]), 1051.5)
 check("the physics planned but not run: the settle that ended is not counted again",
       v["step"] == "Checking the build" and abs(v["remaining"] - (5.59 - 0.5 + 0.48)) < 0.05, v)
@@ -579,6 +627,22 @@ else:
     check("first before any tile, then after each, the last with all done",
           events and events[0] == ("physics", 0, tiles, len(P), 0, 0, 0) and events[-1] == ("physics", tiles, tiles, len(P), len(P), 0, 0)
           and len(events) == tiles + 1 and tiles >= 3, events)
+    # a big box in a tile of the second pass (x -1) with a small one on it in a tile of the first (x 0): the second
+    # pass watches the small ones and simulates them again; the count is of each tile's own pieces
+    Q, SQ = [], []
+    for z in (3.0, 7.0, 11.0, 15.0):
+        Q.append([-0.5, 1.0, z]); SQ.append([2.0, 2.0, 2.0])
+        Q.append([0.2, 2.31, z]); SQ.append([0.6, 0.6, 0.6])
+    for k in range(6):
+        Q.append([6.0 + k, 0.31, 5.0]); SQ.append([0.6, 0.6, 0.6])
+    Q, SQ = np.array(Q), np.array(SQ)
+    events = []
+    _, _, info = PH.settle(Q, np.stack([np.eye(3)] * len(Q)), SQ, np.zeros(len(Q), np.int64), MESH, np.zeros((181, 181)),
+                           (-90.0, -90.0, 1.0), list(range(len(Q))), workers=2, log=lambda s: None,
+                           progress=lambda *a: events.append(a))
+    check("pieces of an earlier pass simulated again are not counted again: the count ends at the moved pieces",
+          info["woken"] > 0 and events[-1][4] == len(Q) and all(b[4] >= a[4] for a, b in zip(events, events[1:])),
+          (info["woken"], events[-1]))
     PH.settle(P[:3], np.stack([np.eye(3)] * 3), SC[:3], np.zeros(3, np.int64), MESH, np.zeros((121, 121)),
               (-60.0, -60.0, 1.0), [0, 1, 2], workers=1, log=lambda s: None,
               progress=lambda *a: 1 / 0)                           # a display that fails never stops the physics

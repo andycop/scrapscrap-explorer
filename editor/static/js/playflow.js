@@ -12,6 +12,15 @@
 //                                              "error"; retry() resumes at the right step (a refused install never
 //                                              builds again unless the build is gone)
 //   ev.done(message)                           the level is in the game
+//   ev.cancelled(retry, finished)              the build stopped on cancel() (the page's Cancel): nothing in the game
+//                                              changed, the level's last build is as it was; retry() builds again.
+//                                              finished: the build had finished before it could be stopped; the flow
+//                                              still stops there (nothing goes into the game after a Cancel), and
+//                                              retry() puts that build in the game
+//
+// cancel(): cancels the build the flow follows now (the server stops it at its next safe point and its request
+// answers cancelled); asked again while the server builds that level without having it. No question first: building
+// again brings back all a build had done. Returns false when no build is being followed.
 //
 // hooks.beforeBuild(name): awaited before a build starts (the player page's disk rule); its errors are ignored.
 import { api } from "./api.js";
@@ -21,7 +30,7 @@ export const buildReady = (b) => !!(b && b.installable && b.up_to_date);
 const GAME_RUNNING = /game is running|game was started/i;
 
 export function playFlow(ev, hooks = {}) {
-  let running = false, lastPrepare = null;
+  let running = false, lastPrepare = null, following = null, cancelAsked = false;
 
   // The whole run, from wherever it stands. prepare(): the page's own first step (an import, say); returns the level
   // name, or null when the page has shown something else instead.
@@ -47,30 +56,54 @@ export function playFlow(ev, hooks = {}) {
   async function build(name) {
     if (hooks.beforeBuild) { try { await hooks.beforeBuild(name); } catch (_) { /* never stops the build */ } }
     let settled = null;
+    following = name; cancelAsked = false;               // (a Cancel from here on is for this build)
     api.build(name).then((r) => { settled = { r }; }, (e) => { settled = { e }; });
     await sleep(300);
     await followBuild(name, () => settled);
+    if (settled && settled.r && settled.r.cancelled) {
+      ev.cancelled(again, false);
+      return false;
+    }
     if (settled && settled.e && settled.e.status === 409 && !/this level/.test(settled.e.message)) {
       ev.problem("busy", settled.e.message, again);
       return false;
     }
-    return builtOk(name, settled && settled.r, settled && settled.e);
+    return builtOk(name, settled && settled.r, settled && settled.e, cancelAsked);
   }
 
+  // Follows the build until the server no longer builds the level (and done() says its request answered). Returns
+  // whether the server last said the build was being cancelled.
   async function followBuild(name, done) {
-    for (;;) {
-      let p = null;
-      try { p = await api.buildProgress(); } catch (_) { /* the server is busy: ask again */ }
-      const mine = p && p.running && p.level === name;
-      if (mine) ev.step("build", p.fraction != null ? p.fraction : 0.02, [p.step, p.line].filter(Boolean).join("\n") || "Building...", p);
-      if (!mine && (!done || done())) return;
-      await sleep(1000);
-    }
+    following = name;
+    let stopping = false;
+    try {
+      for (;;) {
+        let p = null;
+        try { p = await api.buildProgress(); } catch (_) { /* the server is busy: ask again */ }
+        const mine = p && p.running && p.level === name;
+        if (mine) stopping = !!p.cancelling;
+        if (mine && cancelAsked && !p.cancelling) api.buildCancel(name).catch(() => { /* asked again next time */ });
+        if (mine) ev.step("build", p.fraction != null ? p.fraction : 0.02, [p.step, p.line].filter(Boolean).join("\n") || "Building...", p);
+        if (!mine && (!done || done())) return stopping;
+        await sleep(1000);
+      }
+    } finally { following = null; }
   }
 
-  async function builtOk(name, r, e) {
+  async function cancel() {
+    if (!following) return false;
+    cancelAsked = true;
+    try { await api.buildCancel(following); } catch (_) { /* asked again while following */ }
+    return true;
+  }
+
+  // stopped: a Cancel was asked for while the build ran (here, or seen on the server after a reload). The flow then
+  // stops after the build even when it had finished first.
+  async function builtOk(name, r, e, stopped = false) {
     const b = (await api.installStatus(name)).build;
+    if (buildReady(b) && stopped) { ev.cancelled(again, true); return false; }
     if (buildReady(b)) return true;
+    if (stopped) { ev.cancelled(again, false); return false; }
     const fails = (r && r.fails) || (b && b.fails) || [];
     ev.problem("build", fails.length ? fails.join("\n") : (r && (r.message || r.error)) || (e && e.message) || "The build did not finish.", again);
     return false;
@@ -123,7 +156,11 @@ export function playFlow(ev, hooks = {}) {
     if (prepare) lastPrepare = prepare;
     if (p && p.running && p.level === name) {
       running = true;
-      try { await followBuild(name, null); if (await builtOk(name, null, null)) await install(name); }
+      cancelAsked = false;
+      try {
+        const stopped = await followBuild(name, null);
+        if (await builtOk(name, null, null, stopped || cancelAsked)) await install(name);
+      }
       catch (e) { installFailed(name, e.message); } finally { running = false; }
       return true;
     }
@@ -136,5 +173,5 @@ export function playFlow(ev, hooks = {}) {
     return false;
   }
 
-  return { run, resume, installAgain, get running() { return running; } };
+  return { run, resume, installAgain, cancel, get running() { return running; } };
 }

@@ -17,10 +17,18 @@ python -I editor/tests/run.py --tier fast -j 4
 Unit and format checks that need no game files (cranes, footing groups, installer, install log, first start, level
 copy, local server guard, the physics on made-up scenes and its processes ending with a build that is killed, the
 physics on Box3D (its parts that need the game's library skip without it), the physics' saved results on made-up
-scenes, the physics area as the editor keeps it, the Build window's estimate, the indexed build's file writer and
-comparison on a made-up file, and its fallback to a build without the index) plus the scrapworld package's tests. A
-minute or two. The scrapworld tests alone:
-`python -m unittest discover -s scrapworld/tests`.
+scenes and its stop when a build is cancelled, the physics area as the editor keeps it, the Build window's estimate,
+its time left on recorded builds replayed (`test_estimate_replay`, below), the indexed build's file writer and
+comparison on a made-up file, its fallback to a build without the index, and the Windows app's window closing during a
+build) plus the scrapworld package's tests. A minute or two.
+
+`test_estimate_replay` replays builds recorded with `editor/tests/recorded_builds/record.py` (the plan and when each
+stage and physics area ended: no game data) through the server's progress route, at the speed they were recorded at
+and as on a computer 2.5 and 4 times busier, with the Build window's count between answers
+(`editor/static/js/countdown.js`, run in Node: without Node that part is skipped). When the builder's progress events
+change, record the four builds again on a computer that does nothing else meanwhile (the file names say which).
+
+The scrapworld tests alone: `python -m unittest discover -s scrapworld/tests`.
 
 ## Build tier and full run
 
@@ -47,8 +55,9 @@ MuJoCo; `test_box3d` checks Box3D itself. `test_floating` (including a level mad
 its scrap moved), `test_base_scrap` and `test_base_move` build with the physics on the engine the build picks (and
 fail if MuJoCo is installed but the physics did not run), and so do
 `test_build_atomic` and `test_examples_new` (except seven-cranes) through the editor's build route, and
-`test_physics_rebuild`, which builds the four-piles example again and again to check the physics' saved results, and
-`test_physics_area_build`, which builds it with painted physics areas. The other files
+`test_physics_rebuild`, which builds the four-piles example again and again to check the physics' saved results,
+`test_physics_area_build`, which builds it with painted physics areas, and `test_build_cancel`, which cancels its
+builds through the editor's route (during the physics and at the end of a stage) and builds it again. The other files
 build without it (`build_level.build(physics=False)`, or the level setting off), as `test_shapes` builds without the
 settle, so that the build tier keeps its time.
 

@@ -291,6 +291,12 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); margin: 0
 .btn.on { border-color: var(--accent); color: var(--accent); }
 .btn.primary { background: var(--accent); color: var(--ink); border-color: var(--accent); }
 .btn.primary:hover { background: #ffc94d; color: var(--ink); }
+/* a button whose label changes when it is pressed (Cancel build, then Cancelling...): both labels lie in one place,
+   one of them hidden, so the button keeps the size of the longer one and does not move */
+.twolabel { display: inline-grid; justify-items: center; align-items: center; }
+.twolabel > span { grid-area: 1 / 1; }
+.twolabel > span:last-child, .twolabel.busy > span:first-child { visibility: hidden; }
+.twolabel.busy > span:last-child { visibility: inherit; }
 .btn.danger:hover { border-color: var(--err); color: var(--err); }
 .btn:disabled, .btn:disabled:hover { color: var(--off); border-color: var(--line); background: var(--panel); cursor: default; }
 .btn.primary:disabled { color: var(--ink); background: var(--accent); opacity: .45; }
@@ -420,6 +426,10 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
 .waitpanel details.more p { margin: 6px 0 0; }
 .waitpanel details.more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px var(--mono); margin: 6px 0 0; max-height: 200px; overflow-y: auto; }
 .waitpanel .stop { text-align: center; align-self: stretch; }
+/* the build window: nothing in it moves as the build goes on, so its Cancel build stays where it is (main.js
+   buildWindow): room for a step of two lines, and the Stop waiting line's room kept from the start */
+.build-progress .step { line-height: 1.3; min-height: 2.6em; display: flex; align-items: center; justify-content: center; }
+.waitpanel .stop.idle { visibility: hidden; }
 /* a build without physics: the Build window's line, with the room for How to fix this kept whether it shows or not
    (nothing in the window moves when it opens); in the build report, what it means and the next step */
 .waitpanel .physnote { align-self: stretch; font-size: 13.5px; line-height: 1.55; text-align: center; }

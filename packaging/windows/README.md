@@ -5,8 +5,10 @@ no Python install, no console window, no browser tab. Nothing here is published 
 
 - `app.py` is the launcher. It starts the editor server (`editor/server.py`, `main()`) on 127.0.0.1 in a background
   thread, on the port from the editor's settings when it is free (else any free port), and shows the page in a
-  pywebview window (Edge WebView2, part of Windows 11). Closing the window ends the program. While a build runs it
-  asks first. Server output goes to `logs\app.log` in the per-user data folder (see "Where it keeps things").
+  pywebview window (Edge WebView2, part of Windows 11). Closing the window ends the program. While a level is being
+  built it asks nothing: it cancels the build, as the build window's Cancel does, and closes once the build has
+  stopped (the title says "stopping the build"; at most 60 seconds, the editor's choice), so the level's last build
+  stays as it was. Server output goes to `logs\app.log` in the per-user data folder (see "Where it keeps things").
 - `scrapscrap-levels.spec` is the PyInstaller spec: onedir, windowed. MuJoCo (the fallback physics engine) is left
   out unless `SCRAPSCRAP_WITH_MUJOCO=1` is set when PyInstaller runs; Box3D, the main engine, is loaded from the
   game's own folder at run time (`tools/box3d.py`), so nothing of it is bundled.
@@ -32,7 +34,7 @@ no Python install, no console window, no browser tab. Nothing here is published 
 - Start page: the window loads the editor's own address, `/`, which is the player page once the editor is set up
   (`editor/static/play.html`); the editor is at `/editor`. The player page's QUIT closes the window through the one
   function the window gives its page (`PageApi.quit` in `app.py`, `window.pywebview.api.quit`); while a level is being
-  built it asks first.
+  built it cancels the build first, as closing the window does.
 - Window size: it opens at 1400 x 900 where the screen's work area (the screen without the taskbar) allows, else at
   the size of the work area, placed inside it, and never under the 900 x 600 minimum (`opening_window()` in `app.py`;
   these sizes are the editor's own choice). The work area comes from pywebview's screen list, on Windows only;

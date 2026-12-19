@@ -23,7 +23,9 @@ export async function start(out, { width = 1920, height = 1080, allowSave = fals
     wait: (ms) => page.waitForTimeout(ms),
     settle: () => page.evaluate(async () => { const a = await import("/static/js/app.js"); await a.whenSettled(30000); }),
     async open(level) {
-      await page.goto(BASE + "/editor");
+      // the level to open is set from a plain file of the editor's address (its storage), so the editor's page loads
+      // once: loaded twice, its first load's requests are cut off by the second ("Failed to fetch")
+      await page.goto(BASE + "/static/css/editor.css");
       await page.evaluate((n) => { localStorage.setItem("scrapedit.level", n); sessionStorage.clear(); }, level);
       await page.goto(BASE + "/editor");
       await page.waitForFunction(async () => { const s = await import("/static/js/state.js"); return !!s.S.level; }, null, { timeout: 60000 });
