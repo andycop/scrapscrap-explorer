@@ -397,5 +397,61 @@ check("logs: the newest lines are in app.log", "line 1999" in (L / "app.log").re
 check("logs: it looks like a text file to code that asks", log.encoding == "utf-8" and log.writable() and not log.isatty())
 log.close()
 
+# ---------------------------------------------------------------- the macOS launcher (packaging/macos/mac_app.py)
+# Its own parts, with stand-ins for pywebview's Cocoa delegate and for WebKit's objects (no window, any system).
+
+sys.path.insert(0, str(REPO / "packaging" / "macos"))
+import mac_app  # noqa: E402
+
+FS = type("FS", (), dict(getfqdn=staticmethod(lambda name="": f"looked-up:{name}")))
+fq = mac_app.local_names(FS)
+check("mac: the host name of a loopback address is answered without a lookup",
+      [fq("127.0.0.1"), fq("::1"), fq("LOCALHOST")] == ["localhost"] * 3 and FS.getfqdn is fq)
+check("mac: any other name is looked up as before", fq("example.org") == "looked-up:example.org" and fq() == "looked-up:")
+
+HOME_URL = "http://127.0.0.1:8765/"
+passed, opened, verdicts = [], [], []
+
+
+class Base:                                              # what pywebview's delegate does: allow
+    def webView_decidePolicyForNavigationAction_decisionHandler_(self, webview, action, handler):
+        passed.append(action.url)
+        handler(1)
+
+
+def action(url, nav_type=0, main=True, frame=True):
+    u = type("U", (), dict(absoluteString=lambda s: url))()
+    r = type("R", (), dict(URL=lambda s: u))()
+    f = type("F", (), dict(isMainFrame=lambda s: main))() if frame else None
+    return type("A", (), dict(url=url, request=lambda s: r, targetFrame=lambda s: f, navigationType=lambda s: nav_type))()
+
+
+D = mac_app.guarded_delegate(Base, lambda: HOME_URL, opener=opened.append, objc_super=super)()
+nav = lambda *a, **k: D.webView_decidePolicyForNavigationAction_decisionHandler_(None, action(*a, **k), verdicts.append)
+new = lambda *a, **k: D.webView_createWebViewWithConfiguration_forNavigationAction_windowFeatures_(None, None, action(*a, **k), None)
+for u in (HOME_URL + "editor", "about:blank", "blob:" + HOME_URL + "1234"):
+    nav(u)
+check("mac: the editor's own page, the start page and its own export address go on to pywebview's delegate",
+      verdicts == [1, 1, 1] and len(passed) == 3 and not opened, (verdicts, passed, opened))
+del verdicts[:], passed[:]
+nav("https://example.org/a")
+check("mac: a clicked link to another site is cancelled in the window and opened in the browser",
+      verdicts == [mac_app.CANCEL] and not passed and opened == ["https://example.org/a"], (verdicts, passed, opened))
+del verdicts[:], opened[:]
+nav("https://example.org/b", nav_type=-1)
+nav("file:///etc/hosts")
+nav("http://127.0.0.1:9999/")
+check("mac: a navigation no click made and a file address are cancelled and not opened; a clicked link to another "
+      "port of this computer is another site", verdicts == [mac_app.CANCEL] * 3 and not passed
+      and opened == ["http://127.0.0.1:9999/"], (verdicts, passed, opened))
+del verdicts[:], opened[:]
+nav("https://example.org/frame", nav_type=-1, main=False)
+check("mac: a frame inside the page is left to pywebview's delegate", verdicts == [1] and passed == ["https://example.org/frame"])
+r1 = new("https://example.org/new", frame=False)
+r2 = new("javascript:alert(1)", frame=False)
+r3 = new("https://example.org/script", nav_type=-1, frame=False)
+check("mac: a new-window request never opens a window; only a clicked http or https link reaches the browser",
+      (r1, r2, r3) == (None, None, None) and opened == ["https://example.org/new"], opened)
+
 print(f"\n{'FAIL' if fails else 'PASS'}: {fails} failed")
 sys.exit(1 if fails else 0)

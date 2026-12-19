@@ -68,8 +68,19 @@ class Guard:
 
 def bring_to_front(pid, title):
     """Windows: show and bring forward the visible top-level window titled title that belongs to process pid. Returns
-    True if one was found. Elsewhere it does nothing and returns False."""
-    if sys.platform != "win32" or not pid:
+    True if one was found. macOS: bring the app with that process id forward (title is not used; AppKit comes with the
+    packaged app's window library). Elsewhere it does nothing and returns False."""
+    if not pid:
+        return False
+    if sys.platform == "darwin":
+        try:
+            import AppKit
+            other = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+            return bool(other is not None and other.activateWithOptions_(
+                AppKit.NSApplicationActivateAllWindows | AppKit.NSApplicationActivateIgnoringOtherApps))
+        except Exception:                                # noqa: BLE001 (no AppKit, or no desktop session)
+            return False
+    if sys.platform != "win32":
         return False
     import ctypes
     from ctypes import wintypes
@@ -99,7 +110,18 @@ def bring_to_front(pid, title):
 
 
 def tell(title, text):
-    """A plain message without a window of the app's own: a message box on Windows, else the terminal."""
+    """A plain message without a window of the app's own: a message box on Windows, an alert on macOS (osascript,
+    part of the system; the texts are passed as arguments, not as script), else the terminal."""
+    if sys.platform == "darwin":
+        try:
+            import subprocess
+            r = subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
+                                "display alert (item 1 of argv) message (item 2 of argv)", "-e", "end run",
+                                str(title), str(text)], capture_output=True, timeout=300)
+            if r.returncode == 0:
+                return
+        except Exception:                                # noqa: BLE001
+            pass
     if sys.platform == "win32":
         try:
             import ctypes
@@ -111,5 +133,6 @@ def tell(title, text):
 
 
 def second_start_text(title, folder):
-    return (f"{title} is already open. Switch to its window (it may be on the taskbar). The editor runs one copy at a "
+    where = "in the Dock" if sys.platform == "darwin" else "on the taskbar"
+    return (f"{title} is already open. Switch to its window (it may be {where}). The editor runs one copy at a "
             f"time, because every copy uses the same settings, levels and game backup in {folder}.")
