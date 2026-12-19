@@ -233,7 +233,7 @@ const nErr = h.errors.length;
   const failed = await page.evaluate(() => { const s = document.querySelector("#modal .bscene"); return s && { cls: s.className, filter: getComputedStyle(s).filter, dust: +getComputedStyle(s).getPropertyValue("--dust") }; });
   check("a failed build: the scene is grey under all its dust (nothing reads as nearly done)", failed && /failed/.test(failed.cls) && /grayscale/.test(failed.filter) && failed.dust === 1, JSON.stringify(failed));
   await page.click('#modal-actions button:text-is("Close")'); await wait(300);
-  check("the build report and the install window are not given the scene (code: only the build and failure windows add it)", await page.evaluate(async () => { const t = await (await fetch("/static/js/main.js")).text(); return (t.match(/cls: "wait scene"/g) || []).length === 2 && /cls: "wait report"/.test(t); }));
+  check("the build report and the install window are not given the scene (code: only the build, cancelled and failure windows add it)", await page.evaluate(async () => { const t = await (await fetch("/static/js/main.js")).text(); return (t.match(/cls: "wait scene"/g) || []).length === 3 && /cls: "wait report"/.test(t); }));
 }
 
 // the build request this section cut off in the page is the one console error it expects

@@ -44,6 +44,10 @@ export const api = {
   // Whether a build can run the physics here and now, and if not why and the next step (the server's physics_check)
   physics(signal) { return this.json(`/api/physics?t=${Date.now()}`, signal ? { signal } : undefined); },
   buildProgress(signal) { return this.json(`/api/build/progress?t=${Date.now()}`, signal ? { signal } : undefined); },
+  // Cancel the running build of this level (the Build window's and the player page's Cancel): the server stops it at
+  // its next safe point, and the build request then answers cancelled. Answers { cancelling, level }: cancelling
+  // false when no build of this level runs (not started yet, or just finished).
+  buildCancel(name) { return this.json("/api/build/cancel", post({ level: name })); },
   composed(name) { return this.f32(`/api/levels/${enc(name)}/composed.f32`); },
   composeExact(sculpt, level) {          // the exact ground, then how much it follows the sculpting (2 x N x N)
     return this.f32("/api/compose?follow=1", { method: "POST", body: new Blob([sculpt.buffer.slice(0), JSON.stringify(level)]), headers: { "Content-Type": "application/octet-stream" } });

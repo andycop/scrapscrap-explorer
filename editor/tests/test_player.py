@@ -289,9 +289,12 @@ chk("the player page: screens and wording of the mock-up (menu, list, level, wai
                           '"TRY MORE LEVELS"', '"EDIT THIS LEVEL"', "you can change it and build it again", "PUT THE ORIGINAL GAME BACK",
                           "it will be built again when you play it")))
 chk("the player page: QUIT only inside the app's window", "canQuit() ? big(\"QUIT\"" in js and "window.pywebview.api.quit" in js)
-chk("the player page uses the shared build-and-install steps, next steps and PLAY | EDIT switch, and the API helper only",
+chk("the player page: QUIT asks nothing while a level is being built (the app cancels the build, closes once it stops)",
+    "await window.pywebview.api.quit();" in js and "KEEP BUILDING" not in js and "QUIT ANYWAY" not in js)
+chk("the player page uses the shared build-and-install steps, next steps, the PLAY | EDIT switch, the shared countdown "
+    "and the API helper only",
     'from "../playflow.js"' in js and 'from "../api.js"' in js and 'from "../startgame.js"' in js and 'from "../modeswitch.js"' in js
-    and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 4)
+    and 'from "../countdown.js"' in js and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 5)
 
 
 def fn(name):
@@ -318,8 +321,29 @@ chk("list: the last list is shown straight away while the new one is asked for",
     "if (state.lastLevels) fillPc(state.lastLevels, true);" in levels_js)
 chk("wait: a time left only from a trusted estimate, and no \"less than a minute\" before the pour has ended",
     'p.basis === "pieces") return ""' in wait_js and 'p.early ? "ABOUT 1 MIN LEFT" : "LESS THAN A MINUTE LEFT"' in wait_js
-    and 'v.left.textContent = stage === "build" ? timeLeft(p) : "";' in js)
+    and 'v.left.textContent = stage === "build" ? timeLeft(p, wait.count.left) : "";' in js)
+chk("wait: the time left counts down between answers as the Build window's does (a small rise does not show)",
+    'if (stage === "build" && p) wait.count.take(p.remaining);' in js and "wait.count = countdown();" in js)
 chk("wait: the bar never goes back on the wait screen", "v.shown = Math.max(v.shown || 0," in js)
+cancel_js = fn("cancelBuild")
+chk("wait: CANCEL while the level is being built, held in its place when not offered, and no question",
+    'class: "big cancel twolabel", onclick: cancelBuild }, el("span", {}, "CANCEL"), el("span", {}, "CANCELLING..."))' in js
+    and 'v.cancel.style.visibility = stage === "build" ? "visible" : "hidden";' in js
+    and "await flow().cancel()" in cancel_js and "confirm(" not in cancel_js and '"CANCELLING THE BUILD"' in cancel_js)
+chk("wait: a cancel from another page is shown too (the server says it is cancelling)",
+    'if (stage === "build" && (wait.cancelling || (p && p.cancelling)))' in js)
+chk("wait: after a reload the build is followed with PLAY's own first step, so TRY AGAIN (after a cancel or a failed "
+    "build) starts the run again", "flow().resume(wait.name, prepare)" in js and "flow().run(prepare);" in js and "async function prepare()" in js)
+cancelled_js = js.split("  cancelled(retry, finished) {", 1)[-1].split("\n  },", 1)[0]
+chk("wait: cancelled said in the screen's place, with TRY AGAIN, and BACK in the bar going to the level again, as after "
+    "a stopped build; a build that had finished first is said so, and not put in the game",
+    all(s in cancelled_js for s in ('"/ CANCELLED:"', '"THE BUILD WAS CANCELLED"', '"THE BUILD HAD FINISHED"',
+        'big("TRY AGAIN", () => { waitScreen(); retry(); }, "primary")', "it was not put in the game", "setBack(levelHash());")))
+chk("wait: nothing on the wait screen moves as the build goes on (two lines for the step, More detail a fixed height, "
+    "CANCEL one size for both its labels)",
+    ".panel.waiting .step { line-height: 1.3; min-height: 2.6em;" in css and ".panel.waiting details.more pre { height: 6em;" in css
+    and ".twolabel > span { grid-area: 1 / 1; }" in css and 'v.cancel.classList.add("busy")' in js
+    and 'el("div", { class: "panel waiting" }' in js)
 chk("the styles for a part being asked for and one that failed", ".loading {" in css and ".nowline.err" in css)
 for f in ("play.html", "css/play.css", "js/play/main.js", "js/playflow.js", "setup.html"):
     t = (static / f).read_text(encoding="utf-8")

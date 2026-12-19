@@ -638,6 +638,14 @@ flowjs, apijs = (JS / "playflow.js").read_text(encoding="utf-8"), (JS / "api.js"
 chk("welcome: the page runs the shared build-and-install steps (playflow.js, as the player page does) and imports for playing",
     'import { playFlow } from "/static/js/playflow.js"' in page and "flow.run(prepare)" in page and "flow.resume(level, prepare)" in page
     and "api.playImport(w.file)" in page and '"/api/play/import"' in apijs and "/api/welcome?t=" in apijs)
+chk("welcome: Cancel while the level is being built, and no question; cancelled said in place, not as an error, with "
+    "Try again; a build that had finished first is not put in the game",
+    'id="tcancel"' in page and '<span>Cancel</span><span>Cancelling...</span>' in page and "await flow.cancel()" in page and 'problem("The build was cancelled"' in page
+    and "cancelled(retry, finished)" in page and '$("tptitle").classList.toggle("err", !cancelled);' in page
+    and 'problem("The build had finished before it could be cancelled"' in page and "confirm(" not in page)
+chk("welcome: the shared steps cancel the build they follow, and stop after it on a Cancel even when it had finished",
+    "async function cancel()" in flowjs and "api.buildCancel(following)" in flowjs and "ev.cancelled(again, true)" in flowjs
+    and "ev.cancelled(again, false)" in flowjs and '"/api/build/cancel"' in apijs)
 chk("welcome: the shared steps use the editor's build, progress and install routes",
     all(s in flowjs for s in ("api.build(name)", "api.buildProgress()", "api.installStatus(name)", "api.install(name)", "api.installJob()"))
     and all(s in apijs for s in ("/api/levels/${enc(name)}/build", "/api/build/progress", '"/api/install"', '"/api/install/job"', "/api/install/status")))

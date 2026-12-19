@@ -30,6 +30,7 @@ app = Flask(__name__, static_folder=None)
 lock = threading.Lock()
 build_lock = threading.Lock()                          # one build at a time; edits and saves go on meanwhile
 building_level = None                                   # the level being built while build_lock is held
+build_stop = None                                       # its Cancel (threading.Event, cancel_build), meanwhile
 INTERRUPTED = "the build was interrupted (the editor was closed or restarted); build the level again"
 
 
@@ -1089,7 +1090,8 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
     they come: "post_parts", [(stage, seconds)] for the settle, writing the files, the checks and the preview), the
     physics' seconds to start and per moved piece ("phys_fixed", "rate"), each stage before the physics ("pre_parts",
     [(stage, seconds)] in PRE_STAGES order, adding up to "pre"), and what this is based on ("basis": "last build" when
-    the previous build's times are used, else "pieces"). prior: stats.json of the level's previous build, or None;
+    the previous build's times are used, else "pieces"; "phys_basis", the physics' own: "last build" when its time or
+    speed is the previous build's, else "engine"). prior: stats.json of the level's previous build, or None;
     pour_pieces: the pieces the level's pour grid holds now; physics_on: whether the physics will run (the level's
     Physics setting, and an engine to run it); engine: the engine it will run on (physics_engine: "Box3D 0.1.0",
     "MuJoCo"; None: MuJoCo); physics_share: the share of the poured scrap the physics takes (the painted physics
@@ -1127,7 +1129,8 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
             and not num(ph.get("tiles_reused")))
     cpu, busy = physics_speed(engine)
     fixed, rate = PHYS_FIXED, cpu / (workers or physics_workers()) / busy
-    if same and f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000:
+    measured = bool(same and f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000)
+    if measured:
         rate = max(num(ph.get("seconds")) - PHYS_FIXED, 0.0) / num(ph.get("pieces"))
     after = [(s, f(s)) for s in POST_STAGES] if f("total") else list(AFTER_DEFAULT)
     if like:
@@ -1153,7 +1156,8 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
     # leaves the time before the physics to the pieces, a first guess
     return dict(pre=pre, pre_parts=pre_parts, physics=physics if physics_on else 0.0, post=sum(x for _, x in parts),
                 post_parts=parts, phys_fixed=fixed, rate=rate, settle_rate=settle_rate, physics_on=bool(physics_on),
-                basis="last build" if like else "pieces")
+                basis="last build" if like else "pieces",
+                phys_basis="last build" if measured or (like and same and f("physics")) else "engine")
 
 
 def replan(plan, moved, physics_pieces=None):
@@ -1168,6 +1172,34 @@ def replan(plan, moved, physics_pieces=None):
     parts = [("settle", settle)] + [x for x in plan["post_parts"] if x[0] != "settle"]
     return dict(plan, physics=physics, post=sum(x for _, x in parts), post_parts=parts, moved=moved,
                 basis="last build" if plan.get("basis") == "last build" else "moved")
+
+
+# A stage that runs past its expected time is not taken as about to end: it is given OVERRUN of the time it has run past
+# it as still to come, so the time left stops going down and then grows slowly, instead of standing at "a few seconds"
+# while the stage goes on. The stages after the physics take as much longer (or shorter) than planned as the physics
+# does: PACE_DAMP seconds on both sides of that pace keep a short physics from saying much, and the pace stays within
+# PACE_LIMITS. (All the editor's choices, from recorded builds replayed on a computer as busy and 2.5 times busier.)
+OVERRUN = 0.25
+PACE_DAMP = 30.0
+PACE_LIMITS = (0.5, 3.0)
+
+
+def stage_left(planned, t_in):
+    """Seconds a stage planned to take planned seconds still takes after t_in seconds (OVERRUN past its time)."""
+    return max(planned - t_in, OVERRUN * (t_in - planned), 0.0)
+
+
+def pace(took, planned):
+    """How much longer than planned the stages still to come take, from a stage that took took seconds of planned."""
+    lo, hi = PACE_LIMITS
+    return min(max((took + PACE_DAMP) / (planned + PACE_DAMP), lo), hi) if planned >= 0 and took >= 0 else 1.0
+
+
+def physics_planned(ph):
+    """The physics' expected seconds for the tiles it simulates (a progress record's phys): its estimate for its moved
+    pieces, less the share of them taken from the last build's saved results so far (those take no time)."""
+    reused = min(ph.get("reused") or 0, ph.get("pieces") or 0)
+    return ph["est"] * (1.0 - reused / ph["pieces"]) if ph.get("pieces") else ph["est"]
 
 
 def ease(x):
@@ -1217,7 +1249,8 @@ def progress_view(rec, t):
         done = {st for st, ts in stages if ts >= t_from}
         pending = [x for st, x in plan["post_parts"] if st not in done]
         t_in = max(t - stages[-1][1], 0.0)
-        rem = max(pending[0] - t_in, 0.0) + sum(pending[1:]) if pending else 0.0
+        k = pace(t_phys_end - ph["t0"], physics_planned(ph)) if ph is not None and t_phys_end is not None else 1.0
+        rem = stage_left(k * pending[0], t_in) + k * sum(pending[1:]) if pending else 0.0
         rem = max(rem, 2.0)                              # until the build says it is done
         at = plan["pre"] + plan["physics"] + plan["post"] - sum(pending)
         if pending and pending[0] > 0:
@@ -1225,7 +1258,7 @@ def progress_view(rec, t):
     elif ph is not None:
         t_in = max(t - ph["t0"], 0.0)
         reused = min(ph.get("reused") or 0, ph.get("pieces") or 0)
-        est = ph["est"] * (1.0 - reused / ph["pieces"]) if ph.get("pieces") else ph["est"]
+        est = est0 = physics_planned(ph)
         # the share done by pieces (tiles differ a lot in size), as of the last tile that finished: between two tiles
         # the time left counts down instead of growing with the time since then. Reused tiles count for neither.
         if ph.get("pieces") and ph.get("pieces_done") is not None:
@@ -1235,10 +1268,18 @@ def progress_view(rec, t):
             n = ph["total"] - ph.get("tiles_reused", 0)
             f = (ph["done"] - ph.get("tiles_reused", 0)) / n if n > 0 else 1.0
         t_last = max(ph.get("t_last", ph["t0"]) - ph["t0"], 0.0)
-        if f >= 0.05 and t_last > 0:                     # going by how fast its tiles finish, more so as more finish
-            w = min(1.0, f / 0.3)
-            est = w * (t_last / f) + (1.0 - w) * est
-        rem = max(est - t_in, 0.0) + plan["post"]
+        if f >= 0.05 and t_last > 0:                     # going by how fast its tiles finish, more so as more finish:
+            if plan.get("phys_basis") == "last build":
+                # the rest at a pace between the last build's and the one so far, which counts in step with the share
+                # done: the tiles of its passes finish in bursts, so their pace swings, while the same level took that
+                # time before (a computer busier than then still shows, more and more as the tiles finish)
+                k = 1.0 + f * (t_last / f / est0 - 1.0) if est0 > 0 else 1.0
+                est = t_last + (1.0 - f) * est0 * k
+            else:                                        # after a first guess: from 30% done on only
+                w = min(1.0, f / 0.3)
+                est = w * (t_last / f) + (1.0 - w) * est
+        phys_left = stage_left(est, t_in)
+        rem = phys_left + pace(t_in + phys_left, est0) * plan["post"]
         # (the pieces of the tiles done are measured, so they count too)
         at = plan["pre"] + plan["physics"] * min(max(ease(t_in / est if est > 0 else 1.0), f), 0.99)
     else:                                                # before the physics: the stage after the furthest reached
@@ -1250,7 +1291,7 @@ def progress_view(rec, t):
             d = parts[k][1]
             t_k = rec["started"] if k == 0 else min(ts for st, ts in stages if st == ORDER[reached])
             t_in = max(t - t_k, 0.0)
-            rem = max(d - t_in, 1.0) + sum(x for _, x in parts[k + 1:]) + plan["physics"] + plan["post"]
+            rem = max(stage_left(d, t_in), 1.0) + sum(x for _, x in parts[k + 1:]) + plan["physics"] + plan["post"]
             at = sum(x for _, x in parts[:k]) + (d * ease(t_in / d) if d > 0 else 0.0)
         else:                                            # the pour is done; the physics starts next
             rem = max(plan["physics"] + plan["post"], 1.0)
@@ -1309,7 +1350,7 @@ def progress_event(kind, *a):
             plan = PROGRESS.get("plan")
             if plan:
                 cpu, busy = physics_speed(a[0] if a else "MuJoCo")
-                PROGRESS["plan"] = dict(plan, rate=cpu / physics_workers() / busy)
+                PROGRESS["plan"] = dict(plan, rate=cpu / physics_workers() / busy, phys_basis="engine")
             PROGRESS["phys"] = None                     # its next tick starts the count and the clock again
         elif kind == "physics" and len(a) >= 3:
             try:
@@ -1408,8 +1449,9 @@ def prior_stats(d):
 
 @app.get("/api/build/progress")
 def build_progress():
-    """How far the running build is (progress_view), or running false when no build runs. Changes nothing but the
-    record's highest share done so far, so the share shown never goes back."""
+    """How far the running build is (progress_view), or running false when no build runs; cancelling true once it has
+    been cancelled (cancel_build), with the step CANCELLING. Changes nothing but the record's highest share done so
+    far, so the share shown never goes back."""
     with progress_lock:
         rec = None
         if PROGRESS:
@@ -1417,14 +1459,16 @@ def build_progress():
                        phys=dict(PROGRESS["phys"]) if PROGRESS.get("phys") else None)
     if rec is None:
         r = jsonify(running=False, level=None, elapsed=0.0, estimate=None, remaining=None, fraction=None, basis=None,
-                    planned=None, step="", line="", early=False)
+                    planned=None, step="", line="", early=False, cancelling=False)
     else:
         v = progress_view(rec, time.time())
         if v["fraction"] is not None:                   # the share done never goes back (a plan made again, a slow
             with progress_lock:                         # physics tile): the most shown so far for this build
                 if PROGRESS.get("started") == rec["started"]:
                     PROGRESS["shown"] = v["fraction"] = max(PROGRESS.get("shown") or 0.0, v["fraction"])
-        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), **v)
+        if rec.get("cancelling"):                       # cancelled (cancel_build): it stops at its next safe point
+            v["step"] = CANCELLING
+        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), cancelling=bool(rec.get("cancelling")), **v)
     r.headers["Cache-Control"] = "no-store"
     return r
 
@@ -1434,23 +1478,60 @@ def level_build(name):
     """Build the level into levels/<name>/build/ with tools/build_level.py, in this process. Also writes the builder's
     inputs to build_input/ for reference. Returns the build summary, failed checks and warnings. One build at a time:
     the lock is taken before anything of the level is written, so a second request cannot touch a running build."""
-    global building_level
+    global building_level, build_stop
     d = level_dir(name)
     if not (d / "level.json").exists():
         abort(404)
     if not build_lock.acquire(blocking=False):
         abort(409, f"this level is already being built" if building_level == name else f"a build is already running (level {building_level})")
-    building_level = name
+    building_level, build_stop = name, threading.Event()
     progress_begin(name)
     try:
-        return run_build(name, d)
+        return run_build(name, d, build_stop)
     finally:
         progress_end()
-        building_level = None
+        building_level = build_stop = None
         build_lock.release()
 
 
-def run_build(name, d):
+CANCELLING = "Cancelling the build"
+
+
+def cancel_build(level=None):
+    """Cancel the running build, or only level's: the builder stops at its next safe point (between the steps of each
+    stage, seconds apart at most, and every quarter of a second while the physics' areas run, whose processes then end
+    at once; tools/build_level.py build cancel), leaves the level's previous build and its record as they were
+    (run_build), and its build request answers cancelled. Returns the name of the level whose build is being
+    cancelled, or None when no such build runs. The Build window's and the player page's Cancel (POST
+    /api/build/cancel), and the Windows app when its window is closed during a build."""
+    stop, name = build_stop, building_level
+    if stop is None or name is None or (level is not None and level != name):
+        return None
+    stop.set()
+    with progress_lock:
+        if PROGRESS.get("level") == name:
+            PROGRESS["cancelling"] = True
+    print(f"[build {name}] cancelled; it stops at its next safe point", flush=True)
+    return name
+
+
+@app.post("/api/build/cancel")
+def build_cancel():
+    """Cancel the running build (cancel_build). Body {"level": name}, optional: only that level's build, so a page that
+    shows an old build cannot cancel a newer one. Answers cancelling true and the level, or cancelling false when no
+    such build runs (it may just have finished: its own request then answers as usual). Nothing to confirm: Build again
+    brings back all a cancelled build had done, and the physics' saved results stay."""
+    want = (request.get_json(silent=True) or {}).get("level")
+    if want is not None and not isinstance(want, str):
+        abort(400, "level: the name of the level whose build to cancel")
+    name = cancel_build(want)
+    return jsonify(cancelling=name is not None, level=name if name is not None else building_level)
+
+
+def run_build(name, d, stop=None):
+    """The build of level name in folder d (level_build holds the lock). stop: a threading.Event that cancels it
+    (cancel_build): the level's build/ is then left as it was by the builder, and build_input/ (the record that says
+    whether that build is installable, and the inputs it was built from) is put back as it was before this build."""
     b = base()
     doc, sculpt, pour = compose.load_level(d)
     try:                                                # the Build window's estimate (GET /api/build/progress)
@@ -1470,6 +1551,7 @@ def run_build(name, d):
     if pour is None:
         pour = np.zeros((N, N), np.float32)
     out = d / "build_input"
+    before = {f.name: f.read_bytes() for f in out.iterdir() if f.is_file()} if out.is_dir() else None   # (cancel)
     out.mkdir(parents=True, exist_ok=True)
     write_atomic(out / "level.json", json.dumps(doc, indent=1))
     write_atomic(out / "height.f32", H.astype("<f4").tobytes())
@@ -1506,11 +1588,15 @@ def run_build(name, d):
             print(f"[build {name}] {m}", flush=True)
             progress_line(m)
         r = build_level.build(d, build_dir, data_dir=paths.game_data_dir(), pristine_dir=paths.pristine_dir(),
-                              log=log, progress=progress_event)
+                              log=log, progress=progress_event, cancel=stop.is_set if stop is not None else None)
     except Exception as ex:                             # noqa: BLE001 (the builder returns its own crashes; this is a fault around it)
         traceback.print_exc()
         r = dict(ok=False, crashed=True, error=f"{type(ex).__name__}: {ex}", warnings=[], stats={},
                  fails=[f"the builder could not start ({type(ex).__name__}: {ex}); nothing was written"])
+    if r.get("cancelled"):                              # build/ untouched: build_input/ as it was, its record last
+        restore_folder(out, before)
+        return jsonify(ok=False, built=False, cancelled=True, fails=[], warnings=[],
+                       message="The build was cancelled. The level's last build is as it was.")
     if r.get("crashed"):                                # previous build files untouched; this record says it failed
         record(crashed=True, fails=list(r["fails"]), error=r.get("error"))
         return jsonify(ok=False, built=False, crashed=True, error=f"builder crashed: {r.get('error')}",
@@ -1521,6 +1607,19 @@ def run_build(name, d):
                    without_physics=without_physics(r["warnings"]),
                    written=paths.display(build_dir), files=sorted(p.name for p in build_dir.iterdir()) if build_dir.exists() else [],
                    preview=(build_dir / "preview.png").exists(), summary=build_summary(st), report=report)
+
+
+def restore_folder(folder, before):
+    """Put a folder's files back as they were (before: {name: bytes}, None: there was no folder), each whole, the
+    build record (built_from.json) last: a cancelled build's inputs and record go, the previous build's come back."""
+    if before is None:
+        shutil.rmtree(folder, ignore_errors=True)
+        return
+    for f in folder.iterdir():
+        if f.is_file() and f.name not in before:
+            f.unlink(missing_ok=True)
+    for n in sorted(before, key=lambda n: n == "built_from.json"):
+        write_atomic(folder / n, before[n])
 
 
 def build_summary(st):
