@@ -8,6 +8,10 @@ tiles:
      took saved
   3. one pile poured 0.3 m further along: the same result as a run that saves nothing, with the far tiles reused and
      the changed one simulated again; the folder then keeps that run's tiles only
+  3b. three boxes of one pile taken out of the physics (erased from the painted physics area: they stay as poured,
+     fixed): the same result as a run that saves nothing; simulated again are only the tiles that reach them (a tile
+     takes in the fixed pieces within its margin, half a tile, round it), the others reused: four of the nine for a
+     pile at a corner of the scene, one for the pile in the middle
   4. the ground raised under one corner of the scene, a fixed box added in one tile, a cliff triangle added in one
      tile: each the same result as a run that saves nothing, each with some tiles reused and some not
   5. other options (friction): nothing reused
@@ -70,9 +74,10 @@ def scene(centres=CENTRES, shift=None):
     return np.array(P), np.array(SC)
 
 
-def run(P, SC, cache=None, H=H0, boxes=None, extra=(), box3d=None, **opt):
+def run(P, SC, cache=None, H=H0, boxes=None, extra=(), box3d=None, movable=None, **opt):
     R = np.stack([np.eye(3)] * len(P))
-    return PH.settle(P, R, SC, np.zeros(len(P), np.int64), MESH, H, GEO, np.arange(len(P)), boxes=boxes, extra=extra,
+    mv = np.arange(len(P)) if movable is None else movable          # (default: every piece)
+    return PH.settle(P, R, SC, np.zeros(len(P), np.int64), MESH, H, GEO, mv, boxes=boxes, extra=extra,
                      workers=3, log=lambda s: None, box3d=box3d, cache_dir=cache, **opt)
 
 
@@ -116,6 +121,15 @@ check("the same result as a run that saves nothing", same(got3, plain3), diff(go
 check("the far tiles reused, not all", 0 < got3[2]["tiles_reused"] < got3[2]["tiles"], f"({got3[2]['tiles_reused']} of {got3[2]['tiles']})")
 check("the pile moved", not same(got3, plain), "")
 check("the folder keeps that run's tiles only", len(saved(C)) == got3[2]["tiles"], f"({len(saved(C))} saved)")
+
+print("3b. three boxes of one pile taken out of the physics (an erase with the Physics brush)")
+for col, where, want in ((8, "at a corner", 5), (4, "in the middle", 8)):   # the columns at (30, 30) and (0, 0)
+    run(P, SC, cache=C)                                            # the folder as for the unchanged scene
+    mv3 = np.setdiff1d(np.arange(len(P)), np.arange(col * 10 + 7, col * 10 + 10))     # its top three boxes stay put
+    got, want_r = run(P, SC, cache=C, movable=mv3), run(P, SC, movable=mv3)
+    check(f"the pile {where}: the same result as a run that saves nothing", same(got, want_r), diff(got, want_r))
+    check(f"  only the tiles that reach those boxes simulated again", got[2]["tiles_reused"] == want,
+          f"({got[2]['tiles_reused']} of {got[2]['tiles']} reused)")
 
 print("4. the ground, a fixed box and a cliff, each changed in one place")
 H4 = H0.copy()

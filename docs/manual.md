@@ -1109,7 +1109,8 @@ open until the build has finished, and the editor cannot be used meanwhile. Its 
 sky under dust that lifts as the build goes (the clouds drift slowly, so a long step does not look stuck; with reduced
 motion set in the system the clouds stand still and the dust clears in five steps). A build that did not finish shows
 the scene grey, under all its dust; the build report that follows a finished build is plain. The estimate comes from the level's last
-build when its scrap grid held about as many pieces (its physics' time only if that ran on the same engine), else from
+build when its scrap grid held about as many pieces (its physics' time only if that ran on the same engine and
+simulated every area: a build that reused areas from the one before it took no time for those), else from
 the amount of scrap to pour and the engine
 the physics will run on, and is worked out again once the build knows how many pieces it moves; during the physics it
 follows how fast the pieces come to rest (areas reused from the last build take no time and are left out of it). If the editor's server has not answered for a minute,

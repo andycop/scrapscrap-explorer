@@ -811,6 +811,10 @@ def level_grid_get(name, g):
         abort(404)
     d = level_dir(name)
     if not (d / f"{g}.f32").exists():
+        if g == "physics" and (d / "level.json").exists():
+            # nothing painted: the level keeps no file (level_grid_put) and the page starts the area empty. No content,
+            # not a 404, which the browser's console shows as an error every time such a level is opened
+            return Response(status=204)
         abort(404)
     return send_from_directory(d, f"{g}.f32", mimetype="application/octet-stream", max_age=0)
 
@@ -1079,9 +1083,11 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
     area's, 1 with none painted).
     The previous build's times count when its pour grid held about as many pieces (half to twice), scaled to them;
     otherwise they come from the pieces. Its physics' time counts only when its physics ran on the same engine
-    (engine_key). The physics' speed per moved piece is the previous build's when it ran on the same engine and moved
-    enough pieces to measure it (10,000; a small run is mostly starting up, and a level made from the game's map pours
-    the whole map's scrap but moves only what its changes reach), else the engine's speed measured above."""
+    (engine_key) and simulated every tile: one that took tiles from the build before it (tools/physics.py saved
+    results, "tiles_reused") spent its time on the others only, and says nothing of how long simulating them takes.
+    The physics' speed per moved piece is the previous build's when its time counts and it moved enough pieces to
+    measure it (10,000; a small run is mostly starting up, and a level made from the game's map pours the whole map's
+    scrap but moves only what its changes reach), else the engine's speed measured above."""
     n = max(float(pour_pieces or 0.0), 0.0)
     pr = prior if isinstance(prior, dict) else {}
 
@@ -1101,9 +1107,11 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
     k = n / then if then else -1.0
     like = bool(f("total")) and 0.5 <= k <= 2.0          # a previous build with about as many pieces
     # a previous build whose physics ran on the engine this one will use (not one Box3D failed mid-build: its physics
-    # time holds both runs)
+    # time holds both runs), simulating every tile (not one that took saved results: its physics time is short for
+    # them, down to the second or so of reading them when it took all, which would make this build's look as short)
     same = (engine_key(ph.get("engine")) == engine_key(engine)
-            and not str(ph.get("engine_note") or "").startswith("Box3D failed"))
+            and not str(ph.get("engine_note") or "").startswith("Box3D failed")
+            and not num(ph.get("tiles_reused")))
     cpu, busy = physics_speed(engine)
     fixed, rate = PHYS_FIXED, cpu / (workers or physics_workers()) / busy
     if same and f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000:

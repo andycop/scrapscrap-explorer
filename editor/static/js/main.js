@@ -333,10 +333,10 @@ async function loadLevel(name) {
   closePicker();
   emit("busy", `Loading ${name}`);
   const [doc, sculpt, pour, phys] = await Promise.all([api.level(name), api.grid(name, "sculpt").catch(() => new Float32Array(N * N)), api.grid(name, "pour"),
-    api.grid(name, "physics").catch(() => new Float32Array(N * N))]);   // no physics area saved: nothing painted
+    api.grid(name, "physics").catch(() => new Float32Array(N * N))]);   // no physics area saved (no content): nothing painted
   S.name = name; S.level = normalize(doc); S.sculpt = sculpt; S.pour = pour;
   S.phys = phys.length === N * N ? phys : new Float32Array(N * N);
-  if (phys.length !== N * N) toast(`The physics area of ${name} could not be read, so it starts empty. Paint it again with the Physics brush (H) and save.`, true, 9000);
+  if (phys.length && phys.length !== N * N) toast(`The physics area of ${name} could not be read, so it starts empty. Paint it again with the Physics brush (H) and save.`, true, 9000);
   syncAddedCranes();
   S.selection = null; app.view.selRoad = -1; app.view.selPoint = -1;
   S.dirty = false; S.savedAt = doc.modified;
