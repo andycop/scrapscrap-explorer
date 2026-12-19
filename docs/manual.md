@@ -253,6 +253,9 @@ New level, Open, Save as, Clear map and Undo clear are in the **Level** menu; Sa
 - **Save** (Ctrl+S) saves the open level. **Save as** saves it under a new name and continues with the copy. The
   old level stays as it was saved.
 - Level names may use letters, digits, `-` and `_`, up to 64 characters, and start with a letter or digit.
+  The editor does not give a level one of the names Windows keeps for devices (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to
+  `COM9`, `LPT0` to `LPT9`, in any case) on any system, so that a levels folder can be moved between systems. A level
+  already saved under such a name still opens; copy it to another name.
 - **Autosave.** The editor saves every 15 seconds when there are unsaved changes (not while you are dragging). It
   also saves before a build and before it opens another level. The browser asks before you close the tab with
   unsaved changes.

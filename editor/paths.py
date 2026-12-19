@@ -306,6 +306,21 @@ def path(key):
     return (p if p.is_absolute() else CONFIG_FILE.parent / p).resolve()
 
 
+def safe_join(base, name):
+    """base/name as a Path, for one file or folder name (never a path) that has been checked already, and only when
+    that place is inside base once every link is followed. Raises ValueError otherwise: name is not text, is empty, "."
+    or "..", holds a folder separator, a drive colon or a NUL, or leads out of base (a link inside base that points
+    outside it, or a name the system maps elsewhere). base itself may be a link: it is resolved first, so a levels
+    folder that is a link to another disk works as before. The Path returned is the resolved one."""
+    if not isinstance(name, str) or name in ("", ".", "..") or any(c in name for c in "/\\:\0"):
+        raise ValueError("not a plain file or folder name")
+    root = os.path.realpath(base)
+    full = os.path.realpath(os.path.join(root, name))
+    if not full.startswith(root.rstrip(os.sep) + os.sep):
+        raise ValueError("it leads outside its folder")
+    return Path(full)
+
+
 GAME_SUBDIR = ("steamapps", "common", "SCRAPSCRAP", "scrapscrap_Data")
 GAME_SUBDIR_MAC = ("steamapps", "common", "SCRAPSCRAP", "scrapscrap.app") + MAC_DATA
 _found = {}

@@ -422,7 +422,10 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 // Every level name typed in the page goes through these two: the ends trimmed and each run of spaces made one "-",
 // then the server's rule (NAME_RE). nameError gives the message to show inside the window, or null.
 const levelName = (text) => String(text ?? "").trim().replace(/\s+/g, "-");
-const nameError = (name) => (NAME_RE.test(name) ? null : "Level names use letters, digits, - and _");
+// The names Windows keeps for devices: the editor's own rule (the server's too) is that no level gets one on any system.
+const DEVICE_RE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+const nameError = (name) => (!NAME_RE.test(name) ? "Level names use letters, digits, - and _"
+  : DEVICE_RE.test(name) ? `${name} is a name Windows keeps for a device. Choose another name.` : null);
 async function askName(title, value) {
   let name = null;
   await prompt(title, "Letters, digits, - and _. Spaces become dashes.", value, (text) => { const n = levelName(text), bad = nameError(n); if (!bad) name = n; return bad; });

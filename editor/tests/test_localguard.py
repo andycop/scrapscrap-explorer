@@ -42,6 +42,18 @@ READS = {"base_grid", "base_meta", "base_pieces", "base_rider_counts", "base_rid
          "play_example", "play_example_picture", "play_level_picture", "play_site_levels", "play_site_level",
          "play_site_picture"}
 MARK = "evil-marker-7f3a"                                # must never appear in the server's log
+# Before the server starts: a folder that holds a level under a name that is not a level name, and (where the system
+# lets a test make links) a level folder that is a link to a place outside the levels folder.
+OUTSIDE = ROOT / "outside"
+(OUTSIDE / "target").mkdir(parents=True)
+(LEVELS / "odd name").mkdir(parents=True)
+(LEVELS / "odd name" / "level.json").write_text("{}", encoding="utf-8")
+(OUTSIDE / "target" / "level.json").write_text(json.dumps({"format": 1, "modified": "2026-01-01T00:00:00"}), encoding="utf-8")
+try:
+    os.symlink(OUTSIDE / "target", LEVELS / "linkout", target_is_directory=True)
+    LINKS = True
+except (OSError, NotImplementedError, AttributeError):
+    LINKS = False
 failures, passed = [], 0
 
 
@@ -248,6 +260,165 @@ try:
               h.get("x-frame-options") == "DENY" and "frame-ancestors 'none'" in h.get("content-security-policy", ""), h)
     check("a refusal may not be framed either", send("GET", "/", host=f"{MARK}.example")[1].get("x-frame-options") == "DENY")
 
+    print("level names")
+    # Every route that takes a level name. In the address: each route with <name> under /api/levels and
+    # /api/play/levels (listed from the app, so a new one is checked too). In the body or the query: NAMED.
+    urls = server.app.url_map.bind(f"127.0.0.1:{PORT}")
+    in_path = [r for r in server.app.url_map.iter_rules()
+               if "name" in r.arguments and r.rule.startswith(("/api/levels/<name>", "/api/play/levels/<name>"))]
+    check("the app has routes with a level name in the address", len(in_path) >= 15, len(in_path))
+    DEVICES = ["CON", "con", "Nul", "PRN", "aux", "COM1", "com9", "LPT1", "lpt9", "COM0"]
+    bad_seg = ["esc%0A", "esc%0D", "esc%0D%0A", "a%00b", "%0A", "..", "%2e%2e", ".", "C:", "C:%5Cx", "%5C%5Chost%5Cshare",
+               "a%5Cb", "a%20", "a.", ".a", "-a", "a" * 65, "CON.txt", "nul.", "aux%20", "NUL.tar.gz"] + DEVICES
+    if LINKS:
+        bad_seg.append("linkout")
+    before = sorted(p.name for p in LEVELS.iterdir())
+    wrong = []
+    for rule in in_path:
+        for m in sorted(rule.methods - {"HEAD", "OPTIONS"}):
+            ctype = "application/octet-stream" if rule.endpoint in server.BYTES_BODY else "application/json"
+            for seg in bad_seg:
+                path = urls.build(rule.endpoint, {a: "pour" if a == "g" else "NAMEHERE" for a in rule.arguments}).replace("NAMEHERE", seg)
+                r = send(m, path, own(ctype=ctype) if m != "GET" else {"Sec-Fetch-Site": "same-origin"}, "{}" if m != "GET" else None)
+                if r[0] != 400:
+                    wrong.append((m, path, r[0], r[2][:80]))
+    check(f"{len(in_path)} routes with a level name in the address refuse {len(bad_seg)} bad names each with 400", not wrong, wrong[:8])
+    bad_val = ["esc\n", "esc\r", "esc\r\n", "a\0b", "\n", "", "..", ".", "../esc", "/tmp/esc", str(ROOT / "abs"), "C:\\esc", "C:",
+               "C:esc", "\\\\host\\share\\x", "//host/share/x", "a\\b", "a/b", "a b", "a.", ".a", "-a", "a" * 65, "CON.txt", "nul.",
+               "aux ", 5, 0, 1.5, True, None, ["a"], {"a": 1}, [], {}] + DEVICES + (["linkout"] if LINKS else [])
+    NAMED = [("POST", "/api/levels", "name", 400), ("POST", "/api/levels/g1/copy", "to", 400),
+             ("POST", "/api/levels/g1/migrate", "to", 400), ("POST", "/api/install", "level", 400),
+             ("POST", "/api/play/start", "level", 400), ("POST", "/api/play/edit", "level", 400),
+             ("POST", "/api/site/lookup", "level", 400),
+             # the share routes: prepare stops earlier here (this editor is not paired: 409); check and discard find
+             # their record by a hash of the name and never make a path from it. None may fail (500) or make a folder.
+             ("POST", "/api/site/share/prepare", "level", (400, 409)),
+             ("POST", "/api/site/share/check", "level", (200, 400)), ("POST", "/api/site/share/discard", "level", (200, 400))]
+    for m, path, key, code in NAMED:
+        wrong = []
+        for v in bad_val:
+            r = send(m, path, own(), json.dumps({key: v, "overwrite": True}))
+            if r[0] not in (code if isinstance(code, tuple) else (code,)):
+                wrong.append((v, r[0], r[2][:80]))
+        check(f"{m} {path}: {len(bad_val)} bad values of {key!r} " + (f"refused with {code}" if code == 400 else
+              f"answered {' or '.join(map(str, code))}, never an error of the server"), not wrong, wrong[:6])
+    wrong = []
+    for v in bad_val:
+        if isinstance(v, str) and v:                     # (without a level the route gives the game's state only)
+            from urllib.parse import quote
+            r = send("GET", "/api/install/status?level=" + quote(v, safe=""), {"Sec-Fetch-Site": "same-origin"})
+            if r[0] != 400:
+                wrong.append((v, r[0], r[2][:80]))
+    check("GET /api/install/status: bad values of level refused with 400", not wrong, wrong[:6])
+    r = send("POST", "/api/levels/g1/copy", own(), json.dumps({"to": "CON"}))
+    check("  the refusal of a device name says the editor's rule", r[0] == 400 and ("devices" in r[2] or os.name == "nt"), r)
+    r = send("POST", "/api/levels/g1/copy", own(), json.dumps({"to": ["a"]}))
+    check("  the refusal of a value that is not text says the name rule", r[0] == 400 and "level names use letters, digits" in r[2], r)
+    for f in ("../config.json", "..\\config.json", str(CFG), "x.scrapworld/../../config.json", "nul", "CON.scrapworld", 5, ["a"], None, "a\n"):
+        for path in ("/api/examples/import", "/api/play/import"):
+            r = send("POST", path, own(), json.dumps({"file": f}))
+            # (a plain file name reaches the list of shipped examples, which this server without base data cannot read: 503)
+            check(f"POST {path}: file {f!r} refused", r[0] == 400 or (r[0] == 503 and "not set up" in r[2]), r)
+    for seg in ("..%5Cx", "%2e%2e", "nul", "x%0A", "CON.scrapworld"):
+        for tail in ("", "/picture.png"):
+            r = send("GET", f"/api/play/examples/{seg}{tail}", {"Sec-Fetch-Site": "same-origin"})
+            check(f"GET /api/play/examples/{seg}{tail}: not a listed example, 404", r[0] == 404, r)
+    check("none of the refused names made, changed or removed a folder in the levels folder",
+          sorted(p.name for p in LEVELS.iterdir()) == before, (before, sorted(p.name for p in LEVELS.iterdir())))
+    check("nothing was written outside the levels folder", sorted(p.name for p in OUTSIDE.iterdir()) == ["target"]
+          and sorted(p.name for p in (OUTSIDE / "target").iterdir()) == ["level.json"] and not (ROOT / "abs").exists()
+          and not (ROOT / "esc").exists())
+    r = send("GET", "/api/levels", {"Sec-Fetch-Site": "same-origin"})
+    listed = [e["name"] for e in json.loads(r[2])]
+    check("the list leaves out the folder that is not a level name and the link that leads outside",
+          "g1" in listed and "odd name" not in listed and "linkout" not in listed, listed)
+    if LINKS:
+        r = send("GET", "/api/levels/linkout", {"Sec-Fetch-Site": "same-origin"})
+        check("  opening the link says why", r[0] == 400 and "outside the levels folder" in r[2], r)
+        os.symlink(LEVELS / "g1", LEVELS / "alias", target_is_directory=True)
+        r = send("GET", "/api/levels/alias", {"Sec-Fetch-Site": "same-origin"})
+        check("a link inside the levels folder to another level still opens", r[0] == 200, r)
+        os.unlink(LEVELS / "alias")
+    if os.name != "nt":                                  # (Windows cannot hold such a folder)
+        # A level saved under a device name before the rule (made here by hand) stays usable; no new one is made.
+        (LEVELS / "NUL").mkdir()
+        (LEVELS / "NUL" / "level.json").write_text((LEVELS / "g1" / "level.json").read_text(encoding="utf-8"), encoding="utf-8")
+        r = send("GET", "/api/levels", {"Sec-Fetch-Site": "same-origin"})
+        check("a level already saved under a device name is still listed", "NUL" in [e["name"] for e in json.loads(r[2])], r)
+        check("  and opens", send("GET", "/api/levels/NUL", {"Sec-Fetch-Site": "same-origin"})[0] == 200)
+        check("  and can be saved", send("PUT", "/api/levels/NUL", own(), doc)[0] == 200)
+        r = send("POST", "/api/levels/NUL/copy", own(), json.dumps({"to": "was-nul"}))
+        check("  and can be copied to a level name", r[0] == 200 and (LEVELS / "was-nul" / "level.json").exists(), r)
+        check("  while another device name still makes no level", send("PUT", "/api/levels/nul", own(), doc)[0] == 400
+              and send("PUT", "/api/levels/PRN/grid/pour", own(ctype="application/octet-stream"), "\0" * 16)[0] == 400
+              and not (LEVELS / "PRN").exists())
+
+    print("the name rule and the safe join (the helpers themselves)")
+    V, J = server.worldfile.valid_name, server.paths.safe_join
+    for n in ("a", "A1", "level-2026-12-16", "Desolate-Spiral", "a_b", "0", "a" * 64, "CONSOLE", "COM10", "nul-2", "LPT", "aux_1"):
+        check(f"{n[:20]!r} is a level name", V(n) and V(n, existing=True))
+    for n in ("", "a\n", "a\r", "\n", "a\0", "a b", "a.", " a", "-a", "_a", ".a", "a/b", "a\\b", "..", "C:", "a" * 65, "é", "a\u2028",
+              "１", 5, None, True, b"a", ["a"], {"a": 1}, ("a",)):
+        check(f"{n!r:.30} is not a level name", not V(n) and not V(n, existing=True))
+    for n in DEVICES + ["Con", "nUL", "LPT0"]:
+        check(f"{n!r} is a device name: no new level, an existing one may be named", not V(n) and V(n, existing=True))
+    for n in ("CON.txt", "nul.", "aux ", "COM1.tar.gz", "prn .txt"):
+        check(f"{n!r} is a device name to Windows", server.worldfile.F.device_name(n) and not V(n, existing=True))
+    for n in ("CON", "con", "nul", "../x", "a\nb", "C:\\x", "COM1"):
+        got = server.worldfile.safe_name(n)
+        check(f"safe_name({n!r}) is a level name", V(got), got)
+    check("free_name never gives a device name", V(server.worldfile.free_name("AUX", lambda n: False)))
+    base = ROOT / "join"
+    (base / "in").mkdir(parents=True)
+    (ROOT / "join-other").mkdir()
+    check("safe_join gives the folder inside", J(base, "in") == (base / "in").resolve() and J(str(base), "new") == base.resolve() / "new")
+    for n in ("", ".", "..", "a/b", "a\\b", "/abs", "C:", "C:x", "a\0b", "../join-other", 5, None, b"in", ["in"]):
+        try:
+            J(base, n)
+            check(f"safe_join refuses {n!r}", False)
+        except ValueError:
+            check(f"safe_join refuses {n!r}", True)
+    try:                                                 # a folder whose name only starts like the base is not inside
+        J(base, "x")
+        ok = str(J(ROOT / "join", "x")).startswith(str((ROOT / "join").resolve()) + os.sep)
+    except ValueError:
+        ok = False
+    check("safe_join's result is under the base and a separator", ok)
+    if LINKS:
+        os.symlink(ROOT / "join-other", base / "out", target_is_directory=True)
+        os.symlink(base / "in", base / "alias", target_is_directory=True)
+        os.symlink(ROOT / "nowhere", base / "dangling")
+        os.symlink(base, ROOT / "join-link", target_is_directory=True)
+        for n in ("out", "dangling"):
+            try:
+                J(base, n)
+                check(f"safe_join refuses the link {n} that leads outside", False)
+            except ValueError:
+                check(f"safe_join refuses the link {n} that leads outside", True)
+        check("safe_join follows a link that stays inside", J(base, "alias") == (base / "in").resolve())
+        check("safe_join works when the base itself is a link", J(ROOT / "join-link", "in") == (base / "in").resolve())
+        for f in (base / "out", base / "alias", base / "dangling", ROOT / "join-link"):
+            os.unlink(f)
+
+    # migrate.migrate (the command-line tool's way in) checks the new name before it looks at any file: the level
+    # folder given here does not exist, so anything but the name's refusal would be another error.
+    import migrate
+    wrong = []
+    for v in bad_val:
+        try:
+            migrate.migrate(ROOT / "no-such-level", v)
+            wrong.append((v, "no refusal"))
+        except ValueError as e:
+            if "not valid" not in str(e):
+                wrong.append((v, str(e)))
+        except Exception as e:                           # noqa: BLE001
+            wrong.append((v, repr(e)))
+    check(f"migrate.migrate refuses {len(bad_val)} bad new names before touching a file", not wrong, wrong[:6])
+    r = subprocess.run([sys.executable, "-I", str(EDITOR / "migrate.py"), "../outside/target"], capture_output=True, text=True,
+                       env=os.environ, timeout=120, cwd=str(LEVELS / "g1"))
+    check("migrate.py refuses a level argument that is neither a level folder nor a level name",
+          r.returncode == 2 and "not the name of a level" in r.stderr, (r.returncode, r.stderr[-300:]))
+
     print("every route")
     urls = server.app.url_map.bind(f"127.0.0.1:{PORT}")
     rules = list(server.app.url_map.iter_rules())
@@ -278,6 +449,8 @@ try:
     check("every GET route is a known read (a new one must be checked to change nothing, then added to READS)",
           gets <= READS, sorted(gets - READS))
 finally:
+    if LINKS and (LEVELS / "linkout").is_symlink():
+        os.unlink(LEVELS / "linkout")
     proc.terminate()
     try:
         proc.wait(10)
@@ -286,6 +459,8 @@ finally:
     log.close()
 
 text = (ROOT / "server.log").read_text(encoding="utf-8", errors="replace")
+check("the start says which folders hold a level but are not listed",
+      "'odd name'" in text and "are not listed" in text and (not LINKS or "'linkout'" in text), text[:600])
 check("refusals are logged", "refused a request (421" in text and "refused a request (403" in text)
 check("the log never echoes a header value sent to it", MARK not in text, [ln for ln in text.splitlines() if MARK in ln][:3])
 

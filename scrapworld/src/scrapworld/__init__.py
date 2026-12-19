@@ -10,7 +10,7 @@ from .core import (ADDED_RE, CAPS, EXACT_SIZE, DIRECTORY_MAX, EXT, FORMAT, FORMA
                    MAX_ADDED_CRANES, MAX_FILE, MEMBER_SETS, MEMBERS, MEMBERS_ABS, MEMBERS_TEXT, N, POUR_MAX,
                    PHYSICS_AREA_BYTES, PREVIEW_MAX_PX, SCRAP_MEMBERS, TEXT_MAX, FormatOnly, WorldError, check_grids,
                    check_level, check_stated_pieces, check_world, clean_text, free_name, physics_area_mask,
-                   physics_area_text, safe_name, utc_now)
+                   physics_area_text, safe_name, utc_now, valid_name)
 from .light import Limits, light_check
 from .preview import check_preview
 
@@ -22,5 +22,5 @@ __all__ = [
     "PHYSICS_AREA_BYTES", "POUR_MAX", "PREVIEW_MAX_PX", "SCRAP_MEMBERS", "TEXT_MAX", "FormatOnly", "Limits", "WorldError",
     "canonical_level", "check_grids", "check_level", "check_preview", "check_stated_pieces", "check_world", "clean_text", "content_hash",
     "content_hash_members", "file_sha256", "free_name", "hashes", "light_check", "physics_area_mask", "physics_area_text", "read_members", "safe_name",
-    "utc_now", "__version__",
+    "utc_now", "valid_name", "__version__",
 ]

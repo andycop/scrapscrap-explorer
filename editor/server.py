@@ -21,7 +21,7 @@ import sitelink  # noqa: E402  (loads the site client only when a site route or 
 import sitepair  # noqa: E402  (the same: the pairing's poll thread starts only when the player pairs)
 import worldfile  # noqa: E402
 
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+NAME_RE = worldfile.NAME_RE                              # the pattern only; the rule is worldfile.valid_name
 GRIDS = ("sculpt", "pour", "physics")    # physics: the physics area, painted with the Physics brush (compose.physics_area)
 N = compose.N
 GRID_BYTES = N * N * 4
@@ -88,10 +88,59 @@ def export():
     return log
 
 
+NAME_RULE = "level names use letters, digits, - and _ (max 64)"
+DEVICE_RULE = ("the editor does not use the names Windows keeps for devices (CON, PRN, AUX, NUL, COM0 to COM9, "
+               "LPT0 to LPT9) as level names")
+
+
 def level_dir(name):
-    if not NAME_RE.match(name or ""):
-        abort(400, "level names use letters, digits, - and _ (max 64)")
-    return paths.levels_dir() / name
+    """The folder of the level called name: the only place a level name becomes a path. The name must pass the
+    editor's name rule (worldfile.valid_name; anything else, text or not, is a 400) and the folder must be inside the
+    levels folder once links are followed (paths.safe_join). A device name is refused unless a level saved under it
+    is already there, so such a level can still be opened and copied to another name, and no new one is made."""
+    if not worldfile.valid_name(name, existing=True):
+        abort(400, NAME_RULE)
+    try:
+        d = paths.safe_join(paths.levels_dir(), name)
+    except ValueError:
+        abort(400, DEVICE_RULE if not worldfile.valid_name(name) else
+              f"the folder of level {name} is a link that leads outside the levels folder; the editor does not open it")
+    if not worldfile.valid_name(name) and not (d / "level.json").exists():
+        abort(400, DEVICE_RULE)
+    return d
+
+
+def level_taken(name):
+    """True if the levels folder already holds something called name (for worldfile.free_name), or name cannot be
+    used there (paths.safe_join refuses it)."""
+    try:
+        return paths.safe_join(paths.levels_dir(), name).exists()
+    except ValueError:
+        return True
+
+
+def listed_level(d):
+    """True if the folder d in the levels folder is a level the editor lists: a level name (one already there may be
+    a device name), and inside the levels folder once links are followed."""
+    if not worldfile.valid_name(d.name, existing=True):
+        return False
+    try:
+        paths.safe_join(d.parent, d.name)
+    except ValueError:
+        return False
+    return True
+
+
+def unlisted_levels():
+    """The folders in the levels folder that hold a level.json but are not listed (listed_level)."""
+    out, root = [], paths.levels_dir()
+    for d in (sorted(root.iterdir()) if root.is_dir() else []):
+        try:
+            if (d / "level.json").exists() and not listed_level(d):
+                out.append(d.name)
+        except OSError:
+            continue
+    return out
 
 
 def write_atomic(path, data):
@@ -626,7 +675,7 @@ def levels_list():
     if root.is_dir():
         for d in sorted(root.iterdir()):
             p = d / "level.json"
-            if NAME_RE.match(d.name) and p.exists():
+            if listed_level(d) and p.exists():
                 try:
                     doc = read_json(p)
                 except Exception:
@@ -1746,7 +1795,7 @@ def world_inspect():
     """Check a world file and describe it for the confirmation dialog. Writes nothing."""
     import base64
     r = world_upload()
-    exists = lambda n: (paths.levels_dir() / n).exists()
+    exists = level_taken
     return jsonify(ok=True, world=r["world"], counts=r["counts"], warnings=r["warnings"],
                    name=worldfile.free_name(r["world"]["name"], exists),
                    preview="data:image/png;base64," + base64.b64encode(r["preview"]).decode("ascii"))
@@ -1766,7 +1815,7 @@ def import_world(r, wanted, created=None):
     if created and not r["level"].get("created"):
         r = dict(r, level=dict(r["level"], created=created))
     with lock:
-        exists = lambda n: (paths.levels_dir() / n).exists()
+        exists = level_taken
         name = worldfile.free_name(wanted, exists)
         worldfile.write_level(level_dir(name), r, name, stamp=now())
     return jsonify(ok=True, name=name, warnings=r["warnings"])
@@ -1886,14 +1935,16 @@ def examples_import():
     f = (request.get_json(silent=True) or {}).get("file")
     if not isinstance(f, str) or not f or "/" in f or "\\" in f or ".." in f:
         abort(400, "Give the file name of an example level, without a folder.")
-    if f not in {e["file"] for e in example_entries()}:
+    listed = next((e["file"] for e in example_entries() if e["file"] == f), None)
+    if listed is None:
         abort(400, f"There is no example level called {f[:80]}.")
+    path = examples_dir() / listed                      # from the list of shipped examples, never from the request
     try:
-        data = (examples_dir() / f).read_bytes()
+        data = path.read_bytes()
     except OSError as e:
         abort(400, f"Not imported: the example cannot be read ({e.strerror or e}).")
     r = read_world_bytes(data)
-    return import_world(r, r["world"]["name"], created=example_info(examples_dir() / f, base())["created"])
+    return import_world(r, r["world"]["name"], created=example_info(path, base())["created"])
 
 
 # The welcome level: the shipped example the first-start page offers under "Try a level now" (setup.html), by its file
@@ -1998,7 +2049,7 @@ def play_levels():
     entries, now_in = safe_entries(), in_game_now()
     rows, root = [], paths.levels_dir()
     for d in (sorted(root.iterdir()) if root.is_dir() else []):
-        if not NAME_RE.match(d.name) or not (d / "level.json").exists():
+        if not listed_level(d) or not (d / "level.json").exists():
             continue
         try:
             info = build_info(d.name)
@@ -2066,6 +2117,8 @@ def play_level(name):
 
 
 def example_entry(file):
+    """The listed shipped example whose file name is file (404 without one). Paths are built from its "file", which
+    comes from listing the examples folder, never from the request's value."""
     e = next((e for e in safe_entries() if e["file"] == file), None)
     if e is None:
         abort(404)
@@ -2077,7 +2130,7 @@ def play_example(file):
     """A shipped example for the player page's level page (one not imported yet): name, maker, notes, pieces, and
     "level" when it has been imported meanwhile. Reads only."""
     e = example_entry(file)
-    c = example_counts(file)
+    c = example_counts(e["file"])
     r = jsonify(id=f"example:{file}", kind="example", file=file, name=e["name"], level=e["already"], maker=c["maker"],
                 notes=c["notes"][:600], pieces=c["pieces"], fetched=False, status="not_built", build=None,
                 build_seconds=None, keep=playstore.KEEP, in_game=in_game_now(),
@@ -2095,9 +2148,9 @@ def png(data):
 @app.get("/api/play/examples/<file>/picture.png")
 def play_example_picture(file):
     """A shipped example's own picture (its world file's preview.png). 404 without one."""
-    example_entry(file)
+    e = example_entry(file)
     try:
-        return png(example_info(examples_dir() / file, base()).get("preview"))
+        return png(example_info(examples_dir() / e["file"], base()).get("preview"))
     except worldfile.WorldError:
         abort(404)
 
@@ -2119,7 +2172,7 @@ def play_import():
     mark the new level as fetched for playing (playstore.mark_fetched), so the disk rule may remove its build later."""
     r = examples_import()
     name = r.get_json()["name"]
-    f = request.get_json(silent=True)["file"]
+    f = example_entry(request.get_json(silent=True)["file"])["file"]     # listed: examples_import took it
     try:
         maker = example_counts(f)["maker"]
     except Exception:                                   # noqa: BLE001
@@ -2138,7 +2191,7 @@ def play_start():
     when nothing was removed on purpose, skipped (why)."""
     body = request.get_json(silent=True) or {}
     name = body.get("level")
-    if not isinstance(name, str) or not NAME_RE.match(name) or not (level_dir(name) / "level.json").exists():
+    if not worldfile.valid_name(name, existing=True) or not (level_dir(name) / "level.json").exists():
         abort(400, "Give the name of a saved level.")
     d = level_dir(name)
     played = playstore.stamp_played(d, source_fingerprint)
@@ -2192,13 +2245,13 @@ def play_edit():
     is still as imported) is not changed: a copy is made under a free name (as the editor's copy does: the level files
     and source.json, never the player's record), which is the user's own. Any other level is opened as it is."""
     name = (request.get_json(silent=True) or {}).get("level")
-    if not isinstance(name, str) or not NAME_RE.match(name) or not (level_dir(name) / "level.json").exists():
+    if not worldfile.valid_name(name, existing=True) or not (level_dir(name) / "level.json").exists():
         abort(400, "Give the name of a saved level.")
     src = level_dir(name)
     if not playstore.fetched(src, source_fingerprint):
         return jsonify(ok=True, name=name, copied=False)
     with lock:
-        to = worldfile.free_name(name, lambda n: (paths.levels_dir() / n).exists())
+        to = worldfile.free_name(name, level_taken)
         dst = level_dir(to)
         dst.mkdir(parents=True)
         for f in LEVEL_FILES + ("source.json",):     # as level_copy: the painted physics area too
@@ -2254,7 +2307,7 @@ def site_open():
         got = siteopen.fetch(site_host(), slug, version)
     except siteopen.Refusal as e:
         return site_refusal(e)
-    exists = lambda n: (paths.levels_dir() / n).exists()
+    exists = level_taken
     return jsonify(ok=True, id=got["id"], site=got["site"], attention=siteopen.attention(got["site"], got["result"]),
                    site_name=siteopen.site_name(got["site"], exists), **siteopen.describe(got["result"], exists))
 
@@ -2305,7 +2358,7 @@ def site_matches(origin):
     by_hash, by_slug, editor_hash = {}, {}, {}
     root = paths.levels_dir()
     for d in (sorted(root.iterdir()) if root.is_dir() else []):
-        if not NAME_RE.match(d.name) or not (d / "level.json").exists():
+        if not listed_level(d) or not (d / "level.json").exists():
             continue
         m = playstore.read_mark(d)
         src = (m or {}).get("source") if isinstance((m or {}).get("source"), dict) else None
@@ -2457,7 +2510,7 @@ def play_site_play():
         if name:                                         # the same version came in meanwhile, or the list was not known
             siteopen.PENDING.pop(got["id"], None)
             return jsonify(ok=True, name=name, reused=True)
-        exists = lambda n: (paths.levels_dir() / n).exists()          # noqa: E731
+        exists = level_taken
         name, _, _ = siteopen.import_fetched(site_host(), got["id"], siteopen.site_name(got["site"], exists))
     except siteopen.Refusal as e:
         kind = e.kind or next((k for m, k in PLAY_SITE_WORDS.items() if e.message == getattr(siteopen, m)), "")
@@ -2636,6 +2689,12 @@ def main():
     EXTRA_HOSTS.update(a.allow_host)
     url = URL = f"http://127.0.0.1:{a.port}/"
     recover_interrupted_builds()
+    odd = unlisted_levels()
+    if odd:
+        print(f"levels folder: {len(odd)} folder(s) hold a level but are not listed, because the name is not a level "
+              f"name ({NAME_RULE}) or the folder is a link that leads outside the levels folder: "
+              + ", ".join(repr(n) for n in odd[:20]) + (" ..." if len(odd) > 20 else "")
+              + ". Rename the folder to list it.", flush=True)
     quiet_server_banner()
     from werkzeug.serving import make_server
     srv = make_server("127.0.0.1", a.port, app, threaded=True)   # holds the port first: if it is in use, only that is said

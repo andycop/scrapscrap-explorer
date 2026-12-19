@@ -64,7 +64,10 @@ DIRECTORY_MAX = 8 << 10                                # the zip's central direc
                                                        # as the editor writes them take about 300 bytes)
 PREVIEW_MAX_PX = 1024
 
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")   # \Z, not $: $ also matches before a final line break
+# The names Windows keeps for devices, with or without an extension and in any case. The editor's own rule: no level
+# is given one on any system, so that a level folder made on one system can be made on another.
+DEVICE_NAMES = frozenset(["CON", "PRN", "AUX", "NUL"] + [f"{d}{i}" for d in ("COM", "LPT") for i in range(10)])
 HEX32_RE = re.compile(r"^[0-9a-f]{32}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 ADDED_RE = re.compile(r"^crane:added:([0-9a-f]{32})$")
@@ -129,11 +132,27 @@ def clean_text(s, limit, what):
     return CTRL_RE.sub("", s.replace("\r\n", "\n").replace("\r", "\n"))
 
 
+def device_name(name):
+    """True if name is one of DEVICE_NAMES once what Windows ignores is taken off: the case, anything from the first
+    dot on, and spaces at the end."""
+    return isinstance(name, str) and name.split(".", 1)[0].rstrip(" ").upper() in DEVICE_NAMES
+
+
+def valid_name(name, existing=False):
+    """The one rule for level names (the editor's own): text of 1 to 64 letters, digits, - and _ that starts with a
+    letter or digit (the whole text: no line break at the end, no dot, no space, no folder), and not a device name
+    (DEVICE_NAMES). existing=True leaves the device names in, for naming a level that is already there under one;
+    a new level never gets one."""
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+        return False
+    return existing or not device_name(name)
+
+
 def safe_name(s):
     """A level name built from untrusted text: only letters, digits, - and _ survive (never a path)."""
     s = re.sub(r"[^A-Za-z0-9_-]+", "-", s if isinstance(s, str) else "")
     s = re.sub(r"-{2,}", "-", s).strip("-_")[:56]
-    return s if NAME_RE.match(s) else "imported-world"
+    return s if valid_name(s) else "imported-world"
 
 
 def free_name(name, exists):
