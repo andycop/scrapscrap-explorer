@@ -12,11 +12,14 @@
 //                                              "error"; retry() resumes at the right step (a refused install never
 //                                              builds again unless the build is gone)
 //   ev.done(message)                           the level is in the game
-//   ev.cancelled(retry, finished)              the build stopped on cancel() (the page's Cancel): nothing in the game
+//   ev.cancelled(retry, finished, note)        the build stopped on cancel() (the page's Cancel): nothing in the game
 //                                              changed, the level's last build is as it was; retry() builds again.
 //                                              finished: the build had finished before it could be stopped; the flow
 //                                              still stops there (nothing goes into the game after a Cancel), and
-//                                              retry() puts that build in the game
+//                                              retry() puts that build in the game. note: "" or what the server adds
+//                                              about the cancelled build (its work folder could not be removed, or
+//                                              the files kept about the last build could not be put back), for the
+//                                              page to show with it
 //
 // cancel(): cancels the build the flow follows now (the server stops it at its next safe point and its request
 // answers cancelled); asked again while the server builds that level without having it. No question first: building
@@ -61,7 +64,7 @@ export function playFlow(ev, hooks = {}) {
     await sleep(300);
     await followBuild(name, () => settled);
     if (settled && settled.r && settled.r.cancelled) {
-      ev.cancelled(again, false);
+      ev.cancelled(again, false, cancelNote(settled.r));
       return false;
     }
     if (settled && settled.e && settled.e.status === 409 && !/this level/.test(settled.e.message)) {
@@ -72,7 +75,8 @@ export function playFlow(ev, hooks = {}) {
   }
 
   // Follows the build until the server no longer builds the level (and done() says its request answered). Returns
-  // whether the server last said the build was being cancelled.
+  // { stopping, cancelled }: whether the server last said the build was being cancelled, and whether it then says
+  // that this level's build, the last one it ran, was cancelled (the progress answer's last; null when it does not say).
   async function followBuild(name, done) {
     following = name;
     let stopping = false;
@@ -84,7 +88,10 @@ export function playFlow(ev, hooks = {}) {
         if (mine) stopping = !!p.cancelling;
         if (mine && cancelAsked && !p.cancelling) api.buildCancel(name).catch(() => { /* asked again next time */ });
         if (mine) ev.step("build", p.fraction != null ? p.fraction : 0.02, [p.step, p.line].filter(Boolean).join("\n") || "Building...", p);
-        if (!mine && (!done || done())) return stopping;
+        if (!mine && (!done || done())) {
+          const last = p && !p.running && p.last && p.last.level === name ? p.last : null;
+          return { stopping, cancelled: last ? !!last.cancelled : null };
+        }
         await sleep(1000);
       }
     } finally { following = null; }
@@ -97,13 +104,16 @@ export function playFlow(ev, hooks = {}) {
     return true;
   }
 
+  // What the server adds to a cancelled build's answer, as one text for the page ("" when nothing).
+  const cancelNote = (r) => [r.restore_problem, r.leftover ? `The build's work folder could not be removed and is still there: ${r.leftover}. The next build of this level removes it.` : null].filter(Boolean).join(" ");
+
   // stopped: a Cancel was asked for while the build ran (here, or seen on the server after a reload). The flow then
   // stops after the build even when it had finished first.
   async function builtOk(name, r, e, stopped = false) {
     const b = (await api.installStatus(name)).build;
-    if (buildReady(b) && stopped) { ev.cancelled(again, true); return false; }
+    if (buildReady(b) && stopped) { ev.cancelled(again, true, ""); return false; }
     if (buildReady(b)) return true;
-    if (stopped) { ev.cancelled(again, false); return false; }
+    if (stopped) { ev.cancelled(again, false, ""); return false; }
     const fails = (r && r.fails) || (b && b.fails) || [];
     ev.problem("build", fails.length ? fails.join("\n") : (r && (r.message || r.error)) || (e && e.message) || "The build did not finish.", again);
     return false;
@@ -158,8 +168,12 @@ export function playFlow(ev, hooks = {}) {
       running = true;
       cancelAsked = false;
       try {
-        const stopped = await followBuild(name, null);
-        if (await builtOk(name, null, null, stopped || cancelAsked)) await install(name);
+        // This page did not send the build's request, so it has no answer to read: the server's word on how the build
+        // ended decides. Cancelled: said as cancelled, also when the level's build before it is ready and up to date
+        // (which builtOk would take for this build having finished first).
+        const end = await followBuild(name, null);
+        if (end.cancelled === true) ev.cancelled(again, false, "");
+        else if (await builtOk(name, null, null, end.stopping || cancelAsked)) await install(name);
       }
       catch (e) { installFailed(name, e.message); } finally { running = false; }
       return true;

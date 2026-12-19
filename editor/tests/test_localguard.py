@@ -186,7 +186,8 @@ try:
 
     print("cross origin")
     targets = [("POST", "/api/install", json.dumps({"level": "g1"})), ("POST", "/api/restore", "{}"),
-               ("POST", "/api/levels/g1/build", "{}"), ("POST", "/api/world/import?name=x", "PK"),
+               ("POST", "/api/levels/g1/build", "{}"), ("POST", "/api/build/cancel", json.dumps({"level": "g1"})),
+               ("POST", "/api/world/import?name=x", "PK"),
                ("POST", "/api/examples/import", json.dumps({"file": "x.scrapworld"})),
                ("POST", "/api/setup", json.dumps({"game_data_dir": "/x"})), ("PUT", "/api/levels/g1", doc),
                ("PUT", "/api/levels/g1/grid/pour", "\0" * 16), ("POST", "/api/levels", json.dumps({"name": "x"})),

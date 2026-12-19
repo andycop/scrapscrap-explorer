@@ -99,7 +99,8 @@ function failed(where, e) {
 }
 
 // ---------------------------------------------------------------- home
-// QUIT only inside the Windows app's window (packaging/windows/app.py gives the page window.pywebview.api.quit).
+// QUIT only inside the app's own window, Windows or Mac (packaging/windows/app.py gives the page
+// window.pywebview.api.quit; the Mac app runs the same code).
 const canQuit = () => !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.quit === "function");
 window.addEventListener("pywebviewready", () => { if (route().name === "home") render(); });
 
@@ -583,7 +584,7 @@ const flowEvents = {
   },
   // CANCEL stopped the build: said in the screen's place, with TRY AGAIN (builds it again, or puts in the build that
   // had finished before it could be stopped). BACK, in the bar, goes to the level again, as after a stopped build.
-  cancelled(retry, finished) {
+  cancelled(retry, finished, note = "") {
     if (route().name !== "ready") return;
     show(el("div", { class: "center" }, el("div", { class: "box" }, tag("/ CANCELLED:"), el("div", { class: "panel" },
       el("h1", {}, finished ? "THE BUILD HAD FINISHED" : "THE BUILD WAS CANCELLED"),
@@ -591,6 +592,7 @@ const flowEvents = {
         el("p", { style: "text-align:left" }, finished
           ? "The build had finished before it could be cancelled, so the level is built, but it was not put in the game: nothing in the game was changed. Press TRY AGAIN to put it in the game."
           : "Nothing in the game was changed, and the level's last build is as it was. Press TRY AGAIN to build it again.")),
+      note ? el("p", { class: "cancel-note", style: "text-align:left" }, note) : null,
       el("div", { class: "actions" }, big("TRY AGAIN", () => { waitScreen(); retry(); }, "primary"))))));
     wait.view = null;
     setBack(levelHash());

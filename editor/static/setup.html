@@ -454,10 +454,10 @@ const flow = playFlow({
     if (!$("tnext").firstChild) $("tnext").append(nextSteps({ what: "The welcome level" }));
     only("tdone"); detail(msg || "");
   },
-  cancelled(retry, finished) {
+  cancelled(retry, finished, note = "") {
     cancelling = false; $("tcancel").disabled = false; $("tcancel").classList.remove("busy");
     if (finished) problem("The build had finished before it could be cancelled", "The welcome level is built, but it was not put in the game: nothing in the game was changed. Press Try again to put it in the game, or open the editor.", "", retry, true);
-    else problem("The build was cancelled", "Nothing in the game was changed. Press Try again to build the welcome level again, or open the editor.", "", retry, true);
+    else problem("The build was cancelled", "Nothing in the game was changed. Press Try again to build the welcome level again, or open the editor.", note || "", retry, true);
   },
 });
 

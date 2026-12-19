@@ -31,6 +31,8 @@ lock = threading.Lock()
 build_lock = threading.Lock()                          # one build at a time; edits and saves go on meanwhile
 building_level = None                                   # the level being built while build_lock is held
 build_stop = None                                       # its Cancel (threading.Event, cancel_build), meanwhile
+last_build = None                                       # how the last build request of this run ended: level, cancelled
+no_new_builds = None                                    # why no build is started any more (refuse_builds), or None
 INTERRUPTED = "the build was interrupted (the editor was closed or restarted); build the level again"
 
 
@@ -62,9 +64,15 @@ def recover_interrupted_builds():
             else:
                 old.replace(build)
         if stale:
-            write_atomic(bf, json.dumps(dict(source=meta.get("source"), built=False, interrupted=True, fails=[INTERRUPTED],
-                                             warnings=[], time=meta.get("time")), indent=1))
+            write_atomic(bf, interrupted_record(meta))
         print(f"level {d.name}: cleaned up after an interrupted build", flush=True)
+
+
+def interrupted_record(meta, why=INTERRUPTED):
+    """The build record (built_from.json) of a build that was cut off: not built, not installable, to be built again.
+    meta: the record it replaces."""
+    return json.dumps(dict(source=meta.get("source"), built=False, interrupted=True, fails=[why], warnings=[],
+                           time=meta.get("time")), indent=1)
 
 
 def now():
@@ -1450,16 +1458,19 @@ def prior_stats(d):
 @app.get("/api/build/progress")
 def build_progress():
     """How far the running build is (progress_view), or running false when no build runs; cancelling true once it has
-    been cancelled (cancel_build), with the step CANCELLING. Changes nothing but the record's highest share done so
-    far, so the share shown never goes back."""
+    been cancelled (cancel_build), with the step CANCELLING. With no build running, last says how the last build
+    request since the editor started ended: its level and whether it was cancelled (null when there was none), so a
+    page that followed a build without having sent its request (the player page after a reload) can tell a cancelled
+    build from a finished one. Changes nothing but the record's highest share done so far, so the share shown never
+    goes back."""
     with progress_lock:
         rec = None
         if PROGRESS:
             rec = dict(PROGRESS, stages=list(PROGRESS["stages"]),
                        phys=dict(PROGRESS["phys"]) if PROGRESS.get("phys") else None)
-    if rec is None:
+    if rec is None:                                     # last: how the last build request ended (level_build)
         r = jsonify(running=False, level=None, elapsed=0.0, estimate=None, remaining=None, fraction=None, basis=None,
-                    planned=None, step="", line="", early=False, cancelling=False)
+                    planned=None, step="", line="", early=False, cancelling=False, last=last_build)
     else:
         v = progress_view(rec, time.time())
         if v["fraction"] is not None:                   # the share done never goes back (a plan made again, a slow
@@ -1478,20 +1489,39 @@ def level_build(name):
     """Build the level into levels/<name>/build/ with tools/build_level.py, in this process. Also writes the builder's
     inputs to build_input/ for reference. Returns the build summary, failed checks and warnings. One build at a time:
     the lock is taken before anything of the level is written, so a second request cannot touch a running build."""
-    global building_level, build_stop
+    global building_level, build_stop, last_build
     d = level_dir(name)
     if not (d / "level.json").exists():
         abort(404)
+    if no_new_builds:                                   # the app's window is closing (refuse_builds)
+        abort(503, no_new_builds)
     if not build_lock.acquire(blocking=False):
         abort(409, f"this level is already being built" if building_level == name else f"a build is already running (level {building_level})")
+    if no_new_builds:                                   # (asked again with the lock: refuse_builds came meanwhile)
+        build_lock.release()
+        abort(503, no_new_builds)
     building_level, build_stop = name, threading.Event()
     progress_begin(name)
+    ended = dict(level=name, cancelled=False)
     try:
-        return run_build(name, d, build_stop)
+        return run_build(name, d, build_stop, ended)
     finally:
+        last_build = ended                              # before the progress says that no build runs
         progress_end()
         building_level = build_stop = None
         build_lock.release()
+
+
+CLOSING = "The app is closing, so no build was started."
+
+
+def refuse_builds(why=CLOSING):
+    """From now on no build is started: a build request answers 503 with why. For the app while its window closes
+    (packaging/windows/app.py stop_build_then_close), so that no build starts in the moment between the cancelled
+    build stopping and the window closing. A build that runs is not touched (cancel_build stops it). why None lets
+    builds start again."""
+    global no_new_builds
+    no_new_builds = why
 
 
 CANCELLING = "Cancelling the build"
@@ -1503,7 +1533,7 @@ def cancel_build(level=None):
     at once; tools/build_level.py build cancel), leaves the level's previous build and its record as they were
     (run_build), and its build request answers cancelled. Returns the name of the level whose build is being
     cancelled, or None when no such build runs. The Build window's and the player page's Cancel (POST
-    /api/build/cancel), and the Windows app when its window is closed during a build."""
+    /api/build/cancel), and the app (Windows or Mac) when its window is closed during a build."""
     stop, name = build_stop, building_level
     if stop is None or name is None or (level is not None and level != name):
         return None
@@ -1528,10 +1558,12 @@ def build_cancel():
     return jsonify(cancelling=name is not None, level=name if name is not None else building_level)
 
 
-def run_build(name, d, stop=None):
+def run_build(name, d, stop=None, ended=None):
     """The build of level name in folder d (level_build holds the lock). stop: a threading.Event that cancels it
     (cancel_build): the level's build/ is then left as it was by the builder, and build_input/ (the record that says
-    whether that build is installable, and the inputs it was built from) is put back as it was before this build."""
+    whether that build is installable, and the inputs it was built from) is put back as it was before this build
+    (restore_after_cancel, which never leaves the record saying that a build runs). ended, optional: a dict whose
+    "cancelled" is set when the build was cancelled (level_build's last_build)."""
     b = base()
     doc, sculpt, pour = compose.load_level(d)
     try:                                                # the Build window's estimate (GET /api/build/progress)
@@ -1594,9 +1626,17 @@ def run_build(name, d, stop=None):
         r = dict(ok=False, crashed=True, error=f"{type(ex).__name__}: {ex}", warnings=[], stats={},
                  fails=[f"the builder could not start ({type(ex).__name__}: {ex}); nothing was written"])
     if r.get("cancelled"):                              # build/ untouched: build_input/ as it was, its record last
-        restore_folder(out, before)
-        return jsonify(ok=False, built=False, cancelled=True, fails=[], warnings=[],
-                       message="The build was cancelled. The level's last build is as it was.")
+        if ended is not None:
+            ended["cancelled"] = True
+        trouble = restore_after_cancel(name, out, before)
+        left = r.get("leftover")
+        if left:
+            left = paths.display(Path(left))
+        # leftover: the builder's work folder that could not be removed (where it is); restore_problem: build_input/
+        # could not be put back as it was (what the page says about it). Neither makes the cancel an error.
+        return jsonify(ok=False, built=False, cancelled=True, fails=[], warnings=[], leftover=left or None,
+                       restore_problem=trouble,
+                       message=cancelled_message(trouble, left))
     if r.get("crashed"):                                # previous build files untouched; this record says it failed
         record(crashed=True, fails=list(r["fails"]), error=r.get("error"))
         return jsonify(ok=False, built=False, crashed=True, error=f"builder crashed: {r.get('error')}",
@@ -1607,6 +1647,64 @@ def run_build(name, d, stop=None):
                    without_physics=without_physics(r["warnings"]),
                    written=paths.display(build_dir), files=sorted(p.name for p in build_dir.iterdir()) if build_dir.exists() else [],
                    preview=(build_dir / "preview.png").exists(), summary=build_summary(st), report=report)
+
+
+RESTORE_KEPT = ("The editor could not put back all of the files it keeps about the level's last build "
+                "(another program may hold one open, or the disk is full). The last build itself is as it was.")
+RESTORE_AGAIN = ("The editor could not put back the files it keeps about the level's last build "
+                 "(another program may hold one open, or the disk is full), so it no longer knows whether that build "
+                 "can be installed. Build the level again before installing it.")
+NOT_RESTORED = "a build was cancelled and the record of the build before it could not be put back; build the level again"
+
+
+def cancelled_message(trouble, leftover):
+    """The cancelled build's message for the pages: what came of it, in plain words."""
+    m = "The build was cancelled. " + (trouble or "The level's last build is as it was.")
+    if leftover:
+        m += f" The build's work folder could not be removed and is still there: {leftover}. The next build of this level removes it."
+    return m
+
+
+def restore_after_cancel(name, out, before):
+    """After a cancelled build: build_input/ (folder out) as it was before the build (restore_folder). Returns None
+    when it is, else what the page says about it. It never raises and never leaves the record (built_from.json)
+    saying that a build runs: when the folder cannot be put back whole (a file held open, a full disk), the record
+    alone is put back as it was, since it is what decides whether the level's last build can be installed
+    (RESTORE_KEPT); when that cannot be done either, or there was no record, the record is marked interrupted, as at
+    a start after a build that was cut off (interrupted_record), or removed (RESTORE_AGAIN). The cancelled build is in
+    no case shown as built: its files were never moved into build/."""
+    try:
+        restore_folder(out, before)
+        return None
+    except Exception as ex:                             # noqa: BLE001 (said to the page; the cancel stays a cancel)
+        traceback.print_exc()
+        print(f"[build {name}] cancelled, but build_input could not be put back as it was: {type(ex).__name__}: {ex}", flush=True)
+    bf = out / "built_from.json"
+    prev = (before or {}).get("built_from.json")
+    if prev is not None:
+        try:
+            write_atomic(bf, prev)
+            return RESTORE_KEPT
+        except Exception as ex:                         # noqa: BLE001
+            print(f"[build {name}] the previous build record could not be written back: {type(ex).__name__}: {ex}", flush=True)
+    for put in (lambda: write_atomic(bf, interrupted_record(record_of(prev), NOT_RESTORED)), lambda: bf.unlink(missing_ok=True)):
+        try:
+            put()
+            break
+        except Exception as ex:                         # noqa: BLE001
+            print(f"[build {name}] the build record could not be changed: {type(ex).__name__}: {ex}", flush=True)
+    else:                                               # nothing can be written there: the next start marks it
+        print(f"[build {name}] the build record still says a build runs; the editor marks it interrupted at its next start", flush=True)
+    return RESTORE_AGAIN
+
+
+def record_of(raw):
+    """A build record's bytes as a dict ({} when there are none or they cannot be read)."""
+    try:
+        meta = json.loads(raw) if raw is not None else {}
+        return meta if isinstance(meta, dict) else {}
+    except Exception:                                   # noqa: BLE001
+        return {}
 
 
 def restore_folder(folder, before):

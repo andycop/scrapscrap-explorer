@@ -108,7 +108,10 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
 - While the level is being built, **CANCEL** stops the build, with no question: building it again brings back all a
   build had done. The screen then says the build was cancelled, with **TRY AGAIN**, and **BACK** goes to the level
   again: nothing in the game was changed, and the level's last build is as it was. If the build had finished just
-  before CANCEL could stop it, the level is not put in the game; the screen says so, and TRY AGAIN puts it in. CANCEL
+  before CANCEL could stop it, the level is not put in the game; the screen says so, and TRY AGAIN puts it in. After a
+  reload the page asks the editor how the build ended, so a cancelled build is said as cancelled also when the level
+  already had an up-to-date build. If the editor could not remove the cancelled build's work folder, the screen says
+  so and where it is. CANCEL
   keeps its place on the screen from the start, so it does not move while the build goes on. "Try a level now" on the
   first-start page has the same **Cancel**.
 - When the level is in the game, the page shows the next steps: a line that the level is now in SCRAPSCRAP in place of the game's own map, then 1. Start the game, with the button **Start SCRAPSCRAP** beside it, and 2. In the game, start a new game; under them it offers **TRY MORE LEVELS** and **EDIT THIS
@@ -116,8 +119,9 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
   Edit this level does what it does on the level's page.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
   original** in the editor) and shows the editor's version.
-- **QUIT** is shown only in the Windows app's own window. While a level is being built it asks nothing: the build is
-  cancelled, as CANCEL does, and the app closes once it has stopped (closing the window does the same).
+- **QUIT** is shown only in the app's own window (the Windows app and the Mac app). While a level is being built it
+  asks nothing: the build is cancelled, as CANCEL does, and the app closes once it has stopped (closing the window does
+  the same). From that moment the app starts no new build, so TRY AGAIN pressed while it closes builds nothing.
 
 ![A level's page on the player page, with PLAY and EDIT THIS LEVEL](img/play-level.webp)
 
@@ -1148,10 +1152,29 @@ within a quarter of a second while the physics works on its areas (its processes
 few seconds, also on a level of the whole map. The window says "Cancelling the build" meanwhile, then that the build was
 cancelled, in the same place, with **Close**. The level's last build, its state (installable or not) and the game are as
 they were, and nothing half-written is left in the level's folder. Pressed while the level is still being saved, the
-build is not started. If the build had finished just before the cancel could stop it, the window says so and the Install
-window does not open by itself. Nothing in the window moves as the build goes on, so Cancel build stays where it is. In
-the Windows app, closing the window during a build cancels the build the same way, with no question, and the app closes
-once it has stopped (its title says "stopping the build" meanwhile).
+build is not started. If the build had finished just before the cancel could stop it, its report opens with a line that
+says so, and the Install window does not open by itself. Nothing in the window moves as the build goes on, so Cancel
+build stays where it is. With the keyboard, Tab and Shift+Tab go round the window's own controls, More detail and
+Cancel build (and Stop waiting once it is offered), and never to the editor behind it; this holds for every window
+of the editor.
+
+When something goes wrong around a cancel, the window says so in its own lines, with the longer part under **More
+detail**, and keeps its size:
+
+- The editor's server did not take the cancel: the build is still running, and Cancel build can be pressed again.
+- The build's work folder (`build.partial` in the level's folder) could not be removed, for example because another
+  program holds one of its files open. The editor tries for about a second and a half, then says that the folder is
+  still there and where. The build is cancelled all the same. The next build of the level removes the folder first;
+  you can also delete it yourself.
+- The files the editor keeps about the level's last build (`build_input` in the level's folder) could not all be put
+  back, for example with a full disk. The editor then puts back at least its record of the last build, so the level's
+  state stays the last build's; if it cannot do even that, it marks the level as to be built again before it can be
+  installed, and says so. The level is never left shown as "a build is running", and a cancelled build is never shown
+  as built.
+
+In the Windows app and the Mac app, closing the window during a build cancels the build the same way, with no
+question, and the app closes once it has stopped (its title says "stopping the build" meanwhile). While it closes it
+starts no new build.
 
 **Before building**, if Validation has errors, Build first lists them: for example "2 problems will make this build
 fail". Click an entry (or **Go to first problem**) to fix it, or **Build anyway** (just **Build** when none of them makes

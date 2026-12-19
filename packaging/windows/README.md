@@ -9,7 +9,8 @@ no Python install, no console window, no browser tab. From 1.5.0 the app is publ
   pywebview window (Edge WebView2, part of Windows 11). Closing the window ends the program. While a level is being
   built it asks nothing: it cancels the build, as the build window's Cancel does, and closes once the build has
   stopped (the title says "stopping the build"; at most 60 seconds, the editor's choice), so the level's last build
-  stays as it was. Server output goes to `logs\app.log` in the per-user data folder (see "Where it keeps things").
+  stays as it was. From the moment it starts closing, the server starts no new build (`server.refuse_builds`). The
+  Mac app (`packaging/macos/mac_app.py`) runs the same `main()`, so it closes the same way. Server output goes to `logs\app.log` in the per-user data folder (see "Where it keeps things").
 - `scrapscrap-levels.spec` is the PyInstaller spec: onedir, windowed. MuJoCo (the fallback physics engine) is left
   out unless `SCRAPSCRAP_WITH_MUJOCO=1` is set when PyInstaller runs; Box3D, the main engine, is loaded from the
   game's own folder at run time (`tools/box3d.py`), so nothing of it is bundled.

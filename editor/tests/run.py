@@ -14,7 +14,8 @@
                                            disk rule, the Start SCRAPSCRAP button's route, its levels from the site, the packaged app's data
                                            folder and single-copy guard, and the physics where the program
                                            has no source files, with what a failed physics step says, and
-                                           whether a build can run the physics, why not and the next step)
+                                           whether a build can run the physics, why not and the next step,
+                                           and what a cancelled build leaves when tidying up after it fails)
   python -I editor/tests/run.py full      every test_*.py in this folder (about an hour: many full builds)
   python -I editor/tests/run.py NAME ...  the named tests (test_ may be left out)
 
@@ -56,14 +57,14 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_physics", "test_box3d", "test_physics_cache", "test_build_progress", "test_gamefile_index",
         "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site", "test_dataroot",
         "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d", "test_app_config",
-        "test_app_close", "test_estimate_replay")
+        "test_app_close", "test_estimate_replay", "test_cancel_cleanup")
 # --tier fast: the files that need no game files (the rest form the build tier)
 TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_rest_foundation", "test_rest_cranes", "test_base_feather", "test_new_level_default", "test_installer", "test_install_log", "test_firstrun",
              "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_firstcheck", "test_site_offline", "test_start_check",
              "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_physics_cache", "test_build_progress",
              "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site",
              "test_dataroot", "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d",
-             "test_app_config", "test_app_close", "test_estimate_replay")
+             "test_app_config", "test_app_close", "test_estimate_replay", "test_cancel_cleanup")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
 BROWSER = "browser"                  # the browser checks (browser/run.mjs), only with --tier browser
 DEFAULT_SECONDS = 10

@@ -302,8 +302,9 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     passes, the settle's, the checks') and, while the physics' areas run, every quarter of a second (tools/physics.py
     settle stop): a few seconds apart at most, also on a level of the whole map.
     Once it answers yes the build stops: the physics' worker processes end at once, the work folder is removed, out_dir
-    is left exactly as it was, and the result has cancelled=True. The physics' results saved before it stay (each tile
-    is saved whole), so the next build takes them.
+    is left exactly as it was, and the result has cancelled=True. If the work folder cannot be removed (remove_work
+    tries a few times), the result is still cancelled=True and has leftover, the folder's path; the log says so. The
+    physics' results saved before it stay (each tile is saved whole), so the next build takes them.
 
     Everything is written into a sibling work folder (<out_dir>.partial); only when the whole build has finished
     (checks, stats, preview, then finish(work_dir, result) for the caller's own records) is it swapped into out_dir.
@@ -367,9 +368,14 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
                 "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb}
     if cancelled:                                       # out of the handler, the build's frames and the files they
         gc.collect()                                    # held open can go before the folder is removed (Windows)
-        shutil.rmtree(work, ignore_errors=True)
-        log("the build was cancelled: nothing was written, and the previous build is unchanged")
-        return {"ok": False, "cancelled": True, "fails": [], "warnings": [], "stats": {}, "out": str(out_dir)}
+        r = {"ok": False, "cancelled": True, "fails": [], "warnings": [], "stats": {}, "out": str(out_dir)}
+        if remove_work(work):
+            log("the build was cancelled: nothing was written, and the previous build is unchanged")
+        else:                                           # still a cancelled build, not an error: said, with where
+            r["leftover"] = str(work)
+            log(f"the build was cancelled and the previous build is unchanged, but the work folder could not be "
+                f"removed and is still there: {work} (the next build of this level removes it first)")
+        return r
     gc.collect()                                        # free the build's file readers: Windows cannot rename open files
     shutil.rmtree(old, ignore_errors=True)
     try:                                                # swap in; on failure put the previous build back
@@ -387,6 +393,27 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
                 "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}"}
     shutil.rmtree(old, ignore_errors=True)
     return r
+
+
+WORK_TRIES, WORK_WAIT = 6, 0.25                         # the editor's choice: about a second and a half in all
+
+
+def remove_work(work, tries=None, wait=None):
+    """Remove a build's work folder after a cancel. Tried a few times a moment apart (WORK_TRIES, WORK_WAIT), since
+    another program, or a process that is still ending, can hold one of its files for a moment. Returns whether the
+    folder is gone; it never raises."""
+    work = Path(work)
+    tries, wait = WORK_TRIES if tries is None else tries, WORK_WAIT if wait is None else wait
+    for i in range(max(tries, 1)):
+        shutil.rmtree(work, ignore_errors=True)
+        try:
+            if not work.exists() and not work.is_symlink():
+                return True
+        except OSError:                                 # (cannot be looked at: taken as still there)
+            pass
+        if i + 1 < tries:
+            time.sleep(wait)
+    return False
 
 
 def write_stats(out_dir, stats):
