@@ -36,7 +36,7 @@ For installation and the first start, see the [README](../README.md).
 - [Sharing a level on the site](#sharing-a-level-on-the-site)
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
-- [The Mac app (trial build)](#the-mac-app-trial-build)
+- [The Mac app](#the-mac-app)
 - [Where the editor keeps its files](#where-the-editor-keeps-its-files)
 - [Troubleshooting](#troubleshooting)
 
@@ -1573,18 +1573,19 @@ the cliff stays.
   slightly in where the poured scrap lands.
 - Levels cannot be renamed or deleted from within the editor.
 
-## The Mac app (trial build)
+## The Mac app
 
-This section is about the trial build of the Mac app only. The trial is not signed by a developer known to Apple, so
-macOS refuses to open it until you allow it, once, as described below. When a signed build replaces it, those steps
-go away and this section will be shortened.
+From 1.5.0 the editor is also released as a Mac app. The app is not signed by a developer known to Apple, so macOS
+refuses to open it until you allow it, once, as described below. If a signed build replaces it, those steps go away
+and this section will be shortened.
 
 The app is the same editor in a window of its own, as on Windows: no Python to install and no browser tab. It is for
 Macs with Apple silicon; it does not run on an Intel Mac. It has been tried on one Mac, with macOS 27.
 
-**What to download and where to put it.** The trial is one zip file, `SCRAPSCRAP-Levels-mac-arm64-trial.zip` (about
-100 MB). Double-click it in Finder to unpack it: you get `SCRAPSCRAP Levels` (about 265 MB), the app. Drag it into
-your Applications folder. The app keeps nothing beside itself, so any other folder works too.
+**What to download and where to put it.** The app is one zip file on the release's page, named for its version:
+`SCRAPSCRAP-Levels-1.5.0-mac-arm64.zip` for 1.5.0 (about 100 MB). Double-click it in Finder to unpack it: you get
+`SCRAPSCRAP Levels` (about 265 MB), the app. Drag it into your Applications folder. The app keeps nothing beside
+itself, so any other folder works too. (The Windows app is the zip beside it, `SCRAPSCRAP-Levels-1.5.0-windows.zip`.)
 
 **Opening it the first time.** These are the steps on macOS 27; the wording on an earlier macOS can differ.
 
@@ -1597,10 +1598,10 @@ your Applications folder. The app keeps nothing beside itself, so any other fold
 4. Confirm that you want to open it and enter your login password when macOS asks.
 
 After that the app opens with a double-click like any other. You do this once for each copy you download, so again
-after you download a newer trial.
+after you download a newer version.
 
-Steps 1 to 3 are as the trial showed them on macOS 27, up to the **Open Anyway** button's name. That name and step
-4 are from Apple's instructions, "Open a Mac app from an unknown developer" in the Mac User Guide: nobody has clicked
+Steps 1 to 3 are as an earlier test build of the app showed them on one Mac with macOS 27, up to the **Open Anyway**
+button's name. That name and step 4 are from Apple's instructions, "Open a Mac app from an unknown developer" in the Mac User Guide: nobody has clicked
 through them with this app yet.
 
 **The first start** is the editor's usual one, described in the [README](../README.md): the app looks for the game

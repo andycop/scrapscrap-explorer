@@ -8,11 +8,20 @@ files out of it. `AGENTS.md` has the rules for facts about the game; they apply 
 | Branch or tag | What it is | How it changes |
 |---|---|---|
 | `main` | The released versions | Only the owner merges here, by pull request, after a full review of everything since the last release |
-| `release/<version>` (now `release/1.5`) | The shared branch the next release is built up on | By pull request only; either maintainer merges |
+| `release/<version>` | The shared branch the next release is built up on. `release/1.5` is frozen for 1.5.0: fixes and release paperwork only. New work goes to `release/1.5.1` | By pull request only; either maintainer merges |
 | any other branch | Work in progress | Whoever made it |
 | `v*` tags | Releases and pre-releases | Made by the owner; they cannot be moved or deleted |
 
 Either maintainer may start a `release/<version>` branch.
+
+**Freezing a release branch.** The owner says so on the release's checklist issue, with the date and the commit the
+next release branch starts from. From then on the frozen branch takes only fixes for that release and its paperwork
+(release notes, manual, pictures, the contract copy), still by pull request; everything else is opened against the
+next release branch.
+
+**Carrying fixes forward.** A fix goes into the frozen branch first. A maintainer then brings it into the next
+release branch by a pull request that merges the frozen branch into it, so the next release never lacks a fix the
+earlier one has. Nothing is merged the other way.
 
 ## Pull requests into a release branch
 
@@ -113,7 +122,7 @@ out/build-venv/bin/pyinstaller --noconfirm --distpath out/app --workpath out/app
 ```
 
 The app is `out/app/SCRAPSCRAP Levels.app`. If macOS refuses to open it, the steps for opening an unsigned app the
-first time are in the manual, under [The Mac app](docs/manual.md#the-mac-app-trial-build).
+first time are in the manual, under [The Mac app](docs/manual.md#the-mac-app).
 
 The app keeps its data in one per-user folder, not in the source folder, and it is the same folder for every copy
 of the app. The two documents above say where it is and how to remove it.

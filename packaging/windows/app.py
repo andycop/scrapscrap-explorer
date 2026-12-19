@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-r"""SCRAPSCRAP Levels: the level editor as a Windows app with its own window (beta packaging trial).
+r"""SCRAPSCRAP Levels: the level editor as a Windows app with its own window (unsigned).
 
 This file only changes how the editor starts and is shown. It runs the unchanged editor server (editor/server.py,
 main()) on this computer's loopback address in a background thread and shows its page in a pywebview window. Closing
