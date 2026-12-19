@@ -6,13 +6,19 @@ network call of its own: the one site call here (GET info, the version check) go
 siteclient is only imported when a route or the start check needs it, so an editor that never uses the site never
 loads it.
 
-When the editor contacts the site (contract principle 3, 2.1.6):
+When this module contacts the site (the version check, GET info):
 - when the player presses "Check now" in the site window (check(force=True));
-- at start, only if the player switched check_for_updates on (off by default), and then at most once per CHECK_EVERY
-  (24 hours) whatever the number of restarts: the time of the last attempt is stored, answered or not.
+- once at each start of the editor (at_start(), called by server.py), unless the player switched check_for_updates
+  off or the environment variable SCRAPEDIT_NO_START_CHECK is set. On a first start the server calls at_start() only
+  after the first-start page's set-up has finished, so nothing is sent before that page has said so.
+There is no timer here and no repeated check: a running editor asks again only when the player uses the site (the
+other site modules call the client's info() themselves, which keeps the answer in memory for up to 24 hours).
 
 What is stored (site-check.json, in the same per-user folder as the pairing, sitetoken.default_dir()):
-  check_for_updates  the setting, False by default
+  check_for_updates  the setting, written only once the player has chosen it in the site window. Not in the file
+                     (or no file): the default, START_CHECK_DEFAULT (on). A value written by an earlier version of
+                     the editor is kept as it is: those versions wrote false whenever they stored a check, so a
+                     false there may be the player's choice and is respected.
   last_check         the last attempt: site_url, at (UTC), auto (True for the start check), result (ok, not_answering,
                      site_error, too_old, refused) and message
   version            the last answer of the site about this editor: site_url, at, status (current, update_available,
@@ -33,13 +39,15 @@ import release
 
 STATE_FILE = "site-check.json"
 STATE_FORMAT = 1
-CHECK_EVERY = 24 * 3600            # seconds between two automatic checks, and how long a check's answer is reused
+CHECK_EVERY = 24 * 3600            # how long a stored answer is given again by a check that is not forced
+START_CHECK_DEFAULT = True         # the editor's choice: the check at start is on until the player switches it off
+OFF_ENV = "SCRAPEDIT_NO_START_CHECK"   # set (any value): no check at start, whatever the setting (tests, a managed PC)
 STATUSES = ("current", "update_available", "too_old")
 RESULTS = ("ok", "not_answering", "site_error", "too_old", "refused")
 
 _lock = threading.RLock()          # the client in memory; state file writes
 _check_lock = threading.Lock()     # one check at a time
-_mem = {"client": None}
+_mem = {"client": None, "started": False}    # started: at_start() has run in this process
 
 
 def now():
@@ -78,14 +86,15 @@ def state_file():
 
 def load_state():
     """The stored state, with defaults for anything missing or not usable. Never raises."""
-    st = {"check_for_updates": False, "last_check": None, "version": None}
+    st = {"check_for_updates": START_CHECK_DEFAULT, "check_chosen": False, "last_check": None, "version": None}
     try:
         d = json.loads(state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         return st
     if not isinstance(d, dict) or d.get("format") != STATE_FORMAT:
         return st
-    st["check_for_updates"] = d.get("check_for_updates") is True
+    if isinstance(d.get("check_for_updates"), bool):     # stored: the player's choice (see the module's text)
+        st["check_for_updates"], st["check_chosen"] = d["check_for_updates"], True
     lc, v = d.get("last_check"), d.get("version")
     if isinstance(lc, dict) and isinstance(lc.get("site_url"), str) and _epoch(lc.get("at")) is not None \
             and lc.get("result") in RESULTS:
@@ -103,8 +112,10 @@ def save_state(st):
     """Write the state atomically (a temporary file renamed over the old one). Raises OSError if the disk refuses."""
     folder = state_dir()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    data = dict(format=STATE_FORMAT, check_for_updates=bool(st.get("check_for_updates")),
-                last_check=st.get("last_check"), version=st.get("version"))
+    data = dict(format=STATE_FORMAT)
+    if st.get("check_chosen"):                           # never the default: only what the player chose
+        data["check_for_updates"] = bool(st.get("check_for_updates"))
+    data.update(last_check=st.get("last_check"), version=st.get("version"))
     tmp = folder / f".{STATE_FILE}.{secrets.token_hex(6)}.tmp"
     try:
         tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
@@ -138,9 +149,11 @@ def client():
 
 
 def forget():
-    """Drop the client held in memory (as a restart of the editor would). For tests."""
+    """Drop the client held in memory and forget that the start check ran (as a restart of the editor would). For
+    tests."""
     with _lock:
         _mem["client"] = None
+        _mem["started"] = False
 
 
 def _site_link(url, origin):
@@ -205,7 +218,7 @@ def check(force=False, auto=False):
             lc = st["last_check"] if st["last_check"] and st["last_check"]["site_url"] == origin else None
             return dict(lc or {}, cached=True), v
         t = now()
-        if auto:                                         # the attempt counts even if the editor is closed during it
+        if auto:                                         # the attempt is on record even if the editor is closed during it
             _store(last_check={"site_url": origin, "at": _iso(t), "auto": True, "result": "not_answering",
                                "message": ""})
         r = c.info(force=True)
@@ -242,26 +255,21 @@ def _store(**fields):
 
 def set_check_for_updates(on):
     """Store the check_for_updates setting. Makes no site call. Raises OSError if the disk refuses."""
-    _store(check_for_updates=bool(on))
-
-
-def start_check_due():
-    """True when the editor should check at start: the setting is on and the last attempt (for this site) is at least
-    CHECK_EVERY old, or there is none."""
-    st = load_state()
-    if not st["check_for_updates"]:
-        return False
-    lc = st["last_check"]
-    import siteclient
-    origin, _ = siteclient.check_site_url(siteclient.configured_site_url())
-    return not (lc and lc["site_url"] == (origin or "") and _fresh(lc["at"]))
+    _store(check_for_updates=bool(on), check_chosen=True)
 
 
 def at_start():
-    """Called once when the editor starts. Returns the thread of the start check, or None when there is none (the
-    default: check_for_updates is off). Reads only the stored setting unless the check is due."""
+    """The check at start. The server calls it when the editor starts, or, on a first start, when the first-start
+    set-up has finished. It runs at most once in one run of the editor, whoever calls it and however often, and it
+    schedules nothing: there is no later or repeated check. Returns the thread of the check, or None when there is
+    none (switched off in the site window, OFF_ENV set, or already done in this run). The check runs beside the
+    editor: the start does not wait for it, and a site that does not answer is only noted in the stored state."""
+    with _lock:
+        if _mem["started"]:
+            return None
+        _mem["started"] = True
     try:
-        if not load_state()["check_for_updates"] or not start_check_due():
+        if os.environ.get(OFF_ENV) or not load_state()["check_for_updates"]:
             return None
     except Exception:                                    # noqa: BLE001 (no home folder, ...: no start check)
         return None
@@ -275,4 +283,3 @@ def at_start():
     th = threading.Thread(target=run, daemon=True, name="site-start-check")
     th.start()
     return th
-

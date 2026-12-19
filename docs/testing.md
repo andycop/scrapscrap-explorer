@@ -65,6 +65,15 @@ room for the rest of the machine: 16 GB free suits `-j 6` to `-j 8`. With too ma
 run gets slower than a serial one. Keep the scratch folder on a disk with a few GB free per job, not on a small
 memory-backed `/tmp`.
 
+## The level site in tests
+
+No test contacts the level site: the site tests use a stand-in site on 127.0.0.1 (`editor/tests/fakesite.py`) and a
+guard that fails on any other address. The editor's version check at start is on by default, so the tests switch it
+off for every editor they start: `editor/tests/needs.py`, `run.py` and the browser run set the environment variable
+`SCRAPEDIT_NO_START_CHECK`. `test_start_check` and `test_site_routes` take it out again and test the check against
+the stand-in site. Set the variable yourself when you start an editor by hand for a test and do not want it to ask
+the site at start.
+
 ## Node
 
 `test_parity` compares the page's terrain code (`editor/static/js/compose.js`) with the Python one by running it in

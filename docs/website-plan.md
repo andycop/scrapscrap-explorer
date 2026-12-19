@@ -35,8 +35,8 @@ Decisions made by the owner:
 - Hosting on a container host in the United Kingdom, SQLite under the persistent folder (section 7).
 - Uploads get a light check for now; the full check is revisited later (section 5).
 - Editor versions: the site states the latest editor version (set by the owner at each release) and the oldest it
-  serves. The editor checks its version whenever a site feature is used; a check at start-up is optional and off
-  by default. The site's download page links to the editor's release; the site never serves the program.
+  serves. The editor checks its version once at each start (the player can switch that off) and whenever
+  the site is used; it makes no check by the clock. The site's download page links to the editor's release; the site never serves the program.
 
 Non-goals:
 
@@ -44,7 +44,9 @@ Non-goals:
   self-reported.
 - **Never hosts game files.** Only `.scrapworld` files (about 115 to 300 KB: the maker's design and a preview). The
   built level (about 0.9 GB, made from each player's own copy of the game) never leaves the player's machine.
-- **The editor never sends anything without the player pressing a button**, and offline use makes no network calls.
+- **The editor uploads a level only when the player presses Share and confirms.** It contacts the site once at each
+  start for the version check (which can be switched off), when the player page lists the site's levels, and when a
+  site feature is used; the manual's section on the site window lists these and what is sent.
 - No free-text comments, private messages or chat at launch.
 
 ## 2. Who uses it and the main journeys
@@ -112,8 +114,9 @@ Notes:
 
 The calls, their schemas, the hashes and the played report are in the contract. The principles behind it:
 
-- **Offline first.** Without a site feature in use, the editor makes no network calls. A start-up version check
-  exists but is off by default.
+- **Offline first.** Making, building and installing levels need no network. The editor asks the site for the
+  version check once at each start (on by default, can be switched off) and for the level list when the player page
+  shows it; a site that does not answer never delays or stops the editor.
 - **Version check on every site feature.** The site states the latest editor version and the oldest it serves.
   Below the oldest, site features are refused with a link to the download page; below the latest, the editor says
   an update exists and carries on.

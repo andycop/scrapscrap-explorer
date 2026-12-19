@@ -4,8 +4,9 @@
 
 SCRAPSCRAP Explorer is a program you run on your own computer: it answers only on this computer's own address
 (127.0.0.1), works on your own copy of the game's files, and changes them only when you install or restore a level.
-It contacts the level site only when you use a site feature (Open from link, Pair, Share, or the version check you
-can switch on).
+It contacts the level site once at each start, to ask whether there is a newer editor (this can be switched off in
+the Site window), when the player page lists the site's levels, and when you use a site feature (Check now, Open
+from link, Pair, Share). The manual's section [The site window](docs/manual.md#the-site-window) says what is sent.
 
 ## Supported versions
 

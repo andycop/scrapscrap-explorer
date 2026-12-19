@@ -1306,8 +1306,25 @@ made for.
 
 ## The site window
 
-The editor runs on your computer. It contacts the level site only when you use a site feature (Open from link, Pair,
-Share, or the version check you can switch on), and it uploads a level only when you press Share and confirm.
+The editor runs on your computer, and making, building and installing levels need no internet. The editor contacts
+one place, the level site (the address in the editor's settings, `site_url`), at these times:
+
+- **Once at each start**, to ask whether there is a newer editor (the version check). You can switch this off, see
+  **Check for a new editor version each time the editor starts** below. On the editor's first start, it asks only
+  when its set-up has finished: the first-start page says so before you press **Set up the editor**.
+- **When the player page lists the site's levels.** Opening **PLAY A LEVEL** asks the site for its list without a
+  further click, then for the pictures as rows come into view, and, when you open or play one of the site's levels,
+  for its description and its file. See [the player page](#the-player-page).
+- **When you use a site feature**: **Check now**, **Open from link** (and a link on the site that opens a level in
+  the editor), **Look this level up on the site**, pairing and unpairing, and **Share**.
+
+A running editor does not ask again by the clock: after the check at start, nothing but the uses listed above
+contacts the site. Two things repeat for a while, and only after you started them: while a pairing code is
+waiting, the editor keeps asking the site whether you have allowed it, until the code runs out or the window is
+closed; and after a Share, the open Share window asks how the site's check of the level went, for at most 10
+minutes.
+
+The editor uploads a level only when you press Share and confirm.
 
 Click **Pair to the level site** in the **Site** menu (once the editor is paired, the same item reads **The level
 site**). The window shows the site's address, whether this editor is paired with the site,
@@ -1323,16 +1340,27 @@ and this editor's version. Opening the window does not contact the site.
 If the site does not answer, the window says so and keeps the last answer it had. The answer and the time of the last
 check are kept on your computer, so they are still shown after a restart.
 
-With the version check, which the editor also makes when it first uses a site feature, the editor says which version
-it is and which system it runs on, whether it is the packaged app, and whether this is its first check of the day,
-the week and the month. It sends nothing that identifies your computer or you. To know whether a check is the first,
-the editor keeps the date of the last answered check on your computer.
+**What is sent.** The version check is one question to the site. Besides the check at start and **Check now**, the
+editor asks it the first time in a run that the player page's list, a level opened or looked up from the site, or
+**Share** needs the site, and reuses the answer for up to 24 hours while it keeps running (**TRY AGAIN** in the
+player page's list asks afresh). With it the editor says which version it is and
+which system it runs on (Windows, macOS or Linux), whether it is the packaged app, and whether this is its first
+check of the day, the week and the month. It sends nothing that identifies your computer or you. To know whether a
+check is the first, the editor keeps the date of the last answered check on your computer. Every other call to the
+site also carries this editor's version. Once the editor is paired, sharing a level, asking how a share went and
+unpairing are made with the pairing, so in your account's name; the version check and the player page's list never
+are. As with any website, the site sees the internet address a request comes from.
 
 **Visit the site** opens the site in a new browser tab. The link gives the site this editor's address on your
 computer (such as `http://127.0.0.1:8765`) and nothing else from the editor.
 
-**Check for a new editor version when the editor starts** is off by default. When it is on, the editor asks the site
-once when it starts, and at most once a day however often you restart it, whether the site answered or not.
+**Check for a new editor version each time the editor starts** is ticked unless you untick it. While it is ticked,
+the editor asks the site once at each start; it does not wait for the answer before it opens, and when the site does
+not answer it starts as usual and only notes the failed check in this window. The answer is shown in this window:
+when there is a newer editor, the update line and **Get it from the site**. Untick it and the editor no longer asks
+at start; the other contacts listed above stay. Your choice is kept on your computer. A setting stored as off by an
+earlier version of the editor stays off. Starting the editor with the environment variable
+`SCRAPEDIT_NO_START_CHECK` set (to anything) also leaves the check at start out, whatever the setting.
 
 ### Pairing with the site
 
@@ -1547,6 +1575,9 @@ through them with this app yet.
 
 **The first start** is the editor's usual one, described in the [README](../README.md): the app looks for the game
 in Steam's usual folder, says what it is about to do and waits for you before it copies anything.
+
+**The internet.** The app contacts the level site at the same times as the editor run any other way, and sends the
+same: see [The site window](#the-site-window).
 
 **Where it keeps things.** Everything the app writes goes into one folder for your user, shared by every copy and
 version of the app: `~/Library/Application Support/SCRAPSCRAP Levels` (in Finder: **Go**, **Go to Folder**, and

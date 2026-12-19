@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The site window: the level site's address, the pairing, the version check and its setting, and a link to the site.
-// Site text (messages, versions) is always set as text, never as HTML. Opening the window makes no site call; only
-// Check now does (and the start check, when the player switched it on).
+// Site text (messages, versions) is always set as text, never as HTML. Opening the window makes no site call; in this
+// window Check now and the pairing buttons do. The check at start (sitelink.at_start) is on until the player
+// unticks it here.
 import { api } from "./api.js";
 import { el, modal } from "./ui.js";
 import { pairing } from "./sitepair.js";
@@ -72,8 +73,8 @@ export async function siteWindow() {
       versionLine(st), ...lastLine(st),
       pair.node(st),
       el("div", { class: "site-actions" }, check, visit),
-      el("label", { class: "site-auto" }, box, " Check for a new editor version when the editor starts (at most once a day)"),
-      el("p", { class: "hint" }, "Otherwise the editor contacts the site only when you press a button here."),
+      el("label", { class: "site-auto" }, box, " Check for a new editor version each time the editor starts"),
+      el("p", { class: "hint" }, "The editor also contacts the site when the player page lists the site's levels and when you use a site feature (Check now, pairing, Open from link, Share). The version check sends this editor's version and system, and nothing that identifies your computer or you. The manual says exactly what is sent, under The site window."),
       err].filter(Boolean));
   };
 

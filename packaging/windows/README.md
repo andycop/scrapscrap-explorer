@@ -22,6 +22,11 @@ no Python install, no console window, no browser tab. Nothing here is published 
   Save dialog that opens on the Downloads folder.
 - First start: when it would copy the game's original files (no backup yet), the editor starts nothing by itself. Its
   page says what it is about to do and waits for the "Set up the editor" button (scripted: `POST /api/setup` with `{}`).
+- The internet: the app contacts the level site at the same times as the editor run from source and sends the same
+  (once at each start for the version check unless that is switched off, and on a first start only when the set-up
+  has finished; when the player page lists the site's levels; when a site feature is used). The manual lists it under
+  [The site window](../../docs/manual.md#the-site-window). For a test, start the app with the environment variable
+  `SCRAPEDIT_NO_START_CHECK` set and it makes no check at start.
   Its Ready screen offers "Try a level now": it builds the welcome level (`WELCOME_EXAMPLE` in `editor/server.py`, a
   file in `levels/examples`, which the spec bundles) and installs it, through the editor's usual routes.
 - Start page: the window loads the editor's own address, `/`, which is the player page once the editor is set up
