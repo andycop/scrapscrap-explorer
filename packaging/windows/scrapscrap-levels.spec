@@ -7,10 +7,14 @@
 # Physics: Box3D comes from the game's own folder at run time (tools/box3d.py), so nothing of it is bundled. MuJoCo
 # (pip package mujoco-core), the fallback engine, is left out unless the environment variable SCRAPSCRAP_WITH_MUJOCO
 # is 1 when PyInstaller runs; requirements.txt installs it on Windows, so it is excluded explicitly otherwise.
+#
+# Beside the program: app.exe.config, as "SCRAPSCRAP Levels.exe.config" (the end of this file).
 import os
+import shutil
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
+NAME = "SCRAPSCRAP Levels"                               # the program and its folder: dist/<NAME>/<NAME>.exe
 ROOT = Path(SPECPATH).resolve().parents[1]
 EDITOR, TOOLS, FORMAT = ROOT / "editor", ROOT / "tools", ROOT / "scrapworld" / "src"
 
@@ -48,9 +52,15 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="SCRAPSCRAP Levels",
+    name=NAME,
     console=False,
     disable_windowed_traceback=False,
     upx=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="SCRAPSCRAP Levels")
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name=NAME)
+
+# .NET Framework reads "<program>.exe.config" from beside the program. Windows' own unzip marks every file of a
+# downloaded zip as coming from the internet, and .NET then refused pythonnet's Python.Runtime.dll, which the window
+# needs: the app stopped at start with "Failed to resolve Python.Runtime.Loader.Initialize" (#105). The config's
+# loadFromRemoteSources lets .NET load the app's own DLLs with that mark. A folder built on the same PC has no mark.
+shutil.copyfile(ROOT / "packaging" / "windows" / "app.exe.config", Path(DISTPATH) / NAME / f"{NAME}.exe.config")
