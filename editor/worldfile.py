@@ -31,7 +31,7 @@ from scrapworld.core import (                                          # noqa: E
     MAX_ROAD_LENGTH, MAX_ROAD_POINTS, MAX_ROADS, MAX_STROKES, MEMBER_SETS, MEMBERS, MEMBERS_ABS, MEMBERS_TEXT, N,
     NAME_RE, PHYSICS_AREA_BYTES, POUR_MAX, PREVIEW_MAX_PX, STAMP_RE, STROKE_MODES, TERRAIN_MODES, TEXT_MAX, WorldError, _dict, _json,
     _list, _no_constants, _num, _stamp, check_grids, check_stated_pieces, check_world, clean_text, free_name, physics_area_mask,
-    physics_area_text, safe_name, utc_now)
+    physics_area_text, safe_name, utc_now, valid_name)
 from scrapworld.preview import check_preview                           # noqa: E402,F401
 
 import compose  # noqa: E402

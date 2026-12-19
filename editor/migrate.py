@@ -220,17 +220,22 @@ def migrate(level_dir, new_name, to_build=None):
     """Make a migrated copy of the level in the levels folder under new_name: the level's files are copied (never its
     build), objects that do not exist in the new version are dropped, and the copy records the new game version and
     the report (MIGRATION.txt). The original folder is not touched. Returns (new folder, report)."""
+    import worldfile                                    # (here: worldfile imports this module's functions lazily too)
+    if not worldfile.valid_name(new_name):              # the name first, before any file is looked at
+        raise ValueError("the new level name is not valid: level names use letters, digits, - and _ (max 64), and "
+                         "not a name Windows keeps for devices (CON, NUL, COM1 ...)")
+    try:
+        dst = paths.safe_join(paths.levels_dir(), new_name)
+    except ValueError:
+        raise ValueError("the new level name is not valid: it leads outside the levels folder") from None
     level_dir = Path(level_dir)
     r = report(level_dir, to_build)
     if r["same"]:
         raise ValueError(f"{level_dir.name} was made for this game version; there is nothing to migrate")
     if any("no base data for game version" in c and r["to_build"] in c for c in r["cannot"]):
         raise ValueError(r["cannot"][-1])
-    dst = paths.levels_dir() / new_name
     if dst.exists():
         raise ValueError(f"{paths.display(dst)} exists already; choose another name")
-    if not new_name or any(c in new_name for c in "/\\:") or new_name.startswith("."):
-        raise ValueError("the new level name is not valid")
     doc = json.loads((level_dir / "level.json").read_text(encoding="utf-8"))
     on = _objects(_meta(base_dir_for(r["to_build"])))
     objs = doc.get("objects") or {}
@@ -256,8 +261,14 @@ def main(argv=None):
     ap.add_argument("--to-copy", metavar="NEW_NAME")
     a = ap.parse_args(argv)
     lv = Path(a.level)
-    if not (lv / "level.json").exists():
-        lv = paths.levels_dir() / a.level
+    if not (lv / "level.json").exists():                # not a folder with a level: the name of one in the levels folder
+        import worldfile
+        if not worldfile.valid_name(a.level, existing=True):
+            ap.error(f"{a.level!r} is not a level folder, and not the name of a level (letters, digits, - and _)")
+        try:
+            lv = paths.safe_join(paths.levels_dir(), a.level)
+        except ValueError:
+            ap.error(f"the folder of level {a.level} is a link that leads outside the levels folder")
     if a.to_copy:
         dst, r = migrate(lv, a.to_copy)
         print("\n".join(text(r)))
