@@ -11,6 +11,7 @@
 // is ../api.js. Nothing here is shared with the editor's own page code.
 import { api } from "../api.js";
 import { playFlow } from "../playflow.js";
+import { nextSteps } from "../startgame.js";
 
 const STEAM = "https://store.steampowered.com/app/5279840/SCRAPSCRAP/";
 const main = document.getElementById("screen");
@@ -31,6 +32,7 @@ function el(tag, attrs = {}, ...kids) {
 }
 const tag = (t) => el("div", { class: "tag" }, t);
 const big = (text, onclick, cls = "") => el("button", { type: "button", class: `big ${cls}`.trim(), onclick }, text);
+const startButton = (text, onclick) => big(upper(text), onclick, "primary");   // the next steps' button (../startgame.js)
 const link = (text, href, cls = "") => el("a", { class: `big ${cls}`.trim(), href }, text);
 const upper = (s) => String(s || "").toUpperCase();
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
@@ -361,7 +363,7 @@ async function level(id) {
   if (site && !l.readable) {
     say.append(el("p", { class: "warn" }, `This level is in a level format this editor does not read (format ${l.world_format}), or it is larger than this editor takes. A newer editor may read it.`));
   } else if (l.status === "in_game") {
-    say.append(el("p", {}, "This level is in the game now. To play it: start SCRAPSCRAP from Steam, then start a new game."));
+    say.append(nextSteps({ what: "This level", button: startButton }));
   } else if (l.status === "ready") {
     say.append(el("p", {}, "PLAY puts this level in the game, in place of the game's own map. Please close the game first."));
   } else if (site && !l.level) {
@@ -503,10 +505,9 @@ const flowEvents = {
       el("div", { class: "lead" }, (wait.picture ? picture(wait.picture, "") : null), el("div", { class: "segs", role: "img", "aria-label": "Done" },
         ...[0, 1, 2, 3, 4].map(() => el("div", { class: "seg" }, el("i", { style: "transform:scaleX(1)" }))))),
       el("div", { class: "step ok" }, "THE LEVEL IS IN THE GAME"),
-      el("p", {}, "To play it:"),
-      el("ol", {}, el("li", {}, "Start SCRAPSCRAP from Steam."), el("li", {}, "Start a new game.")),
+      nextSteps({ what: "The level", button: startButton }),
       el("p", {}, "What next?"),
-      el("div", { class: "actions" }, big("TRY MORE LEVELS", () => go("#/levels"), "primary"), big("EDIT THIS LEVEL", () => editLevel(wait.name, note))),
+      el("div", { class: "actions" }, big("TRY MORE LEVELS", () => go("#/levels")), big("EDIT THIS LEVEL", () => editLevel(wait.name, note))),
       el("p", { class: "hint" }, wait.edit),
       note,
       el("p", { class: "hint" }, "The editor can always put the original game back: OPTIONS, then PUT THE ORIGINAL GAME BACK."),

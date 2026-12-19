@@ -285,12 +285,13 @@ chk("the player page: screens and wording of the mock-up (menu, list, level, wai
     all(s in js for s in ('"PLAY A LEVEL"', '"MAKE A LEVEL", "/editor"', '"OPTIONS"', '"QUIT"', "Unofficial. Not made by the game's developers.",
                           "Get SCRAPSCRAP on Steam", '"/ LEVELS:"', '"ON THIS PC"', '"FROM THE SITE"', "See the site in your browser", "IN THE GAME NOW", "ON THE SITE",
                           "READY TO PLAY", "NOT BUILT YET", '"/ LEVEL:"', '"/ BUILDING:"', "Do not start the game until then.",
-                          "<summary>More detail" if False else '"More detail"', "Start SCRAPSCRAP from Steam.", "Start a new game.",
+                          "<summary>More detail" if False else '"More detail"', 'nextSteps({ what: "The level", button: startButton })', 'nextSteps({ what: "This level", button: startButton })',
                           '"TRY MORE LEVELS"', '"EDIT THIS LEVEL"', "you can change it and build it again", "PUT THE ORIGINAL GAME BACK",
                           "it will be built again when you play it")))
 chk("the player page: QUIT only inside the app's window", "canQuit() ? big(\"QUIT\"" in js and "window.pywebview.api.quit" in js)
-chk("the player page uses the shared build-and-install steps and the API helper only",
-    'from "../playflow.js"' in js and 'from "../api.js"' in js and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 2)
+chk("the player page uses the shared build-and-install steps, the shared next steps and the API helper only",
+    'from "../playflow.js"' in js and 'from "../api.js"' in js and 'from "../startgame.js"' in js
+    and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 3)
 
 
 def fn(name):

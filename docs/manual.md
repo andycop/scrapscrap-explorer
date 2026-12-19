@@ -79,7 +79,8 @@ editor's **Game** menu go back and forth. `/play` always opens the player page. 
   the last build of that level took on this PC when the editor knows it. If the game is running, it stops before the
   install: close the game and press TRY AGAIN (the level is not built again). A reload picks a running build or
   install up again.
-- When the level is in the game, the page lists how to play it and offers **TRY MORE LEVELS** and **EDIT THIS LEVEL**.
+- When the level is in the game, the page shows the next steps: a line that the level is now in SCRAPSCRAP in place of the game's own map, then 1. Start the game, with the button **Start SCRAPSCRAP** beside it, and 2. In the game, start a new game; under them it offers **TRY MORE LEVELS** and **EDIT THIS
+  LEVEL**. **Start SCRAPSCRAP** asks Steam to start the game on this computer, and only when you click it: the editor hands Steam's own address for the game to the system (Windows, macOS or Linux), and the line under the steps says what came of it: "Asked Steam to start the game.", that the game is already running (go to its window and start a new game there), or that Steam was not found or the start failed, in which case start SCRAPSCRAP from Steam yourself. The button and everything under it stay where they are whatever that line says. The page of a level that is in the game shows the same steps and button.
   Edit this level opens the level in the editor. A level the player page fetched (a shipped example it imported, or a level from the site) is
   copied first under a free name, as importing an example again does, so the copy is yours to change and build.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
@@ -1153,6 +1154,9 @@ Every install and restore asks for confirmation and names the two files it will 
 - Install changes two of the game's data files. The editor made a verified backup of the originals on its first
   start, and checks that backup before every install and restore. It never overwrites the backup.
 - Progress is shown in a window that you can hide and keep editing.
+- When an install has finished, that window shows the next steps with the **Start SCRAPSCRAP** button, as the player
+  page does (see [the player page](#the-player-page)), and how to put the original game back. If you hid the window,
+  a short message at the bottom says the install is done instead.
 - **Start a new game** after installing or restoring, unless the level only adds scrap. A saved game lists the
   pieces you already destroyed by their numbers, so an old save still loads on a changed level:
   - A level that only **adds** scrap to the map you already played can be continued from an old save. The new
@@ -1609,7 +1613,8 @@ set-up is complete either way. A cause you cannot fix is only a line under More 
 
 The Ready page also offers **Try a level now**: it imports the welcome level (one of the shipped examples), builds it
 and installs it into the game, on the same page, with the level's own preview picture beside one progress line and the build's and install's own messages
-under More detail. It then lists how to play it and offers **Try more levels** (the player page's list) and **Edit
+under More detail. It then shows the same next steps as the player page, with the **Start SCRAPSCRAP** button (see
+[the player page](#the-player-page)), and offers **Try more levels** (the player page's list) and **Edit
 this level** (your own copy of it in the editor). Installing replaces the game's map until you put the original back:
 **OPTIONS** on the player page, or **Install or restore original** in the editor's **Game** menu and then **Restore
 original**. The welcome level is

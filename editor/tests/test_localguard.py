@@ -28,6 +28,7 @@ CFG.write_text(json.dumps(dict(game_data_dir=str(ROOT / "no-game"), pristine_dir
                                tools_dir=str(ROOT / "tools"), site_url="http://127.0.0.1:9")), encoding="utf-8")
 os.environ["SCRAPEDIT_CONFIG"] = str(CFG)
 os.environ["SCRAPEDIT_PAIRING_DIR"] = str(ROOT / "pairing")      # the site routes never read the real per-user folder
+os.environ["SCRAPEDIT_NO_GAME_START"] = "1"                      # this server never asks Steam to start the game
 sys.path.insert(0, str(EDITOR))
 import server  # noqa: E402  (only to list its routes; the requests go to the running server)
 
@@ -191,6 +192,7 @@ try:
                ("POST", "/api/play/import", json.dumps({"file": "x.scrapworld"})),
                ("POST", "/api/play/start", json.dumps({"level": "g1", "build": True})),
                ("POST", "/api/play/edit", json.dumps({"level": "g1"})),
+               ("POST", "/api/game/start", "{}"),
                ("POST", "/api/play/site/play", json.dumps({"slug": "seven-cranes", "number": 2}))]
     for m, p, b in targets:
         for name, h in (("foreign Origin", own({"Origin": f"https://{MARK}.example"})),

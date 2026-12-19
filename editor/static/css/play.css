@@ -148,3 +148,10 @@ details.more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit
   .sitelink { margin-top: 8px; }
   .filters { margin-top: 8px; }
 }
+
+/* the next steps once a level is in the game (js/startgame.js): left-aligned, its button a size down */
+.nextsteps .big { font-size: 20px; min-height: 44px; padding: 0 18px; }
+.panel .nextsteps { align-self: stretch; }
+.panel .nextsteps p { text-align: left; }
+.panel .nextsteps ol { align-self: stretch; }
+.nextsteps .ns-note.err { color: var(--red); }
