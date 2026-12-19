@@ -84,6 +84,12 @@ slower of the two) runs on `main`, on branches named `release/...` and when the 
 runner that holds a copy of the game files. The workflow runs only where the repository variable `SELF_HOSTED_TESTS` is `true`, so never on forks
 or on a copy of the repository without such runners, and it never uploads or prints game files.
 
+`.github/workflows/hosted-tests.yml` runs the fast tier on GitHub's own machines (Linux, Windows and macOS) on every
+pull request and on pushes to `main` and to branches named `release/...`. Those machines hold no game files: the
+settings it writes name folders that do not exist, so the parts that need the game's own physics library skip and are
+listed as SKIPPED. Only the Linux job fails the run; the Windows and macOS jobs are shown for information. It uses no
+secrets and a read-only token, and it also checks that no fact id appears twice in `docs/game-facts.md`.
+
 ## Mac runner
 
 The `mac` job runs the fast tier and then the build tier (`-j 2`, the machine has 16 GB) on a self-hosted Apple

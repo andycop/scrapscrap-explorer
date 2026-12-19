@@ -1,0 +1,95 @@
+# Fast tests on GitHub's own machines: no game files, no secrets, a read-only token.
+# The fast tier needs no game files (docs/testing.md); its parts that need the game's own physics library skip here
+# and say so in the job's output. The tests that build levels need the game's files and are not run here.
+# Never pull_request_target: a pull request's code runs only with the read-only token and nothing to steal.
+# Actions are GitHub's own, pinned to a full commit.
+name: hosted-tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'release/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    # This name is what a branch rule would require: keep it different from every job name in tests.yml, whose jobs
+    # are skipped where there are no self-hosted runners, and a skipped job counts as a passed check.
+    name: hosted-fast (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # Linux decides. Windows and macOS only inform until both have been shown green for a while.
+    continue-on-error: ${{ matrix.os != 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-26]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1          # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0      # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install the requirements
+        run: python -m pip install --quiet -r requirements.txt
+
+      # The same settings tests.yml writes, with folders that do not exist in place of the game's and the backup's.
+      # A game folder that is set but missing is not searched for elsewhere.
+      - name: Settings that point at no game
+        run: |
+          python - <<'EOF'
+          import json, os
+          t = os.path.join(os.environ["RUNNER_TEMP"], "scrapedit")
+          os.makedirs(os.path.join(t, "levels"))
+          os.makedirs(os.path.join(t, "out"))
+          cfg = dict(game_data_dir=os.path.join(t, "no-game"), pristine_dir=os.path.join(t, "no-backup"),
+                     levels_dir=os.path.join(t, "levels"), base_cache_dir=os.path.join(t, "base-{build}"),
+                     builds_file=os.path.join(t, "builds.json"), install_log=os.path.join(t, "install_log.json"),
+                     build_dirs_extra=[os.path.join(t, "out")],
+                     tools_dir=os.path.join(os.environ["GITHUB_WORKSPACE"], "tools"), port=8899)
+          with open(os.path.join(t, "config.json"), "w", encoding="utf-8") as f:
+              json.dump(cfg, f, indent=1)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write("SCRAPEDIT_CONFIG=" + os.path.join(t, "config.json") + "\n")
+          EOF
+
+      - name: Fast tier
+        run: python -I editor/tests/run.py --tier fast -j 4 --scratch "$RUNNER_TEMP/test-runs"
+
+      - name: Logs of failed test files
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/test-runs/logs/*.log; do
+            [ -f "$f" ] || continue
+            echo "::group::$(basename "$f")"; grep -v "^  ok " "$f" || true; echo "---- last 60 lines ----"; tail -n 60 "$f"; echo "::endgroup::"
+          done
+
+      # docs/game-facts.md: an id is never reused (AGENTS.md). Two pull requests that each take the next free id
+      # would otherwise merge into two rows with one id.
+      - name: No fact id used twice
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-24.04' }}
+        run: |
+          python - <<'EOF'
+          import collections, re, sys
+          with open("docs/game-facts.md", encoding="utf-8") as f:
+              ids = re.findall(r"^\|\s*(F-\d+)\s*\|", f.read(), re.M)
+          twice = sorted(i for i, n in collections.Counter(ids).items() if n > 1)
+          print(f"{len(ids)} fact rows, {len(set(ids))} ids")
+          if not ids:
+              sys.exit("no fact rows found in docs/game-facts.md: has the table's layout changed?")
+          sys.exit(f"fact ids used twice: {', '.join(twice)}" if twice else 0)
+          EOF
