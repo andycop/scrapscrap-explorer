@@ -45,19 +45,20 @@ From the repository root, with the repo's interpreter:
 | `mesh_gaps.py` | issue #23 (README: the scrap the build moves) | Per level folder given as `label=folder` (built levels, or the pristine folder for the original map): the loose pieces with more than 5 cm, 25 cm and 1 m of air under them by their visual meshes on 4 cm columns, the pieces that rest only on each other and the groups they form, the pieces whose mesh reaches more than 10 cm into the ground, and the safes off the ground; with `--at=x,z,r` the same counts within r m of a point. |
 | `held_ground_steps.py` | none (the editor's own ground: footing rule 4, `editor/foundations.py`) | Per level folder given: the ground the editor composes as up to footing rule 3 (distance to a building over the 16 nearest piece centres, no step limit), with the distance over every piece, and with the step limit as well (rule 4): the largest step between neighbouring tile samples on the ground the limit eases and how many are over the limit, 2 m and 5 m; single samples more than 5 m and 1 m off all eight neighbours; 1 m cells with more than 5 m within 3 x 3 on held ground; the height of one named sample and the largest step in a named box; that the samples kept for the pieces, the base's plateau and the ground no building holds are untouched by the limit; how much changed from rule 3; the buildings' vertical shifts and the riders poured as the build works them out; compose times. Reads the level and the editor's base data only: no build, no game. |
 
-## Scripts for proposed rows (the game's scrap pour-and-settle code)
+## Scripts for the game's scrap pour-and-settle code
 
-These back the rows proposed in `yard_settle_proposed_rows.md`, which are not in the register yet. They read the game's
-type information (`il2cpp_data/Metadata/global-metadata.dat`) and its code file as bytes, through `il2cpp_read.py`
-(a module the others share, not a script to run; metadata version 31, Linux and Windows builds, not macOS).
+These back F-194 to F-208. They read the game's type information (`il2cpp_data/Metadata/global-metadata.dat`) and its
+code file as bytes, through `il2cpp_read.py` (a module the others share, not a script to run; metadata version 31,
+Linux and Windows builds, not macOS). `yard_classes.py`, `yard_settings.py` and `yard_callers.py` take another game
+data folder as their one argument, for example the Windows build.
 
-| Script | What it prints |
-|---|---|
-| `yard_classes.py` | The classes named Yard... and the classes around them: fields with offsets, methods, enum values, constants. |
-| `yard_settings.py` | The start values of `YardSettleSettings` and `YardPour.Settings`, from their constructors; whether any class stores such settings. |
-| `yard_callers.py` | Direct calls into the Yard classes from the rest of the code; the flags at each call that makes a piece's physics body (Linux build); what the settle methods call. About half a minute. |
-| `yard_shapes.py` | Collision shape kinds per template and per piece, material values, the baked world's layers, `Site` and hash; with save files as arguments, their `bakeHash` against it. |
-| `yard_disasm.py` | An annotated disassembly of named methods. Needs the Capstone disassembler in a virtual environment of your own; it is not one of the editor's requirements. |
+| Script | Fact ids | What it prints |
+|---|---|---|
+| `yard_classes.py` | F-194 (read); field offsets used by F-195, F-196, F-199, F-200, F-204 to F-208 | The classes named Yard... and the classes around them, and the physics binding's `Box3D.WorldDef`: fields with offsets, methods, enum values, constants. |
+| `yard_settings.py` | F-195, F-196, F-198 (read) | The start values of `YardSettleSettings` and `YardPour.Settings`, from their constructors; whether any class stores such settings. |
+| `yard_callers.py` | F-197, F-201; part 3 for F-204 to F-208 | Direct calls into the Yard classes from the rest of the code; the flags at each call that makes a piece's physics body (Linux build); what the settle methods call. About half a minute. |
+| `yard_shapes.py` | F-199, F-200, F-202 (read), F-198 (asset part), F-203, the save keys of F-208 | Collision shape kinds per template and per piece, material values, `shapeInset` against `scalableInstances`, the baked world's layers, `Site` and hash; with save files as arguments, their `bakeHash` against it and their `destroyedKeys` split into layer id and piece key. |
+| `yard_disasm.py` | F-204 to F-208, `Workers` in F-195 (read from the listing) | An annotated disassembly of named methods. Needs the Capstone disassembler in a virtual environment of your own; it is not one of the editor's requirements. The facts were read from this listing: the listing can be rerun, the reading is not automatic. |
 
 ## Reproduction status (build 27323992, Linux, 2026-12-13)
 
@@ -78,6 +79,8 @@ type information (`il2cpp_data/Metadata/global-metadata.dat`) and its code file 
 | F-146, F-147 | Reproduced (x -327.0 to 273.0, z -337.0 to 263.0; origin y -140.62, scale 700; ground -47.9 to 118.9). |
 | F-169 to F-176 | Reproduced on three saves and their logs (see the facts for the figures). |
 | F-163 | Partly: 929,947,017 and 924,723,652 bytes reproduce exactly; the built level is now 931,595,364 (the register says 931,595,238). |
+| F-194 to F-203 | Reproduced 2026-12-19 on the Linux build, each row's figures against its script's output; `yard_classes.py` and `yard_settings.py` also on the Windows build of the same Steam build, with the same output apart from addresses and the type total. F-203 on three saves (246,106, 22 and 15,847 destroyed keys). |
+| F-204 to F-208 | Read again 2026-12-19 from `yard_disasm.py` listings of the methods each row names (Linux build). The full-game save's keys fit F-208: 244,580 with high part 1 and 1,526 with high part 2, every low part a `Key` of that layer. |
 | F-186 | Measured 2026-12-16 with the script's first run, on the Linux game and on the Windows build of the same Steam build: Box3D 0.1.0, single precision, 593 functions named b3... in `libbox3d.so`; the same names in `box3d.dll`; `box3d_d.dll` with `b3CreateWorldDoublePrecision` for `b3CreateWorld`. Run again by Windows CPython 3.12.10 under Wine on the Windows build: `box3d.dll` 0.1.0, single precision; `box3d_d.dll` 0.1.0, double precision. |
 
 ## Limits and open points
@@ -91,9 +94,13 @@ type information (`il2cpp_data/Metadata/global-metadata.dat`) and its code file 
   Wine (Proton) on Linux; a run on Windows itself has not been made.
 - F-163 as worded says "the game folder"; `folder_sizes.py` shows the installed game's data folder is about 2.8 GB. The
   0.9 GB figures are the pristine backup folders and a built level.
-- `save_keys.py` decodes with the rule that matches F-060 and F-062 on a short save. In the full-game save the first raw
-  value is 4,294,967,297 and the decoded maximum is 4,294,968,822, so the rule for that value (a high 32 bit part) is not
-  understood; the count (F-061) does not depend on it.
+- `save_keys.py` decodes with the rule that matches F-060 and F-062 on a short save: it drops the high 32 bits of the
+  first value. In the full-game save the first raw value is 4,294,967,297 and its decoded maximum is 4,294,968,822. The
+  high part is the layer's id (F-208); `yard_shapes.py <save>` decodes without dropping it and splits each key into layer
+  id and piece key. The count (F-061) does not depend on it.
+- The pour-and-settle rows (F-194 to F-208) describe code that nothing in the shipped game calls (F-197). They say what
+  the code holds, not what the running game does, and F-204 to F-208 rest on reading a disassembly listing of the Linux
+  build. `yard_callers.py` part 2 and `yard_disasm.py` read the Linux build only.
 
 ## MEASURED facts without a script here
 

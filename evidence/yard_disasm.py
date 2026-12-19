@@ -1,9 +1,8 @@
 """Print an annotated disassembly of methods of the game's code, for reading what a method does.
 
-Backs: the parts of the proposed rows F-new-11 to F-new-14 in evidence/yard_settle_proposed_rows.md that are about the
-order and conditions inside a method (when a piece is frozen, where a drop starts, how a piece is laid, which shape
-branch is taken). Those were read by a person from this listing; the listing is what can be rerun, the reading is not
-automatic.
+Backs: F-204 to F-208 in docs/game-facts.md, and the `Workers` part of F-195: the facts about the order and conditions
+inside a method (when a piece is frozen, where a drop starts, how a piece is laid, which shape branch is taken, how a
+save key is made). Those were read from this listing; the listing is what can be rerun, the reading is not automatic.
 Read only. Reads `global-metadata.dat` and the game's code file (GameAssembly) from the game folder the editor's
 settings name (`paths.game_data_dir()`). Nothing is written and nothing of the game is run: the code is decoded as
 data.

@@ -1,8 +1,8 @@
 """The collision shape each scrap piece template carries, and what the baked world stores per layer and per piece.
 
-Backs: the proposed rows F-new-6 (shape kinds per template and per piece), F-new-7 (material and sleep values),
-F-new-9 (the baked world's layers, hash and `Site`), F-new-10 (`bakeHash` in a save equals `_sourceHash`) in
-evidence/yard_settle_proposed_rows.md.
+Backs: F-199 (shape kinds per template and per piece), F-200 (material and sleep values), F-202 (the baked world's
+layers, hash and `Site`), F-203 (`bakeHash` in a save equals `_sourceHash`), the asset part of F-198, and the save
+keys quoted in F-208, in docs/game-facts.md.
 Read only. Reads the pristine `sharedassets2.assets` (`paths.pristine_dir()`) with type information from the game's
 data folder (`paths.game_data_dir()`). Save files given as arguments are opened for reading only. Nothing is written.
 
@@ -19,7 +19,10 @@ Prints:
     records use, and pieces; the same split by `collideAsAuthored`; `scalableInstances`, `randomizeBoxSize`,
     `shapeInset`, `enableSleep`; the parts of compound templates by kind and count; the range of `density`, `friction`,
     `restitution` and `sleepThreshold`
-  - for each save file given: its `bakeHash` and whether it equals the asset's `_sourceHash`
+  - for each save file given: its `bakeHash` and whether it equals the asset's `_sourceHash`; and its `destroyedKeys`
+    taken as a running sum of every value (the first one whole), each key split into its high and low 32 bits: per
+    high part the number of keys, the range of the low part, and how many are a `Key` of the layer whose `LayerId`
+    is the high part (measured against the pristine asset, so it means something only for a save of the shipped map)
 """
 import collections
 import gzip
@@ -122,6 +125,8 @@ def main():
         common = ", ".join(f"{a:g} ({n})" for a, n in collections.Counter(np.round(v, 4).tolist()).most_common(4))
         print(f"  {key}: {v.min():g} to {v.max():g} over the used templates; most common {common}")
     print(f"  ContinuousCollision on: {sum(1 for d in used if defs[d]['ContinuousCollision'])} of {len(used)} used definitions")
+    inset = collections.Counter((round(float(ts[d]["shapeInset"]), 4), "scalableInstances" if d in scal else "not") for d in used)
+    print(f"  shapeInset by scalableInstances (templates): {({f'{v:g} {k}': n for (v, k), n in sorted(inset.items())})}")
     g.close()
 
     for p in sys.argv[1:]:
@@ -129,6 +134,15 @@ def main():
         d = json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
         h = d.get("bakeHash")
         print(f"save {Path(p).name}: bakeHash {h}: {'equals' if h == bl.source_hash else 'differs from'} _sourceHash {bl.source_hash}")
+        keys = np.cumsum(np.array(d.get("destroyedKeys") or [], np.int64))
+        parts = []
+        for hi in np.unique(keys >> 32).tolist():
+            low = keys[keys >> 32 == hi] & 0xFFFFFFFF
+            layer = next((L for L in bl.layers if L.layer_id == hi), None)
+            known = int(np.isin(low, np.array(layer.rec)["key"]).sum()) if layer else 0
+            parts.append(f"high part {hi}: {len(low)} keys, low part {int(low.min())} to {int(low.max())}, "
+                         f"{known} of them a Key of the layer with LayerId {hi}" + ("" if layer else " (no such layer)"))
+        print(f"  destroyedKeys as a running sum of all {len(keys)} values, split at 32 bits: {'; '.join(parts) or 'none'}")
 
 
 if __name__ == "__main__":

@@ -57,6 +57,10 @@ The currencies at a glance:
   map: resting pieces sit a median 2 mm from the ground with this model. Derived (inferred from how pieces rest,
   not read from game code). The editor up to 1.1.0 treats the position as the centre, which makes some placed safes
   and poured scrap float (issues #23 and #24).
+- By the game's code, the level build gives a piece's body a single box unless its template has `collideAsAuthored`
+  set (5 templates, 366 of the shipped pieces); the template's own cylinder or compound shape is used by the game's
+  pour-and-settle code, which nothing in the shipped game calls. Read (F-197, F-199, F-201, F-207); not seen in the
+  game.
 - Links join pieces. A link has two ends, a kind, a `ForceThreshold` and a `TorqueThreshold`. The field names
   suggest a link breaks under force. Unknown (no code reads them to simulate a break).
 - A building is a connected group of pieces (more than one piece joined by links). A loose piece is in no building
@@ -65,7 +69,8 @@ The currencies at a glance:
   safes (one piece each; their scrap is 40, 2 each). Derived (measured on the editor's data).
 - Pieces with `_unbreakable` set, or a structure material, are structure rather than junk. Read (field names); how
   the game treats them is Unknown.
-- The saved game lists destroyed pieces by key (`destroyedKeys`), so the map's piece order matters. Read. After a
+- The saved game lists destroyed pieces by key (`destroyedKeys`), so the map's piece order matters. Read. A key is
+  the layer's `LayerId` in its high 32 bits and the piece's `Key` in the low. Read (F-208). After a
   level is rebuilt with more scrap and installed, an existing save loads with the added pieces present; no new game
   is needed. Observed. See the [manual](manual.md#install-and-restore).
 
@@ -449,5 +454,5 @@ The editor's research scripts that read prices and rewards are listed in the rep
 - How a changed crane price or an added crane's unlock plays in game.
 - How a level with more scrap than 241,737 plays and runs.
 - What the "L2" buildings are.
-- What the piece shape model is exactly (box, cylinder or compound, offset from the pivot), and how the editor
-  should place pieces and safes by it (issues #23 and #24).
+- Whether a piece in the running game collides as one box, as the code reads (F-207), and how the editor should
+  place pieces and safes by the shape model (issues #23 and #24).

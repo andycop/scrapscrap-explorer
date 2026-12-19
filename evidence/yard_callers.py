@@ -1,7 +1,7 @@
 """Who calls the game's scrap pour-and-settle code, and with which shape flag the game makes a piece's physics body.
 
-Backs: the proposed rows F-new-4 (no code outside the Yard classes calls into them) and F-new-8 (the level build makes
-bodies with `authoredShapes` false, the settle code with true) in evidence/yard_settle_proposed_rows.md.
+Backs: F-197 (no code outside the Yard classes calls into them) and F-201 (the level build makes bodies with
+`authoredShapes` false, the settle code with true) in docs/game-facts.md; part 3 lists the calls behind F-204 to F-208.
 Read only. Reads `global-metadata.dat` and the game's code file (GameAssembly) from the game folder the editor's
 settings name (`paths.game_data_dir()`), or from the game data folder given as the one argument. Nothing is written
 and nothing of the game is run. About a minute (it names every method of every assembly).

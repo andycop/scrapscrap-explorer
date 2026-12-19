@@ -1,7 +1,7 @@
 """The start values of the game's scrap settle and pour settings, read from the constructors in the game's code.
 
-Backs: the proposed rows F-new-2 (`YardSettleSettings` start values), F-new-3 (`YardPour.Settings` start values) and
-the "no stored settings" part of F-new-5 in evidence/yard_settle_proposed_rows.md.
+Backs: F-195 (`YardSettleSettings` start values), F-196 (`YardPour.Settings` start values) and the "no stored
+settings" part of F-198 in docs/game-facts.md.
 Read only. Reads `global-metadata.dat` and the game's code file (GameAssembly) from the game folder the editor's
 settings name (`paths.game_data_dir()`), or from the game data folder given as the one argument. Nothing is written
 and nothing of the game is run: the constructor's bytes are read as data.

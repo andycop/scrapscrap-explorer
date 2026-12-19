@@ -1,7 +1,7 @@
 """The classes of the game's scrap pour-and-settle code, as the game's own type information lists them.
 
-Backs: the proposed rows F-new-1 (the classes exist, with these fields, methods and enum values) and the field lists
-quoted in F-new-2, F-new-3, F-new-6 and F-new-7 of evidence/yard_settle_proposed_rows.md.
+Backs: F-194 (the classes exist, with these fields, methods and enum values) and the field lists quoted in F-195,
+F-196, F-199 and F-200 of docs/game-facts.md.
 Read only. Reads `il2cpp_data/Metadata/global-metadata.dat` and the game's code file (GameAssembly) from the game
 folder the editor's settings name (`paths.game_data_dir()`); a different game data folder can be given as the one
 argument (for example the Windows build, to compare). Nothing is written and nothing of the game is run.
@@ -10,7 +10,8 @@ Run (from the repository root, about 5 seconds):
   .venv/bin/python -I evidence/yard_classes.py [game data folder]
 
 Prints, for every class, struct and enum whose name starts with Yard and for the named classes around them (the baked
-world, the piece templates, the body factory): its assembly, namespace, base class, size in memory, then
+world, the piece templates, the body factory) and, last, for the physics binding's `Box3D.WorldDef`: its assembly,
+namespace, base class, size in memory, then
   F  each field: offset in memory (for a class: from the object's start, 16-byte header included; for a struct held
      inside something else subtract 16), type, name, and the value of constants (enum members, const fields)
   M  each method: static or not, return type, name, parameters
@@ -52,6 +53,9 @@ def main():
     print(f"{len(yard)} top-level types named Yard...: " + ", ".join(t.full_name for t in yard))
     for t in yard + [t for t in tops if t.name in NAMED and (t.namespace or "").startswith("BAP")]:
         show(t)
+    for t in tops:   # the physics binding's world definition, whose fields the settle code's constructor fills (F-208)
+        if t.name == "WorldDef" and t.namespace == "Box3D":
+            show(t)
 
 
 if __name__ == "__main__":
