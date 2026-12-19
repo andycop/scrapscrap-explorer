@@ -26,7 +26,7 @@ ROOT = needs.temp_root("scrapedit-site-offline-test-")
 failures, passed = [], 0
 NET = {"socket", "ssl", "http.client", "urllib.request", "requests", "httpx", "aiohttp", "websocket", "ftplib",
        "smtplib", "xmlrpc.client"}
-SITE = {"siteclient", "sitetoken"}
+SITE = {"siteclient", "sitetoken", "firstcheck"}
 
 
 def check(name, cond, detail=""):

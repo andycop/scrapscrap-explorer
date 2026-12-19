@@ -52,13 +52,13 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_crane_cost", "test_installer", "test_firstrun", "test_migrate", "test_lookups", "test_platforms",
         "test_added_cranes", "test_cliff_removal", "test_references", "test_shape_table", "test_puzzle_seat",
         "test_install_log", "test_copy_source", "test_localguard", "test_seat_rule", "test_sitetoken",
-        "test_siteclient", "test_site_offline", "test_site_routes", "test_pairing", "test_open_link", "test_share",
+        "test_siteclient", "test_firstcheck", "test_site_offline", "test_site_routes", "test_pairing", "test_open_link", "test_share",
         "test_physics", "test_box3d", "test_physics_cache", "test_build_progress", "test_gamefile_index",
         "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site", "test_dataroot",
         "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d", "test_app_config")
 # --tier fast: the files that need no game files (the rest form the build tier)
 TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_rest_foundation", "test_rest_cranes", "test_base_feather", "test_new_level_default", "test_installer", "test_install_log", "test_firstrun",
-             "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_site_offline",
+             "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_firstcheck", "test_site_offline",
              "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_physics_cache", "test_build_progress",
              "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site",
              "test_dataroot", "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d",
