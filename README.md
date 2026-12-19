@@ -314,7 +314,10 @@ Open an issue on this project's GitHub page. Please include:
 - your system (Windows, Linux or macOS) and the game version, shown in the Install window;
 - if it is about a level, its world file (Export on the top bar).
 
-## Running the tests
+## Contributing and running the tests
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how changes reach this repository, how to run and build the editor from
+source, and how to report a security problem ([SECURITY.md](SECURITY.md)).
 
 For contributors: `python -I editor/tests/run.py --tier fast -j 4` runs the tests that need no game files; the
 full parallel run and how to choose `-j` by memory are in [docs/testing.md](docs/testing.md).
