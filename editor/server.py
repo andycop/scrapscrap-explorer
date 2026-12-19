@@ -6,7 +6,7 @@ Folders come from editor/config.json (see paths.py). Binds to 127.0.0.1 only, an
 127.0.0.1 or localhost with its port that the editor's own page sends (local_guard). The game install and the pristine
 backup are only written by installer.py, on an explicit install or restore from the UI.
 """
-import argparse, datetime, hashlib, json, math, os, re, shutil, sys, threading, time, traceback
+import argparse, datetime, functools, hashlib, json, math, os, re, shutil, sys, threading, time, traceback
 from pathlib import Path
 
 import numpy as np
@@ -527,6 +527,46 @@ def base_riders():
         out[bid] = {"cells": cells.ravel().tolist(), "count": int(len(sel)),
                     "grid": np.stack([u, n], 1).ravel().astype(int).tolist()}
     return jsonify(out)
+
+
+@functools.lru_cache(maxsize=2)
+def _pieces_blob(base_dir, mtime):
+    import foundations as FN
+    b = base()
+    B = FN.bodies(b.dir)
+    index, ctr, ax, off = {}, [], [], 0
+    for k, bid in enumerate(B.ids):
+        bid = str(bid); bo = b.objects.get(bid)
+        sel = np.asarray(B.struct_sel[k])
+        if not bo or not len(sel):
+            continue
+        g = float(FN.bilinear(B.tile, *B.tile_geo, np.array([bo["x"]]), np.array([bo["z"]]))[0])
+        ctr.append(B.pos[sel] - np.array([bo["x"], g, bo["z"]]))
+        ax.append((B.R[sel] * B.half[sel][:, None, :]).reshape(-1, 9))
+        index[bid] = [off, int(len(sel))]; off += len(sel)
+    head = json.dumps({"n": off, "buildings": index}, separators=(",", ":")).encode()
+    head += b" " * (-(4 + len(head)) % 4)
+    body = b""
+    if off:
+        body = (np.concatenate(ctr).astype("<f4").tobytes()
+                + np.clip(np.rint(np.concatenate(ax) * 1000), -32767, 32767).astype("<i2").tobytes())
+    return len(head).to_bytes(4, "little") + head + body
+
+
+@app.get("/api/base/pieces.bin")
+def base_pieces():
+    """The structure pieces of every building of the base, as boxes, for the 3D preview's close view (read only).
+    One binary answer: a uint32 (little endian) length, that many bytes of JSON {"n": pieces, "buildings": {id:
+    [first piece, pieces]}} padded with spaces to a multiple of four bytes, then float32 x 3 per piece (the box's
+    centre: metres east, up and north of the building's place in meta.json, up counted from the shipped ground at
+    that place), then int16 x 9 per piece (its three half axes in millimetres, row by row: the east
+    parts of the three, their up parts, their north parts). The boxes are the game files' record boxes of the
+    pieces (foundations.Bodies), not their meshes; the loose scrap riding on a building is left out."""
+    import foundations as FN
+    b = base()
+    p = Path(b.dir) / FN.CACHE
+    FN.bodies(b.dir)
+    return Response(_pieces_blob(str(b.dir), p.stat().st_mtime if p.exists() else 0), mimetype="application/octet-stream")
 
 
 def rider_counts():

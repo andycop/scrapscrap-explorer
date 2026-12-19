@@ -15,6 +15,7 @@ export const api = {
   async f32(url, opts) { return new Float32Array(await (await check(await fetch(url, opts))).arrayBuffer()); },
   meta() { return this.json("/api/base/meta"); },
   riders() { return this.json("/api/base/riders?counts=1"); },
+  pieces() { return fetch("/api/base/pieces.bin").then((r) => { if (!r.ok) throw new Error(`building pieces: ${r.status}`); return r.arrayBuffer(); }); },
   baseGrid(name) { return this.f32(`/api/base/${name}.f32`); },
   levels() { return this.json("/api/levels"); },
   newLevel(name, blank = false) { return this.json("/api/levels", post(blank ? { name, blank: true } : { name })); },
