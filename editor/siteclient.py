@@ -13,6 +13,8 @@ What every call does (Client._call):
 - sends exactly: Host, Accept-Encoding: identity, User-Agent: scrapedit, Scrapworld-Contract, Scrapworld-Editor
   (release.RELEASE), plus
   Authorization on token calls and the body headers (Content-Type, Content-Length, Idempotency-Key) where needed;
+  GET info alone also carries Scrapworld-First, Scrapworld-System and Scrapworld-Kind (and Cache-Control: no-cache
+  with a first check), which identify no computer and no person: see firstcheck.py;
 - the token goes only to the site it was paired with, and only over https (or loopback http);
 - follows at most one 308, only to the configured origin or https://scrapscrap-explorer.com, and never repeats a token
   call to any origin other than the paired one; no other redirect is followed (http.client follows none by itself);
@@ -46,6 +48,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 
+import firstcheck
 import release
 import sitetoken
 
@@ -392,14 +395,16 @@ class Client:
 
     site_url: None reads the setting (configured_site_url()). store: a sitetoken.TokenStore (default: the per-user
     folder). pacer, sleep, clock: injectable for tests. connect(scheme, host, port, timeout) -> an http.client
-    connection: injectable for tests."""
+    connection: injectable for tests. first: a firstcheck.FirstCheck (default: one in the store's folder; a store
+    without a folder keeps no date, and GET info then says Scrapworld-First: none)."""
 
     def __init__(self, site_url=None, store=None, pacer=None, sleep=time.sleep, clock=time.monotonic, connect=None,
-                 connect_timeout=CONNECT_TIMEOUT, read_timeout=READ_TIMEOUT, long_read_timeout=LONG_READ_TIMEOUT,
+                 first=None, connect_timeout=CONNECT_TIMEOUT, read_timeout=READ_TIMEOUT, long_read_timeout=LONG_READ_TIMEOUT,
                  deadline=JSON_DEADLINE, long_deadline=LONG_DEADLINE):
         self.site_url = configured_site_url() if site_url is None else site_url
         self.origin, self.bad_site_url = check_site_url(self.site_url)
         self.store = store if store is not None else sitetoken.TokenStore()
+        self.first = first if first is not None else firstcheck.FirstCheck(getattr(self.store, "folder", None))
         self.pacer = pacer or PACER
         self.sleep, self.clock = sleep, clock
         self.connect = connect or _connect
@@ -422,13 +427,25 @@ class Client:
         with self._lock:
             if not force and self._info is not None and self.clock() - self._info_at < max_age:
                 return self._info
-        r = self._call("GET", "info", query={"platform": platform or this_platform()})
+        # whether this is the first check of the day, week and month, and what the editor runs as (firstcheck.py);
+        # the date is moved only by an answer of the site: HTTP 200 with a valid body
+        first_headers, claim = self.first.begin()
+        answered = False
+        try:
+            r = self._call("GET", "info", query={"platform": platform or this_platform()},
+                           extra_headers=first_headers)
+            ed = None
+            if r.ok:
+                d = r.data
+                ed = d.get("editor") if isinstance(d, dict) else None
+                if not (isinstance(ed, dict) and isinstance(ed.get("status"), str)
+                        and isinstance(ed.get("message"), str)
+                        and isinstance(d.get("contract_max"), str) and CONTRACT_RE.match(d["contract_max"])):
+                    return NotAnswering(message=NOT_ANSWERING, reason="edge", status=r.status)
+                answered = r.status == 200
+        finally:
+            self.first.done(claim, answered)
         if r.ok:
-            d = r.data
-            ed = d.get("editor") if isinstance(d, dict) else None
-            if not (isinstance(ed, dict) and isinstance(ed.get("status"), str) and isinstance(ed.get("message"), str)
-                    and isinstance(d.get("contract_max"), str) and CONTRACT_RE.match(d["contract_max"])):
-                return NotAnswering(message=NOT_ANSWERING, reason="edge", status=r.status)
             with self._lock:
                 self._info, self._info_at = r, self.clock()
                 self.too_old = ed["status"] == "too_old"

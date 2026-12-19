@@ -74,6 +74,49 @@
      },
      {
       "$ref": "#/components/parameters/EditorHeader"
+     },
+     {
+      "name": "Scrapworld-First",
+      "in": "header",
+      "required": false,
+      "description": "Whether this is the editor's first version check of the UTC calendar day, the ISO week (Monday start)\nand the calendar month, each worked out by itself from the date of the last check the site answered,\nwhich the editor keeps on its own computer. none, or the periods in the order day, week, month with\n\", \" between. The site adds the flags to daily totals. The editor sends no install id and nothing else\nthat identifies a computer or a person. When the value is not none the editor also sends\nCache-Control: no-cache. The response does not depend on this header.\n",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "none",
+        "day",
+        "day, week",
+        "day, month",
+        "day, week, month"
+       ]
+      }
+     },
+     {
+      "name": "Scrapworld-System",
+      "in": "header",
+      "required": false,
+      "description": "The system the editor runs on. Not sent on any other system.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "windows",
+        "macos",
+        "linux"
+       ]
+      }
+     },
+     {
+      "name": "Scrapworld-Kind",
+      "in": "header",
+      "required": false,
+      "description": "app for the packaged app, source for a run from source.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "app",
+        "source"
+       ]
+      }
      }
     ],
     "responses": {

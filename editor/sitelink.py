@@ -17,6 +17,8 @@ What is stored (site-check.json, in the same per-user folder as the pairing, sit
                      site_error, too_old, refused) and message
   version            the last answer of the site about this editor: site_url, at, status (current, update_available,
                      too_old), message, latest_version, download_page_url
+The same folder holds site-first-check.json, the date of the last answered check (firstcheck.py), from which GET info
+says whether a check is the first of the day, week and month.
 Nothing here is secret: the pairing token never passes through this module (status() uses Pairing.public()).
 """
 import json

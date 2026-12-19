@@ -1322,6 +1322,11 @@ and this editor's version. Opening the window does not contact the site.
 If the site does not answer, the window says so and keeps the last answer it had. The answer and the time of the last
 check are kept on your computer, so they are still shown after a restart.
 
+With the version check, which the editor also makes when it first uses a site feature, the editor says which version
+it is and which system it runs on, whether it is the packaged app, and whether this is its first check of the day,
+the week and the month. It sends nothing that identifies your computer or you. To know whether a check is the first,
+the editor keeps the date of the last answered check on your computer.
+
 **Visit the site** opens the site in a new browser tab. The link gives the site this editor's address on your
 computer (such as `http://127.0.0.1:8765`) and nothing else from the editor.
 
