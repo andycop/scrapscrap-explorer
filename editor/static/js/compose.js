@@ -190,7 +190,7 @@ export function applyPad(H, x0, z0, x, z, yaw, hx, hz, margin, feather, height, 
 
 // ---------------------------------------------------------------- crane pads (foundation "rest" only)
 // compose.py CRANE_FOOT, CRANE_PAD, crane_places, crane_foot and apply_crane_pads are the reference: the outline of a
-// crane's foot in the crane's own frame, and the pad the editor makes under it with the experimental foundation
+// crane's foot in the crane's own frame, and the pad the editor makes under it with the foundation
 // "rest" (the figures of the pad are the editor's own choice).
 export const CRANE_FOOT = { cx: 0.214, cz: 1.138, hx: 2.805, hz: 3.428 };
 export const CRANE_PAD = { margin: 2, feather: 6 };

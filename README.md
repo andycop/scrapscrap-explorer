@@ -145,8 +145,8 @@ Installed Files, Verify integrity) and press Try again.
 
 ## Making a level in five steps
 
-1. **New.** Click New and give the level a name. Start from the game's map (an exact copy of the shipped map) or
-   from a blank map (plain ground, nothing placed).
+1. **New.** Click New and give the level a name. Start from the game's map (the shipped map, with each crane set
+   on a flat pad) or from a blank map (plain ground, nothing placed).
 2. **Edit.** Use the tools on the left: landscape generator, sculpt brush, roads, the object palettes and the scrap
    pourer. The Validation panel and the status bar tell you what still needs attention. Objects you put away and
    scrap you do not pour are left out of the built level.
@@ -292,8 +292,8 @@ adjusting before it builds cleanly.
 - **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all
   the way to the base when one crane's drop-off pad lies within the next one's reach. A crane price other than the
   default (7 power cells, 1 RAM) has not been tried in game yet.
-- **Keep the default foundation.** Buildings that are moved should keep the "original" foundation setting. With
-  "surface", panel buildings collapse in game; "conform" is experimental.
+- **Foundations.** With the "original" foundation setting, moved buildings hold in game. With "surface", panel
+  buildings collapse in game; "conform" is experimental. A new level starts with "rest", the editor's own choice.
 - **Crane heads pass through terrain.** A crane carries its load in a straight line at a fixed height, and the hook
   goes straight through any hill in the way. The editor warns where a hill reaches the load.
 - **Crane numbers in the editor are estimates.** The crane table in the build report has the final ones.

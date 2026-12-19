@@ -17,6 +17,14 @@ import { api } from "./api.js";
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const refresh = () => document.dispatchEvent(new CustomEvent("panel-refresh"));
 
+// One change of a level setting, as one undo step (Level settings, and the offer to switch a level to "rest").
+export function setSetting(label, k, v, after) {
+  const st = S.level.settings, before = clone(st); st[k] = v;
+  history.push(valueCmd(label, null, (x) => { S.level.settings = x; after && after(); app.updateStatus(); refresh(); }, before, clone(st)));
+  after && after(); app.updateStatus(); refresh();
+}
+export const setFoundation = (v) => setSetting("Foundation mode", "foundation", v, recompose);
+
 // ---------------------------------------------------------------- object info
 // The default view holds what a maker decides or acts on; the position, the drop-off pad's fields and checks and the
 // figures sit in one closed DETAILS section (open state per kind, for the session). A check the editor flags (the
@@ -218,11 +226,7 @@ export const settingsTool = {
   down() { return false; },
   panel(body) {
     const st = S.level.settings;
-    const set = (label, k, v, after) => {
-      const before = clone(st); st[k] = v;
-      history.push(valueCmd(label, null, (x) => { S.level.settings = x; after && after(); app.updateStatus(); refresh(); }, before, clone(st)));
-      after && after(); app.updateStatus(); refresh();
-    };
+    const set = setSetting;
     // what a maker sets stays in view; the dates, the base data, the editor's own estimates and Re-export base data
     // sit in the closed Details section at the end
     body.append(el("div", { class: "kv" }, el("span", {}, "Level"), el("span", {}, S.name)));
@@ -232,11 +236,13 @@ export const settingsTool = {
     notes.addEventListener("change", () => set("Edit notes", "notes", notes.value));
     body.append(sub("Notes"), notes);
     body.append(sub("Build"));
-    const fsel = el("select", {}, ...[["original", "original: ground relief comes with the building"], ["surface", "surface: flat pad, nothing buried"], ["conform", "conform: ground follows the underside"], ["rest", "rest: on the level's own ground, no lift (experimental)"]]
+    // "rest" comes first, as the editor's default for new levels (compose.py NEW_LEVEL_FOUNDATION); a level that
+    // stores no foundation is one on "original" (main.js normalize, foundations.py UNSET)
+    const fsel = el("select", {}, ...[["rest", "rest: pads from the level's own ground (default)"], ["original", "original: ground relief comes with the building"], ["surface", "surface: flat pad, nothing buried"], ["conform", "conform: ground follows the underside"]]
       .map(([v, t]) => el("option", { value: v, ...((st.foundation || "original") === v ? { selected: "" } : {}) }, t)));
-    fsel.addEventListener("change", () => set("Foundation mode", "foundation", fsel.value, recompose));
+    fsel.addEventListener("change", () => setFoundation(fsel.value));
     body.append(el("label", { class: "field" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
-    body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental. Rest is experimental: nothing comes from the shipped map, a pad is made from the level's own ground, and the building keeps its depth."));
+    body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Rest is the editor's default for a new level: nothing comes from the shipped map, a level pad is made from the level's own ground under each crane and each building whose Pad is on, and the building keeps its depth. A level made with another choice keeps it until you change it here. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental."));
     const psel = el("select", {}, ...[["on", "on: pieces come to rest as rigid bodies"], ["off", "off: lowered straight down only"]]
       .map(([v, t]) => el("option", { value: v, ...((st.physics === false ? "off" : "on") === v ? { selected: "" } : {}) }, t)));
     psel.addEventListener("change", () => set("Physical settle", "physics", psel.value === "on"));

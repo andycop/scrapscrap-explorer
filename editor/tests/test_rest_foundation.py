@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The experimental foundation "rest" (editor/foundations.py REST, rest_seat; editor/compose.py apply_pad, pad_fit):
+"""The foundation "rest" (editor/foundations.py REST, rest_seat; editor/compose.py apply_pad, pad_fit):
 the building rests on the level's own ground. Everything here is the editor's own choice, not a rule of the game.
 
 On made-up pieces and grounds:
@@ -202,7 +202,16 @@ check("on level ground there is nothing to cut or fill", flat[ID0]["footprint"][
       and flat[ID0]["edge"]["cut_m"] == 0 and flat[ID0]["edge"]["fill_m"] == 0 and flat[ID0]["footprint"]["slope_deg"] < 1e-9, flat[ID0])
 
 print("the other foundations")
-check("the choices are original, surface, conform and rest", FN.FOUNDATIONS == ("original", "surface", "conform", "rest") and FN.DEFAULT == "original")
+check("the choices are original, surface, conform and rest", FN.FOUNDATIONS == ("original", "surface", "conform", "rest"))
+check("a level that stores no foundation is built as \"original\", whatever new levels are given", FN.UNSET == "original" and C.NEW_LEVEL_FOUNDATION == "rest")
+plO = FN.plan({"objects": doc["objects"], "settings": {"foundation": "original"}}, pre, base, B)
+HO = pre.copy(); FN.apply(HO, *G, SHIPPED, plO, B)
+for what, st_ in (("no foundation key", {"notes": ""}), ("no settings at all", None), ("an empty foundation", {"foundation": ""})):
+    docU = {"objects": doc["objects"]} if st_ is None else {"objects": doc["objects"], "settings": st_}
+    plU = FN.plan(docU, pre, base, B)
+    HU = pre.copy(); FN.apply(HU, *G, SHIPPED, plU, B)
+    check(f"a level with {what} is planned as \"original\" and gets its ground, to the bit", plU.mode == "original" and not C.is_rest(docU) and np.array_equal(HU, HO)
+          and np.abs(HO - pre).max() > 1e-6)
 for mode in ("original", "surface"):
     docM = {"objects": doc["objects"], "settings": {"foundation": mode}}
     plM = FN.plan(docM, pre, base, B)

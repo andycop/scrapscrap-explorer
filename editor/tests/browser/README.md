@@ -84,4 +84,9 @@ from `/api/base/pieces.bin`, each piece inside its building's footprint, with th
 (`PIECES`). Its saves are answered by the section itself and never reach the run's editor. It needs a headless
 browser that can draw WebGL in software, as the headless Chromium does.
 
+The `restoffer` section holds the offer to switch a level on the foundation "original" to "rest": who is asked, the
+one-click switch and its undo, the remembered "Keep as it is", an error staying in the bar, no bar while a build runs,
+and every control's rectangle the same before, with and after the bar. With `--shots` it writes `prompt-1366.png` and
+`after-switch-1366.png`.
+
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

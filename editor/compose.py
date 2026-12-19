@@ -10,16 +10,16 @@ Composition order (compose_heightmap):
   2. sculpt:   + the sculpt delta layer (sculpt.f32)
   3. roads:    each road spline in order grades the ground along it to a smooth profile with a grade limit
   4. pads:     each building with an enabled pad flattens its footprint (plus margin, feathered); then, with the
-               experimental foundation "rest" only, each placed crane gets a pad under its foot (crane_places)
+               foundation "rest" only, each placed crane gets a pad under its foot (crane_places)
   5. base:     the base plateau is always restored from the original and feathered into the result, where the level
                puts the base (level.json "base", see base_place): the shipped plateau's ground carried there, + lift;
                the blend is as wide as the base data has it, or as the level sets it (base "feather", base_outer)
-     With the experimental foundation "rest" only, 5 comes before 4: the pads are made on the ground with the base's
+     With the foundation "rest" only, 5 comes before 4: the pads are made on the ground with the base's
      blend in it and stay level there; the plateau itself (inside its inner radius) still wins (REST_BASE_GUARD)
   6. clamp to the range the terrain can store
   7. foundations: the ground the build shapes under placed buildings (editor/foundations.py, shared with the build;
      with "original" it ends with the editor's step limit on the ground they hold outside the pieces; with the
-     experimental "rest" nothing is shaped: the ground stays as steps 1 to 6 made it),
+     "rest" nothing is shaped: the ground stays as steps 1 to 6 made it),
      shaped on the game tile and read back at the cell centres: the result is the ground the build writes
 
 Notes for the builder: the game tile has 1025 x 1025 samples. To keep the tile seams exact, apply the change rather
@@ -484,11 +484,14 @@ def pad_fit(before, after, ph, d, ds, lx, lz, margin, feather):
 # and the control desk in front of it, the same on the three shipped cranes (docs/game-facts.md F-192, measured by
 # evidence/crane_base.py). cx, cz: the outline's centre; hx, hz: its half sizes.
 CRANE_FOOT = dict(cx=0.214, cz=1.138, hx=2.805, hz=3.428)
-# The pad under a crane's foot with the experimental foundation "rest": level over the outline plus margin, blended
+# The pad under a crane's foot with the foundation "rest": level over the outline plus margin, blended
 # into the ground round it over feather, at the middle height (median) of the level's ground under the outline. The
 # figures are the editor's own choice (a building's pad starts with the same two); a crane has no pad settings.
 CRANE_PAD = dict(margin=2.0, feather=6.0)
 REST = "rest"                 # the same word as foundations.REST (that module is only loaded for step 7)
+# The foundation a new level is given (server.new_document), from the game's map or blank. The editor's own choice. A
+# level that stores none is built as "original" (foundations.UNSET), as it always was.
+NEW_LEVEL_FOUNDATION = REST
 # With "rest" the pads are made after the base's plateau and its blend, so a pad in the blend stays level. The plateau
 # itself still wins: a pad changes nothing within the plateau's inner radius, and takes full effect from
 # REST_BASE_GUARD metres outside it (smoothly in between, so no step is left at the plateau's edge). A pad whose level

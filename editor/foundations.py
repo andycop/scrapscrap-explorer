@@ -21,7 +21,7 @@ Steps:
                original  the building's own relief comes with it (clipped to 2.5 m when moved)
                surface   a flat pad at the footing height
                conform   the ground follows the building's underside (tools/foundation.py)
-               rest      experimental: nothing is shaped here. The ground stays the level's own (with the pads of
+               rest      nothing is shaped here. The ground stays the level's own (with the pads of
                          compose step 4, made from the level's ground), and each building is set on it without a
                          lift (rest_seat)
 
@@ -42,8 +42,10 @@ from ss import yaw_quat, quat_mul, yaw_xz          # noqa: E402
 from scrap import rot_rows                          # noqa: E402
 
 FOUNDATIONS = ("original", "surface", "conform", "rest")
-REST = "rest"                 # experimental: the building rests on the level's own ground (rest_seat)
-DEFAULT = "original"
+REST = "rest"                 # the building rests on the level's own ground (rest_seat)
+UNSET = "original"            # a level that stores no foundation is built as "original": what every level was given
+#                               before new levels were given "rest" (compose.NEW_LEVEL_FOUNDATION). Never change
+#                               it: such a level must build as it did.
 TERRAIN_TOL = 0.02          # m: ground change below this counts as unchanged
 FOLLOW_PTP = 0.5            # m: ground change under a building with less spread than this: it follows the ground
 ORIGINAL_FEATHER = (2.0, 9.0)
@@ -363,7 +365,7 @@ def plan(doc, pre, base, B):
     """Which buildings get a foundation, and their footing heights. pre: the composed 600 x 600 ground before
     foundations (float64; cells within 1 mm of the original must already equal it)."""
     objs = doc.get("objects") or {}
-    mode = ((doc.get("settings") or {}).get("foundation")) or DEFAULT
+    mode = ((doc.get("settings") or {}).get("foundation")) or UNSET
     pl = Plan()
     pl.mode = mode
     pl.place = [Place(base.objects[i], objs.get(i) or base.objects[i]) for i in B.ids]

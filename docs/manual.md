@@ -205,8 +205,11 @@ type in a text or number field.
 New level, Open, Save as, Clear map and Undo clear are in the **Level** menu; Save is beside it.
 
 - **New level** asks for a name and how to start:
-  - **The game's map**: an exact copy of the shipped map, with every object where the game has it, the original
-    ground and the original scrap.
+  - **The game's map**: the shipped map, with every object where the game has it and the original scrap. The
+    ground is the original too, except under the cranes: the editor sets each crane on a flat pad made from the
+    ground under it, because a new level starts with the Foundation "rest". That is the editor's own choice.
+    Choose the Foundation "original" in Level settings to build the map as shipped (see
+    [Buildings and foundations](#buildings-and-foundations)).
   - **Blank map**: plain ground with nothing placed and no scrap poured. Every object waits in the Unplaced list,
     see [Starting from a blank map](#starting-from-a-blank-map).
 
@@ -251,7 +254,7 @@ Where the ground tools overlap, roads win over sculpting, building pads win over
 over sculpting, roads and pads. So a road cannot cut through a building pad, and sculpting cannot change the base
 plateau. A moved building inside the plateau and its blend (44 m from the base centre with the Feather of 18 m, or
 26 m plus the Feather you set) brings ground that reaches past its outline and reshapes the plateau's edge;
-Validation adds a note when one is closer. With the experimental Foundation "rest" the order is different near the
+Validation adds a note when one is closer. With the Foundation "rest" the order is different near the
 base: pads are made on the ground with the base's blend in it and stay level there, and only the plateau itself
 (26 m) wins over them (see [Buildings and foundations](#buildings-and-foundations)).
 
@@ -574,13 +577,27 @@ on generated terrain) and **Unpad unmoved**.
 **Foundations.** Level settings has a Foundation choice, which decides how moved buildings meet the ground in the
 build:
 
+- **rest**: the building rests on the level's own ground, on a pad made from it; see below. It is the editor's
+  default: a new level starts with it.
 - **original**: the building brings the ground relief it had in the shipped map, and pieces that were set into the
-  ground stay buried. This holds in game. It is the default and the one to use.
+  ground stay buried. This holds in game. With it, ground you have not changed stays as shipped, under the cranes
+  too.
 - **surface**: a flat pad with nothing buried. Panel buildings collapse in game with this mode. Do not use it.
 - **conform**: the ground follows the underside of the building. Experimental, not confirmed in game.
-- **rest**: the building rests on the level's own ground. Experimental, not confirmed in game; see below.
 
-**Rest (experimental).** With "rest" the build brings nothing from the shipped map's ground and shapes no
+Which one a new level starts with is the editor's own choice, not a rule of the game. A level keeps the Foundation
+it has until you change it: one made before "rest" became the default, or imported from a world file, is still
+built as it was.
+
+**Switching an older level to "rest".** When you open a level whose Foundation is "original", a bar over the map
+offers the newer one, with two buttons. **Switch this level to rest** sets Foundation to "rest", exactly as
+choosing it in Level settings does: the map shows the pads at once, and Undo (Ctrl+Z) puts the level back.
+**Keep as it is** leaves the level alone, and the editor notes the answer beside the level (`prompts.json` in its
+folder, copied with the level, never part of a world file or a build) and does not ask about that level again.
+Either way the choice stays in Level settings. The bar is not shown for a level on "surface" or "conform", for a
+new level (it starts with "rest"), or while a build, an install or a restore is running.
+
+**Rest.** With "rest" the build brings nothing from the shipped map's ground and shapes no
 foundation. The ground is the level's own: terrain, sculpting, roads, and the building's pad if its Pad is on. The
 pad is made from the level's ground under the building (height "auto" takes the middle height of the ground under
 its footprint), is level over the footprint plus Margin, and blends into the ground round it over Feather. The
@@ -961,7 +978,7 @@ that stop a crane working. **Warnings** (amber) are crane checks that deserve a 
 something may look or play; they are never counted as problems and never stop Build or Install. The editor does not
 decide what a level should be: an object in the base, scrap out of reach or buildings on top of each other all
 build, and how they play is for you to find out. A new level from the game's map shows no errors, no warnings and about ten notes: they
-describe the shipped map as it is. A blank map shows two notes.
+describe the map as the level starts with it. A blank map shows two notes.
 
 | Check | Level | What to do (button) |
 |---|---|---|
@@ -1008,7 +1025,8 @@ click it to go to the building.
 ![Level settings](img/settings.webp)
 
 - **Notes**: free text, shown in the Open list.
-- **Foundation**: original, surface, conform or rest (experimental), see [Buildings and foundations](#buildings-and-foundations).
+- **Foundation**: rest (the default for a new level), original, surface or conform, see
+  [Buildings and foundations](#buildings-and-foundations).
 - **Physics**: on (default) lets the moved scrap come to rest as solid bodies (on Box3D, the physics library the game
   ships, or on MuJoCo), off only lowers it onto what is under it; see [In game](#scrap-pourer) under Scrap pourer. The
   [Physics brush](#physics-brush) keeps it to the areas you paint. The setting stays on this computer: shared world
@@ -1092,7 +1110,7 @@ moved pieces was in the painted physics area. The rows:
 |---|---|
 | Result | "all checks passed", or how many problems were found; "built without physics" when no physics engine could be used or the physics step stopped with an error (the build is usable, the scrap was only lowered, and the heading and the sentences under it say so and give the next step) |
 | Folder | Where the files were written |
-| Foundation | The foundation mode, and what is known about it in game |
+| Foundation | The foundation mode, with a few words about it |
 | Editor match | How closely the built ground matches what the editor shows |
 | Terrain | How much ground changed and by how much at most |
 | Buildings | Buildings placed with a foundation (and how many share one), buildings that follow the ground, untouched buildings |
@@ -1443,8 +1461,8 @@ the cliff stays.
 - **Objects: at most the shipped ones; scrap: any amount.** A level can use fewer objects than the game's map (plus
   added cranes), and any amount of loose scrap: fewer pieces than the map's 241,737, or more (the build adds copies
   of the map's own pieces). More scrap than the game was made with may change how it plays and runs.
-- **Keep the default foundation.** Use "original" for moved buildings. With "surface", panel buildings collapse in
-  game; "conform" and "rest" are experimental.
+- **Foundations.** With "original", moved buildings hold in game. With "surface", panel buildings collapse in
+  game; "conform" is experimental. "rest" is what the editor gives a new level.
 - **Crane heads pass through terrain.** Loads travel in a straight line at a fixed height, through any hill in the
   way. Validation warns where a hill reaches the load.
 - **The base can be moved, not turned.** Its plateau goes with it and keeps its shape; sculpting, roads and pads

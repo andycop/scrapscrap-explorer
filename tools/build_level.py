@@ -15,12 +15,12 @@ What it does
              TerrainHeightmap asset. Nothing terrain-related is written when the level leaves the ground as it was.
   buildings  every building (both baked layers) is a rigid stamp moved to its own x, z, yaw from the level. A building
              that is not moved and whose ground did not change is left exactly as it is. Others get a foundation,
-             level setting "foundation" (default "original", untested in game):
+             level setting "foundation" (a new level is given "rest"; a level that stores none is built as "original"):
                original  the building's own ground relief comes with it (clipped to 2.5 m, feathered), set-in pieces
                          stay in the ground: the contact with the ground is as in the original map
                surface   flat pad, lowest corner just into it, nothing buried
                conform   ground follows the building's underside (tools/foundation.py)
-               rest      experimental: the level's own ground (with its pads), the building set on it with
+               rest      the level's own ground (with its pads), the building set on it with
                          no lift (editor/foundations.py rest_seat)
              Loose scrap resting on or inside a building (riders) moves with it.
   objects    puzzles, relics, cranes and safes go to their own x, z, yaw. Height above ground as in the original
@@ -111,7 +111,7 @@ POUR_DEFAULTS = {
 }
 
 FOUNDATIONS = FN.FOUNDATIONS
-DEFAULT_FOUNDATION = "original"
+DEFAULT_FOUNDATION = FN.UNSET                                        # a level that stores none ("original")
 SG8 = FD.SG8
 TERRAIN_TOL = 0.02          # m: ground change below this counts as unchanged (1 m grid)
 PARITY_WARN, PARITY_FAIL = 0.05, 0.25  # m: editor terrain vs the heights written (terrain_parity)
