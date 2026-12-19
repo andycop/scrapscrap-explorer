@@ -161,7 +161,7 @@ def build(name, doc, pour, shapes=None, real=False):
 def pour_move_level():
     """The "pour-move" level (floating pieces investigation): building L1:60 moved 12 m in x, a 7 x 7 m area
     emptied, 16 pieces per cell added over a 5 x 5 m area."""
-    doc = server.new_document("pour-move")
+    doc = server.shipped_document("pour-move")
     oid = "building:L1:60"
     o = b.objects[oid]
     doc["objects"][oid].update(x=o["x"] + 12.0, z=o["z"], yaw=o["yaw"])
@@ -180,7 +180,7 @@ def small_level():
     loose pieces, so they come in the shipped mix, and most land one by one on the ground.
     Returns (doc, grid, (x0, x1, z0, z1) of the block)."""
     from scipy.ndimage import uniform_filter
-    doc = server.new_document("small")
+    doc = server.shipped_document("small")
     bb = b.meta["base"]
     g = b.grid("scrap.f32").astype(np.float64).copy()
     gz_, gx_ = np.gradient(b.H0)
@@ -501,7 +501,7 @@ def flatness(x, z):
 cands = [o for o in safes if TAB.record_status([pr0["tmpl"][safe_rec(o)]], [pr0["half"][safe_rec(o)]])[0] == SH.OK
          and SH.rule_match([pr0["half"][safe_rec(o)]], TAB.rule_half[TAB.row[int(pr0["tmpl"][safe_rec(o)])]])[0]]
 so = min(cands, key=lambda o: (flatness(o["x"] + 8.0, o["z"]), o["id"]))
-doc_sf = server.new_document("safe-seat")
+doc_sf = server.shipped_document("safe-seat")
 doc_sf["objects"][so["id"]].update(x=so["x"] + 8.0, z=so["z"], yaw=so["yaw"])
 g_sf = b.grid("scrap.f32").astype(np.float64).copy()
 js, is_ = cell_of(so["x"] + 8.0, so["z"])

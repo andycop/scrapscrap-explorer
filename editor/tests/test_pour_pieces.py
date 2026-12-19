@@ -100,7 +100,7 @@ def build(name, doc, pour):
 
 
 def doc_with(pieces=None, seed=None, terrain_seed=None):
-    d = server.clear_document(server.new_document("p"), b)
+    d = server.clear_document(server.shipped_document("p"), b)
     d["pour"].pop("pieces", None)
     if pieces:
         d["pour"]["pieces"] = pieces
@@ -112,7 +112,7 @@ def doc_with(pieces=None, seed=None, terrain_seed=None):
 
 
 print("a cleared map pours a mix")
-check("the clear route sets pieces mix", server.clear_document(server.new_document("c"), b)["pour"].get("pieces") == "mix")
+check("the clear route sets pieces mix", server.clear_document(server.shipped_document("c"), b)["pour"].get("pieces") == "mix")
 check("absent means local, seed 1", C.pour_pieces({}) == ("local", 1))
 
 pour = pile(hx, hz, 3.0, 200) + pile(bb["x"] + 60, bb["z"] + 60, 3.0, 200)
@@ -142,7 +142,7 @@ r5, Ls, _ = build("mix-seed", doc_with("mix", seed=2), pour)
 check("another pour seed: other pieces", r5["ok"] and keys(Ls) != keys(Lm), len(keys(Ls) ^ keys(Lm)))
 
 print("world files")
-d = server.new_document("w")
+d = server.shipped_document("w")
 check("local: format 1", W.needs_format(d) == 1)
 d["pour"]["pieces"] = "mix"
 check("mix: format 2", W.needs_format(d) == 2)

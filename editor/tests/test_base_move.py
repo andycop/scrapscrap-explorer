@@ -140,19 +140,19 @@ check("not numbers: refused", C.base_problem({"base": {"x": "east", "z": 0}}, b)
 
 # ---------------------------------------------------------------- 2. composition
 print("composition")
-blank = server.clear_document(server.new_document("blank"), b)
+blank = server.clear_document(server.shipped_document("blank"), b)
 zero = np.zeros((N, N), np.float32)
 H_none, st_none = C.compose_heightmap(blank, sculpt=zero, base=b, stages=True)
 H_same, st_same = C.compose_heightmap(dict(blank, base={"x": SB["x"], "z": SB["z"], "lift": 0}), sculpt=zero, base=b, stages=True)
 check("the base as shipped composes exactly as without the field", np.array_equal(H_none, H_same)
       and np.array_equal(st_none["tile"], st_same["tile"]) and np.array_equal(st_none["pre"], st_same["pre"]))
-orig = server.new_document("orig")
+orig = server.shipped_document("orig")
 check("the same for the original terrain", np.array_equal(C.compose_heightmap(orig, sculpt=zero, base=b, foundations=False),
                                                          C.compose_heightmap(dict(orig, base={"x": SB["x"], "z": SB["z"]}), sculpt=zero, base=b, foundations=False)))
 INNER_NEW = np.hypot(X - NEW[0], Z - NEW[1]) <= SB["plateau_inner"]
 SRC = np.roll(np.roll(b.H0, int(DZ), axis=0), int(DX), axis=1)       # the shipped ground carried by whole cells
 for lift in (0.0, -10.0):
-    lv = server.clear_document(dict(server.new_document("m"), base={"x": NEW[0], "z": NEW[1], "lift": lift}), b)
+    lv = server.clear_document(dict(server.shipped_document("m"), base={"x": NEW[0], "z": NEW[1], "lift": lift}), b)
     pre = C.compose_heightmap(lv, sculpt=zero, base=b, foundations=False).astype(np.float64)
     dev = float(np.abs(pre - (SRC + lift))[INNER_NEW].max())
     check(f"lift {lift:g}: the moved plateau is the shipped one carried (cell exact) + lift", dev < 1e-3, f"(max {dev:.5f} m)")
@@ -330,7 +330,7 @@ pour0 = np.zeros((N, N), np.float32)
 data = W.export_world(doc, zero, pour0, b)
 rw = W.read_world(data, b, {})
 check("a moved base: format 2, read back with the base", rw["format"] == 2 and rw["level"].get("base") == doc["base"], rw["level"].get("base"))
-plain = server.new_document("plain")
+plain = server.shipped_document("plain")
 d1 = W.export_world(plain, zero, b.grid("scrap.f32"), b)
 r1w = W.read_world(d1, b, {})
 check("a level without it: format 1, read back without it", r1w["format"] == 1 and "base" not in r1w["level"])

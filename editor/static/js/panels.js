@@ -232,11 +232,13 @@ export const settingsTool = {
     notes.addEventListener("change", () => set("Edit notes", "notes", notes.value));
     body.append(sub("Notes"), notes);
     body.append(sub("Build"));
-    const fsel = el("select", {}, ...[["original", "original: ground relief comes with the building"], ["surface", "surface: flat pad, nothing buried"], ["conform", "conform: ground follows the underside"], ["rest", "rest: on the level's own ground, no lift (experimental)"]]
+    // "rest" comes first, as the editor's default for new levels (compose.py NEW_LEVEL_FOUNDATION); a level that
+    // stores no foundation is one on "original" (main.js normalize, foundations.py UNSET)
+    const fsel = el("select", {}, ...[["rest", "rest: pads from the level's own ground (default)"], ["original", "original: ground relief comes with the building"], ["surface", "surface: flat pad, nothing buried"], ["conform", "conform: ground follows the underside"]]
       .map(([v, t]) => el("option", { value: v, ...((st.foundation || "original") === v ? { selected: "" } : {}) }, t)));
     fsel.addEventListener("change", () => set("Foundation mode", "foundation", fsel.value, recompose));
     body.append(el("label", { class: "field" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
-    body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental. Rest is experimental: nothing comes from the shipped map, a pad is made from the level's own ground, and the building keeps its depth."));
+    body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Rest is the editor's default for a new level: nothing comes from the shipped map, a level pad is made from the level's own ground under each crane and each building whose Pad is on, and the building keeps its depth. A level made with another choice keeps it until you change it here. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental."));
     const psel = el("select", {}, ...[["on", "on: pieces come to rest as rigid bodies"], ["off", "off: lowered straight down only"]]
       .map(([v, t]) => el("option", { value: v, ...((st.physics === false ? "off" : "on") === v ? { selected: "" } : {}) }, t)));
     psel.addEventListener("change", () => set("Physical settle", "physics", psel.value === "on"));

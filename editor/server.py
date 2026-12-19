@@ -138,7 +138,20 @@ def migration(d):
 
 
 def new_document(name):
-    """A level that is exactly the shipped map: every object where the game has it, the original scrap."""
+    """A new level as the New level window starts it, before a blank one is cleared (clear_document): every object
+    where the game has it, the original scrap, and the foundation the editor gives new levels, its own choice
+    (compose.NEW_LEVEL_FOUNDATION, "rest"). So a new level from the game's map is not the shipped map to the bit: each
+    placed crane has a pad under its foot (shipped_document is the map with nothing changed). The foundation is always
+    written here: a level that stores none is built as "original" (foundations.UNSET), as it was before."""
+    doc = shipped_document(name)
+    doc["settings"]["foundation"] = compose.NEW_LEVEL_FOUNDATION
+    return doc
+
+
+def shipped_document(name):
+    """A level that is exactly the shipped map: every object where the game has it, the original scrap, and the
+    foundation "original" (what every new level was given before "rest"; the tests build it as the map with nothing
+    changed)."""
     b = base()
     objects = {}
     for o in b.meta["objects"]:

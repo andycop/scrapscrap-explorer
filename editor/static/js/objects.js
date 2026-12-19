@@ -10,7 +10,7 @@ import { footprintRadius } from "./analysis.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-// With the experimental foundation "rest" a crane has a pad under its foot (compose.js cranePads): the ground follows it.
+// With the foundation "rest" a crane has a pad under its foot (compose.js cranePads): the ground follows it.
 const craneHasPad = (bo) => bo.kind === "crane" && S.level.settings.foundation === "rest";
 
 export function afterObjectChange(id, live = false) {

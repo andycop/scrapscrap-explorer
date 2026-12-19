@@ -262,6 +262,7 @@ document.addEventListener("keyup", (e) => { if (e.key === " ") { spaceDown = fal
 
 // ---------------------------------------------------------------- level load / save
 function normalize(doc) {
+  // a level that stores no foundation is on "original" (foundations.py UNSET), never the default of new levels
   doc.settings = Object.assign({ notes: "", foundation: "original", cubes_per_cell: 3, max_walk_slope: 45, cover_min: 1, pile_volume_per_piece: S.base.meta.calibration.pile_volume_per_piece_m3, pile_blur: 1.5 }, doc.settings || {});
   doc.terrain = Object.assign({ mode: "original", seed: 1, mean: -24, broad: 7.5, rolling: 2, detail: 0.5, micro: 0.08, ridge: 1.8, edge_keep: 40, edge_blend: 100 }, doc.terrain || {});
   doc.roads ||= []; doc.objects ||= {};
@@ -422,15 +423,19 @@ async function askName(title, value) {
   return name;
 }
 
-// The two ways to start a new level, one sentence each.
+// The two ways to start a new level: two lines each in the window (a longer text would move its controls), and more
+// as the choice's tooltip. A new level starts with the foundation "rest" (compose.py NEW_LEVEL_FOUNDATION, the
+// editor's own choice), so the game's map is not the shipped map to the bit: each crane stands on a pad.
 const STARTS = [
-  ["map", "The game's map", "An exact copy of the shipped map, with every object and all its scrap, ready to change."],
-  ["blank", "Blank map", "Plain ground with nothing placed and no scrap poured; every object waits in the Unplaced list."],
+  ["map", "The game's map", "The game's map with its objects and scrap. Each crane is set on a flat pad (Foundation \"rest\").",
+    "Starts from the game's map, with its buildings, cranes and scrap where the game has them. The editor sets each crane on a flat pad made from the ground under it, and each building too once you turn its Pad on: that is the Foundation \"rest\", the editor's own choice for a new level. Choose \"original\" under Foundation in Level settings to build the map as shipped."],
+  ["blank", "Blank map", "Plain ground with nothing placed and no scrap poured; every object waits in the Unplaced list.",
+    "Starts from plain ground. The level has the Foundation \"rest\", the editor's own choice for a new level; you can change it in Level settings."],
 ];
 function startChoice(value = "map") {
   const box = el("div", { class: "starts" });
-  for (const [v, title, line] of STARTS)
-    box.append(el("label", {}, el("input", { type: "radio", name: "start", value: v, checked: v === value }), el("b", {}, title), el("div", { class: "hint" }, line)));
+  for (const [v, title, line, more] of STARTS)
+    box.append(el("label", { title: more }, el("input", { type: "radio", name: "start", value: v, checked: v === value }), el("b", {}, title), el("div", { class: "hint" }, line)));
   box.value = () => box.querySelector("input:checked").value;
   return box;
 }
@@ -1268,7 +1273,7 @@ function buildReport(r, onLeave) {
     row("Files", Object.values(s.identical_to_pristine || {}).every(Boolean) ? "identical to the original game files" : "differ from the original game files", Object.values(s.identical_to_pristine || {}).every(Boolean) ? "ok" : "err");
   } else {
     const t = s.terrain || {}, b = s.buildings || {}, sc = s.scrap || {}, gf = s.grid_fidelity || {}, cl = (s.stay_put || {}).cliffs || {};
-    row("Foundation", `${s.foundation} (${{ original: "holds in game", surface: "panel buildings collapse in game", conform: "experimental", rest: "experimental" }[s.foundation] || "untested"})`, s.foundation === "surface" ? "warn" : "");
+    row("Foundation", `${s.foundation} (${{ original: "holds in game", surface: "panel buildings collapse in game", conform: "experimental", rest: "pads from the level's own ground" }[s.foundation] || "untested"})`, s.foundation === "surface" ? "warn" : "");
     const pa = s.parity;
     if (pa) row("Editor match", `the built ground is within ${pa.max_m.toFixed(2)} m of what the editor shows`, pa.max_m > pa.fail_m ? "err" : pa.max_m > pa.warn_m ? "warn" : "ok");
     row("Terrain", t.changed ? `changed over ${n(Math.round(t.changed_area_m2))} m2, up to ${t.max_change_m.toFixed(1)} m` : "unchanged");

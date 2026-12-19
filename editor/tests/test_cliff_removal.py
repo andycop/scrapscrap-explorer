@@ -98,7 +98,7 @@ cl = b.meta["cliffs"][10]
 pts = np.array(cl["points"])
 cx, cz = pts.mean(0)
 sc = np.zeros((N, N)); sc[np.hypot(X - cx, Z - cz) < 6.0] = 3.0
-r, out_dir = build("onecliff", server.new_document("onecliff"), sculpt=sc)
+r, out_dir = build("onecliff", server.shipped_document("onecliff"), sculpt=sc)
 st = r["stats"]
 rows = {c["name"]: c["action"] for c in st["cliffs"]}
 gone = [n for n, a in rows.items() if a == "removed"]
@@ -111,7 +111,7 @@ check("level2 holds exactly the cliffs not removed", len(left) == 44 - len(gone)
 check("no stats or wording say sunk", "sunk" not in json.dumps(st["stay_put"]) and all(a != "sunk" for a in rows.values()))
 
 print("a blank map")
-r, out_dir = build("blank", server.clear_document(server.new_document("blank"), b), pour=np.zeros((N, N)))
+r, out_dir = build("blank", server.clear_document(server.shipped_document("blank"), b), pour=np.zeros((N, N)))
 st = r["stats"]
 check("builds", r["ok"] and not r["fails"], r["fails"][:3])
 check("every cliff removed", st["stay_put"]["cliffs"]["removed"] == 44 and cliffs_in(out_dir) == [], st["stay_put"]["cliffs"])
@@ -120,7 +120,7 @@ check("level2 smaller by the removed objects' table entries",
       (paths.pristine_dir() / "level2").stat().st_size - (out_dir / "level2").stat().st_size - 24 * st["cliffs_removed"]["objects"] in range(-15, 16))
 
 print("an unedited level")
-r, out_dir = build("unedited", server.new_document("unedited"))
+r, out_dir = build("unedited", server.shipped_document("unedited"))
 st = r["stats"]
 check("byte-identical to the shipped files, nothing removed", r["ok"] and st.get("unchanged") and all(st["identical_to_pristine"].values()),
       st.get("identical_to_pristine"))
