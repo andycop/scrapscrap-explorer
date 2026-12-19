@@ -130,4 +130,8 @@ and Tab and Shift+Tab reach every control of the window and never leave it; and 
 leaves out what is hidden with its room kept, not shown, inert, disabled, with tabindex -1 or without size. The build
 and the site's changing routes are answered by the section itself.
 
+`pictures.mjs` is not a check: it takes the manual's and the README's pictures (`docs/img`) again, with the same
+stand-in game folder, base data, Playwright and headless browser as the checks, on its own port (8796). See "The
+manual's pictures" in `docs/testing.md`.
+
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

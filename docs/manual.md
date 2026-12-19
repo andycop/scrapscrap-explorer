@@ -62,6 +62,8 @@ is made ready, BACK is greyed and does nothing, like the switch. The buttons in 
 THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Links into the editor from the level site
 (`/site/open`) open the editor as before.
 
+![The player page's list of levels, showing the levels on this PC](img/play-levels.webp)
+
 - **PLAY A LEVEL** lists the levels in two parts. **ON THIS PC**: the levels in your levels folder and the shipped
   examples you have not imported yet, each with its picture and a status: IN THE GAME NOW, READY TO PLAY (a build made
   from the level as it is saved) or NOT BUILT YET. **FROM THE SITE**: the levels the level site lists, newest first,
@@ -120,6 +122,8 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
 - **QUIT** is shown only in the app's own window (the Windows app and the Mac app). While a level is being built it
   asks nothing: the build is cancelled, as CANCEL does, and the app closes once it has stopped (closing the window does
   the same). From that moment the app starts no new build, so TRY AGAIN pressed while it closes builds nothing.
+
+![A level's page on the player page, with PLAY and EDIT THIS LEVEL](img/play-level.webp)
 
 **Builds of levels fetched for playing (the editor's disk rule).** A build is a full copy of the game's big map file,
 about 1 GB. Levels the player page imported for playing (shipped examples and levels from the site) are marked
@@ -307,6 +311,8 @@ base: pads are made on the ground with the base's blend in it and stay level the
 A preview: a first version, to look at a level from the ground and from the air. It is the editor's own picture of
 the editor's own ground data, in flat facets and height bands, with boxes for what is placed. It is not a picture of
 how the game draws anything.
+
+![The 3D preview of the seven-cranes example, seen from the air, with the view's panel](img/preview3d.webp)
 
 One button sits over the map's bottom right corner, just above where the put-away bin shows while you drag an object.
 It names the view a click takes you to: it says **3D** while the map shows, and a click (or the D key) puts the view
@@ -640,6 +646,8 @@ choosing it in Level settings does: the map shows the pads at once, and Undo (Ct
 folder, copied with the level, never part of a world file or a build) and does not ask about that level again.
 Either way the choice stays in Level settings. The bar is not shown for a level on "surface" or "conform", for a
 new level (it starts with "rest"), or while a build, an install or a restore is running.
+
+![The bar over the map that offers to switch a level to "rest"](img/rest-offer.webp)
 
 **Rest.** With "rest" the build brings nothing from the shipped map's ground and shapes no
 foundation. The ground is the level's own: terrain, sculpting, roads, and the building's pad if its Pad is on. The
@@ -1383,6 +1391,8 @@ Click **Pair to the level site** in the **Site** menu (once the editor is paired
 site**). The window shows the site's address, whether this editor is paired with the site,
 and this editor's version. Opening the window does not contact the site.
 
+![The Site window of an editor that is not paired](img/site-window.png)
+
 **Check now** asks the site whether this editor is current. The answer is one of:
 
 - **Editor up to date.**
@@ -1749,6 +1759,8 @@ under **More detail**. When it is done, the page says Ready: **See all levels** 
 editor** opens the map. If something is
 wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.
 
+![The first-start page before anything is copied](img/before-we-start.png)
+
 At the end of the set-up the editor also checks that it can use physics (see
 [The physics engine](#scrap-pourer)). When it can, the page says nothing of it but one line under More detail. When
 it cannot and you can fix it, the page says what to do, with **Try again** and **Continue without physics**; the
@@ -1765,7 +1777,7 @@ imported as a level fetched for playing, so the disk rule of [the player page](#
 again (the build is not repeated). Which example is the welcome level is `WELCOME_EXAMPLE` in `editor/server.py`;
 when that file is missing, the Ready page offers only Open the editor.
 
-![The first start page](img/first-start.png)
+![The first-start page when the game folder was not found](img/first-start.png)
 
 - *The game folder was not found.* Enter the path of the game's folder on the page (the `SCRAPSCRAP` folder, or the
   folder inside it: `scrapscrap_Data` on Windows and Linux, `scrapscrap.app` on a Mac) and click Use this folder. (Steam shows the folder:
