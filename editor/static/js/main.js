@@ -5,7 +5,7 @@ import { S, on, emit, fmt, BASE_ID, KIND_INFO, PHYS_PAINTED } from "./state.js";
 import { api } from "./api.js";
 import { nextSteps } from "./startgame.js";
 import { modeSwitch } from "./modeswitch.js";
-import { history } from "./history.js";
+import { history, markDirty } from "./history.js";
 import { app, setTool, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
 import { View } from "./render.js";
 import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
@@ -281,7 +281,7 @@ function limitSculpt() {
   const n = sculptClampAll(S.base, S.terrain, S.sculpt);
   if (!n) return;
   recompose();
-  S.dirty = true; updateSaveState();
+  markDirty("the editor limited the level's sculpting when it opened");
   toast(`This level had sculpting that changed the ground by up to ${Number.isFinite(worst) ? worst.toFixed(0) : "an invalid number of"} m on ${n.toLocaleString("en-US")} m2. ` +
     `The game's files store ground from ${storable(S.base)[0].toFixed(0)} m to ${storable(S.base)[1].toFixed(0)} m, so the editor has limited it to that; save to keep that. Validation (K) shows the areas, with Reset sculpting here.`, true, 15000);
 }
@@ -317,7 +317,7 @@ async function checkLevelGame(name) {
     const v = await modal("Made for an earlier game version", body, [["Make a copy instead", "copy"], ["Continue", "go", true]]);
     if (S.name !== name) return;
     if (v === "copy") return copyName();
-    if (v === "go") { S.level.game = { ...m.current }; S.dirty = true; updateSaveState(); toast(`${name} will be saved as made for Steam build ${to}.`, false, 5000); }
+    if (v === "go") { S.level.game = { ...m.current }; markDirty("Continue: the level is marked as made for the current game version"); toast(`${name} will be saved as made for Steam build ${to}.`, false, 5000); }
     return;
   }
   const body = el("div", { class: "install-box" },
@@ -340,9 +340,9 @@ async function loadLevel(name) {
   if (phys.length && phys.length !== N * N) toast(`The physics area of ${name} could not be read, so it starts empty. Paint it again with the Physics brush (H) and save.`, true, 9000);
   syncAddedCranes();
   S.selection = null; app.view.selRoad = -1; app.view.selPoint = -1;
-  S.dirty = false; S.savedAt = doc.modified;
+  S.dirty = false; S.dirtyWhy = null; S.savedAt = doc.modified;
   localStorage.setItem("scrapedit.level", name);
-  history.clear();
+  history.clear();                                      // (and the empty undo stack is the level as saved)
   document.getElementById("lvl-name").textContent = name;
   updateSaveState();
   await updateTerrain();
@@ -414,18 +414,30 @@ async function save(announce = false, asName = null) {
   while (saving) await saving;
   const name = asName || S.name;
   const run = (async () => {
-    const wasDirty = S.dirty;
-    S.dirty = false;
+    // The level as it is now is what this save sends. Until the server has it, no place in the undo stack counts as
+    // the saved level (an undo meanwhile marks the level as changed); once it has, the place the save started at does,
+    // so undoing back to it later reads "Saved". A save of changes that fails may have written part of them: then
+    // none does.
+    const wasDirty = S.dirty, wasWhy = S.dirtyWhy, place = history.place;
+    S.dirty = false; S.dirtyWhy = null;
+    history.unsaved();
     try {
+      // Save as: first a copy of the saved level under the new name, which takes along what the editor keeps beside
+      // the level (source.json, its link to the level on the site, so the copy is offered "New version of" it as
+      // this level is; over a level that exists, in place of that level's own). Then the level as it is here.
+      if (asName && asName !== S.name) await api.copy(S.name, asName, true);
       await api.putGrid(name, "sculpt", S.sculpt);
       await api.putGrid(name, "pour", S.pour);
       await api.putGrid(name, "physics", S.phys);      // (nothing painted: the server keeps no file)
       const r = await api.putLevel(name, Object.assign({}, S.level, { name }));
       S.level.modified = r.modified; S.savedAt = r.modified;
+      if (!S.dirty) history.saved(place);                // (changed again meanwhile: what was sent may be a mix)
       if (asName && restOffer.asked) api.declineRestOffer(asName).catch(() => {});   // the copy is not asked again either
       if (asName) { restOffer.name = asName; S.name = asName; S.level.name = asName; localStorage.setItem("scrapedit.level", asName); document.getElementById("lvl-name").textContent = asName; refreshUndoClear(); }
       if (announce) toast(`Saved ${name}`);
     } catch (err) {
+      if (!wasDirty && !S.dirty) history.saved(place);   // nothing had changed: what was sent is the level as saved
+      else if (!S.dirty) S.dirtyWhy = wasWhy;
       S.dirty = S.dirty || wasDirty;
       // a refusal of what the level holds (the server says why, in plain words) is not a connection problem
       if (err.status === 400) toast(`Not saved: ${err.message} Your changes are still in the editor; change that, then save again.`, true, 12000);
@@ -445,7 +457,8 @@ function updateSaveState() {
   // "Unsaved changes"; its second word is not shown in a window 1500 wide or less (editor.css, .sv-more), where the
   // bar needs the room for the PLAY | EDIT switch (the tooltip says it in full)
   if (S.dirty) e.replaceChildren("Unsaved", el("span", { class: "sv-more" }, " changes")); else e.textContent = S.savedAt ? "Saved" : "";
-  e.title = S.dirty ? `Not saved yet${S.savedAt ? ` (last saved ${S.savedAt.slice(11, 19)})` : ""}. Save (Ctrl+S); the editor also saves every 15 seconds.` : S.savedAt ? `Saved ${S.savedAt.slice(11, 19)}` : "";
+  // (the tooltip also names what last changed the level, so "Unsaved changes" is never without its reason)
+  e.title = S.dirty ? `Not saved yet${S.savedAt ? ` (last saved ${S.savedAt.slice(11, 19)})` : ""}.${S.dirtyWhy ? ` Last change: ${S.dirtyWhy}.` : ""} Save (Ctrl+S); the editor also saves every 15 seconds.` : S.savedAt ? `Saved ${S.savedAt.slice(11, 19)}` : "";
   e.classList.toggle("dirty", S.dirty);
   n.title = S.name || "";
 }
@@ -684,13 +697,22 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 // It shows the estimate, the time left and what the build is doing, as the server reports them (api.buildProgress); the
 // time left counts down between its answers (countdown.js: a small rise stops the count rather than showing).
 // There is no time limit (a build's physics can take many minutes). ctl stops the wait for the build request when the
-// server says it no longer builds this level, or when the user presses Stop waiting, which shows only when the server
-// has not answered for a minute, saving the level first has taken a minute, or the build runs far past its estimate.
+// server says it no longer builds this level, or when the user presses Stop waiting.
+// The line over More detail (waitLine) says what the window knows when a wait is long, worked out again every quarter
+// of a second from the server's last answer, so it goes as soon as its reason does:
+//   - the server has not answered for a minute: said, with for how long, and Stop waiting offered. The line says what
+//     Stop waiting does (it closes the window and does not stop the build) before it is pressed;
+//   - the server answers and the build runs, but the build has reported nothing for a minute (the answer's quiet): the
+//     build is in a long step and still running, with since when. Nothing to press: the build is known to run, and
+//     Cancel build is there. The same when the build runs far past its estimate;
+//   - the server answers but the build has reported nothing for ten minutes (the editor's choice): said, with Cancel
+//     build named first and Stop waiting offered;
+//   - saving the level first has taken a minute: Stop waiting offered (the build is then not started).
 // Cancel build asks no question (Build again brings back all a build had done, and the physics' saved results stay):
 // the server stops the build at its next safe point and leaves the level's last build as it was, and this window says
 // so in place (cancelled). Pressed while the level is still being saved, the build is not started. Nothing in the
-// window moves as the build goes on, so Cancel build stays where it is: the step has room for two lines and the Stop
-// waiting line its room from the start.
+// window moves as the build goes on, so Cancel build stays where it is: the step has room for two lines and the
+// line with Stop waiting has its room (three lines and the button) from the start.
 // Drawn as the player page's wait panel: the level's name, its picture (from its last build) when it has one, five
 // segments that fill as the server reports the share done (never going back), the step in capitals and the time left;
 // the estimate, the time it has run and the step in words under More detail.
@@ -753,17 +775,43 @@ function noPhysicsSay(np) {
   return el("div", { class: "physnote after" }, el("p", { class: "warn" }, NO_PHYSICS_MEANS), el("p", {}, noPhysicsStep(np)),
     np.detail ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, np.detail)) : null);
 }
+// The Build window's line for a long wait: [what it says, whether Stop waiting is offered], or null when there is
+// nothing to say. w: sentMs (null while the level is still being saved), runS (seconds since the window opened),
+// silentS (seconds since the server last answered, null when its last request was answered), running (the server's
+// last answer said it builds this level), quietS (seconds since the build's last sign of life, as of now), late (the
+// build runs far past its estimate).
+const SILENT_S = 60, QUIET_SAY_S = 60, QUIET_OFFER_S = 600;
+const howLong = (s) => (s < 120 ? `${Math.max(1, Math.round(s))} seconds` : `${Math.floor(s / 60)} minutes`);
+export function waitLine(w) {
+  if (w.sentMs == null) return w.runS > 60 ? ["Saving the level has taken over a minute. Stop waiting gives up on the save: the build is not started, and your changes stay in the editor, marked as unsaved.", true] : null;
+  if (w.silentS != null) return w.silentS > SILENT_S ? [`The editor's server has not answered for ${howLong(w.silentS)}. Stop waiting closes this window and does not stop the build: if it is still running, the Install window shows it once it has finished.`, true] : null;
+  if (!w.running) return null;
+  if (w.quietS > QUIET_OFFER_S) return [`The build has reported nothing for ${howLong(w.quietS)}, though the editor's server answers. It may be in a very long step. Cancel build stops it. Stop waiting closes this window and leaves the build running.`, true];
+  if (w.quietS > QUIET_SAY_S) return [`The build is in a long step and is still running: it last reported ${howLong(w.quietS)} ago.${w.late ? " It is taking longer than estimated." : ""}`, false];
+  if (w.late) return ["The build is taking longer than estimated. It is still running.", false];
+  return null;
+}
 const NOT_CANCELLED = "The build could not be cancelled and is still running. Press Cancel build to try again; the reason is under More detail.";
 const CANCELLING = "Cancelling the build";              // (the server's step once it has the cancel: server.CANCELLING)
 function buildWindow(name, ctl, np = null) {
   const left = el("span", {}, "working it out"), est = el("span", {}, "worked out when the build starts");
-  // The room for Stop waiting is kept from the start, so nothing moves when it is offered. Until then (and again once
-  // the wait is over) the line is hidden and inert and its button disabled: not a control, and no stop for Tab.
-  const stopRow = el("p", { class: "hint stop idle", inert: true, "aria-hidden": "true" }, "\u00a0", el("button", { class: "btn", type: "button", tabindex: "-1", disabled: true }, "Stop waiting"));
-  const idleStop = () => {
-    stopRow.classList.add("idle"); stopRow.setAttribute("inert", ""); stopRow.setAttribute("aria-hidden", "true");
-    for (const b of stopRow.querySelectorAll("button")) { b.disabled = true; b.tabIndex = -1; }
+  // The room for the line and its Stop waiting is kept from the start, so nothing moves when either shows. With
+  // nothing to say (and again once the wait is over) the line is hidden and inert; while Stop waiting is not offered
+  // its button is hidden and disabled: not a control, and no stop for Tab.
+  const why = el("span", { class: "why" }, "\u00a0");
+  const stopBtn = el("button", { class: "btn", type: "button", tabindex: "-1", disabled: true, onclick: () => { if (!stopBtn.disabled && !over) { reason = "stopped"; ctl.abort(); } } }, "Stop waiting");
+  const stopRow = el("p", { class: "hint stop idle nooffer", inert: true, "aria-hidden": "true" }, why, stopBtn);
+  const setStopRow = (line) => {
+    const [text, offer] = line || ["\u00a0", false];
+    if (why.textContent !== text) why.textContent = text;
+    if (!offer && document.activeElement === stopBtn) cancelBtn.focus({ preventScroll: true });   // (the focus stays in the window)
+    stopBtn.disabled = !offer; stopBtn.tabIndex = offer ? 0 : -1;
+    stopRow.classList.toggle("nooffer", !offer);
+    stopRow.classList.toggle("idle", !line);
+    if (line) { stopRow.removeAttribute("inert"); stopRow.removeAttribute("aria-hidden"); }
+    else { stopRow.setAttribute("inert", ""); stopRow.setAttribute("aria-hidden", "true"); }
   };
+  const idleStop = () => setStopRow(null);
   const took = el("span", {}, "0:00"), step = el("span", {}, "Saving the level");
   const segs = segments(), big = el("div", { class: "step", "aria-live": "polite" }, step.textContent);
   const setStep = (t) => { step.textContent = t; big.textContent = t; };
@@ -796,12 +844,8 @@ function buildWindow(name, ctl, np = null) {
   const count = countdown();                            // the time left between the server's answers
   let shown = 0, misses = 0, over = false, planned = null, polling = false, share = null;
   let seen = false, gone = 0, sentAt = null, failSince = null, reason = null, cancelAsked = false;
+  let running = false, quiet = 0, quietAt = 0;          // the server's last answer: it builds this level; its quiet, and when
   let lastStep = step.textContent;                      // the build's own step, for when a cancel is not taken
-  const offerStop = (why) => {
-    if (over || !stopRow.classList.contains("idle")) return;
-    stopRow.replaceChildren(why, " ", el("button", { class: "btn", type: "button", onclick: () => { reason = "stopped"; ctl.abort(); } }, "Stop waiting"));
-    stopRow.classList.remove("idle"); stopRow.removeAttribute("inert"); stopRow.removeAttribute("aria-hidden");
-  };
   // Cancel build: asked of the server once the build request has gone out (before, the build is not started: runBuild),
   // and asked again by poll while the server builds this level without having it (the cancel came before the build).
   const cancel = async () => {
@@ -826,9 +870,8 @@ function buildWindow(name, ctl, np = null) {
   const show = () => {
     const now = performance.now(), t = (now - t0) / 1000;
     took.textContent = clock(t);
-    if (failSince != null && now - failSince > 60000) offerStop("The editor's server has not answered for a minute.");
-    if (sentAt == null && t > 60) offerStop("Saving the level has taken over a minute.");
-    if (planned != null && t > Math.max(2 * planned, planned + 600)) offerStop("The build is taking much longer than estimated.");
+    if (!over) setStopRow(waitLine({ sentMs: sentAt, runS: t, silentS: failSince != null ? (now - failSince) / 1000 : null, running,
+      quietS: quiet + (now - quietAt) / 1000, late: planned != null && t > Math.max(2 * planned, planned + 600) }));
     if (cancelAsked) { left.textContent = "none, the build is stopping"; return; }
     const r = count.left;
     if (r == null) { if (misses > 2) left.textContent = "not known (the editor's server does not say)"; return; }
@@ -844,8 +887,11 @@ function buildWindow(name, ctl, np = null) {
     const pc = new AbortController(), tm = setTimeout(() => pc.abort(), 10000);
     try {
       const p = await api.buildProgress(pc.signal);
-      misses = 0; failSince = null;
+      misses = 0; failSince = null;                      // (the line about a server that does not answer goes at once)
       if (over) return;
+      running = !!p.running && p.level === name;
+      if (running) { quiet = +p.quiet || 0; quietAt = performance.now(); }
+      setTimeout(show, 0);                               // after this answer is taken in
       if (!p.running || p.level !== name) {             // the server builds nothing, or another level: after it was
         // seen building this one, or a minute after the request went out, four answers in a row end the wait
         if ((seen || (sentAt != null && performance.now() - sentAt > 60000)) && ++gone >= 4) { reason = "lost"; ctl.abort(); }
@@ -965,7 +1011,7 @@ async function runBuild() {
     try { await Promise.race([save(), stop]); }
     catch (e) {
       if (!e.aborted) throw Object.assign(e, { saveFailed: true });
-      S.dirty = true; updateSaveState();                 // that save may not have reached the server
+      markDirty("a save that was stopped before the editor's server confirmed it");   // it may not have reached the server
       throw Object.assign(e, { gaveUp: win.reason, notStarted: true });
     }
     if (win.cancelAsked) {                               // Cancel build while the level was being saved: not started

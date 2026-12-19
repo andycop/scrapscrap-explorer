@@ -514,7 +514,7 @@ server.progress_plan(server.build_plan(None, 1000, workers=16))
 server.progress_event("stage", "reading_originals")
 server.progress_line("pouring 1,000 pieces\nsecond line")
 j = c.get("/api/build/progress").get_json()
-want = {"running", "level", "elapsed", "estimate", "remaining", "fraction", "basis", "planned", "step", "line"}
+want = {"running", "level", "elapsed", "estimate", "remaining", "fraction", "basis", "planned", "step", "line", "quiet"}
 check("every field", want | {"early"} <= set(j) and j["basis"] == "pieces" and j["step"] == server.EARLY
       and j["line"] == "pouring 1,000 pieces" and j["remaining"] > 0 and 0 <= j["fraction"] <= 1, j)
 before = c.get("/api/build/progress").get_json()

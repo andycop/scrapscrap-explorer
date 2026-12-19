@@ -862,16 +862,32 @@ def level_grid_put(name, g):
 
 @app.post("/api/levels/<name>/copy")
 def level_copy(name):
-    """Copy a saved level to a new name."""
+    """Copy a saved level to a new name: {"to": name}. With the level's own files go what the editor keeps beside
+    them: source.json (the level on the site this one came from or was shared as, so a copy is offered "New version
+    of" it as the original is: siteshare) and prompts.json. Refused (409) when a level of that name exists, unless
+    {"overwrite": true}: then the copy takes that level's place, and of these files it is left with exactly the ones
+    the copied level has (so nothing of the replaced level's link to the site stays). The page's Save as asks for
+    this copy first and then saves the open level, as it is in the page, under the new name."""
     src = level_dir(name)
-    to = (request.get_json(force=True) or {}).get("to", "")
+    body = request.get_json(force=True) or {}
+    to = body.get("to", "")
     dst = level_dir(to)
-    if (dst / "level.json").exists():
+    if not (src / "level.json").exists():
+        abort(404)
+    over = (dst / "level.json").exists()
+    if over and body.get("overwrite") is not True:
         abort(409, f"level {to} already exists")
+    if src == dst:
+        return jsonify(ok=True)
+    if over:
+        level_not_building(to)
     dst.mkdir(parents=True, exist_ok=True)
-    for f in LEVEL_FILES + ("source.json", PROMPTS_FILE):   # source.json: the remix parentage of an imported level
-        if (src / f).exists():
-            shutil.copyfile(src / f, dst / f)
+    with lock:
+        for f in LEVEL_FILES + ("source.json", PROMPTS_FILE):   # source.json: the level's link to the site
+            if (src / f).exists():
+                shutil.copyfile(src / f, dst / f)
+            else:
+                (dst / f).unlink(missing_ok=True)
     return jsonify(ok=True)
 
 
@@ -1324,7 +1340,8 @@ def progress_view(rec, t):
 def progress_begin(name):
     with progress_lock:
         PROGRESS.clear()
-        PROGRESS.update(level=name, started=time.time(), plan=None, stages=[], phys=None, line="")
+        t = time.time()                                 # alive: when the build last gave a sign of life (an event or
+        PROGRESS.update(level=name, started=t, plan=None, stages=[], phys=None, line="", alive=t)   # a log line)
 
 
 def progress_plan(plan):
@@ -1344,6 +1361,7 @@ def progress_event(kind, *a):
     with progress_lock:
         if not PROGRESS:
             return
+        PROGRESS["alive"] = t
         if kind == "stage" and a:
             PROGRESS["stages"].append((str(a[0]), t))
         elif kind == "moved" and a:                     # the pieces the build moves (before the physics and settle),
@@ -1389,6 +1407,7 @@ def progress_line(m):
     with progress_lock:
         if PROGRESS:
             PROGRESS["line"] = text
+            PROGRESS["alive"] = time.time()
 
 
 def physics_check():
@@ -1458,7 +1477,11 @@ def prior_stats(d):
 @app.get("/api/build/progress")
 def build_progress():
     """How far the running build is (progress_view), or running false when no build runs; cancelling true once it has
-    been cancelled (cancel_build), with the step CANCELLING. With no build running, last says how the last build
+    been cancelled (cancel_build), with the step CANCELLING. quiet: the seconds since the running build last gave a
+    sign of life (an event or a log line of the builder; null when no build runs), so the page can tell a build in a
+    long step, which the server knows is running, from a server that does not answer. This answer never waits on the
+    build: it takes progress_lock only, which the builder's events hold for moments (the builder's long compiled
+    steps let other threads run: tools/pour.py and tools/settle.py, nogil). With no build running, last says how the last build
     request since the editor started ended: its level and whether it was cancelled (null when there was none), so a
     page that followed a build without having sent its request (the player page after a reload) can tell a cancelled
     build from a finished one. Changes nothing but the record's highest share done so far, so the share shown never
@@ -1470,9 +1493,11 @@ def build_progress():
                        phys=dict(PROGRESS["phys"]) if PROGRESS.get("phys") else None)
     if rec is None:                                     # last: how the last build request ended (level_build)
         r = jsonify(running=False, level=None, elapsed=0.0, estimate=None, remaining=None, fraction=None, basis=None,
-                    planned=None, step="", line="", early=False, cancelling=False, last=last_build)
+                    planned=None, step="", line="", early=False, cancelling=False, quiet=None, last=last_build)
     else:
-        v = progress_view(rec, time.time())
+        t = time.time()
+        v = progress_view(rec, t)
+        v["quiet"] = round(max(0.0, t - float(rec.get("alive") or rec["started"])), 1)
         if v["fraction"] is not None:                   # the share done never goes back (a plan made again, a slow
             with progress_lock:                         # physics tile): the most shown so far for this build
                 if PROGRESS.get("started") == rec["started"]:
