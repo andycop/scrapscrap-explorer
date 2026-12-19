@@ -1220,14 +1220,17 @@ editor window. Before anything is added you see:
 Click **Import** and the level is added and opened. An existing level is never replaced: if the name is taken, the
 editor adds -2, -3 and so on. Then build and install it as usual, and start a new game.
 
-Four example levels come with the editor in `levels/examples`: `seven-cranes.scrapworld` (seven cranes, four of
+Five example levels come with the editor in `levels/examples`: `seven-cranes.scrapworld` (seven cranes, four of
 them added, passing the scrap from crane to crane to the base), `blank-map.scrapworld` (a blank map to start your own level from), `four-piles.scrapworld` (the blank
-map with four piles of 50 scrap pieces round the base, a quick level to clear by hand) and `compass-test.scrapworld`
+map with four piles of 50 scrap pieces round the base, a quick level to clear by hand), `scrap-scrap-welcome.scrapworld`
+(the welcome level the first-start page offers: SCRAP SCRAP as two rows of raised letters in the ground of a cleared
+map, with poured scrap round the base and on two of the letters, the three cranes, the puzzle terminals, the relics
+and six safes; it uses the experimental foundation "rest", which editors before 1.5.0 do not know, so they refuse its file) and `compass-test.scrapworld`
 (a test yard: the blank map with a safe or a puzzle terminal at six of the eight compass points, 30 m from the base
 centre, for checking in the game how things sit on the ground, and south-south-west of the base a pile of scrap with
 a physics area painted over half of it; this way of checking is the editor project's own). You do not need Import world
 for them: click **Open** and click the **Open** button next to one under **Examples** (the welcome window of a fresh
-install lists them too). They are listed as blank-map, four-piles, seven-cranes and compass-test, the names the levels get. It is
+install lists them too). They are listed as blank-map, four-piles, seven-cranes, compass-test and scrap-scrap-welcome, the names the levels get. It is
 added as a level and opened, with the same checks and messages as Import world. An
 example you opened before opens that level again instead of adding a second copy. Import world is for files someone
 shared with you.
@@ -1607,7 +1610,7 @@ At the end of the set-up the editor also checks that it can use physics (see
 it cannot and you can fix it, the page says what to do, with **Try again** and **Continue without physics**; the
 set-up is complete either way. A cause you cannot fix is only a line under More detail.
 
-The Ready page also offers **Try a level now**: it imports the welcome level (one of the shipped examples), builds it
+The Ready page also offers **Try a level now**: it imports the welcome level (one of the shipped examples, scrap-scrap-welcome), builds it
 and installs it into the game, on the same page, with the level's own preview picture beside one progress line and the build's and install's own messages
 under More detail. It then lists how to play it and offers **Try more levels** (the player page's list) and **Edit
 this level** (your own copy of it in the editor). Installing replaces the game's map until you put the original back:

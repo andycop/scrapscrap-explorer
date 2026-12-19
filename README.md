@@ -182,6 +182,13 @@ object stands on its own. Its file is world file format 3 (it holds the painted 
 cannot open. Use it to check in the game how things sit on the ground: walk to each compass point and look at what is there. This
 way of checking is the editor project's own, not part of the game. It is listed as compass-test.
 
+[`levels/examples/scrap-scrap-welcome.scrapworld`](levels/examples/scrap-scrap-welcome.scrapworld) is the welcome
+level, the one the first-start page offers under Try a level now: SCRAP SCRAP stands in the ground of a cleared map as
+two rows of raised flat-topped letters, north and south of the base, with poured scrap in a ring round the base and on
+the letter A of each word (4,923 pieces), and the three cranes, the puzzle terminals, the relics and six safes placed
+around the base. It uses the experimental foundation "rest", which editors before 1.5.0 do not know: they refuse its
+file. It is listed as scrap-scrap-welcome.
+
 ## Restoring the original game
 
 Click Install (top right), then Restore original. The editor checks its backup and puts the original files back.

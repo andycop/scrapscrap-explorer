@@ -29,6 +29,8 @@ SAMPLES = HERE / "samples"
 # picture (outside the content hash) and nothing else.
 # compass-test MEASURED again 2026-12-17: replaced by the owner's level with a painted physics area (world file format 3),
 # then exported again for 1.4.3 with notes that say what it holds (notes are inside the content hash).
+# scrap-scrap-welcome MEASURED 2026-12-19: the owner's welcome level as exported by the editor at 1.4.99 (the 1.5.0
+# pre-releases), world file format 2, foundation "rest".
 VECTORS = {
     "blank-map.scrapworld": ("400b3999efaef37886e0fa48292d49e66e64fe6cc3771774bba779ee760dcce9",
                              "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc"),
@@ -38,6 +40,8 @@ VECTORS = {
                                 "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233"),
     "compass-test.scrapworld": ("08a1c2a83adf7b510368a612483ad72592686a8d20388f31c99c69ecc45ca133",
                                 "97b9d280de7dfd0d51d91cf6436d2cdc266f324c82f21505e2dc452f32b011a2"),
+    "scrap-scrap-welcome.scrapworld": ("8b40de17543e8ae1913ff37267688e0686d0128ae42aec117c4053ca595180e2",
+                                       "822c3932813ba107de1947042762aea91f0e0c22c01293d7c5a56c22b13db1b1"),
 }
 
 
