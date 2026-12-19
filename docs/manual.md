@@ -1243,7 +1243,7 @@ them added, passing the scrap from crane to crane to the base), `blank-map.scrap
 map with four piles of 50 scrap pieces round the base, a quick level to clear by hand), `scrap-scrap-welcome.scrapworld`
 (the welcome level the first-start page offers: SCRAP SCRAP as two rows of raised letters in the ground of a cleared
 map, with poured scrap round the base and on two of the letters, the three cranes, the puzzle terminals, the relics
-and six safes; it uses the experimental foundation "rest", which editors before 1.5.0 do not know, so they refuse its file) and `compass-test.scrapworld`
+and six safes; it uses the foundation "rest", which editors before 1.5.0 do not know, so they refuse its file) and `compass-test.scrapworld`
 (a test yard: the blank map with a safe or a puzzle terminal at six of the eight compass points, 30 m from the base
 centre, for checking in the game how things sit on the ground, and south-south-west of the base a pile of scrap with
 a physics area painted over half of it; this way of checking is the editor project's own). You do not need Import world
