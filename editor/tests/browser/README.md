@@ -119,4 +119,8 @@ screen for a build that had finished first; on the first set-up page, its Cancel
 `physnote`, the section answers the build, progress, cancel and install status requests itself, so no build runs, and
 the wait screens are reached as a reload finds a build running: PLAY and Try a level now are never pressed.
 
+`pictures.mjs` is not a check: it takes the manual's and the README's pictures (`docs/img`) again, with the same
+stand-in game folder, base data, Playwright and headless browser as the checks, on its own port (8796). See "The
+manual's pictures" in `docs/testing.md`.
+
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

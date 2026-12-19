@@ -94,6 +94,39 @@ Node. Without `node` on the PATH those comparisons print a skip line and the res
 (`editor/tests/browser/run.mjs`). It is never part of the other tiers or of CI: it needs Node, `playwright-core`, a
 headless Chromium and a stand-in game folder (`SCRAPEDIT_STANDIN`). See `editor/tests/browser/README.md`.
 
+## The manual's pictures
+
+`editor/tests/browser/pictures.mjs` takes every picture the manual and the README use (`docs/img`) again from the
+pages as they are now, under the file names the documents already use. It needs what the browser checks need (Node,
+`playwright-core`, a headless Chromium, a stand-in game folder and the editor's base data: see
+`editor/tests/browser/README.md`) and nothing else: the `.webp` pictures are made by the same browser. From the
+project root:
+
+```
+node editor/tests/browser/pictures.mjs --standin DIR --base-cache editor/data                  every picture
+node editor/tests/browser/pictures.mjs --standin DIR --base-cache editor/data --only crane,settings
+node editor/tests/browser/pictures.mjs --list                                                  what each one shows
+```
+
+A full run takes about six minutes and ends with `PICTURES: N of M written`. It starts this checkout's editor on
+port 8796 (`--port`) with its own settings, per-user folders and copies of the shipped examples in a run folder
+(`--tmp`), and one headless browser. Each picture is one recipe in the file: the example it opens, the tool, panel or
+window, what is selected, the window's size (1600 x 950 for the editor's window) and the part cut out. Only shipped
+examples are used, and the folder names in the pictures are stand-ins, so a run on any computer gives the same
+pictures apart from the build's date and time. The run fails a picture whose page shows one of the run's own
+folders, the checkout's path, the home folder or the user's name.
+
+Nothing is installed and the game is never started. The run's editor is not paired and does not ask the level site:
+the check at start is off and the script answers the page's requests that would make the editor ask it, so a run
+works without a network. One level is built, the four-piles example (200 pieces), for the build report, the Install
+window and the player page; that takes a minute or two and about 0.9 GB in the run folder. The first-start pages and
+the two "SCRAPSCRAP has been updated" banners cannot be reached in an editor that is set up, so for those the script
+gives the page the editor's answer itself. `--out DIR` writes the pictures somewhere else than `docs/img`.
+
+After a run, look at each changed picture beside its caption and the text round it in `docs/manual.md`, and commit
+the ones whose content changed. The app's own window (its title bar, the Windows and Mac apps) is not something a
+headless browser shows: the pictures are of the pages.
+
 ## Continuous integration
 
 `.github/workflows/tests.yml` runs the fast tier on a self-hosted Linux runner on every push, and the build tier on
