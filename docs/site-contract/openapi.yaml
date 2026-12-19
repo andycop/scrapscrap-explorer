@@ -58,8 +58,11 @@ paths:
       summary: Version check and site description
       description: |
         Unauthenticated; the editor never sends its token here. Never answers 426: a too-old editor learns why from
-        editor.status and editor.message. Sent only when the player opens a site feature, or at start when the
-        player has switched on "Check for editor updates" (at most once per 24 hours). See contract.md 2.1.
+        editor.status and editor.message. Editors up to 1.4.3 send it only when the player opens a site
+        feature, or at start when the player has switched on "Check for editor updates" (at most once per 24
+        hours). Editors from 1.5.0 send it once at each start unless the player has switched that off, when the
+        player page lists the site's levels, and when a site feature is used. An editor may reuse the answer for
+        up to 24 hours within one run. There are no timed checks. See contract.md 2.1.3.
       parameters:
         - name: platform
           in: query
@@ -74,26 +77,25 @@ paths:
           in: header
           required: false
           description: |
-            Whether this is the editor's first version check of the UTC calendar day, the ISO week (Monday start)
-            and the calendar month, each worked out by itself from the date of the last check the site answered,
-            which the editor keeps on its own computer. none, or the periods in the order day, week, month with
-            ", " between. The site adds the flags to daily totals. The editor sends no install id and nothing else
-            that identifies a computer or a person. When the value is not none the editor also sends
-            Cache-Control: no-cache. The response does not depend on this header.
+            From editor 1.5.0. Which periods (UTC day, ISO week, calendar month) this is the install's first check
+            in: `none`, or `day`, `week` and `month` separated by commas, in any order, each at most once, with
+            optional spaces. A value that does not fit is treated as if the header was not sent. Never changes the
+            answer. See contract.md 2.1.1.
           schema:
             type: string
-            enum: ['none', 'day', 'day, week', 'day, month', 'day, week, month']
+            pattern: '^ *(none|(day|week|month)( *, *(day|week|month)){0,2}) *$'
+            examples: ['day, week']
         - name: Scrapworld-System
           in: header
           required: false
-          description: The system the editor runs on. Not sent on any other system.
+          description: From editor 1.5.0. Anything else, or no header, is counted as unknown.
           schema:
             type: string
             enum: [windows, macos, linux]
         - name: Scrapworld-Kind
           in: header
           required: false
-          description: app for the packaged app, source for a run from source.
+          description: From editor 1.5.0. The packaged app or run from source. Anything else, or no header, is counted as unknown.
           schema:
             type: string
             enum: [app, source]

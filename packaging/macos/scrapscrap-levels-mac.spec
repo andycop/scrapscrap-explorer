@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller spec for the SCRAPSCRAP Levels macOS app (onedir inside a .app bundle, windowed, Apple silicon only,
-# unsigned trial). Run from the repository root, on a Mac:
+# unsigned). Run from the repository root, on a Mac:
 #   pyinstaller --noconfirm packaging/macos/scrapscrap-levels-mac.spec
 # The same content as packaging/windows/scrapscrap-levels.spec; what differs is the entry (mac_app.py, which runs the
 # Windows launcher's main()), the BUNDLE step and target_arch. Layout inside the bundle: PyInstaller puts the data

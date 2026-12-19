@@ -32,7 +32,7 @@ export const api = {
   // what the page has asked about the level and need not ask again (the level folder's prompts.json)
   prompts(name) { return this.json(`/api/levels/${enc(name)}/prompts?t=${Date.now()}`); },
   declineRestOffer(name) { return this.json(`/api/levels/${enc(name)}/prompts`, post({ rest_offer: "declined" })); },
-  copy(name, to) { return this.json(`/api/levels/${enc(name)}/copy`, post({ to })); },
+  copy(name, to, overwrite = false) { return this.json(`/api/levels/${enc(name)}/copy`, post(overwrite ? { to, overwrite: true } : { to })); },
   generate(params) { return this.f32("/api/terrain/generate", post(params)); },
   // A build can take many minutes (the physics): the Build window follows it (buildProgress) and stops waiting
   // through signal only when the server no longer builds it or the user chooses to (the error then has aborted: true).

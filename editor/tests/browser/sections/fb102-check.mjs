@@ -12,7 +12,7 @@
 // The pairing runs on a second editor on SUITE_OLD's port, against the editor tests' fake site (fakesite-run.py
 // "code": it gives a code and never allows it) or paired with an address nothing answers; never the real site.
 // usage: node fb102-check.mjs OUTDIR [noshots]
-import { start, fs, BASE } from "../lib.mjs";
+import { start, fs, BASE, ringCheck } from "../lib.mjs";
 import { spawn } from "child_process";
 import path from "path";
 const OUT = process.argv[2] || "/tmp/fb102-out";
@@ -252,6 +252,9 @@ try {
   await page.click("#modal .site-code-row button"); await wait(250);
   const c7 = await info();
   check("  a copy that works again takes the line away", c7.copied === "Copied" && c7.news.length === 0 && await page.evaluate(() => navigator.clipboard.readText()) === c7.code, JSON.stringify(c7));
+  // the keys in the pairing window, while its code shows: round its own controls, never to the editor behind it
+  const ring = await ringCheck(page, check, "  the pairing window, its code showing");
+  check("  Copy and Stop pairing are among the window's Tab stops", ["Copy", "Stop pairing"].every((t) => ring.ring.some((w) => w.includes(t))), JSON.stringify(ring.ring));
   await page.click('#modal .site-actions button:text-is("Stop pairing")'); await wait(600);
   const end = await page.evaluate(() => ({ code: !!document.querySelector("#modal .site-code"), text: document.querySelector("#modal .site-pair").innerText }));
   check("  Stop pairing takes the code away and offers to pair again", !end.code && /Pairing stopped/.test(end.text) && /Pair with the site/i.test(end.text), end.text.replace(/\s+/g, " "));

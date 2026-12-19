@@ -21,6 +21,7 @@ export const S = {
   selection: null,     // object id
   cursor: null,        // { x, z }
   dirty: false,
+  dirtyWhy: null,          // what last changed the level since it was saved (an undo step's name, or what the editor did), for the tooltip
   savedAt: null,
 };
 

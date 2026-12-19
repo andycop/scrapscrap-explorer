@@ -27,7 +27,7 @@ CUBE_T = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5,
                    [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]], np.int64)
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _extents(P, R, SC, mi, V, vo):
     n = P.shape[0]
     box = np.empty((n, 6))
@@ -43,7 +43,7 @@ def _extents(P, R, SC, mi, V, vo):
     return box
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _vertex_ground(P, R, SC, mi, V, vo, y0, H, ox, oz, tc):
     """Per item: its lowest vertex's height over the ground under it, less its base y0 (add the current y0 to get it
     for the item where it is now: it only moves up and down)."""
@@ -61,7 +61,7 @@ def _vertex_ground(P, R, SC, mi, V, vo, y0, H, ox, oz, tc):
     return out
 
 
-@njit(inline="always")
+@njit(inline="always", nogil=True)
 def _put(BOT, TOP, base, y0, gi0, gj0, ni, nj, r, x, y, z):
     i = min(max(int(np.floor(x / r)) - gi0, 0), ni - 1); j = min(max(int(np.floor(z / r)) - gj0, 0), nj - 1)
     u = int(round((y - y0) / STEP))
@@ -71,7 +71,7 @@ def _put(BOT, TOP, base, y0, gi0, gj0, ni, nj, r, x, y, z):
     if u > TOP[k]: TOP[k] = u
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _rasterise(P, R, SC, mi, V, T, vo, to, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP):
     """Every triangle's height on the grid lines through it (line (i, j) passes through ((i + .5) r, (j + .5) r))."""
     for p in prange(P.shape[0]):
@@ -101,7 +101,7 @@ def _rasterise(P, R, SC, mi, V, T, vo, to, r, y0, gi0, gj0, gni, gnj, off, BOT, 
                     _put(BOT, TOP, base, y0[p], gi0[p], gj0[p], ni, nj, r, xc, l1 * a[1] + l2 * b[1] + l3 * c[1], zc)
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _bilinear(H, ox, oz, tc, x, z):
     ny, nx = H.shape
     fx = (x - ox) / tc; fz = (z - oz) / tc
@@ -110,7 +110,7 @@ def _bilinear(H, ox, oz, tc, x, z):
     return (H[j, i] * (1 - u) + H[j, i + 1] * u) * (1 - v) + (H[j + 1, i] * (1 - u) + H[j + 1, i + 1] * u) * v
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _buckets(box, small, bx0, bz0, bs, nbx, nbz):
     n = small.shape[0]
     key = np.empty(n, np.int64)
@@ -126,7 +126,7 @@ def _buckets(box, small, bx0, bz0, bs, nbx, nbz):
     return order, start
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _gap(p, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order, start, nbx, nbz, bx0, bz0, bs, mb, big, vb, excl, cand):
     """Gap of item p (see the module notes) and the item it would land on (-1: the ground; -2: p is on no line, too
     thin to judge, gap 0). Items marked in excl are not supports."""
@@ -174,7 +174,7 @@ def _gap(p, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order,
     return g, w
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _settle(seq, dirty, can_move, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order, start, nbx, nbz, bx0, bz0,
             bs, mb, big, vb, tol, max_drop):
     """Go through seq (movable pieces, lowest first) and lower each dirty one by its gap as it is when its turn comes.
@@ -205,7 +205,7 @@ def _settle(seq, dirty, can_move, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP,
     return drop
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _over(moved, can_move, box, order, start, nbx, nbz, bx0, bz0, bs, mb, big):
     """Movable items over (or beside) the moved ones: the only ones whose support can have changed."""
     mark = np.zeros(box.shape[0], np.bool_)
@@ -228,7 +228,7 @@ def _over(moved, can_move, box, order, start, nbx, nbz, bx0, bz0, bs, mb, big):
     return np.flatnonzero(mark)
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _check(which, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order, start, nbx, nbz, bx0, bz0, bs, mb, big, vb, excl):
     gap = np.empty(which.shape[0]); who = np.empty(which.shape[0], np.int64)
     for k in prange(which.shape[0]):
@@ -237,7 +237,7 @@ def _check(which, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, 
     return gap, who
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _touching(which, fixed, tol, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order, start, nbx, nbz, bx0,
               bz0, bs, mb, big, vb):
     """Per piece in which: up to 16 movable items it rests on (within tol under or into its underside, on any line)
@@ -291,7 +291,7 @@ def _touching(which, fixed, tol, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, 
     return sup, ground
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _grounded(which, sup, ground, n_items):
     """Pieces that reach the ground or something fixed through what they rest on."""
     at = np.full(n_items, -1, np.int64)
@@ -310,7 +310,7 @@ def _grounded(which, sup, ground, n_items):
     return g
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _below(which, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, vb):
     """How far each piece's mesh reaches below the ground (m; <= 0: all of it is above)."""
     out = np.full(which.shape[0], -1e30)

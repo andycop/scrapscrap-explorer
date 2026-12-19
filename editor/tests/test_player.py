@@ -334,11 +334,13 @@ chk("wait: a cancel from another page is shown too (the server says it is cancel
     'if (stage === "build" && (wait.cancelling || (p && p.cancelling)))' in js)
 chk("wait: after a reload the build is followed with PLAY's own first step, so TRY AGAIN (after a cancel or a failed "
     "build) starts the run again", "flow().resume(wait.name, prepare)" in js and "flow().run(prepare);" in js and "async function prepare()" in js)
-cancelled_js = js.split("  cancelled(retry, finished) {", 1)[-1].split("\n  },", 1)[0]
+cancelled_js = js.split('  cancelled(retry, finished, note = "") {', 1)[-1].split("\n  },", 1)[0]
 chk("wait: cancelled said in the screen's place, with TRY AGAIN, and BACK in the bar going to the level again, as after "
     "a stopped build; a build that had finished first is said so, and not put in the game",
     all(s in cancelled_js for s in ('"/ CANCELLED:"', '"THE BUILD WAS CANCELLED"', '"THE BUILD HAD FINISHED"',
         'big("TRY AGAIN", () => { waitScreen(); retry(); }, "primary")', "it was not put in the game", "setBack(levelHash());")))
+chk("wait: what the server adds to a cancelled build (a work folder left, files not put back) is shown on the cancelled screen",
+    'note ? el("p", { class: "cancel-note"' in cancelled_js)
 chk("wait: nothing on the wait screen moves as the build goes on (two lines for the step, More detail a fixed height, "
     "CANCEL one size for both its labels)",
     ".panel.waiting .step { line-height: 1.3; min-height: 2.6em;" in css and ".panel.waiting details.more pre { height: 6em;" in css

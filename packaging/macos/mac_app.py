@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""SCRAPSCRAP Levels: the level editor as a macOS app with its own window (trial packaging, unsigned).
+"""SCRAPSCRAP Levels: the level editor as a macOS app with its own window (unsigned).
 
 The same design as the Windows app and the same code: this file runs main() of packaging/windows/app.py (the
 launcher: editor server on this computer's loopback address in a thread, shown in a pywebview window, one copy at a

@@ -1,14 +1,16 @@
-# Windows app packaging (1.5 beta)
+# Windows app packaging
 
 Packages the editor, unchanged, as a double-clickable Windows program with its own window ("SCRAPSCRAP Levels"):
-no Python install, no console window, no browser tab. Nothing here is published yet.
+no Python install, no console window, no browser tab. From 1.5.0 the app is published with each release as a zip,
+`SCRAPSCRAP-Levels-<version>-windows.zip`; it is not signed.
 
 - `app.py` is the launcher. It starts the editor server (`editor/server.py`, `main()`) on 127.0.0.1 in a background
   thread, on the port from the editor's settings when it is free (else any free port), and shows the page in a
   pywebview window (Edge WebView2, part of Windows 11). Closing the window ends the program. While a level is being
   built it asks nothing: it cancels the build, as the build window's Cancel does, and closes once the build has
   stopped (the title says "stopping the build"; at most 60 seconds, the editor's choice), so the level's last build
-  stays as it was. Server output goes to `logs\app.log` in the per-user data folder (see "Where it keeps things").
+  stays as it was. From the moment it starts closing, the server starts no new build (`server.refuse_builds`). The
+  Mac app (`packaging/macos/mac_app.py`) runs the same `main()`, so it closes the same way. Server output goes to `logs\app.log` in the per-user data folder (see "Where it keeps things").
 - `scrapscrap-levels.spec` is the PyInstaller spec: onedir, windowed. MuJoCo (the fallback physics engine) is left
   out unless `SCRAPSCRAP_WITH_MUJOCO=1` is set when PyInstaller runs; Box3D, the main engine, is loaded from the
   game's own folder at run time (`tools/box3d.py`), so nothing of it is bundled.
@@ -96,9 +98,9 @@ The window's storage also follows `SCRAPEDIT_DATA_ROOT`; WebView2 itself may sti
 `%LOCALAPPDATA%`, so a test started from an administrator shell should point `LOCALAPPDATA` and `APPDATA` into the test
 folder too.
 
-### Moving the data of a trial copy
+### Moving the data of an earlier test copy
 
-The trial builds kept `config.json`, `data\`, `logs\` and `webview\` in the app folder, and `levels\` and `backup\`
+The test builds before 1.5.0 kept `config.json`, `data\`, `logs\` and `webview\` in the app folder, and `levels\` and `backup\`
 or `backup-<build>\` in the folder above it. When the per-user folder has no `config.json` yet and the starting copy
 has a `config.json` beside its exe, the window says in one sentence what it will move, from where to where, and asks
 (OK: move them; Cancel: leave them where they are and start without them). It is asked only once: after Cancel the
@@ -113,7 +115,7 @@ files stay where they are and are not offered again. Nothing is touched before t
   done: closing the app or a crash during the move loses nothing, and the next start finishes it.
 - Nothing in the per-user folder is ever overwritten: if one of the target folders exists already, or the old
   settings cannot be read, the old data is left in place, the app says so and starts without it.
-- Close any other copy of the app first: an older trial copy has no single-copy guard.
+- Close any other copy of the app first: an older test copy has no single-copy guard.
 
 A copy that is not beside such data (for example a new folder) does not look elsewhere: it starts with the usual
 first start. If the game then holds a level that an older copy put there, the first-start page says so and offers

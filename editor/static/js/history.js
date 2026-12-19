@@ -6,30 +6,57 @@ import { S, emit } from "./state.js";
 const undoStack = [], redoStack = [];
 const LIMIT = 200;
 
+// Where in the undo stack the level is as it was last saved: the command then on top of the stack (null: none, the
+// stack was empty), or NEVER when no place in the stack is the saved level (a change that is not an undo step, a save
+// that failed part way, a save still on its way). Undo and redo that come back to that place leave the level as it
+// was saved, so it is not marked as changed (S.dirty false, "Saved" on the top bar); anywhere else it is.
+const NEVER = {};
+let savedTop = null;
+const top = () => (undoStack.length ? undoStack[undoStack.length - 1] : null);
+// after a push, an undo or a redo; why: what changed the level, for the top bar's tooltip (S.dirtyWhy)
+function moved(why) {
+  S.dirty = top() !== savedTop;
+  S.dirtyWhy = S.dirty ? why : null;
+  emit("dirty");
+}
+
 export const history = {
   push(cmd) {
     undoStack.push(cmd);
-    if (undoStack.length > LIMIT) undoStack.shift();
+    if (undoStack.length > LIMIT) {                      // the oldest step goes: an empty stack is no longer the level
+      const gone = undoStack.shift();                    // as it was before that step, but as it was after it
+      savedTop = savedTop === null ? NEVER : savedTop === gone ? null : savedTop;
+    }
     redoStack.length = 0;
-    markDirty();
+    moved(cmd.label);
     emit("history");
   },
   undo() {
     const c = undoStack.pop(); if (!c) return null;
-    c.undo(); redoStack.push(c); markDirty(); emit("history"); return c.label;
+    c.undo(); redoStack.push(c); moved(`Undo ${c.label}`); emit("history"); return c.label;
   },
   redo() {
     const c = redoStack.pop(); if (!c) return null;
-    c.redo(); undoStack.push(c); markDirty(); emit("history"); return c.label;
+    c.redo(); undoStack.push(c); moved(c.label); emit("history"); return c.label;
   },
-  clear() { undoStack.length = 0; redoStack.length = 0; emit("history"); },
+  clear() { undoStack.length = 0; redoStack.length = 0; savedTop = null; emit("history"); },
+  // The place in the stack now (for saved, once a save that started here has reached the server).
+  get place() { return top(); },
+  // The level as it is at place is the saved one. Does not change S.dirty: the caller does (main.js save).
+  saved(place) { savedTop = place; },
+  // No place in the stack is the saved level (see NEVER).
+  unsaved() { savedTop = NEVER; },
+  // Whether the level, as the stack stands, is the saved one.
+  get atSaved() { return top() === savedTop; },
   get canUndo() { return undoStack.length > 0; },
   get canRedo() { return redoStack.length > 0; },
   peekUndo() { return undoStack[undoStack.length - 1]?.label; },
   peekRedo() { return redoStack[redoStack.length - 1]?.label; },
 };
 
-export function markDirty() { S.dirty = true; emit("dirty"); }
+// A change to the level that is not an undo step (why: what it was, for the top bar's tooltip): no undo or redo
+// brings back the saved level.
+export function markDirty(why = null) { savedTop = NEVER; S.dirty = true; S.dirtyWhy = why; emit("dirty"); }
 
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 

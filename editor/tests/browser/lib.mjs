@@ -78,3 +78,33 @@ export const RAISE_PAD = `
   o.setPosition(id, p0.x, p0.z); o.setPad(id, pad0.x, pad0.z);
   if (best) { const b = o.snapshot(id); o.setPosition(id, best.x, best.z); o.setPad(id, best.px, best.pz); o.commitPlacement(id, b, "test: crane below a hill"); }
   return best;`;
+
+// The open window's Tab ring (ui.js tabStops, modal): every stop of it can take the focus and is in sight (not hidden,
+// disabled, inert, tabindex -1 or without size), and Tab and Shift+Tab, each pressed once more than the ring has stops
+// from the window itself, stop only at controls of the window and at every one of them (of a group of radio buttons
+// the browser stops at one). Leaves the focus in the window. Returns what it found.
+export async function ringCheck(page, check, label) {
+  const look = () => page.evaluate(async () => {
+    const ui = await import("/static/js/ui.js");
+    const box = document.querySelector("#modal .modal-box"), items = ui.tabStops(box), a = document.activeElement;
+    const name = (x) => `${x.tagName.toLowerCase()}${x.id ? "#" + x.id : ""}[${(x.textContent || x.value || x.type || "").trim().replace(/\s+/g, " ").slice(0, 24)}]`;
+    const bad = items.filter((x) => { const r = x.getBoundingClientRect();
+      return getComputedStyle(x).visibility !== "visible" || x.disabled || x.closest("[inert]") || x.tabIndex < 0 || !(r.width > 0 && r.height > 0); });
+    const groups = new Set(items.filter((x) => x.type === "radio").map((x) => x.name));
+    return { n: items.length, bad: bad.map(name), names: items.map(name), stops: items.filter((x) => x.type !== "radio").length + groups.size,
+      at: items.indexOf(a), inside: box.contains(a) && a !== box, what: name(a) };
+  });
+  const r0 = await look();
+  check(`${label}: every stop of the window's Tab ring can take the focus and is in sight`, r0.n > 0 && r0.bad.length === 0, JSON.stringify(r0.bad.length ? r0.bad : r0.names));
+  const out = { ring: r0.names };
+  for (const key of ["Tab", "Shift+Tab"]) {
+    await page.evaluate(() => document.querySelector("#modal .modal-box").focus({ preventScroll: true }));
+    const seen = [];
+    for (let i = 0; i < r0.stops + 1; i++) { await page.keyboard.press(key); await page.waitForTimeout(60); seen.push(await look()); }
+    out[key] = seen.map((s) => s.what);
+    check(`${label}: ${key} never leaves the window and always lands on one of its controls`, seen.every((s) => s.inside && s.at >= 0), seen.map((s) => (s.inside ? "" : "OUTSIDE ") + s.what).join(" -> "));
+    check(`${label}: ${key} reaches every control of the window and comes round again`,
+      new Set(seen.map((s) => s.at)).size === r0.stops && seen[seen.length - 1].at === seen[0].at, `${new Set(seen.map((s) => s.at)).size} of ${r0.stops}: ${seen.map((s) => s.what).join(" -> ")}`);
+  }
+  return out;
+}

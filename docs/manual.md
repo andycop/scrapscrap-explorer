@@ -36,7 +36,7 @@ For installation and the first start, see the [README](../README.md).
 - [Sharing a level on the site](#sharing-a-level-on-the-site)
 - [Cliffs](#cliffs)
 - [Limits and quirks of custom levels](#limits-and-quirks-of-custom-levels)
-- [The Mac app (trial build)](#the-mac-app-trial-build)
+- [The Mac app](#the-mac-app)
 - [Where the editor keeps its files](#where-the-editor-keeps-its-files)
 - [Troubleshooting](#troubleshooting)
 
@@ -61,6 +61,8 @@ the level). The menu has nowhere to go back to, so its place stays empty there. 
 is made ready, BACK is greyed and does nothing, like the switch. The buttons in a screen's own rows (OPEN, PLAY, EDIT
 THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Links into the editor from the level site
 (`/site/open`) open the editor as before.
+
+![The player page's list of levels, showing the levels on this PC](img/play-levels.webp)
 
 - **PLAY A LEVEL** lists the levels in two parts. **ON THIS PC**: the levels in your levels folder and the shipped
   examples you have not imported yet, each with its picture and a status: IN THE GAME NOW, READY TO PLAY (a build made
@@ -106,7 +108,10 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
 - While the level is being built, **CANCEL** stops the build, with no question: building it again brings back all a
   build had done. The screen then says the build was cancelled, with **TRY AGAIN**, and **BACK** goes to the level
   again: nothing in the game was changed, and the level's last build is as it was. If the build had finished just
-  before CANCEL could stop it, the level is not put in the game; the screen says so, and TRY AGAIN puts it in. CANCEL
+  before CANCEL could stop it, the level is not put in the game; the screen says so, and TRY AGAIN puts it in. After a
+  reload the page asks the editor how the build ended, so a cancelled build is said as cancelled also when the level
+  already had an up-to-date build. If the editor could not remove the cancelled build's work folder, the screen says
+  so and where it is. CANCEL
   keeps its place on the screen from the start, so it does not move while the build goes on. "Try a level now" on the
   first-start page has the same **Cancel**.
 - When the level is in the game, the page shows the next steps: a line that the level is now in SCRAPSCRAP in place of the game's own map, then 1. Start the game, with the button **Start SCRAPSCRAP** beside it, and 2. In the game, start a new game; under them it offers **TRY MORE LEVELS** and **EDIT THIS
@@ -114,8 +119,11 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
   Edit this level does what it does on the level's page.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
   original** in the editor) and shows the editor's version.
-- **QUIT** is shown only in the Windows app's own window. While a level is being built it asks nothing: the build is
-  cancelled, as CANCEL does, and the app closes once it has stopped (closing the window does the same).
+- **QUIT** is shown only in the app's own window (the Windows app and the Mac app). While a level is being built it
+  asks nothing: the build is cancelled, as CANCEL does, and the app closes once it has stopped (closing the window does
+  the same). From that moment the app starts no new build, so TRY AGAIN pressed while it closes builds nothing.
+
+![A level's page on the player page, with PLAY and EDIT THIS LEVEL](img/play-level.webp)
 
 **Builds of levels fetched for playing (the editor's disk rule).** A build is a full copy of the game's big map file,
 about 1 GB. Levels the player page imported for playing (shipped examples and levels from the site) are marked
@@ -144,7 +152,9 @@ The window has five parts.
   less they show as two icons, an arrow into a tray and an arrow out of one; hover over one for its name.
 - **Site**, a menu: Pair to the level site (it reads The level site once the editor is paired) and Share this level.
 - Undo and Redo (the two arrow icons) and **Fit**.
-- "Saved" (hover over it for the time) or "Unsaved changes". It comes last so that no button moves when it changes.
+- "Saved" (hover over it for the time) or "Unsaved changes" (hover over it for what last changed the level). Undo
+  and redo that bring the level back to what was saved read "Saved" again. It comes last so that no button moves
+  when it changes.
 
 On the right:
 
@@ -262,7 +272,8 @@ New level, Open, Save as, Clear map and Undo clear are in the **Level** menu; Sa
 - **Open** lists your levels with their notes and when they were last saved, and under them the example levels
   that come with the editor (Examples), each with an Open button.
 - **Save** (Ctrl+S) saves the open level. **Save as** saves it under a new name and continues with the copy. The
-  old level stays as it was saved.
+  old level stays as it was saved. The copy keeps the level's link to the level site, if it has one (see
+  [Sharing a level on the site](#sharing-a-level-on-the-site)).
 - Level names may use letters, digits, `-` and `_`, up to 64 characters, and start with a letter or digit.
   The editor does not give a level one of the names Windows keeps for devices (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to
   `COM9`, `LPT0` to `LPT9`, in any case) on any system, so that a levels folder can be moved between systems. A level
@@ -303,6 +314,8 @@ base: pads are made on the ground with the base's blend in it and stay level the
 A preview: a first version, to look at a level from the ground and from the air. It is the editor's own picture of
 the editor's own ground data, in flat facets and height bands, with boxes for what is placed. It is not a picture of
 how the game draws anything.
+
+![The 3D preview of the seven-cranes example, seen from the air, with the view's panel](img/preview3d.webp)
 
 One button sits over the map's bottom right corner, just above where the put-away bin shows while you drag an object.
 It names the view a click takes you to: it says **3D** while the map shows, and a click (or the D key) puts the view
@@ -636,6 +649,8 @@ choosing it in Level settings does: the map shows the pads at once, and Undo (Ct
 folder, copied with the level, never part of a world file or a build) and does not ask about that level again.
 Either way the choice stays in Level settings. The bar is not shown for a level on "surface" or "conform", for a
 new level (it starts with "rest"), or while a build, an install or a restore is running.
+
+![The bar over the map that offers to switch a level to "rest"](img/rest-offer.webp)
 
 **Rest.** With "rest" the build brings nothing from the shipped map's ground and shapes no
 foundation. The ground is the level's own: terrain, sculpting, roads, and the building's pad if its Pad is on. The
@@ -1129,10 +1144,21 @@ as about to end: its time left stops going down, then grows by a quarter of what
 physics are taken to be as much longer (or shorter) than planned as the physics was, so on a computer busy with other
 work the time left after the physics grows with it. Between the editor's answers the time left counts down by itself;
 when an answer is a little higher, the count stops where it is instead of going up, and only a rise of more than 15
-seconds and 15% shows at once. If the editor's server has not answered for a minute,
-saving the level first has taken a minute, or the build runs far past its estimate, the window offers **Stop
-waiting**: a build still running on the server goes on, and the Install window shows it once it has finished. Stopped
-while the level is being saved, the build is not started.
+seconds and 15% shows at once.
+
+When a wait is long, a line above More detail says what the window knows; its room is kept from the start, so nothing
+moves when it shows, and it goes as soon as its reason does.
+
+- If the build has reported nothing for a minute, or runs far past its estimate, while the editor's server still
+  answers, the line says the build is in a long step and still running, and since when. There is nothing to press:
+  wait, or use Cancel build.
+- If the editor's server has not answered for a minute, the line says so, with for how long, and offers **Stop
+  waiting**. Stop waiting closes the window and does not stop the build: a build still running on the server goes
+  on, and the Install window shows it once it has finished. The line goes if the server answers again.
+- If the build has reported nothing for ten minutes although the server answers (the editor's choice of time), the
+  line says so and offers Stop waiting beside Cancel build.
+- If saving the level first has taken over a minute, the line offers Stop waiting; the build is then not started, and
+  your changes stay in the editor, marked as unsaved.
 
 The window's one button is **Cancel build**. It asks nothing (Build again brings back all a build had done, and the
 physics keeps the areas it finished, so the next build takes them). The editor stops the build at its next safe point:
@@ -1140,10 +1166,29 @@ within a quarter of a second while the physics works on its areas (its processes
 few seconds, also on a level of the whole map. The window says "Cancelling the build" meanwhile, then that the build was
 cancelled, in the same place, with **Close**. The level's last build, its state (installable or not) and the game are as
 they were, and nothing half-written is left in the level's folder. Pressed while the level is still being saved, the
-build is not started. If the build had finished just before the cancel could stop it, the window says so and the Install
-window does not open by itself. Nothing in the window moves as the build goes on, so Cancel build stays where it is. In
-the Windows app, closing the window during a build cancels the build the same way, with no question, and the app closes
-once it has stopped (its title says "stopping the build" meanwhile).
+build is not started. If the build had finished just before the cancel could stop it, its report opens with a line that
+says so, and the Install window does not open by itself. Nothing in the window moves as the build goes on, so Cancel
+build stays where it is. With the keyboard, Tab and Shift+Tab go round the window's own controls, More detail and
+Cancel build (and Stop waiting once it is offered), and never to the editor behind it; this holds for every window
+of the editor.
+
+When something goes wrong around a cancel, the window says so in its own lines, with the longer part under **More
+detail**, and keeps its size:
+
+- The editor's server did not take the cancel: the build is still running, and Cancel build can be pressed again.
+- The build's work folder (`build.partial` in the level's folder) could not be removed, for example because another
+  program holds one of its files open. The editor tries for about a second and a half, then says that the folder is
+  still there and where. The build is cancelled all the same. The next build of the level removes the folder first;
+  you can also delete it yourself.
+- The files the editor keeps about the level's last build (`build_input` in the level's folder) could not all be put
+  back, for example with a full disk. The editor then puts back at least its record of the last build, so the level's
+  state stays the last build's; if it cannot do even that, it marks the level as to be built again before it can be
+  installed, and says so. The level is never left shown as "a build is running", and a cancelled build is never shown
+  as built.
+
+In the Windows app and the Mac app, closing the window during a build cancels the build the same way, with no
+question, and the app closes once it has stopped (its title says "stopping the build" meanwhile). While it closes it
+starts no new build.
 
 **Before building**, if Validation has errors, Build first lists them: for example "2 problems will make this build
 fail". Click an entry (or **Go to first problem**) to fix it, or **Build anyway** (just **Build** when none of them makes
@@ -1360,6 +1405,8 @@ Click **Pair to the level site** in the **Site** menu (once the editor is paired
 site**). The window shows the site's address, whether this editor is paired with the site,
 and this editor's version. Opening the window does not contact the site.
 
+![The Site window of an editor that is not paired](img/site-window.png)
+
 **Check now** asks the site whether this editor is current. The answer is one of:
 
 - **Editor up to date.**
@@ -1486,7 +1533,8 @@ window says so.
 
 **Sharing again.** When the site has taken the level, the editor writes its `source.json`, naming the level and
 version the share made, so the next Share of the level offers **New version of** it, also while it is a draft or
-taken back to draft on the site. A copy of the level made with Save as keeps that file and offers the same; a level you
+taken back to draft on the site. A copy of the level made with Save as keeps that file and offers the same (saved
+over a level that exists, the copy has this level's file in place of that level's own); a level you
 export and import again, or copy for a new game version, does not have it. If you shared a level before this
 editor wrote the file, open it, click **Open** and **Look this level up on the site**: this finds a published
 version with exactly this content, so do it before you change the level.
@@ -1573,18 +1621,19 @@ the cliff stays.
   slightly in where the poured scrap lands.
 - Levels cannot be renamed or deleted from within the editor.
 
-## The Mac app (trial build)
+## The Mac app
 
-This section is about the trial build of the Mac app only. The trial is not signed by a developer known to Apple, so
-macOS refuses to open it until you allow it, once, as described below. When a signed build replaces it, those steps
-go away and this section will be shortened.
+From 1.5.0 the editor is also released as a Mac app. The app is not signed by a developer known to Apple, so macOS
+refuses to open it until you allow it, once, as described below. If a signed build replaces it, those steps go away
+and this section will be shortened.
 
 The app is the same editor in a window of its own, as on Windows: no Python to install and no browser tab. It is for
 Macs with Apple silicon; it does not run on an Intel Mac. It has been tried on one Mac, with macOS 27.
 
-**What to download and where to put it.** The trial is one zip file, `SCRAPSCRAP-Levels-mac-arm64-trial.zip` (about
-100 MB). Double-click it in Finder to unpack it: you get `SCRAPSCRAP Levels` (about 265 MB), the app. Drag it into
-your Applications folder. The app keeps nothing beside itself, so any other folder works too.
+**What to download and where to put it.** The app is one zip file on the release's page, named for its version:
+`SCRAPSCRAP-Levels-1.5.0-mac-arm64.zip` for 1.5.0 (about 100 MB). Double-click it in Finder to unpack it: you get
+`SCRAPSCRAP Levels` (about 265 MB), the app. Drag it into your Applications folder. The app keeps nothing beside
+itself, so any other folder works too. (The Windows app is the zip beside it, `SCRAPSCRAP-Levels-1.5.0-windows.zip`.)
 
 **Opening it the first time.** These are the steps on macOS 27; the wording on an earlier macOS can differ.
 
@@ -1597,10 +1646,10 @@ your Applications folder. The app keeps nothing beside itself, so any other fold
 4. Confirm that you want to open it and enter your login password when macOS asks.
 
 After that the app opens with a double-click like any other. You do this once for each copy you download, so again
-after you download a newer trial.
+after you download a newer version.
 
-Steps 1 to 3 are as the trial showed them on macOS 27, up to the **Open Anyway** button's name. That name and step
-4 are from Apple's instructions, "Open a Mac app from an unknown developer" in the Mac User Guide: nobody has clicked
+Steps 1 to 3 are as an earlier test build of the app showed them on one Mac with macOS 27, up to the **Open Anyway**
+button's name. That name and step 4 are from Apple's instructions, "Open a Mac app from an unknown developer" in the Mac User Guide: nobody has clicked
 through them with this app yet.
 
 **The first start** is the editor's usual one, described in the [README](../README.md): the app looks for the game
@@ -1725,6 +1774,8 @@ under **More detail**. When it is done, the page says Ready: **See all levels** 
 editor** opens the map. If something is
 wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.
 
+![The first-start page before anything is copied](img/before-we-start.png)
+
 At the end of the set-up the editor also checks that it can use physics (see
 [The physics engine](#scrap-pourer)). When it can, the page says nothing of it but one line under More detail. When
 it cannot and you can fix it, the page says what to do, with **Try again** and **Continue without physics**; the
@@ -1741,7 +1792,7 @@ imported as a level fetched for playing, so the disk rule of [the player page](#
 again (the build is not repeated). Which example is the welcome level is `WELCOME_EXAMPLE` in `editor/server.py`;
 when that file is missing, the Ready page offers only Open the editor.
 
-![The first start page](img/first-start.png)
+![The first-start page when the game folder was not found](img/first-start.png)
 
 - *The game folder was not found.* Enter the path of the game's folder on the page (the `SCRAPSCRAP` folder, or the
   folder inside it: `scrapscrap_Data` on Windows and Linux, `scrapscrap.app` on a Mac) and click Use this folder. (Steam shows the folder:
