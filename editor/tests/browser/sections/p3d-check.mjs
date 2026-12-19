@@ -1,10 +1,11 @@
-// The 3D preview (editor/static/js/preview3d.js): the 2D | 3D switch at the map's bottom right, keeping the place
+// The 3D preview (editor/static/js/preview3d.js): the one 2D / 3D button at the map's bottom right, keeping the place
 // between the map and the view, the camera's keys, and that nothing is changed in 3D. No save reaches the server
 // (the page's saves are answered here), no build, no install.
-// 1. The switch: a group of two named buttons with hover labels, in the map's bottom right corner above where the
-//    drag-to-remove bin shows, never over the bin, for every object; the top bar holds nothing of it. Switching to 3D
-//    and back leaves every control of the top bar, the tool strip, the side column, the footer and the switch itself
-//    at the same pixels, at 1920, 1366 and 900 wide.
+// 1. The switch: one button, in the map's bottom right corner above where the drag-to-remove bin shows, never over
+//    the bin, for every object; the top bar holds nothing of it. A click anywhere on it flips the view; it names the
+//    view the click goes to (3D on the map, 2D in the view). Switching to 3D and back leaves every control of the top
+//    bar, the tool strip, the side column, the footer and the button itself at the same pixels, at 1920, 1366 and
+//    900 wide.
 // 2. Opening: with nothing selected the view looks at what was at the middle of the map; with an object (or the base)
 //    selected, at that object. Each is at the middle of the picture.
 // 3. Going back (the switch, or Esc): the map is centred on what the view was looking at, never zoomed out.
@@ -23,7 +24,8 @@ const h = await start(OUT, { width: 1920, height: 1080 });
 const { page, check, wait, E } = h;
 const LEVEL = "seven-cranes", PUZZLE = "puzzle:Puzzle_CableMatch", CRANE = "crane:Machine_Crane";
 const SIZES = [[1920, 1080], [1366, 768], [900, 600]];
-const TWO = "#p3d-switch button:nth-child(1)", THREE = "#p3d-switch button:nth-child(2)";
+const SWITCH = "#p3d-switch", TWO = SWITCH, THREE = SWITCH;      // one button: the same click goes either way
+const swState = () => page.evaluate(() => { const b = document.getElementById("p3d-switch"), r = b.getBoundingClientRect(); return { text: b.textContent, name: b.getAttribute("aria-label"), title: b.title, pressed: b.getAttribute("aria-pressed"), rect: [r.left, r.top, r.width, r.height] }; });
 const writes = [];
 page.on("request", (r) => { if (r.method() !== "GET" && /\/api\/levels\//.test(r.url())) writes.push(`${r.method()} ${new URL(r.url()).pathname}`); });
 
@@ -47,7 +49,6 @@ const rects = () => page.evaluate(() => {
   document.querySelectorAll("#side-tabs > *").forEach((b, i) => put("tab " + i, b));
   document.querySelectorAll("#options-body button, #options-body input, #options-body select").forEach((b, i) => put("panel " + i, b));
   for (const id of ["side", "options", "status", "toolbar", "menubar", "viewport", "p3d-switch", "side-help"]) put("#" + id, document.getElementById(id));
-  document.querySelectorAll("#p3d-switch button").forEach((b, i) => put("switch " + i, b));
   return out;
 });
 const diff = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => `${k} ${JSON.stringify(a[k])} -> ${JSON.stringify(b[k])}`);
@@ -59,18 +60,17 @@ for (const [w, hh] of SIZES) {
   await page.waitForFunction(() => !!window.__editor.S.derived.pile, null, { timeout: 30000 });
   await E("a.setTool('select'); a.select(arg)", PUZZLE); await wait(300); await blur(); await page.mouse.move(5, 300);
   const sw = await page.evaluate(() => {
-    const g = document.getElementById("p3d-switch"), b = [...g.querySelectorAll("button")], r = g.getBoundingClientRect(), v = document.getElementById("viewport").getBoundingClientRect();
-    return { role: g.getAttribute("role"), label: g.getAttribute("aria-label"), inMap: g.parentElement.id === "viewport", right: v.right - r.right, bottom: v.bottom - r.bottom, w: r.width, h: r.height,
-      b: b.map((x) => ({ text: x.textContent, name: x.getAttribute("aria-label"), title: x.title, pressed: x.getAttribute("aria-pressed") })),
+    const g = document.getElementById("p3d-switch"), r = g.getBoundingClientRect(), v = document.getElementById("viewport").getBoundingClientRect();
+    return { tag: g.tagName, type: g.type, kids: g.children.length, buttons: document.querySelectorAll("#viewport > .p3d-switch, #p3d-switch button").length, inMap: g.parentElement.id === "viewport", right: v.right - r.right, bottom: v.bottom - r.bottom, w: r.width, h: r.height,
+      text: g.textContent, name: g.getAttribute("aria-label"), title: g.title, pressed: g.getAttribute("aria-pressed"),
       onBar: !!document.querySelector("#menubar #p3d-switch, #menubar [id^=p3d]") || /3D/.test(document.getElementById("menubar").textContent) };
   });
   if (w === 1920) {
-    check("the switch is a group named Map view of two buttons, 2D and 3D, each with a name and a hover label", sw.role === "group" && sw.label === "Map view" && sw.b.length === 2
-      && sw.b[0].text === "2D" && sw.b[0].name === "2D map" && /^2D map: /.test(sw.b[0].title) && sw.b[1].text === "3D" && sw.b[1].name === "3D preview" && /^3D preview: .*Looking only/.test(sw.b[1].title), JSON.stringify(sw.b));
-    check("on the map 2D is the pressed one", sw.b[0].pressed === "true" && sw.b[1].pressed === "false");
+    check("the switch is one button, with nothing inside it to aim at", sw.tag === "BUTTON" && sw.type === "button" && sw.kids === 0 && sw.buttons === 1, JSON.stringify(sw));
+    check("on the map it says 3D, is named Switch to 3D preview with a hover label, and is not pressed", sw.text === "3D" && sw.name === "Switch to 3D preview" && /^Switch to 3D preview/.test(sw.title) && sw.pressed === "false", JSON.stringify(sw));
     check("nothing of it is on the top bar", !sw.onBar);
   }
-  check(`${w} wide: the switch is in the map's bottom right corner, 16 px from the right edge`, sw.inMap && sw.right === 16 && sw.bottom > 80 && sw.bottom < 130 && sw.w < 100 && sw.h <= 32, JSON.stringify(sw));
+  check(`${w} wide: the switch is in the map's bottom right corner, 16 px from the right edge`, sw.inMap && sw.right === 16 && sw.bottom > 80 && sw.bottom < 130 && sw.w === 48 && sw.h === 30, JSON.stringify(sw));
   // the bin of a drag: where it was before this feature (right 16, bottom 16), and never under the switch
   const bins = await page.evaluate(async () => {
     const d = await import("/static/js/droptarget.js"), s = await import("/static/js/state.js"), v = document.getElementById("viewport").getBoundingClientRect();
@@ -85,6 +85,15 @@ for (const [w, hh] of SIZES) {
   check(`${w} wide: dragging any of the ${bins.n} objects or the base, the bin is where it always was and the switch is clear above it`, bins.off === 0 && bins.worst >= 2 && bins.n > 100, JSON.stringify(bins));
 
   const r0 = await rects();
+  // a click anywhere on it flips the view, there and back: its left edge, its middle, its right edge
+  const q0 = await swState(), flips = [];
+  for (const fx of [0.08, 0.5, 0.92]) for (const want of [true, false]) {
+    await page.mouse.click(q0.rect[0] + q0.rect[2] * fx, q0.rect[1] + q0.rect[3] / 2); await frames(); await wait(120);
+    const q = await swState();
+    flips.push((await isOpen()) === want && q.pressed === String(want) && q.text === (want ? "2D" : "3D") && q.name === (want ? "Switch to the 2D map" : "Switch to 3D preview") && q.title.startsWith(q.name) && JSON.stringify(q.rect) === JSON.stringify(q0.rect));
+  }
+  check(`${w} wide: a click on the button's left edge, middle or right edge flips the view, there and back, and the button stays ${q0.rect[2]} by ${q0.rect[3]} px at the same pixels, saying 2D in the view and 3D on the map`, flips.length === 6 && flips.every(Boolean), JSON.stringify(flips));
+  await page.mouse.move(5, 300);
   await page.click(THREE); await frames(); await wait(250); await page.mouse.move(5, 300);
   const open = await isOpen(), r1 = await rects();
   const inside = await page.evaluate(() => {
@@ -94,13 +103,13 @@ for (const [w, hh] of SIZES) {
     return { same: [s.left - v.left, s.top - v.top, s.width - v.width, s.height - v.height, c.width - v.width, c.height - v.height].every((d) => Math.abs(d) < 0.01), tag: tag.textContent, tagUpper: getComputedStyle(tag).textTransform,
       tagIn: tr.left >= v.left && tr.right <= v.right && tr.top >= v.top && tr.width > 40, keys: keys.textContent, keysIn: kr.left >= v.left && kr.right <= v.right + 0.5 && kr.bottom <= v.bottom + 0.5 && kr.height > 10,
       keysClear: kr.right < q.left || kr.top > q.bottom || kr.bottom < q.top, switchOnTop: !!hit && !!hit.closest("#p3d-switch"),
-      pressed: [...document.querySelectorAll("#p3d-switch button")].map((b) => b.getAttribute("aria-pressed")).join(), what: document.querySelector(".p3d-tag span").textContent };
+      pressed: document.getElementById("p3d-switch").getAttribute("aria-pressed") + " " + document.getElementById("p3d-switch").textContent, what: document.querySelector(".p3d-tag span").textContent };
   });
   check(`${w} wide: 3D opens in the map's own rectangle`, open && inside.same);
   check(`${w} wide: it is labelled 3D PREVIEW, with its key legend, both inside the view and clear of the switch`, inside.tag === "3D preview" && inside.tagUpper === "uppercase" && inside.tagIn && inside.keysIn && inside.keysClear
     && /W A S D \/ arrows move level/.test(inside.keys) && /Wheel height/.test(inside.keys) && /1 scrap piles/.test(inside.keys) && /X scrap on buildings/.test(inside.keys) && /Esc back to the map/.test(inside.keys), JSON.stringify(inside));
   if (w === 1920) check("it says whose picture it is", inside.what === "The editor's own picture of this level's ground. Looking only: nothing is selected or changed here.", inside.what);
-  check(`${w} wide: in 3D the switch shows 3D pressed and can still be clicked`, inside.pressed === "false,true" && inside.switchOnTop);
+  check(`${w} wide: in 3D the button is pressed, says 2D and can still be clicked`, inside.pressed === "true 2D" && inside.switchOnTop);
   let d = diff(r0, r1);
   check(`${w} wide: opening 3D moves no control (${Object.keys(r1).length} rectangles: top bar, tool strip, side column, footer, the switch)`, d.length === 0 && Object.keys(r1).length > 40, d.slice(0, 5).join("; "));
   if (SHOTS) await h.shot(`p3d-open-${w}`);
@@ -286,14 +295,14 @@ console.log("TIMES " + JSON.stringify(times.map(([l, k, r]) => ({ level: l, n: k
   await p2.addInitScript(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/i.test(kind) ? null : real.call(this, kind, ...rest); }; });
   await p2.goto(BASE + "/editor"); await p2.evaluate((n) => localStorage.setItem("scrapedit.level", n), LEVEL); await p2.goto(BASE + "/editor");
   await p2.waitForFunction(() => window.__editor && window.__editor.isSettled(), null, { timeout: 60000 }); await p2.waitForTimeout(600);
-  const snap = () => p2.evaluate(() => { const o = {}; for (const b of document.querySelectorAll("#menubar button, #toolbar .tool, #p3d-switch button, #layers-btn")) { const r = b.getBoundingClientRect(); if (r.width) o[b.id || b.dataset.cmd || b.dataset.tool || b.textContent] = [r.left, r.top, r.width, r.height]; } return o; });
+  const snap = () => p2.evaluate(() => { const o = {}; for (const b of document.querySelectorAll("#menubar button, #toolbar .tool, #p3d-switch, #layers-btn")) { const r = b.getBoundingClientRect(); if (r.width) o[b.id || b.dataset.cmd || b.dataset.tool || b.textContent] = [r.left, r.top, r.width, r.height]; } return o; });
   const r0 = await snap(), v0 = await p2.evaluate(() => JSON.stringify(window.__editor.S.view));
   await p2.click(THREE); await p2.waitForTimeout(300);
   const got = await p2.evaluate(() => { const n = document.getElementById("p3d-note"), r = n.getBoundingClientRect(), v = document.getElementById("viewport").getBoundingClientRect();
     return { text: n.textContent, shown: !n.hidden && r.width > 0, inMap: r.left >= v.left && r.right <= v.right && r.top >= v.top && r.bottom <= v.bottom, role: n.getAttribute("role"), open: window.__preview3d.isOpen(), shell: document.getElementById("p3d").hidden,
-      pressed: [...document.querySelectorAll("#p3d-switch button")].map((b) => b.getAttribute("aria-pressed")).join(), inert: document.getElementById("toolbar").hasAttribute("inert"), view: JSON.stringify(window.__editor.S.view) }; });
+      pressed: document.getElementById("p3d-switch").getAttribute("aria-pressed") + " " + document.getElementById("p3d-switch").textContent, inert: document.getElementById("toolbar").hasAttribute("inert"), view: JSON.stringify(window.__editor.S.view) }; });
   check("without WebGL, 3D says so in the map's place", got.shown && got.inMap && got.role === "status" && /^3D preview is not available here: .+\.$/.test(got.text), JSON.stringify(got));
-  check("and the map stays: 2D still pressed, the tools usable, the map's place unchanged, no control moved, no error", !got.open && got.shell && got.pressed === "true,false" && !got.inert && got.view === v0 && diff(r0, await snap()).length === 0 && errs.length === 0, errs.join(" | ") || JSON.stringify(got));
+  check("and the map stays: the button still says 3D and is not pressed, the tools usable, the map's place unchanged, no control moved, no error", !got.open && got.shell && got.pressed === "false 3D" && !got.inert && got.view === v0 && diff(r0, await snap()).length === 0 && errs.length === 0, errs.join(" | ") || JSON.stringify(got));
   if (SHOTS) await p2.screenshot({ path: `${OUT}/p3d-no-webgl-1366.png` });
   await p2.keyboard.press("d"); await p2.waitForTimeout(200);
   await p2.keyboard.press("b"); await p2.waitForTimeout(200);

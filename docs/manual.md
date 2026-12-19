@@ -256,9 +256,10 @@ A preview: a first version, to look at a level from the ground and from the air.
 the editor's own ground data, in flat facets and height bands, with boxes for what is placed. It is not a picture of
 how the game draws anything.
 
-The **2D | 3D** switch sits over the map's bottom right corner, just above where the put-away bin shows while you drag
-an object. **3D** (or the D key) puts the view in the map's place; **2D** (or Esc) brings the map back. Nothing else
-on the screen moves.
+One button sits over the map's bottom right corner, just above where the put-away bin shows while you drag an object.
+It names the view a click takes you to: it says **3D** while the map shows, and a click (or the D key) puts the view
+in the map's place; then it says **2D**, and a click (or Esc) brings the map back. Click anywhere on it. It stays the
+same size in the same place, and nothing else on the screen moves.
 
 Your place is kept. 3D opens close in on what was at the middle of the map, or on the selected object or base if
 there is one, seen from the south with north ahead as on the map (from higher up, or from another side, where a hill
@@ -280,7 +281,7 @@ Ctrl+S still saves. The top bar and the side column still work, and the view fol
 | Back to how it opened | R |
 | Scrap piles | 1 shows and hides the editor's pile estimate on the ground |
 | Scrap on buildings | X shows and hides the loose scrap riding on buildings |
-| Back to the map | Esc, or 2D on the switch |
+| Back to the map | Esc, or the 2D button |
 
 What it shows:
 

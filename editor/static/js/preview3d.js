@@ -4,8 +4,8 @@
 // moved or changed in it, and it reads the level without writing to it. It is the editor's own picture of the
 // editor's own ground data, not a picture of how the game draws anything.
 //
-// The page loads this file beside main.js; it adds nothing to the other scripts. The 2D | 3D switch at the map's bottom
-// right (or D to open, Esc to go back) switches between the map and the view, and the place is kept: 3D opens close in on what was at the middle of the
+// The page loads this file beside main.js; it adds nothing to the other scripts. One button at the map's bottom
+// right (or D to open, Esc to go back) flips between the map and the view, a click anywhere on it, and the place is kept: 3D opens close in on what was at the middle of the
 // map, or on the selected object; going back centres the map, zoomed in, on what the view was looking at.
 import { N, ROAD_DEFAULTS } from "./compose.js";
 import { S, on, baseAt, startAt, isUnplaced, riderCells, ridersReleased } from "./state.js";
@@ -18,9 +18,9 @@ import { roadMask, MARK_H } from "./preview3d/scene.js";
 import { exitScale } from "./preview3d/nav.js";
 
 export const TEXT = {
-  group: "Map view",
-  two: "2D", twoName: "2D map", twoTitle: "2D map: where the level is edited (Esc)",
-  three: "3D", threeName: "3D preview", threeTitle: "3D preview: fly over this level's ground. Looking only, nothing is changed there (D)",
+  // the one button: it names the view a click goes to
+  to3: "3D", to3Name: "Switch to 3D preview", to3Title: "Switch to 3D preview (D)",
+  to2: "2D", to2Name: "Switch to the 2D map", to2Title: "Switch to the 2D map (Esc)",
   name: "3D preview",
   tag: "3D preview",
   what: "The editor's own picture of this level's ground. Looking only: nothing is selected or changed here.",
@@ -29,7 +29,7 @@ export const TEXT = {
     ["R", "reset"], ["1", "scrap piles"], ["X", "scrap on buildings"], ["Esc", "back to the map"]],
 };
 
-let viewer = null, shell = null, b2 = null, b3 = null, note = null, read = null, say = null, noteTimer = 0, reloadTimer = 0, entry = null;
+let viewer = null, shell = null, sw = null, note = null, read = null, say = null, noteTimer = 0, reloadTimer = 0, entry = null;
 export const isOpen = () => !!viewer;
 
 // ---------------------------------------------------------------- the level as it is now, for the view
@@ -63,7 +63,10 @@ function mark(open) {
   document.getElementById("app").classList.toggle("p3d-on", open);
   document.getElementById("toolbar").toggleAttribute("inert", open);   // the editing tools: dimmed, and not to be reached
   shell.hidden = !open;
-  b2.setAttribute("aria-pressed", String(!open)); b3.setAttribute("aria-pressed", String(open));
+  sw.setAttribute("aria-pressed", String(open));
+  sw.setAttribute("aria-label", open ? TEXT.to2Name : TEXT.to3Name);
+  sw.title = open ? TEXT.to2Title : TEXT.to3Title;
+  sw.textContent = open ? TEXT.to2 : TEXT.to3;
 }
 export function open() {
   if (viewer || !S.level || !S.terrain) return false;
@@ -162,9 +165,7 @@ function keyup(e) { if (viewer) viewer.keyup(e); }
 function setup() {
   const vp = document.getElementById("viewport");
   if (!vp) return;
-  b2 = el("button", { type: "button", "aria-pressed": "true", "aria-label": TEXT.twoName, title: TEXT.twoTitle, "aria-keyshortcuts": "Escape", onclick: () => { close(); } }, TEXT.two);
-  b3 = el("button", { type: "button", "aria-pressed": "false", "aria-label": TEXT.threeName, title: TEXT.threeTitle, "aria-keyshortcuts": "D", onclick: () => { open(); } }, TEXT.three);
-  const sw = el("div", { id: "p3d-switch", class: "p3d-switch", role: "group", "aria-label": TEXT.group }, b2, b3);
+  sw = el("button", { id: "p3d-switch", class: "p3d-switch", type: "button", "aria-pressed": "false", "aria-label": TEXT.to3Name, title: TEXT.to3Title, "aria-keyshortcuts": "D Escape", onclick: () => { toggle(); } }, TEXT.to3);
   read = el("div", { class: "p3d-read", "aria-hidden": "true" });
   say = el("div", { class: "p3d-say", role: "status" });
   shell = el("section", { id: "p3d", class: "p3d", "aria-label": TEXT.name, hidden: true },

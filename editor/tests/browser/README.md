@@ -67,9 +67,9 @@ set-up page's screen for a cause the user can fix. The run's editor has its engi
 page's requests itself (the physics check, the build and the set-up's state), with the real texts taken from
 `tools/physics_check.py`; no build runs. With `--shots` it also writes its screenshots at 1920 and 1366 wide.
 
-The `p3d` section holds the 3D preview: the 2D | 3D switch at the map's bottom right (named, with hover labels, clear
-of the drag-to-remove bin for every object, nothing of it on the top bar), that switching moves no control at 1920,
-1366 and 900 wide, that 3D opens on what was at the middle of the map or on the selected object and the map comes
+The `p3d` section holds the 3D preview: the one 2D / 3D button at the map's bottom right (a click anywhere on it flips the
+view, it names the view the click goes to, clear of the drag-to-remove bin for every object, nothing of it on the top
+bar), that switching moves no control, the button included, at 1920, 1366 and 900 wide, that 3D opens on what was at the middle of the map or on the selected object and the map comes
 back centred on what the view looked at, that W, A, S, D and the arrow keys never change the height while the wheel
 does, that the level's state is the same after a storm of clicks, drags and editing keys in 3D, that Ctrl+S still
 saves there, the opening times, and the words shown where the window cannot draw WebGL (a second page whose WebGL is
