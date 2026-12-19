@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The 3D preview (js/preview3d.js): its button on the top bar, and the view that takes the map's place. */
 
-/* The 2D | 3D switch: at the map's bottom right in both views, the same place always. The corner itself is the
-   drag-to-remove bin's (.droptarget.bin: right 16, bottom 16, shown while an object is dragged), so the switch sits
-   just above where the bin shows. Which view is on is a colour, never a size, so the switch does not change shape. */
-.p3d-switch { position: absolute; right: 16px; bottom: var(--p3d-switch-bottom, 104px); z-index: 8; display: inline-flex; background: rgba(28, 27, 26, .9); border: 2px solid var(--line2); }
-.p3d-switch button { width: 40px; height: 26px; padding: 0; border: 0; background: none; color: var(--sand); cursor: pointer; font: inherit; font-weight: 700; font-size: 12px; letter-spacing: .06em; }
-.p3d-switch button + button { border-left: 2px solid var(--line2); }
-.p3d-switch button:hover { color: var(--yellow); }
-.p3d-switch button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); cursor: default; }
-.p3d-switch button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+/* The 2D / 3D button: one button at the map's bottom right in both views, the same place always; a click anywhere on
+   it flips the view, and it names the view the click goes to. The corner itself is the drag-to-remove bin's
+   (.droptarget.bin: right 16, bottom 16, shown while an object is dragged), so the button sits just above where the
+   bin shows. Its size is fixed, and which view is on is a colour and two letters, so it never changes shape. */
+.p3d-switch { position: absolute; right: 16px; bottom: var(--p3d-switch-bottom, 104px); z-index: 8; box-sizing: border-box; width: 48px; height: 30px; margin: 0; padding: 0;
+  display: block; overflow: hidden; white-space: nowrap; text-align: center; line-height: 26px; background: rgba(28, 27, 26, .9); border: 2px solid var(--line2); color: var(--sand); cursor: pointer;
+  font: inherit; font-weight: 700; font-size: 12px; letter-spacing: .06em; }
+.p3d-switch:hover { color: var(--yellow); }
+.p3d-switch[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
+.p3d-switch[aria-pressed="true"]:hover { color: var(--ink); background: var(--sand); }
+.p3d-switch:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 
 /* the view fills the map's own rectangle, over the map and its Layers button; toasts stay above it */
 .p3d { position: absolute; inset: 0; z-index: 7; background: #151413; overflow: hidden; }

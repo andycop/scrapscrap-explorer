@@ -9,7 +9,7 @@ Node on made-up ground, and what the page's files say. No browser, no game files
      on the 2D map) where the ground allows; the distances and the map scale going back keep their limits
   3. the shapes: the far ground's triangle count, the north arrow inside the base's ring and pointing north, a box's
      turn matching the 2D map's, and nothing in the snapshot changed by making them
-  4. the page: the switch is not on the top bar, the view's files are loaded, and they never write to the level
+  4. the page: the 2D / 3D button is one button and not on the top bar, the view's files are loaded, and they never write to the level
 
 The Node part is skipped (and said so) where Node is not installed. Every number checked is the editor's own choice.
 
@@ -177,9 +177,16 @@ check("the page loads the view's script beside main.js and its style sheet",
 check("nothing of the 3D preview is on the top bar", "3D" not in bar and "p3d" not in bar)
 main = (JS / "preview3d.js").read_text(encoding="utf-8")
 parts = {n: (JS / "preview3d" / f"{n}.js").read_text(encoding="utf-8") for n in ("nav", "scene", "viewer")}
-check("the switch says 2D and 3D, each with a name and a hover label, and the view is labelled 3D preview",
-      'two: "2D", twoName: "2D map"' in main and 'three: "3D", threeName: "3D preview"' in main and 'tag: "3D preview"' in main
-      and '"aria-label": TEXT.twoName, title: TEXT.twoTitle' in main and '"aria-label": TEXT.threeName, title: TEXT.threeTitle' in main)
+check("one button flips the view: it says 3D on the map and 2D in the view, with a name for each, and the view is labelled 3D preview",
+      'to3: "3D", to3Name: "Switch to 3D preview"' in main and 'to2: "2D", to2Name: "Switch to the 2D map"' in main and 'tag: "3D preview"' in main
+      and main.count('el("button"') == 1 and 'id: "p3d-switch"' in main and "onclick: () => { toggle(); }" in main
+      and 'sw.setAttribute("aria-pressed", String(open));' in main and 'sw.textContent = open ? TEXT.to2 : TEXT.to3;' in main)
+style = (EDITOR / "static" / "css" / "preview3d.css").read_text(encoding="utf-8")
+rule = style[style.index("\n.p3d-switch {"): style.index("}", style.index("\n.p3d-switch {"))]
+others = [r for r in re.findall(r"\.p3d-switch[^{]*\{[^}]*\}", style)[1:]]
+check("the button has one fixed size, and no state of it changes its size, its place or its border",
+      "width: 48px" in rule and "height: 30px" in rule and "box-sizing: border-box" in rule and len(others) >= 2
+      and not any(re.search(r"width|height|padding|margin|border|font|right|bottom|display", r.split("{")[1]) for r in others), others)
 check("no WebGL is said in the map's place, in the agreed words", "3D preview is not available here: ${why}." in main and "unavailable(why)" in main)
 check("the view says it is the editor's own picture, and claims nothing of the game's", "The editor's own picture of this level's ground." in main)
 everything = main + "".join(parts.values())
