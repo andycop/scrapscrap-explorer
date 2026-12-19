@@ -42,6 +42,8 @@ async function cleanup() {
   await Promise.all(procs.map((p) => new Promise((ok) => { if (p.exitCode !== null) return ok(); p.once("exit", ok); p.kill(); setTimeout(ok, 5000); })));
 }
 process.on("SIGINT", async () => { await cleanup(); process.exit(130); });
+// whatever stops the run, its editor is stopped with it
+for (const ev of ["uncaughtException", "unhandledRejection"]) process.on(ev, async (e) => { console.error(`FAIL the run stopped: ${e && e.stack ? e.stack : e}`); await cleanup(); process.exit(2); });
 async function post(url, body) {
   const r = await fetch(BASE + url, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE, "Sec-Fetch-Site": "same-origin" }, body: JSON.stringify(body) });
   return [r.status, await r.text()];
@@ -64,6 +66,7 @@ async function startEditor() {
   if (PORT >= 8765 && PORT <= 8769) { console.error("ports 8765 to 8769 belong to the owner's editors"); process.exit(2); }
   const BASECACHE = arg("--base-cache", process.env.SCRAPEDIT_BASE_CACHE || "");
   if (!BASECACHE || !fs.existsSync(BASECACHE)) { console.error("Give --base-cache DIR (or SCRAPEDIT_BASE_CACHE): a folder holding the editor's base data, base-<build> (editor/data in a set-up editor). The run's editor does not do a first start."); process.exit(2); }
+  if (await fetch(`${BASE}/api/setup`).then(() => true, () => false)) { console.error(`something already answers on port ${PORT}: stop it, or give another port with --port`); process.exit(2); }
   fs.rmSync(R, { recursive: true, force: true });
   for (const d of ["home", "cfg", "data", "cache", "local", "appdata", "levels", "base", "pairing", "shots"]) fs.mkdirSync(`${R}/${d}`, { recursive: true });
   fs.mkdirSync(OUT, { recursive: true });
