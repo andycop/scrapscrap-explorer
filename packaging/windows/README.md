@@ -10,6 +10,11 @@ no Python install, no console window, no browser tab. Nothing here is published 
 - `scrapscrap-levels.spec` is the PyInstaller spec: onedir, windowed. MuJoCo (the fallback physics engine) is left
   out unless `SCRAPSCRAP_WITH_MUJOCO=1` is set when PyInstaller runs; Box3D, the main engine, is loaded from the
   game's own folder at run time (`tools/box3d.py`), so nothing of it is bundled.
+- `app.exe.config` goes beside the program as `SCRAPSCRAP Levels.exe.config` (the spec copies it there), where .NET
+  Framework reads it. Windows' own unzip (Extract All) marks every file of a downloaded zip as coming from the
+  internet, and .NET then refused pythonnet's `Python.Runtime.dll`, which the window needs: the app stopped at start
+  with "Failed to resolve Python.Runtime.Loader.Initialize" (#105). Its `loadFromRemoteSources` setting lets .NET load
+  the app's own DLLs with that mark. A folder built on the same PC has no mark, so it started either way.
 - `app.py --port N` uses that port and no other (for tests); without it the port comes from the settings.
 - Outside links (the site's pages, pairing) open in the user's default browser, only for http and https addresses and
   only on a click; the window itself never leaves the editor's page (`guard_links()` in `app.py`, for pywebview 6.2.1).
@@ -38,7 +43,8 @@ venv\Scripts\python.exe -m pip install -r requirements.txt pyinstaller==6.22.3 p
 venv\Scripts\pyinstaller.exe --noconfirm packaging\windows\scrapscrap-levels.spec
 ```
 
-The program is `dist\SCRAPSCRAP Levels\SCRAPSCRAP Levels.exe`; ship the whole `dist\SCRAPSCRAP Levels` folder.
+The program is `dist\SCRAPSCRAP Levels\SCRAPSCRAP Levels.exe`; ship the whole `dist\SCRAPSCRAP Levels` folder,
+`SCRAPSCRAP Levels.exe.config` included.
 Tested with Python 3.13.17, PyInstaller 6.22.3 (hooks-contrib 2026.11), pywebview 6.2.1 (pythonnet 3.2.1). The
 freeze takes about 2 minutes. `requirements.txt` installs mujoco-core on Windows; the spec excludes it unless asked.
 
