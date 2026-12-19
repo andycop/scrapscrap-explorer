@@ -15,7 +15,7 @@ import { siteWindow } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
-import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, updateKeys, fitKeys, validateTool, settingsTool } from "./panels.js";
+import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, updateKeys, fitKeys, validateTool, settingsTool, setFoundation } from "./panels.js";
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
 import { ICON } from "./icons.js";
 import { setupTabs, currentTab, showTab, showFirst, holdTab, restoreScroll, mark as markTabs } from "./sidetabs.js";
@@ -357,7 +357,53 @@ async function loadLevel(name) {
   if (over) toast(`${over.what} ${over.why}`, true, 12000);
   const far = farPads();
   if (far.length) toast(`${far.map((c) => `${c.name}: its drop-off pad is ${c.dist.toFixed(0)} m away`).join("; ")}, out of the crane's reach. Open Validation (K) and click Plan pad.`, true, 9000);
+  loadRestOffer(name);                                  // not awaited: the offer comes when the server has answered
 }
+
+// ---------------------------------------------------------------- the offer to switch a level to "rest"
+// A level on the foundation "original" (stored, or none stored: normalize) is offered "rest" once: a bar over the
+// map, never a window, with one button that changes the setting exactly as Level settings does (one undo step) and
+// one that keeps the level as it is, which the server remembers beside the level (prompts.json, copied with it; not
+// part of level.json, so no build, world file or other reader sees it). Not offered: any other foundation (so no new
+// level, which starts with "rest"), and while a build, an install or a restore runs. The bar lies over the map and
+// under every window; nothing is laid out around it, so no control moves when it comes or goes.
+const restOffer = { name: null, asked: undefined, el: null, error: "", busy: false };   // asked: undefined until the server has said
+async function loadRestOffer(name) {
+  Object.assign(restOffer, { name, asked: undefined, error: "", busy: false });
+  updateRestOffer();
+  let asked;
+  try { asked = (await api.prompts(name)).rest_offer || null; } catch (_) { return; }   // not known: not offered this time
+  if (restOffer.name !== name) return;
+  restOffer.asked = asked;
+  updateRestOffer();
+}
+function updateRestOffer() {
+  const show = !!S.level && restOffer.name === S.name && restOffer.asked === null && S.level.settings.foundation === "original"
+    && !building && !jobRunning && !setupRunning;
+  if (!show) { if (restOffer.el) { restOffer.el.remove(); restOffer.el = null; } return; }
+  const name = S.name;
+  const err = restOffer.error ? el("div", { class: "offer-err", role: "alert" }, restOffer.error) : null;
+  const bar = el("div", { class: "offer-bar", id: "rest-offer", role: "region", "aria-label": "Foundation of this level" },
+    el("div", { class: "offer-say" }, "This level uses the editor's older foundation, \"original\". The newer one, \"rest\", makes a flat pad from the level's own ground under each crane and each building whose Pad is on."),
+    err,
+    el("div", { class: "offer-acts" },
+      el("button", { class: "btn primary", id: "rest-offer-switch", title: "Sets Foundation to rest in Level settings. Undo (Ctrl+Z) puts it back.", ...(restOffer.busy ? { disabled: "" } : {}), onclick: () => {
+        if (S.name !== name) return;
+        try { setFoundation("rest"); }
+        catch (e) { restOffer.error = `The level was not switched (${e.message}). You can set Foundation in Level settings instead.`; updateRestOffer(); return; }
+        toast(`${name} now uses the foundation "rest". Undo (Ctrl+Z) puts it back.`, false, 6000);
+      } }, "Switch this level to rest"),
+      el("button", { class: "btn", id: "rest-offer-keep", title: "The level stays as it is and the editor does not ask again. Foundation stays in Level settings.", ...(restOffer.busy ? { disabled: "" } : {}), onclick: async () => {
+        restOffer.busy = true; restOffer.error = ""; updateRestOffer();
+        try { await api.declineRestOffer(name); if (restOffer.name === name) restOffer.asked = "declined"; }
+        catch (e) { if (restOffer.name === name) restOffer.error = `The editor could not note your answer (${e.message}), so it will ask again. Check that the editor still runs in its terminal, then press Keep as it is again.`; }
+        restOffer.busy = false; updateRestOffer();
+      } }, "Keep as it is")));
+  if (restOffer.el) restOffer.el.replaceWith(bar); else document.getElementById("viewport").append(bar);
+  restOffer.el = bar;
+}
+on("history", updateRestOffer);                          // the setting changed (here, in Level settings, by undo or redo)
+document.addEventListener("panel-refresh", updateRestOffer);
 
 let saving = null;
 async function save(announce = false, asName = null) {
@@ -373,7 +419,8 @@ async function save(announce = false, asName = null) {
       await api.putGrid(name, "physics", S.phys);      // (nothing painted: the server keeps no file)
       const r = await api.putLevel(name, Object.assign({}, S.level, { name }));
       S.level.modified = r.modified; S.savedAt = r.modified;
-      if (asName) { S.name = asName; S.level.name = asName; localStorage.setItem("scrapedit.level", asName); document.getElementById("lvl-name").textContent = asName; refreshUndoClear(); }
+      if (asName && restOffer.asked) api.declineRestOffer(asName).catch(() => {});   // the copy is not asked again either
+      if (asName) { restOffer.name = asName; S.name = asName; S.level.name = asName; localStorage.setItem("scrapedit.level", asName); document.getElementById("lvl-name").textContent = asName; refreshUndoClear(); }
       if (announce) toast(`Saved ${name}`);
     } catch (err) {
       S.dirty = S.dirty || wasDirty;
@@ -787,6 +834,7 @@ function reportBar(r) {
 async function runBuild() {
   if (building) { toast("A build is already running", true); return null; }
   building = true;
+  updateRestOffer();
   hideReportBar();
   const name = S.name, ctl = new AbortController();
   const win = buildWindow(name, ctl);
@@ -829,7 +877,7 @@ async function runBuild() {
       detail ? el("details", { class: "more" }, el("summary", {}, "More detail"), el("pre", {}, detail)) : null), [["Close", null, true]], { locked: true, cls: "wait scene" });
     return null;
   }
-  finally { win.stop(false); building = false; refreshGameState(); }
+  finally { win.stop(false); building = false; updateRestOffer(); refreshGameState(); }
 }
 
 const kv = (...rows) => el("div", { class: "kv" }, ...rows.flatMap(([k, v, cls]) => [el("span", {}, k), el("span", cls ? { class: cls } : {}, v)]));
@@ -974,8 +1022,13 @@ async function restoreFlow() {
 }
 
 // start an install or restore on the server and follow its progress
+let jobRunning = false;                                 // an install or a restore runs (its window can be hidden meanwhile)
 async function runJob(title, start) {
   try { await start(); } catch (e) { refreshGameState(); return errorBox(title, e.message); }
+  jobRunning = true; updateRestOffer();
+  try { return await followJob(title); } finally { jobRunning = false; updateRestOffer(); }
+}
+async function followJob(title) {
   const bar = el("div", { style: "width:0%" }), phase = el("div", { class: "hint" }, "Starting");
   const body = el("div", { class: "install-box" }, phase, el("div", { class: "meter" }, bar),
     el("div", { class: "hint" }, "This runs in the background, you can hide this and keep editing. Do not start the game until it is done."));

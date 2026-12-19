@@ -625,7 +625,52 @@ def levels_new():
     write_atomic(d / "sculpt.f32", np.zeros((N, N), "<f4").tobytes())
     write_atomic(d / "pour.f32", (np.zeros((N, N), "<f4") if blank else b.grid("scrap.f32").astype("<f4")).tobytes())
     write_atomic(d / "level.json", json.dumps(doc, indent=1))
+    (d / PROMPTS_FILE).unlink(missing_ok=True)           # (a level made over an old one of the same name)
     return jsonify(doc)
+
+
+# What the page has asked the user about a level and need not ask again: levels/<name>/prompts.json, beside the level
+# and copied with it. It is not part of level.json, so it changes neither what a build is made from
+# (source_fingerprint) nor a world file, and no other reader of a level ever sees it.
+#   rest_offer   "declined": the user answered "Keep as it is" to the offer to switch a level on the foundation
+#                "original" (stored, or none stored) to "rest". Absent: not asked yet.
+PROMPTS_FILE = "prompts.json"
+REST_OFFER_STATES = ("declined",)
+
+
+def read_prompts(d):
+    """The level folder's prompts.json as {"rest_offer": state or None}; a missing or damaged file is nothing asked."""
+    try:
+        p = read_json(Path(d) / PROMPTS_FILE)
+    except (OSError, ValueError):
+        p = {}
+    v = p.get("rest_offer") if isinstance(p, dict) else None
+    return dict(rest_offer=v if v in REST_OFFER_STATES else None)
+
+
+def write_prompts(d, p):
+    write_atomic(Path(d) / PROMPTS_FILE, json.dumps(p, indent=1))
+
+
+@app.get("/api/levels/<name>/prompts")
+def level_prompts(name):
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    return jsonify(read_prompts(d))
+
+
+@app.post("/api/levels/<name>/prompts")
+def level_prompts_set(name):
+    """{"rest_offer": "declined"}: remember that the user keeps this level's foundation as it is. Changes nothing else."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    if (request.get_json(silent=True) or {}).get("rest_offer") != "declined":
+        abort(400, 'Give {"rest_offer": "declined"}.')
+    with lock:
+        write_prompts(d, dict(rest_offer="declined"))
+    return jsonify(read_prompts(d))
 
 
 @app.get("/api/levels/<name>")
@@ -704,7 +749,7 @@ def level_copy(name):
     if (dst / "level.json").exists():
         abort(409, f"level {to} already exists")
     dst.mkdir(parents=True, exist_ok=True)
-    for f in LEVEL_FILES + ("source.json",):             # source.json: the remix parentage of an imported level
+    for f in LEVEL_FILES + ("source.json", PROMPTS_FILE):   # source.json: the remix parentage of an imported level
         if (src / f).exists():
             shutil.copyfile(src / f, dst / f)
     return jsonify(ok=True)
@@ -2117,7 +2162,7 @@ def play_edit():
         to = worldfile.free_name(name, lambda n: (paths.levels_dir() / n).exists())
         dst = level_dir(to)
         dst.mkdir(parents=True)
-        for f in LEVEL_FILES + ("source.json",):     # as level_copy: the painted physics area too
+        for f in LEVEL_FILES + ("source.json", PROMPTS_FILE):   # as level_copy: the painted physics area too
             if (src / f).exists():
                 shutil.copyfile(src / f, dst / f)
     return jsonify(ok=True, name=to, copied=True)

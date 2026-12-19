@@ -40,6 +40,7 @@ const SECTIONS = [
   ["t13", "t13-check.mjs", null, []],
   ["t15", "t15-check.mjs", null, []],
   ["nomove", "nomove-check.mjs", null, []],
+  ["restoffer", "restoffer-check.mjs", null, []],
 ];
 
 if (!fs.existsSync(`${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data/level2`) || fs.lstatSync(`${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data/level2`).isSymbolicLink()) {
@@ -85,7 +86,11 @@ async function post(port, url, body) {
 }
 async function fixtures() {
   for (const f of ["seven-cranes", "compass-test", "four-piles", "blank-map"]) {
-    const [st, t] = await post(PORT, "/api/examples/import", { file: `${f}.scrapworld` });
+    let [st, t] = await post(PORT, "/api/examples/import", { file: `${f}.scrapworld` });
+    for (let i = 0; st === 503 && i < 300; i++) {        // the editor still checks the stand-in's original files
+      await new Promise((ok) => setTimeout(ok, 2000));
+      [st, t] = await post(PORT, "/api/examples/import", { file: `${f}.scrapworld` });
+    }
     if (st !== 200) throw new Error(`importing ${f}: ${st} ${t.slice(0, 200)}`);
     const name = JSON.parse(t).name || f;
     if (name !== f) fs.renameSync(`${R}/levels/${name}`, `${R}/levels/${f}`);

@@ -52,4 +52,9 @@ The `nomove` section holds the rule that no status readout moves a control: the 
 and of the items of its three menus are the same to the pixel with the level saved, changed, undone, being saved and
 refused by a save, and with more or fewer problems counted, at 1920 and 1366 wide and with a short and a long name.
 
+The `restoffer` section holds the offer to switch a level on the foundation "original" to "rest": who is asked, the
+one-click switch and its undo, the remembered "Keep as it is", an error staying in the bar, no bar while a build runs,
+and every control's rectangle the same before, with and after the bar. With `--shots` it writes `prompt-1366.png` and
+`after-switch-1366.png`.
+
 `dropped.txt` lists earlier checks the runner does not run and why, and the checks changed to follow the page.

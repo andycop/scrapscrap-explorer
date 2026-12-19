@@ -37,7 +37,7 @@ READS = {"base_grid", "base_meta", "base_rider_counts", "base_riders", "build_pr
          "game_setup_job", "index", "install_job", "install_status", "level_build_cliffs", "level_build_preview",
          "level_clear_undo_info", "level_composed", "level_contents", "level_get", "level_grid_get", "level_migration",
          "levels_list", "setup_get", "site_status", "static_files", "site_pair_status", "site_open_page",
-         "site_source", "welcome", "welcome_page", "welcome_preview", "home", "play_page", "play_levels", "play_level",
+         "site_source", "level_prompts", "welcome", "welcome_page", "welcome_preview", "home", "play_page", "play_levels", "play_level",
          "play_example", "play_example_picture", "play_level_picture", "play_site_levels", "play_site_level",
          "play_site_picture"}
 MARK = "evil-marker-7f3a"                                # must never appear in the server's log

@@ -28,6 +28,9 @@ export const api = {
     await check(await fetch(`/api/levels/${enc(name)}/grid/${g}`, { method: "PUT", body: arr.buffer.slice(0), headers: { "Content-Type": "application/octet-stream" } }));
   },
   putLevel(name, doc) { return this.json(`/api/levels/${enc(name)}`, { method: "PUT", body: JSON.stringify(doc), headers: { "Content-Type": "application/json" } }); },
+  // what the page has asked about the level and need not ask again (the level folder's prompts.json)
+  prompts(name) { return this.json(`/api/levels/${enc(name)}/prompts?t=${Date.now()}`); },
+  declineRestOffer(name) { return this.json(`/api/levels/${enc(name)}/prompts`, post({ rest_offer: "declined" })); },
   copy(name, to) { return this.json(`/api/levels/${enc(name)}/copy`, post({ to })); },
   generate(params) { return this.f32("/api/terrain/generate", post(params)); },
   // A build can take many minutes (the physics): the Build window follows it (buildProgress) and stops waiting

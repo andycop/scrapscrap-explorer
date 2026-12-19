@@ -505,7 +505,19 @@ build:
 - **surface**: a flat pad with nothing buried. Panel buildings collapse in game with this mode. Do not use it.
 - **conform**: the ground follows the underside of the building. Experimental, not confirmed in game.
 
-**Rest (experimental).** With "rest" the build brings nothing from the shipped map's ground and shapes no
+Which one a new level starts with is the editor's own choice, not a rule of the game. A level keeps the Foundation
+it has until you change it: one made before "rest" became the default, or imported from a world file, is still
+built as it was.
+
+**Switching an older level to "rest".** When you open a level whose Foundation is "original", a bar over the map
+offers the newer one, with two buttons. **Switch this level to rest** sets Foundation to "rest", exactly as
+choosing it in Level settings does: the map shows the pads at once, and Undo (Ctrl+Z) puts the level back.
+**Keep as it is** leaves the level alone, and the editor notes the answer beside the level (`prompts.json` in its
+folder, copied with the level, never part of a world file or a build) and does not ask about that level again.
+Either way the choice stays in Level settings. The bar is not shown for a level on "surface" or "conform", for a
+new level (it starts with "rest"), or while a build, an install or a restore is running.
+
+**Rest.** With "rest" the build brings nothing from the shipped map's ground and shapes no
 foundation. The ground is the level's own: terrain, sculpting, roads, and the building's pad if its Pad is on. The
 pad is made from the level's ground under the building (height "auto" takes the middle height of the ground under
 its footprint), is level over the footprint plus Margin, and blends into the ground round it over Feather. The
