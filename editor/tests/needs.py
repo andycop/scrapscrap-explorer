@@ -9,6 +9,9 @@ from pathlib import Path
 
 EDITOR = Path(__file__).resolve().parents[1]
 REPO = EDITOR.parent
+# No editor started by a test asks the level site for the version check at start (sitelink.OFF_ENV); the tests of that
+# check take the variable out for themselves and use a stand-in site on this computer.
+os.environ.setdefault("SCRAPEDIT_NO_START_CHECK", "1")
 
 
 def _cfg_path(key, default):

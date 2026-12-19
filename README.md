@@ -14,8 +14,11 @@ machine upgrade; plus each crane's price, 7 power cells and 1 RAM for a shipped 
 ![The editor with a level open](docs/img/overview.webp)
 
 You use the editor in your browser at `http://127.0.0.1:8765/`. The editor runs on your computer. It contacts the level
-site only when you use a site feature (Open from link, Pair, Share, or the version check you can switch on), and it
-uploads a level only when you press Share and confirm.
+site once at each start, to ask whether there is a newer editor (you can switch that off in the Site window); when the
+player page lists the site's levels; and when you use a site feature (Check now, Open from link, Pair, Share). With
+the version check it sends its version and system, and nothing that identifies your computer or you. It uploads a
+level only when you press Share and confirm. [The site window](docs/manual.md#the-site-window) in the manual says
+exactly when the site is contacted and what is sent.
 
 The full manual is in [docs/manual.md](docs/manual.md).
 

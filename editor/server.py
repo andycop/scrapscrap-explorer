@@ -473,7 +473,20 @@ def _first_start(set_up=False):
             traceback.print_exc()
             print("[first start] Physics: could not be checked", flush=True)
         say_ready()
+        start_check()                                   # a first start: the site is asked only now, after the page said so
     return st
+
+
+LAUNCHED = False                                         # True once main() runs: only a launched editor checks at start
+
+
+def start_check():
+    """The version check at start (sitelink.at_start: once in a run, not when switched off). Called at launch when
+    the editor is already set up, and at the end of a first start that succeeded: the first-start page says what the
+    editor sends before its set-up button is pressed, and nothing is sent before that set-up is done. Does nothing
+    unless the editor was launched (main()), so a test that drives the routes never asks a site by this path."""
+    if LAUNCHED:
+        sitelink.at_start()
 
 
 URL = None                                               # set at launch; None under tests, which start no server
@@ -2750,7 +2763,8 @@ def main():
                          "port forward brings the editor to another port (may be given more than once)")
     a = ap.parse_args()
     print(f"config: {paths.CONFIG_FILE}")
-    global URL, PORT
+    global URL, PORT, LAUNCHED
+    LAUNCHED = True
     PORT = a.port
     EXTRA_HOSTS.update(a.allow_host)
     url = URL = f"http://127.0.0.1:{a.port}/"
@@ -2767,7 +2781,7 @@ def main():
     print(f"level editor on {url} (running on this computer only; stop it with Ctrl+C)", flush=True)
     if not launch_first_start(url):
         say_ready()
-    sitelink.at_start()                                   # no site call unless check_for_updates is on and due
+        start_check()                                     # set up already; else _first_start asks when it is done
     if not a.no_browser and desktop_here():
         threading.Timer(0.5, open_browser, args=(url,)).start()    # the port is already held, so the page answers
     try:

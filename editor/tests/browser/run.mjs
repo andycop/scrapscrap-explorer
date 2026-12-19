@@ -58,7 +58,8 @@ fs.rmSync(R, { recursive: true, force: true });
 for (const d of ["home", "cfg", "data", "cache", "local", "appdata", "levels", "levels-old", "pristine-levels", "old", "base"]) fs.mkdirSync(`${R}/${d}`, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 const ENV = { ...process.env, HOME: `${R}/home`, XDG_CONFIG_HOME: `${R}/cfg`, XDG_DATA_HOME: `${R}/data`, XDG_CACHE_HOME: `${R}/cache`, LOCALAPPDATA: `${R}/local`, APPDATA: `${R}/appdata`,
-  SCRAPEDIT_NO_GAME_START: "1" };                       // the run's editors never ask Steam to start the game
+  SCRAPEDIT_NO_GAME_START: "1",                         // the run's editors never ask Steam to start the game
+  SCRAPEDIT_NO_START_CHECK: "1" };                      // and never ask the level site for the version check at start
 // the base data cache of an earlier run spares the first start minutes of reading the game's files
 const BASECACHE = arg("--base-cache", process.env.SCRAPEDIT_BASE_CACHE || "");
 if (!BASECACHE || !fs.existsSync(BASECACHE)) { console.error("Give --base-cache DIR (or SCRAPEDIT_BASE_CACHE): a folder holding the editor's base data, base-<build> (editor/data in a set-up editor). The run's editor does not do a first start."); process.exit(2); }
