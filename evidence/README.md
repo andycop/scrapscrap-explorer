@@ -45,6 +45,20 @@ From the repository root, with the repo's interpreter:
 | `mesh_gaps.py` | issue #23 (README: the scrap the build moves) | Per level folder given as `label=folder` (built levels, or the pristine folder for the original map): the loose pieces with more than 5 cm, 25 cm and 1 m of air under them by their visual meshes on 4 cm columns, the pieces that rest only on each other and the groups they form, the pieces whose mesh reaches more than 10 cm into the ground, and the safes off the ground; with `--at=x,z,r` the same counts within r m of a point. |
 | `held_ground_steps.py` | none (the editor's own ground: footing rule 4, `editor/foundations.py`) | Per level folder given: the ground the editor composes as up to footing rule 3 (distance to a building over the 16 nearest piece centres, no step limit), with the distance over every piece, and with the step limit as well (rule 4): the largest step between neighbouring tile samples on the ground the limit eases and how many are over the limit, 2 m and 5 m; single samples more than 5 m and 1 m off all eight neighbours; 1 m cells with more than 5 m within 3 x 3 on held ground; the height of one named sample and the largest step in a named box; that the samples kept for the pieces, the base's plateau and the ground no building holds are untouched by the limit; how much changed from rule 3; the buildings' vertical shifts and the riders poured as the build works them out; compose times. Reads the level and the editor's base data only: no build, no game. |
 
+## Scripts for proposed rows (the game's scrap pour-and-settle code)
+
+These back the rows proposed in `yard_settle_proposed_rows.md`, which are not in the register yet. They read the game's
+type information (`il2cpp_data/Metadata/global-metadata.dat`) and its code file as bytes, through `il2cpp_read.py`
+(a module the others share, not a script to run; metadata version 31, Linux and Windows builds, not macOS).
+
+| Script | What it prints |
+|---|---|
+| `yard_classes.py` | The classes named Yard... and the classes around them: fields with offsets, methods, enum values, constants. |
+| `yard_settings.py` | The start values of `YardSettleSettings` and `YardPour.Settings`, from their constructors; whether any class stores such settings. |
+| `yard_callers.py` | Direct calls into the Yard classes from the rest of the code; the flags at each call that makes a piece's physics body (Linux build); what the settle methods call. About half a minute. |
+| `yard_shapes.py` | Collision shape kinds per template and per piece, material values, the baked world's layers, `Site` and hash; with save files as arguments, their `bakeHash` against it. |
+| `yard_disasm.py` | An annotated disassembly of named methods. Needs the Capstone disassembler in a virtual environment of your own; it is not one of the editor's requirements. |
+
 ## Reproduction status (build 27323992, Linux, 2026-12-13)
 
 | Fact | Result |
