@@ -1348,7 +1348,7 @@ editor asks it the first time in a run that the player page's list, a level open
 **Share** needs the site, and reuses the answer for up to 24 hours while it keeps running (**TRY AGAIN** in the
 player page's list asks afresh). With it the editor says which version it is and
 which system it runs on (Windows, macOS or Linux), whether it is the packaged app, and whether this is its first
-check of the day, the week and the month. It sends nothing that identifies your computer or you. To know whether a
+check of the day, the week and the month. The site adds these to daily totals, so the site knows which editor versions are still in use. That tells us how far back the site must keep working with older editors, and when the format of shared levels can change without breaking the editors people have. It sends nothing that identifies your computer or you. To know whether a
 check is the first, the editor keeps the date of the last answered check on your computer. Every other call to the
 site also carries this editor's version. Once the editor is paired, sharing a level, asking how a share went and
 unpairing are made with the pairing, so in your account's name; the version check and the player page's list never

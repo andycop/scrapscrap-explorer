@@ -74,7 +74,7 @@ export async function siteWindow() {
       pair.node(st),
       el("div", { class: "site-actions" }, check, visit),
       el("label", { class: "site-auto" }, box, " Check for a new editor version each time the editor starts"),
-      el("p", { class: "hint" }, "The editor also contacts the site when the player page lists the site's levels and when you use a site feature (Check now, pairing, Open from link, Share). The version check sends this editor's version and system, whether it is the packaged app, and whether this is its first check of the day, the week and the month, so the site can count editors in use. It sends nothing that identifies your computer or you. The manual says exactly what is sent, under The site window."),
+      el("p", { class: "hint" }, "The editor also contacts the site when the player page lists the site's levels and when you use a site feature (Check now, pairing, Open from link, Share). The version check sends this editor's version and system, whether it is the packaged app, and whether this is its first check of the day, the week and the month, so the site knows which editor versions are still in use and can keep working with them. It sends nothing that identifies your computer or you. The manual says exactly what is sent, under The site window."),
       err].filter(Boolean));
   };
 
