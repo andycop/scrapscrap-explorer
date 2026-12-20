@@ -31,6 +31,9 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 12.5px/1.45 var(--font); overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--yellow); outline-offset: 1px; }
+/* a stop that Tab reached in a window (ui.js tabTo): shown the same in a browser that does not count that focus as one
+   from the keyboard. No heavier than the rule above, so a control's own focus style still decides. */
+:where(.tab-here):focus { outline: 2px solid var(--yellow); outline-offset: 1px; }
 * { scrollbar-color: var(--line2) transparent; }
 
 #app {
@@ -85,6 +88,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
    1366. The tag keeps its slash and the save state shows its first word ("Unsaved"; its tooltip says the rest).
    1000 wide or less: Build is set tighter too. (After the rules for 1500 below, which they override.) */
 #menubar .caret { font-size: 8px; opacity: .8; }
+/* SITE when a newer editor exists (js/site.js): a dot over the button's corner and words for a screen reader, both
+   out of the flow, so the button keeps its size and nothing on the bar moves */
+#mb-site { position: relative; }
+#mb-site .upd-dot { display: none; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); }
+#mb-site.newer .upd-dot { display: block; }
+#mb-site .upd-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dd-menu hr[hidden] { display: none; }
+#menubar .dd-menu a.site-update { box-sizing: border-box; color: var(--yellow); text-decoration: underline; }
 .gdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--sand); }
 .gdot.build { background: var(--ok); } .gdot.unknown, .gdot.missing, .gdot.busy { background: var(--warn); }
 /* the problem count: what Validation lists */
@@ -152,6 +163,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .site-box .site-actions { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
 .site-box .site-auto { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 6px; }
 .site-box a { color: var(--accent); }
+/* the version line (js/versionline.js): quiet unless a newer editor exists; its two lines of room are kept */
+.site-box .verline { margin: 6px 0; min-height: 36px; font-size: 12px; line-height: 18px; color: var(--dim); }
+.site-box .verline[data-state="update"] { color: var(--warn); }
+.site-box .verline[data-state="too_old"] { color: var(--err); }
 .site-box .site-pair { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
 /* the pairing code: one click selects all of it; Copy beside it, and "Copied" in a place of its own after that */
 .site-box .site-code-row { display: flex; align-items: center; gap: 12px; margin: 6px 0; }

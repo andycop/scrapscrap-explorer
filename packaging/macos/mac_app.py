@@ -14,6 +14,11 @@ Downloads (the level export): the launcher turns pywebview's ALLOW_DOWNLOADS on.
 with a download attribute become a download and asks where to save in a Save panel that opens on the Downloads
 folder (webview/platforms/cocoa.py, BrowserDelegate and DownloadDelegate, pywebview 6.2.1).
 
+Tab and buttons: WebKit on macOS stops Tab only at text fields and lists, and leaves out buttons and links, unless
+the system's keyboard navigation setting is on (Option+Tab stops at the others). tab_to_buttons_cocoa() below turns
+on the window's WKPreferences.tabFocusesLinks (public WebKit API, macOS 10.12.3 and later), with which WebKit's Tab
+stops at buttons and links too, whatever the system setting.
+
 Data folder: ~/Library/Application Support/SCRAPSCRAP Levels (editor/dataroot.py default_root()), unless
 SCRAPEDIT_DATA_ROOT or SCRAPEDIT_CONFIG is set; logs/ and the single-copy lock are in it, as on Windows. The window's
 own storage is not: pywebview's Cocoa backend uses WebKit's default store and ignores storage_path, so WebKit keeps it
@@ -108,10 +113,35 @@ def guard_links_cocoa(home, opener=None):
     return True
 
 
+def tab_to_buttons(window, view_of=None):
+    """Turn on WKPreferences.tabFocusesLinks for the web view of window (see "Tab and buttons" above). Run on the
+    main thread once the web view is made. view_of(window) gives the WKWebView (default: pywebview's Cocoa window
+    object of that window). Returns False (and changes nothing else) where any of it is missing."""
+    try:
+        if view_of is None:
+            from webview.platforms import cocoa
+
+            def view_of(w):
+                return cocoa.BrowserView.instances[w.uid].webview
+        view_of(window).configuration().preferences().setTabFocusesLinks_(True)
+    except Exception as e:                               # noqa: BLE001
+        print(f"keys: Tab as WebKit has it ({type(e).__name__}: {e})", flush=True)
+        return False
+    print("keys: Tab stops at buttons and links too", flush=True)
+    return True
+
+
+def tab_to_buttons_cocoa(window):
+    """Have tab_to_buttons() run for window when pywebview has made its web view and before the window shows:
+    pywebview's before_show event, which its Cocoa backend sets on the main thread (pywebview 6.2.1, webview/window.py
+    and the end of BrowserView.__init__ in webview/platforms/cocoa.py)."""
+    window.events.before_show += lambda: tab_to_buttons(window)
+
+
 if __name__ == "__main__":
     if FROZEN:
         import multiprocessing
         multiprocessing.freeze_support()                 # a fork server, tracker or worker start runs here and exits
     launcher.helper_run(sys.argv)
     local_names()
-    launcher.main(link_guard=guard_links_cocoa)
+    launcher.main(link_guard=guard_links_cocoa, on_window=tab_to_buttons_cocoa)

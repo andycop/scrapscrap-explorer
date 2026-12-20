@@ -64,6 +64,16 @@ a:hover, button:hover { color: var(--yellow); }
 .foot { margin-top: auto; padding-top: 20px; width: 100%; display: flex; justify-content: space-between; align-items: center;
   gap: 16px; font-size: 16px; flex-wrap: wrap; }
 .foot a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; }
+/* the version line (js/versionline.js): a quiet line whose two lines of room are kept whatever it says, so nothing
+   moves when its words come or change. Only a newer editor draws the eye; too old for the site is the one alarm. */
+.verline { margin: 0; box-sizing: border-box; min-height: 42px; font-size: 14px; line-height: 21px; color: var(--sand); overflow-wrap: anywhere; }
+.verline[data-state="update"] { color: var(--yellow); }
+.verline[data-state="too_old"] { color: var(--red); }
+.verline a { color: inherit; font-weight: 700; }
+.home-ver { width: 100%; margin-top: 4px; text-align: center; }
+.opts p.verline { font-size: 14px; line-height: 21px; }
+.opts p.verline[data-state="update"] { color: var(--yellow); }
+.opts p.verline[data-state="too_old"] { color: var(--red); }
 
 /* level list */
 .list { margin-top: 20px; width: min(760px, 100%); display: flex; flex-direction: column; gap: 6px;

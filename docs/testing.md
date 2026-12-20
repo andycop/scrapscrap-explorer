@@ -14,7 +14,7 @@ is listed as SKIPPED.
 python -I editor/tests/run.py --tier fast -j 4
 ```
 
-Unit and format checks that need no game files (cranes, footing groups, installer, install log, first start, level
+Unit and format checks that need no game files (cranes, footing groups, the shaded ground of the level pictures on made-up heights, installer, install log, first start, level
 copy, local server guard, the physics on made-up scenes and its processes ending with a build that is killed, the
 physics on Box3D (its parts that need the game's library skip without it), the physics' saved results on made-up
 scenes and its stop when a build is cancelled, the physics area as the editor keeps it, the Build window's estimate,

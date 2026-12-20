@@ -7,6 +7,8 @@
 //   #/level/<id>    one level (id "level:<name>", "example:<file>" or "site:<slug>@<number>"): picture, details, PLAY
 //   #/ready/<id>    getting it ready: the build and the install with real progress, then the done screen
 //   #/options       where the game is, put the original game back, the editor's version
+// The menu and the options show the version line (../versionline.js): which editor this is and what the check for a
+// new version found, the same words as the editor's site window.
 // Building and installing are the shared steps of ../playflow.js (also used by the first-start page); the API helper
 // is ../api.js. Nothing here is shared with the editor's own page code.
 import { api } from "../api.js";
@@ -14,6 +16,7 @@ import { playFlow } from "../playflow.js";
 import { nextSteps } from "../startgame.js";
 import { modeSwitch, hold, release, onBusy, remember } from "../modeswitch.js";
 import { countdown } from "../countdown.js";
+import { versionLine, paint, follow } from "../versionline.js";
 
 const STEAM = "https://store.steampowered.com/app/5279840/SCRAPSCRAP/";
 const main = document.getElementById("screen");
@@ -98,6 +101,21 @@ function failed(where, e) {
   setBack("#/");
 }
 
+// ---------------------------------------------------------------- the version line
+// One line in a place of its own that is kept from the first paint (css .verline), on the menu and in the options.
+// It shows the last status this page had at once, then the editor's server's answer (GET /api/site/status: no site
+// call), and follows a check at start that is still asking (versionline.js follow: a few tries, then no more).
+let lastSite = null;
+function showVersion(screen, cls = "") {
+  const line = versionLine(cls);
+  const here = () => route().name === screen && main.contains(line);
+  const show = (s) => { lastSite = s; paint(line, s); };
+  if (lastSite) paint(line, lastSite);
+  api.siteStatus().then((s) => { if (!here()) { lastSite = s; return; } show(s); follow(s, () => api.siteStatus(), show, here); },
+    () => { /* the editor's server did not answer: the line keeps what it had */ });
+  return line;
+}
+
 // ---------------------------------------------------------------- home
 // QUIT only inside the app's own window, Windows or Mac (packaging/windows/app.py gives the page
 // window.pywebview.api.quit; the Mac app runs the same code).
@@ -126,7 +144,8 @@ async function home() {
   nav, now,
   el("div", { class: "foot" }, el("span", {}, "Unofficial. Not made by the game's developers."),
     el("a", { href: STEAM, target: "_blank", rel: "noopener noreferrer" }, "Get SCRAPSCRAP on Steam",
-      el("span", { "aria-hidden": "true" }, " ↗"))));
+      el("span", { "aria-hidden": "true" }, " ↗"))),
+  showVersion("home", "home-ver"));
   main.querySelector("nav a").focus({ preventScroll: true });
   let st = null;
   try { st = await api.installStatus(); } catch (_) { /* said in the line's place below */ }
@@ -754,7 +773,7 @@ async function options() {
   dust(1);
   let st, site = null;
   try { st = await api.installStatus(); } catch (e) { return failed("The options", e); }
-  try { site = await api.siteStatus(); } catch (_) { /* no version line then */ }
+  try { site = lastSite = await api.siteStatus(); } catch (_) { /* no version then; the line keeps what it had */ }
   if (route().name !== "options") return;                // the page moved on while the editor was asked
   const i = st.installed || {};
   const holds = i.kind === "original" ? "THE GAME'S OWN MAP" : i.kind === "build" && i.level ? upper(i.level)
@@ -766,7 +785,8 @@ async function options() {
     el("div", { class: "fact" }, el("span", {}, "IN THE GAME NOW"), el("b", {}, holds)),
     i.kind === "original" ? el("p", {}, "The game has its own map, so there is nothing to put back.") : el("div", {}, restore),
     out,
-    el("div", { class: "fact" }, el("span", {}, "EDITOR VERSION"), el("b", {}, site ? site.editor_version : "-")));
+    el("div", { class: "fact" }, el("span", {}, "EDITOR VERSION"), el("b", {}, site ? site.editor_version : "-")),
+    showVersion("options"));
   show(el("div", { class: "head narrow" }, tag("/ OPTIONS:"), el("h1", {}, "OPTIONS")), box);
   setBack("#/");
 

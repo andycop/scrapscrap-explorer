@@ -14,6 +14,11 @@
   .setup h2 { font-size: 18px; margin: 0 0 12px; }
   .setup p { line-height: 1.55; font-size: 13.5px; }
   .setup .where { font: 12px var(--mono); background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 6px 9px; word-break: break-all; }
+  /* the plan of the Before we start screen: short bullets, each folder in its box under its bullet */
+  .setup ul.plan { margin: 0 0 12px; padding-left: 22px; font-size: 13.5px; line-height: 1.55; }
+  .setup ul.plan > li { margin: 0 0 9px; }
+  .setup ul.plan ul { margin: 3px 0 0; padding-left: 20px; }
+  .setup ul.plan .where { margin: 5px 0 4px; }
   .setup .go { display: flex; align-items: center; gap: 16px; margin: 18px 0 4px; }
   .setup .go .btn.primary { font-size: 14px; padding: 8px 18px; }
   .setup .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
@@ -48,21 +53,24 @@
 
   <div id="before" class="hidden">
     <h2>Before we start</h2>
-    <p>The editor found SCRAPSCRAP in this folder:</p>
-    <div class="where" id="bgame"></div>
-    <p id="bcopy"></p>
-    <div class="where" id="bwhere"></div>
-    <p>Setting up takes a minute or two. Nothing in the game changes: the editor only changes the game when you choose
-      to install one of your levels.</p>
-    <p id="bsite">The editor contacts the level site, where players share their levels: once when this set-up is done and
-      once each time it starts after that, to ask whether there is a newer editor; when the player page lists the
-      site's levels; and when you use a site feature. With that question it sends its version, the kind
-      of system it runs on, whether it is the packaged app, and whether this is its first check of the day, the week
-      and the month, so the site knows which editor versions are still in use: how far back it must keep working
-      with older editors, and when the format of shared levels can change without breaking the editors people have.
-      It sends nothing that identifies your computer or you. Your levels are sent only when you share them. You
-      can switch the question at start off in the editor, in the Site menu's window for the level site.</p>
-    <p id="bphys">The editor will also check that it can use physics, which lets the scrap in a level you build come to rest.</p>
+    <ul class="plan">
+      <li><b>Found your game here:</b>
+        <div class="where" id="bgame"></div></li>
+      <li id="bcopy"><b>The editor will save a copy of the game's original map files here</b> (about <span id="bsize"></span>):
+        <div class="where" id="bwhere"></div>
+        That is how it can always put your game back the way it was.</li>
+      <li><b>This takes a minute or two.</b></li>
+      <li><b>Your game is not changed.</b> It only changes when you put a level in it.</li>
+      <li id="bphys"><b>The editor checks it can use physics,</b> which lets scrap in your levels settle.</li>
+      <li id="bsite"><b>The editor talks to the level site</b> (where players share levels):
+        <ul>
+          <li>each time it starts, to ask if there is a newer editor</li>
+          <li>when you look at levels from the site, or use a site feature</li>
+          <li>It says which editor version it is and what kind of computer it runs on. It never says who you are.</li>
+          <li>You can turn the check at start off later, in the Site menu.</li>
+          <li>More detail, below, says exactly what is sent.</li>
+        </ul></li>
+    </ul>
     <p id="bspace" class="err hidden"></p>
     <div class="go"><button class="btn primary" id="begin">Set up the editor</button>
       <button class="link" id="other">Not the right folder?</button></div>
@@ -104,7 +112,7 @@
     <div id="tryoffer" class="withpic hidden">
       <img class="pic hidden" alt="Map of the welcome level, seen from above">
       <div><p>Want to see it working first? The editor can build a small welcome level and put it in the game. Building it
-        takes about four to six minutes.</p>
+        takes a few minutes, less on a fast computer.</p>
       <p>The welcome level replaces the game's map until you put the original back. The editor can always do that with
         one click.</p></div>
     </div>
@@ -155,6 +163,18 @@
 
   <details id="more">
     <summary>More detail</summary>
+    <div id="msite" class="hidden">
+      <p><b>The level site.</b> The editor asks the level site whether there is a newer editor once when this set-up
+        is done, and once each time it starts after that. It also contacts the site when the player page lists the
+        site's levels, and when you use a site feature.</p>
+      <p>With that question it sends its version, the kind of system it runs on (Windows, macOS or Linux), whether it
+        is the packaged app, and whether this is its first check of the day, the week and the month.</p>
+      <p>That is so the site knows which editor versions are still in use: how far back it must keep working with
+        older editors, and when the format of shared levels can change without breaking the editors people have.</p>
+      <p>It sends nothing that identifies your computer or you. Your levels are sent only when you share them.</p>
+      <p>You can switch the question at start off in the editor, in the Site menu's window for the level site.</p>
+      <p><b>The set-up.</b></p>
+    </div>
     <p id="mtext"></p>
     <div id="pcheck" class="kv hidden"><span>What stopped it</span><span id="pcheckname"></span><span>What to do</span><span id="ptodo"></span></div>
     <ol id="steps" class="steps hidden"></ol>
@@ -259,6 +279,7 @@ function plainProblem(st, job) {
 
 function only(id) {
   for (const s of ["before", "running", "offer", "problem", "physics", "ready", "trying", "tproblem", "tdone"]) $(s).classList.toggle("hidden", s !== id);
+  $("msite").classList.toggle("hidden", id !== "before");   // what the Before we start bullets sum up, in full
 }
 
 function show(st) {
@@ -282,8 +303,7 @@ function show(st) {
     only("before");
     const p = st.plan;
     $("bgame").textContent = p.game_dir;
-    $("bcopy").textContent = `To get started, the editor keeps its own copy of the game's original map files, so that it can always ` +
-      `put the game back the way it was. The copy takes about ${size(p.size)} of disk space and goes in this folder:`;
+    $("bsize").textContent = size(p.size);
     $("bwhere").textContent = p.copy_dir;
     const short = p.free != null && p.free < p.size * 1.1;
     $("bspace").classList.toggle("hidden", !short);

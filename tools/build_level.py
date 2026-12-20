@@ -69,6 +69,7 @@ import pour as P                                                         # noqa:
 import foundation as FD                                                  # noqa: E402
 import crane_place                                                       # noqa: E402
 import compose as C                                                      # noqa: E402
+import thumbnail as TH                                                   # noqa: E402
 import foundations as FN                                                 # noqa: E402
 from foundations import Place                                            # noqa: E402
 import paths as EP                                                       # noqa: E402
@@ -2452,14 +2453,9 @@ def unsupported(pos, R, half, H, in_struct, present, region, cell_of, bil, margi
 
 def preview(path, H, ox, oz, size, tcell, bpos, new_pos, struct_body, nb, active, marks, basepos, name):
     from PIL import Image, ImageDraw
-    gz_, gx_ = np.gradient(H, tcell)
-    nrm = np.stack([-gx_, np.ones_like(H), -gz_], -1); nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
-    light = np.array([-0.5, 0.7, 0.5]); light /= np.linalg.norm(light)
-    lit = np.clip(nrm @ light, 0, 1)
-    lo, hi = np.percentile(H, 1), np.percentile(H, 99)
-    t = np.clip((H - lo) / (hi - lo), 0, 1)[..., None]
-    col = np.array([70, 62, 58.]) + (np.array([232, 206, 160.]) - np.array([70, 62, 58.])) * t
-    img = Image.fromarray(np.clip(col * (0.35 + 0.75 * lit[..., None]), 0, 255).astype(np.uint8)[::-1]).resize((1200, 1200), Image.LANCZOS).convert("RGBA")
+    # the ground's shading is the same arithmetic as the world file's picture (editor/thumbnail.py)
+    col = TH.ground(H, tcell, ox, oz, (basepos[0], basepos[2]), (70, 62, 58), (232, 206, 160))
+    img = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)[::-1]).resize((1200, 1200), Image.LANCZOS).convert("RGBA")
     k = img.width / size
     dens, _, _ = np.histogram2d(bpos[:, 2], bpos[:, 0], bins=300, range=[[oz, oz + size], [ox, ox + size]])
     ov = np.zeros((300, 300, 4), np.uint8); ov[..., 0], ov[..., 1], ov[..., 2] = 200, 90, 50

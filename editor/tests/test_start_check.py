@@ -250,10 +250,16 @@ finally:
 check("  at_start() asked for five times in one run checks once", ran == [{"force": True, "auto": True}]
       and [t is not None for t in got] == [True, False, False, False, False], (ran, got))
 js = EDITOR / "static" / "js"
-for f in ("site.js", "siteopen.js"):
+for f in ("site.js", "siteopen.js", "versionline.js"):
     t = (js / f).read_text(encoding="utf-8")
     check(f"{f} sets no repeating timer", "setInterval" not in t)
 play = (js / "play" / "main.js").read_text(encoding="utf-8")
+vl = (js / "versionline.js").read_text(encoding="utf-8")
+tries = re.search(r"const TRIES = \[([0-9, ]+)\];", vl)
+check("the version line asks the editor's server again only a few times while the check at start runs (at most 8 "
+      "single timeouts, about a minute in all), from one place", tries is not None
+      and len(tries.group(1).split(",")) <= 8 and sum(int(x) for x in tries.group(1).split(",")) <= 90000
+      and vl.count("setTimeout(") == 1 and "TRIES.length" in vl, tries and tries.group(1))
 check("the player page sets no repeating timer and asks the site's list only from loadSite",
       "setInterval" not in play and play.count("api.playSiteLevels(") == 1)
 calls_check = [f.name for f in js.rglob("*.js") if "siteCheck(" in f.read_text(encoding="utf-8") and f.name != "api.js"]
@@ -280,10 +286,31 @@ check("none of the shipped texts makes an old promise about contacting the site"
 setup = " ".join((EDITOR / "static" / "setup.html").read_text(encoding="utf-8").split())
 b0, b1 = setup.index('<div id="before"'), setup.index('<div id="running"')
 before = setup[b0:b1]
-check("the first-start page says, before its set-up button, when the editor contacts the site and what it sends",
-      "The editor contacts the level site" in before and "when this set-up is done" in before
-      and "nothing that identifies your computer or you" in before and "switch the question at start off" in before
-      and before.index("The editor contacts the level site") < before.index('id="begin"'), before[:300])
+sub = before[before.index('id="bsite"'):]
+sub = sub[:sub.index("</ul>")]
+check("the first-start page says, before its set-up button, in short bullets when the editor contacts the site and what it says",
+      "<b>The editor talks to the level site</b>" in sub and "each time it starts, to ask if there is a newer editor" in sub
+      and "when you look at levels from the site, or use a site feature" in sub
+      and "It says which editor version it is and what kind of computer it runs on." in sub
+      and "It never says who you are." in sub and "turn the check at start off later, in the Site menu" in sub
+      and before.index('id="bsite"') < before.index("It never says who you are.") < before.index('id="begin"'), before[:300])
+check("  and the bullets do not pass for the whole of what is sent: they point to More detail",
+      "More detail, below, says exactly what is sent." in sub and "only its version" not in sub.lower())
+m0 = setup.index('<details id="more">')
+more = setup[m0:setup.index("</details>", m0)]
+check("the first-start page's More detail holds the full statement: when, what is sent, why, what is not, the switch",
+      all(t in more for t in (
+          "once when this set-up is done, and once each time it starts after that",
+          "when the player page lists the site's levels, and when you use a site feature",
+          "it sends its version, the kind of system it runs on (Windows, macOS or Linux), whether it is the packaged app, "
+          "and whether this is its first check of the day, the week and the month",
+          "which editor versions are still in use: how far back it must keep working with older editors, and when the "
+          "format of shared levels can change without breaking the editors people have",
+          "It sends nothing that identifies your computer or you.", "Your levels are sent only when you share them.",
+          "switch the question at start off in the editor, in the Site menu's window for the level site")), more[:400])
+check("  it is in the page from the start, closed, and shown with the Before we start screen",
+      '<details id="more"> <summary>More detail</summary> <div id="msite" class="hidden">' in setup
+      and '$("msite").classList.toggle("hidden", id !== "before");' in setup)
 site_js = " ".join((js / "site.js").read_text(encoding="utf-8").split())
 check("the Site window names the setting and the other times the site is contacted",
       "Check for a new editor version each time the editor starts" in site_js

@@ -149,9 +149,15 @@ async function openOn(level) {
   await page.waitForFunction(async () => { const s = await import("/static/js/state.js"); return !!s.S.level; }, null, { timeout: 60000 });
   await h.settle(); await wait(600);
 }
+// The SITE menu's own items. Its item for a newer editor (the version line, shown only when the site named one) is the
+// verline section's: here the status the page reads never names a newer editor, whatever the stand-in site said.
+await page.route(/\/api\/site\/status/, async (r) => {
+  const real = await (await r.fetch()).json();
+  return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...real, version_line: { ...real.version_line, state: "not_checked" } }) });
+});
 const siteMenu = async () => {
   await page.click("#mb-site"); await wait(150);
-  const r = await page.evaluate(() => { const m = document.getElementById("m-site").getBoundingClientRect(); return { items: [...document.querySelectorAll('#m-site [role="menuitem"]')].map((x) => { const q = x.getBoundingClientRect(); return [x.textContent.trim(), q.left, q.top, q.width, q.height]; }), menu: [m.left, m.top, m.width, m.height] }; });
+  const r = await page.evaluate(() => { const m = document.getElementById("m-site").getBoundingClientRect(); return { items: [...document.querySelectorAll('#m-site [role="menuitem"]')].filter((x) => !x.hidden).map((x) => { const q = x.getBoundingClientRect(); return [x.textContent.trim(), q.left, q.top, q.width, q.height]; }), menu: [m.left, m.top, m.width, m.height] }; });
   return r;
 };
 const fakeRun = (...a) => spawn(PY, ["-I", path.join(HERE, "fakesite-run.py"), REPO, ...a], { stdio: ["ignore", "pipe", "inherit"] });

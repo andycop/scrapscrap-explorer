@@ -36,6 +36,7 @@ from scrapworld.preview import check_preview                           # noqa: E
 
 import compose  # noqa: E402
 import paths  # noqa: E402
+import thumbnail  # noqa: E402
 from release import RELEASE  # noqa: E402
 
 EDITOR_RELEASE = RELEASE
@@ -223,19 +224,12 @@ KIND_COLOUR = {"building": (255, 225, 80), "puzzle": (90, 200, 255), "relic": (2
 
 
 def render_preview(doc, sculpt, pour, base, size=480):
-    """Top-down picture of the level from its source: hillshaded composed terrain, scrap density, roads and
-    object markers. Our own drawing only."""
+    """Top-down picture of the level from its source: the composed terrain shaded (thumbnail.ground, shared with the
+    build's picture), scrap density, roads and object markers. Our own drawing only."""
     from PIL import Image, ImageDraw
     H = compose.compose_heightmap(doc, sculpt=sculpt, base=base).astype(np.float64)
-    gz, gx = np.gradient(H)
-    nrm = np.stack([-gx, np.ones_like(H), -gz], -1)
-    nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
-    light = np.array([-0.5, 0.7, 0.5]); light /= np.linalg.norm(light)
-    lit = np.clip(nrm @ light, 0, 1)[..., None]
-    lo, hi = np.percentile(H, 1), np.percentile(H, 99)
-    t = np.clip((H - lo) / max(hi - lo, 1e-6), 0, 1)[..., None]
-    col = np.array([62, 66, 70.]) + (np.array([214, 210, 196.]) - np.array([62, 66, 70.])) * t
-    col = col * (0.35 + 0.75 * lit)
+    bp = compose.base_place(doc, base)
+    col = thumbnail.ground(H, 1.0, base.x0 + 0.5, base.z0 + 0.5, (bp.x, bp.z), (62, 66, 70), (214, 210, 196))
     a = np.clip(np.asarray(pour, np.float64) / 12.0, 0, 1)[..., None] * 0.6
     col = col * (1 - a) + np.array([205, 92, 48.]) * a
     img = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)[::-1]).resize((size, size), Image.BILINEAR)
@@ -264,7 +258,6 @@ def render_preview(doc, sculpt, pour, base, size=480):
             d.ellipse([x - r - 3, y - r - 3, x + r + 3, y + r + 3], outline=(255, 255, 255), width=2)
     sp = base.meta.get("spawn") or {}
     if "x" in sp:                                       # the player's start, with the level's base
-        bp = compose.base_place(doc, base)
         x, y = px(sp["x"] + bp.dx, sp["z"] + bp.dz)
         d.ellipse([x - 6, y - 6, x + 6, y + 6], outline=(0, 0, 0), fill=(120, 255, 140), width=2)
     buf = io.BytesIO()

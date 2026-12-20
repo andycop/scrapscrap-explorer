@@ -479,9 +479,10 @@ def screen_area():
         return None, 1.0
 
 
-def main(link_guard=None):
+def main(link_guard=None, on_window=None):
     """link_guard: another system's launcher gives its own guard_links (packaging/macos/mac_app.py); Windows uses
-    guard_links() above."""
+    guard_links() above. on_window: called with the window once it is made and before it shows, for a setting of
+    that system's own web view (tab_to_buttons_cocoa in packaging/macos/mac_app.py)."""
     global _window
     t0 = time.monotonic()
     asked = port_arg(sys.argv)
@@ -577,6 +578,8 @@ def main(link_guard=None):
     print(f"window: opens {opening} (work area {area}, scale {scale:g})", flush=True)
     window = _window = webview.create_window(TITLE, html=STARTING, min_size=WINDOW_LEAST, js_api=PageApi(), **opening)
     window.events.closing += closing
+    if on_window is not None:
+        on_window(window)                                # another system's own setting of the window
     storage = home / "webview"                           # keeps the page's own memory (last level, author name)
     webview.start(show, window, private_mode=False, storage_path=str(storage))
     print(f"--- {TITLE} closed", flush=True)

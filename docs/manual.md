@@ -118,7 +118,11 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
   LEVEL**. **Start SCRAPSCRAP** asks Steam to start the game on this computer, and only when you click it: the editor hands Steam's own address for the game to the system (Windows, macOS or Linux), and the line under the steps says what came of it: "Asked Steam to start the game.", that the game is already running (go to its window and start a new game there), or that Steam was not found or the start failed, in which case start SCRAPSCRAP from Steam yourself. The button and everything under it stay where they are whatever that line says. The page of a level that is in the game shows the same steps and button.
   Edit this level does what it does on the level's page.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
-  original** in the editor) and shows the editor's version.
+  original** in the editor) and shows the editor's version, with the version line under it.
+- **The version line** is the quiet line at the foot of the menu, and again in OPTIONS: which editor this is and what
+  the check for a new version found, for example "Editor 1.5.0: up to date." When a newer editor exists it says so,
+  with the link **Get it from the site**. It has a place of its own that is kept whatever it says, so nothing on the
+  screen moves when its words come or change. [The Site window](#the-site-window) lists everything it can say.
 - **QUIT** is shown only in the app's own window (the Windows app and the Mac app). While a level is being built it
   asks nothing: the build is cancelled, as CANCEL does, and the app closes once it has stopped (closing the window does
   the same). From that moment the app starts no new build, so TRY AGAIN pressed while it closes builds nothing.
@@ -1170,7 +1174,8 @@ build is not started. If the build had finished just before the cancel could sto
 says so, and the Install window does not open by itself. Nothing in the window moves as the build goes on, so Cancel
 build stays where it is. With the keyboard, Tab and Shift+Tab go round the window's own controls, More detail and
 Cancel build (and Stop waiting once it is offered), and never to the editor behind it; this holds for every window
-of the editor.
+of the editor. The window makes each of those steps itself and leaves none to the browser, so its ring is the same
+whichever controls the browser's own Tab stops at.
 
 When something goes wrong around a cancel, the window says so in its own lines, with the longer part under **More
 detail**, and keeps its size:
@@ -1199,7 +1204,10 @@ the build fail).
 ![Build report](img/build-report.png)
 
 When the build has finished, the report opens in the same window. Its heading says whether the build worked and how
-long it took, beside the build's preview picture (click it to see it larger). It lists first the **problems** (the build ran, but
+long it took, beside the build's preview picture (click it to see it larger). Since 1.5.0 this picture and the one
+an exported file holds are drawn with more contrast (the shades follow the ground round the base, steep ground is
+darker); a build or a file made before keeps the picture it has, which is not a fault and no reason to build again,
+until the level is built or exported again. It lists first the **problems** (the build ran, but
 something in it will not work in the game) and the points **worth a look** (the build works, but check these). They
 read like Validation entries: what is wrong, why it matters and what to do, and **Show on map** goes to the object.
 Some have a **Technical detail** line; quote it if you report a problem. The report closes only through its buttons.
@@ -1407,15 +1415,35 @@ and this editor's version. Opening the window does not contact the site.
 
 ![The Site window of an editor that is not paired](img/site-window.png)
 
-**Check now** asks the site whether this editor is current. The answer is one of:
+**The version line** in the window says which editor this is and what the check for a new version found. The same
+line, with the same words, is on the player page (at the foot of its menu and in OPTIONS). It never says that a check
+was made when none was: "up to date" is only said for a check answered since the editor started. It says one of:
 
-- **Editor up to date.**
-- an update line, such as "Editor 1.3.0 is available (you have 1.2.0).", with **Get it from the site**
-- a too-old message from the site, with **Get it from the site**. The site's features are then off in this editor
-  until you update it. Your levels, builds and installs keep working, and a pairing is kept.
+- "Editor 1.5.0: up to date." when a check since the editor started was answered and this is the latest editor.
+- "Editor 1.6.0 is available (you have 1.5.0)." with the link **Get it from the site**, which opens the site's
+  download page in your browser. This is the only state that stands out, and it is not an error.
+- the site's message that this editor is too old for it, with **Get it from the site**. The site's features are then
+  off in this editor until you update it. Your levels, builds and installs keep working, and a pairing is kept.
+- "Editor 1.5.0. The check for a new version at start is switched off.", with where to switch it on, when the
+  check at start is unticked and nothing was checked since the editor started.
+- "Editor 1.5.0. The level site did not answer the check for a new version.", and that the editor asks again the
+  next time it starts when the check at start is on. There is nothing for you to fix.
+- "Editor 1.5.0. The check for a new version was not sent.", with the reason, when the editor refused to send it
+  (for example a site address it does not accept).
+- "Editor 1.5.0. No check for a new version has been made since the editor started." in the other cases, for
+  example when the check at start was switched on only after this start.
+- "Editor 1.5.0" alone while the check at start is still asking the site. The editor does not wait for the answer
+  before it opens; a page that is open then shows the answer in the same place when it has come. For that it asks
+  the editor (not the site) again a few times in the first minute, and then no more.
 
-If the site does not answer, the window says so and keeps the last answer it had. The answer and the time of the last
-check are kept on your computer, so they are still shown after a restart.
+When a newer editor exists (the second and third lines above), the **Site** button of the top bar also has a small
+dot, and the line is the first item of the Site menu, a link to the site's download page. The dot does not change
+the button's size, and it is not shown in any other state.
+
+**Check now** asks the site whether this editor is current, and the version line then shows the answer. If the site
+does not answer, the window says so. The time of the last answer and of a later failed check are shown under the
+line; the answer and these times are kept on your computer. A newer editor that the site named in an earlier run is
+still offered after a restart, unless this editor is that version by now.
 
 **What is sent.** The version check is one question to the site. Besides the check at start and **Check now**, the
 editor asks it the first time in a run that the player page's list, a level opened or looked up from the site, or
@@ -1658,6 +1686,13 @@ in Steam's usual folder, says what it is about to do and waits for you before it
 **The internet.** The app contacts the level site at the same times as the editor run any other way, and sends the
 same: see [The site window](#the-site-window).
 
+**Tab and the keyboard.** On a Mac, the kind of window the app shows its page in stops Tab only at text fields and
+lists, and passes over buttons and links, unless **Keyboard navigation** is on in System Settings, Keyboard;
+Option+Tab stops at the others. The app asks for Tab to stop at buttons and links whatever that setting is. Nobody
+has pressed Tab in the app since it asks for that: if Tab passes over the buttons of the top bar or of the player
+page, use Option+Tab or turn Keyboard navigation on. Inside the editor's windows (Build, Install, Open level and
+the others) Tab does not depend on any of this.
+
 **Where it keeps things.** Everything the app writes goes into one folder for your user, shared by every copy and
 version of the app: `~/Library/Application Support/SCRAPSCRAP Levels` (in Finder: **Go**, **Go to Folder**, and
 paste that). It holds the same things as on Windows, listed under
@@ -1768,8 +1803,8 @@ report it with the details shown in the build window.
 
 **The editor shows a "first start" page instead of the map.** The editor is preparing itself, or could not. Before
 it copies anything, the page says what it is about to do (where it found the game, where its backup goes and how
-much space that takes) and waits for **Set up the editor**; **Not the right folder?** lets you enter another game
-folder first. While it works, the page shows the step it is on; the technical steps, paths and check results are
+much space that takes, and in short when it talks to the level site, with exactly what is sent under **More detail**)
+and waits for **Set up the editor**; **Not the right folder?** lets you enter another game folder first. While it works, the page shows the step it is on; the technical steps, paths and check results are
 under **More detail**. When it is done, the page says Ready: **See all levels** opens the player page and **Open the
 editor** opens the map. If something is
 wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.
