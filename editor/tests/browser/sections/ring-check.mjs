@@ -64,14 +64,57 @@ const made = await page.evaluate(async () => {
 });
 check("the ring keeps what can take the focus and leaves out what is hidden with its room kept, not shown, inert, disabled, tabindex -1, without size, a hidden input, inside closed details or a disabled group",
   JSON.stringify(made) === JSON.stringify(["r-first", "r-sum", "r-span", "Close"]), JSON.stringify(made));
-// (a control without size is left out of the ring, but the browser itself still stops at it on the way: taken out
-// before the keys are tried)
-await page.evaluate(() => document.getElementById("r-zero").remove());
+// (the control without size stays in the page: the browser's own Tab would stop at it, the window's does not)
 await ringCheck(page, check, "made-up window");
+// from something of the window that is no stop of the ring, Tab goes to the nearest stop on that side
+const from = async (id, shift) => page.evaluate(([id, shift]) => {
+  document.getElementById(id).focus();
+  const at = document.activeElement.id;
+  const e = new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true });
+  document.activeElement.dispatchEvent(e);
+  return [at, document.activeElement.id || document.activeElement.textContent, e.defaultPrevented];
+}, [id, shift]);
+const off = [await from("r-minus", false), await from("r-minus", true), await from("r-zero", false), await from("r-zero", true)];
+check("  from a control of the window that is no stop (tabindex -1, without size), Tab goes to the next stop after it and Shift+Tab to the one before it",
+  JSON.stringify(off) === JSON.stringify([["r-minus", "r-sum", true], ["r-minus", "r-first", true], ["r-zero", "r-sum", true], ["r-zero", "r-first", true]]), JSON.stringify(off));
+const keysLeft = await page.evaluate(() => {
+  const got = [];
+  for (const o of [{ ctrlKey: true }, { metaKey: true }]) { const e = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true, ...o }); document.activeElement.dispatchEvent(e); got.push(e.defaultPrevented); }
+  return got;
+});
+check("  Tab with Ctrl or the Command key is not the window's (the browser's or the system's own)", JSON.stringify(keysLeft) === JSON.stringify([false, false]), JSON.stringify(keysLeft));
 await page.evaluate(() => { document.querySelector("#modal details").open = true; });
 const made2 = await page.evaluate(async () => (await import("/static/js/ui.js")).tabStops(document.querySelector("#modal .modal-box")).map((x) => x.id || x.textContent));
 check("  with its details open, the button inside is a stop too", JSON.stringify(made2) === JSON.stringify(["r-first", "r-sum", "r-shut", "r-span", "Close"]), JSON.stringify(made2));
 await ringCheck(page, check, "made-up window, details open");
+await shut();
+
+// fields that take text, a list and radio buttons: Tab leaves each for the next stop, and a group of radio buttons is
+// one stop
+const fields = await page.evaluate(async () => {
+  const ui = await import("/static/js/ui.js"), el = ui.el;
+  const body = el("div", {},
+    el("input", { id: "f-text", type: "text", value: "some words" }),
+    el("select", { id: "f-sel" }, el("option", {}, "one"), el("option", {}, "two")),
+    el("textarea", { id: "f-area" }, "a line"),
+    el("label", {}, el("input", { id: "f-r1", type: "radio", name: "f-r", value: "1" }), "first"),
+    el("label", {}, el("input", { id: "f-r2", type: "radio", name: "f-r", value: "2", checked: true }), "second"),
+    el("input", { id: "f-box", type: "checkbox" }));
+  ui.modal("A made-up window of fields", body, [["Cancel", null], ["OK", "ok", true]], { check: () => "stays open" });
+  await new Promise((ok) => setTimeout(ok, 50));
+  return [document.activeElement.id];
+});
+check("  a window of fields opens with the focus in its first field", fields[0] === "f-text", JSON.stringify(fields));
+const fr = await ringCheck(page, check, "made-up window of fields");
+check("  its ring: the text field, the list, the text area, the chosen radio button, the tick box, Cancel, OK",
+  JSON.stringify(fr.Tab.map((w) => w.replace(/\[.*$/, ""))) === JSON.stringify(["input#f-text", "select#f-sel", "textarea#f-area", "input#f-r2", "input#f-box", "button", "button", "input#f-text"]), JSON.stringify(fr.Tab));
+const sel = await page.evaluate(() => {
+  document.querySelector("#modal .modal-box").focus();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  const a = document.activeElement;
+  return [a.id, a.selectionStart, a.selectionEnd, a.value.length];
+});
+check("  Tab into a text field selects its text, as the browser's own Tab does", sel[0] === "f-text" && sel[1] === 0 && sel[2] === sel[3] && sel[3] > 0, JSON.stringify(sel));
 await shut();
 
 // ---------------------------------------------------------------- the editor's own windows

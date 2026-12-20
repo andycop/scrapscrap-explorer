@@ -31,6 +31,9 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 12.5px/1.45 var(--font); overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--yellow); outline-offset: 1px; }
+/* a stop that Tab reached in a window (ui.js tabTo): shown the same in a browser that does not count that focus as one
+   from the keyboard. No heavier than the rule above, so a control's own focus style still decides. */
+:where(.tab-here):focus { outline: 2px solid var(--yellow); outline-offset: 1px; }
 * { scrollbar-color: var(--line2) transparent; }
 
 #app {

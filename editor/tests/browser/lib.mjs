@@ -81,30 +81,58 @@ export const RAISE_PAD = `
 
 // The open window's Tab ring (ui.js tabStops, modal): every stop of it can take the focus and is in sight (not hidden,
 // disabled, inert, tabindex -1 or without size), and Tab and Shift+Tab, each pressed once more than the ring has stops
-// from the window itself, stop only at controls of the window and at every one of them (of a group of radio buttons
-// the browser stops at one). Leaves the focus in the window. Returns what it found.
+// from the window itself, stop at every control of the window in the page's order (backwards for Shift+Tab; of a
+// group of radio buttons one stop, the chosen one) and come round again. No step is the browser's own: the window
+// refuses the browser's step for every Tab (preventDefault, read after the key has gone through the page) and moves
+// the focus itself, so the ring is the same in a browser whose own Tab passes over buttons and links. That is also
+// tried with keys made up in the page, which no browser acts on at all. Each stop reached is marked for the style
+// sheet (.tab-here), a button, link or summary among them shows an outline, and no stop changes its size.
+// Leaves the focus in the window. Returns what it found.
 export async function ringCheck(page, check, label) {
+  await page.evaluate(() => {
+    if (window.__tabKeys) return;
+    window.__tabKeys = [];
+    window.addEventListener("keydown", (e) => { if (e.key === "Tab") setTimeout(() => window.__tabKeys.push(e.defaultPrevented), 0); }, true);
+  });
   const look = () => page.evaluate(async () => {
     const ui = await import("/static/js/ui.js");
     const box = document.querySelector("#modal .modal-box"), items = ui.tabStops(box), a = document.activeElement;
     const name = (x) => `${x.tagName.toLowerCase()}${x.id ? "#" + x.id : ""}[${(x.textContent || x.value || x.type || "").trim().replace(/\s+/g, " ").slice(0, 24)}]`;
     const bad = items.filter((x) => { const r = x.getBoundingClientRect();
       return getComputedStyle(x).visibility !== "visible" || x.disabled || x.closest("[inert]") || x.tabIndex < 0 || !(r.width > 0 && r.height > 0); });
-    const groups = new Set(items.filter((x) => x.type === "radio").map((x) => x.name));
-    return { n: items.length, bad: bad.map(name), names: items.map(name), stops: items.filter((x) => x.type !== "radio").length + groups.size,
-      at: items.indexOf(a), inside: box.contains(a) && a !== box, what: name(a) };
+    const radio = (x) => x.type === "radio" && x.name;
+    const one = (x) => { const g = items.filter((y) => radio(y) && y.name === x.name && y.form === x.form); return g.find((y) => y.checked) || g[0]; };
+    const order = items.map((x, i) => (!radio(x) || one(x) === x ? i : -1)).filter((i) => i >= 0);
+    const cs = getComputedStyle(a), plain = /^(BUTTON|SUMMARY|A)$/.test(a.tagName);
+    return { n: items.length, bad: bad.map(name), names: items.map(name), order, sizes: items.map((x) => `${x.offsetWidth}x${x.offsetHeight}`).join(" "),
+      at: items.indexOf(a), inside: box.contains(a) && a !== box, what: name(a), marked: a.classList.contains("tab-here"),
+      marks: box.querySelectorAll(".tab-here").length, plain, outline: cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 };
   });
+  const madeUp = (shift) => page.evaluate((shift) => {
+    const e = new KeyboardEvent("keydown", { key: "Tab", code: "Tab", shiftKey: shift, bubbles: true, cancelable: true });
+    (document.activeElement || document.body).dispatchEvent(e);
+  }, shift);
   const r0 = await look();
   check(`${label}: every stop of the window's Tab ring can take the focus and is in sight`, r0.n > 0 && r0.bad.length === 0, JSON.stringify(r0.bad.length ? r0.bad : r0.names));
   const out = { ring: r0.names };
-  for (const key of ["Tab", "Shift+Tab"]) {
-    await page.evaluate(() => document.querySelector("#modal .modal-box").focus({ preventScroll: true }));
+  const n = r0.order.length;
+  for (const key of ["Tab", "Shift+Tab", "made-up Tab", "made-up Shift+Tab"]) {
+    const back = /Shift/.test(key), made = /^made-up/.test(key);
+    await page.evaluate(() => { document.querySelector("#modal .modal-box").focus({ preventScroll: true }); window.__tabKeys.length = 0; });
     const seen = [];
-    for (let i = 0; i < r0.stops + 1; i++) { await page.keyboard.press(key); await page.waitForTimeout(60); seen.push(await look()); }
+    for (let i = 0; i < n + 1; i++) { if (made) await madeUp(back); else await page.keyboard.press(key); await page.waitForTimeout(60); seen.push(await look()); }
+    const prevented = await page.evaluate(() => window.__tabKeys.slice());
     out[key] = seen.map((s) => s.what);
-    check(`${label}: ${key} never leaves the window and always lands on one of its controls`, seen.every((s) => s.inside && s.at >= 0), seen.map((s) => (s.inside ? "" : "OUTSIDE ") + s.what).join(" -> "));
-    check(`${label}: ${key} reaches every control of the window and comes round again`,
-      new Set(seen.map((s) => s.at)).size === r0.stops && seen[seen.length - 1].at === seen[0].at, `${new Set(seen.map((s) => s.at)).size} of ${r0.stops}: ${seen.map((s) => s.what).join(" -> ")}`);
+    const want = [...Array(n + 1).keys()].map((i) => r0.order[back ? (n - 1 - (i % n)) : i % n]);
+    const trail = seen.map((s) => (s.inside ? "" : "OUTSIDE ") + s.what).join(" -> ");
+    check(`${label}: ${key} never leaves the window and always lands on one of its controls`, seen.every((s) => s.inside && s.at >= 0), trail);
+    check(`${label}: ${key} stops at every control of the window in order${back ? ", backwards," : ""} and comes round again`,
+      n > 0 && JSON.stringify(seen.map((s) => s.at)) === JSON.stringify(want), `wanted ${JSON.stringify(want)}, got ${JSON.stringify(seen.map((s) => s.at))}: ${trail}`);
+    check(`${label}: ${key}: every step is the window's own, the browser's step refused each time`,
+      prevented.length === n + 1 && prevented.every((v) => v === true), JSON.stringify(prevented));
+    check(`${label}: ${key}: the stop reached is marked as reached by Tab (and no other), a button, link or summary shows an outline, and no stop changed its size`,
+      seen.every((s) => s.marked && s.marks === 1 && (!s.plain || s.outline) && s.sizes === r0.sizes),
+      seen.map((s) => `${s.what}${s.marked ? "" : " NOT MARKED"}${s.marks === 1 ? "" : ` ${s.marks} MARKS`}${!s.plain || s.outline ? "" : " NO OUTLINE"}${s.sizes === r0.sizes ? "" : " SIZE"}`).join(" -> "));
   }
   return out;
 }
