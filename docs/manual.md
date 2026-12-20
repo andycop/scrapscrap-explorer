@@ -1768,8 +1768,8 @@ report it with the details shown in the build window.
 
 **The editor shows a "first start" page instead of the map.** The editor is preparing itself, or could not. Before
 it copies anything, the page says what it is about to do (where it found the game, where its backup goes and how
-much space that takes) and waits for **Set up the editor**; **Not the right folder?** lets you enter another game
-folder first. While it works, the page shows the step it is on; the technical steps, paths and check results are
+much space that takes, and in short when it talks to the level site, with exactly what is sent under **More detail**)
+and waits for **Set up the editor**; **Not the right folder?** lets you enter another game folder first. While it works, the page shows the step it is on; the technical steps, paths and check results are
 under **More detail**. When it is done, the page says Ready: **See all levels** opens the player page and **Open the
 editor** opens the map. If something is
 wrong, the page says so in plain words, with the technical text under More detail, and the terminal shows the same.

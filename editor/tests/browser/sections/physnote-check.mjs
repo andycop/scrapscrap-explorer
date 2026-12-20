@@ -178,7 +178,7 @@ for (const [w, hh] of SIZES) {
   await sp.goto(`${BASE}/`);
   await sp.waitForFunction(() => !document.getElementById("before").classList.contains("hidden"));
   check(`set-up ${w}: before the start button, the plan says that the physics is checked too`,
-    (await sp.evaluate(() => document.getElementById("before").innerText)).includes("The editor will also check that it can use physics") && asked === 0);
+    (await sp.evaluate(() => document.getElementById("before").innerText)).includes("The editor checks it can use physics") && asked === 0);
   setupState = "running";
   await sp.waitForFunction(() => !document.getElementById("running").classList.contains("hidden"), null, { timeout: 10000 });
   setupState = "done";
