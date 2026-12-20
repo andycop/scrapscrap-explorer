@@ -277,7 +277,7 @@ if (on("keys")) {
   await tool("pour"); await blur();
   const mode = () => E("const m = await import('/static/js/tools/pour.js'); return m.pb.mode;");
   k = await ownKeys(); await record("pour/pour");
-  check("Scrap pourer (Pour): Drag, X, Alt+click, [ / ] (pour.js down/onKey)", eq(k, ["Drag", "X", "Alt+click", "[ / ]"]) && (await keysNow())[0].what === "pour scrap", k.join(" | "));
+  check("Scrap pourer (Pour): Hold or drag, X, Alt+click, [ / ] (pour.js down/onKey)", eq(k, ["Hold or drag", "X", "Alt+click", "[ / ]"]) && (await keysNow())[0].what === "pour scrap", k.join(" | "));
   spot = await emptyAt();
   const ps0 = await E("let s = 0; for (const v of S.pour) s += v; return s;");
   await drag(spot, [spot[0] + 20, spot[1]], { hold: 250 });

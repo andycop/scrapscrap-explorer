@@ -6,7 +6,7 @@ import { api } from "./api.js";
 import { nextSteps } from "./startgame.js";
 import { modeSwitch } from "./modeswitch.js";
 import { history, markDirty } from "./history.js";
-import { app, setTool, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
+import { app, setTool, stopStroke, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
 import { View } from "./render.js";
 import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
 import { metres } from "./issues.js";
@@ -202,6 +202,10 @@ function mapMenu(e, ev) {
   openObjectMenu(id, e.clientX + 2, e.clientY + 2, null);
 }
 canvas.addEventListener("pointercancel", endPointer);
+// A brush that acts while the button is held (Scrap pourer, Sculpt) stops when the window loses the focus or is hidden,
+// and on Escape (below); a tool change and the 3D preview stop it too (app.js setTool, preview3d.js open).
+window.addEventListener("blur", () => { stopStroke(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopStroke(); });
 canvas.addEventListener("pointerleave", () => { S.cursor = null; cursorSoon(); if (cliffState.hover) { cliffState.hover = null; app.view.request(); } if (app.tools[S.tool].draw) app.view.request(); });
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
@@ -232,6 +236,7 @@ canvas.addEventListener("drop", (e) => {
 document.addEventListener("keydown", (e) => {
   if (!S.level || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (e.key === "Escape" && stopStroke()) { e.preventDefault(); return; }   // a held brush first: its press ends, what it did stays
   if (ctrl && k === "z") { e.preventDefault(); doUndo(e.shiftKey ? "redo" : "undo"); return; }
   if (ctrl && k === "y") { e.preventDefault(); doUndo("redo"); return; }
   if (ctrl && k === "s") { e.preventDefault(); save(true); return; }

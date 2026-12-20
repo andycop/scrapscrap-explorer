@@ -162,6 +162,16 @@ at the same pixels in every state, the dot on SITE and the line as the SITE menu
 editor exists, and the site window's line with the same words. The section makes the states up itself (the run's
 editor's status with its version line replaced); no site is asked.
 
+The `pourhold` section holds the brushes that act while the button is held: the Scrap pourer held still pours Rate
+pieces for every second held, also with the page's frames held back to five a second and past what the ground under
+the brush takes under the height cap; the panel's count follows while the button is down and no control moves; the
+map is drawn at most once a frame; a quick click pours 1/60 s worth; no loop runs after release, Escape, the window
+losing focus or being hidden, a tool change or the 3D preview opening, nor while the pointer is off the map; every
+press is one undo step; a pour past the map's own pieces goes on without a message; ground full all round is said
+once. It also holds Erase held still, Sculpt (Raise) held still and ended by Escape and by a tool change, and the
+Physics brush painting nothing more while held still. It counts the animation frames the page asks for. Nothing is
+saved.
+
 `pictures.mjs` is not a check: it takes the manual's and the README's pictures (`docs/img`) again, with the same
 stand-in game folder, base data, Playwright and headless browser as the checks, on its own port (8796). See "The
 manual's pictures" in `docs/testing.md`.
