@@ -1199,7 +1199,10 @@ the build fail).
 ![Build report](img/build-report.png)
 
 When the build has finished, the report opens in the same window. Its heading says whether the build worked and how
-long it took, beside the build's preview picture (click it to see it larger). It lists first the **problems** (the build ran, but
+long it took, beside the build's preview picture (click it to see it larger). Since 1.5.0 this picture and the one
+an exported file holds are drawn with more contrast (the shades follow the ground round the base, steep ground is
+darker); a build or a file made before keeps the picture it has, which is not a fault and no reason to build again,
+until the level is built or exported again. It lists first the **problems** (the build ran, but
 something in it will not work in the game) and the points **worth a look** (the build works, but check these). They
 read like Validation entries: what is wrong, why it matters and what to do, and **Show on map** goes to the object.
 Some have a **Technical detail** line; quote it if you report a problem. The report closes only through its buttons.
