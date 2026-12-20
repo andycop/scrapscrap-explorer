@@ -697,8 +697,8 @@ try:
 finally:
     server.physics_check, server.say_ready = real_pc, real_ready
 page = (Path(server.paths.static_dir()) / "setup.html").read_text(encoding="utf-8")
-chk("set-up page: before the start button, one plain sentence says the physics is checked too",
-    '<p id="bphys">The editor will also check that it can use physics' in page
+chk("set-up page: before the start button, one plain bullet says the physics is checked too",
+    '<li id="bphys"><b>The editor checks it can use physics,</b>' in page
     and page.index('id="bphys"') < page.index('id="begin"'))
 chk("set-up page: it asks the server at the end of a set-up it followed, and shows only a cause the user can fix",
     "else if (seen) physicsThenReady(); else readyScreen();" in page and "fetch(`/api/physics?t=" in page
