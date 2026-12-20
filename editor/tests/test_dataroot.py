@@ -15,6 +15,7 @@ single-copy guard (editor/onecopy.py), on temporary folders only (never the chec
 
 Run: python -I editor/tests/test_dataroot.py
 """
+import inspect
 import hashlib
 import json
 import os
@@ -483,6 +484,30 @@ r2 = new("javascript:alert(1)", frame=False)
 r3 = new("https://example.org/script", nav_type=-1, frame=False)
 check("mac: a new-window request never opens a window; only a clicked http or https link reaches the browser",
       (r1, r2, r3) == (None, None, None) and opened == ["https://example.org/new"], opened)
+
+# Tab and buttons: the window's WKPreferences.tabFocusesLinks is turned on, at pywebview's before_show
+sets, hooked = [], []
+prefs = type("P", (), dict(setTabFocusesLinks_=lambda s, v: sets.append(v)))()
+conf = type("C", (), dict(preferences=lambda s: prefs))()
+view = type("V", (), dict(configuration=lambda s: conf))()
+check("mac: tab_to_buttons turns on the web view's tabFocusesLinks", mac_app.tab_to_buttons("w", lambda w: view) is True and sets == [True], sets)
+check("mac: where the web view or the setting is missing it says so and nothing else happens",
+      mac_app.tab_to_buttons("w", lambda w: object()) is False and sets == [True], sets)
+
+
+class Ev:
+    def __iadd__(self, f):
+        hooked.append(f)
+        return self
+
+
+win = type("W", (), {})()
+win.events = type("E", (), {})()
+win.events.before_show = Ev()
+mac_app.tab_to_buttons_cocoa(win)
+check("mac: it is run at the window's before_show, by a function that takes nothing (pywebview then calls it on the "
+      "thread that made the web view)", len(hooked) == 1 and callable(hooked[0])
+      and len(inspect.signature(hooked[0]).parameters) == 0, hooked)
 
 print(f"\n{'FAIL' if fails else 'PASS'}: {fails} failed")
 sys.exit(1 if fails else 0)

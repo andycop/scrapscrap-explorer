@@ -176,6 +176,29 @@ export function tabStops(box) {
   });
 }
 
+// The ring as Tab steps round it: the stops of box, with one stop for a group of radio buttons, as in a browser (the
+// one that has the focus, else the chosen one, else the group's first). a: the element that has the focus.
+function tabRing(box, a) {
+  const items = tabStops(box);
+  const group = (x) => items.filter((y) => y.type === "radio" && y.name === x.name && y.form === x.form);
+  return items.filter((x) => {
+    if (x.type !== "radio" || !x.name) return true;
+    const g = group(x);
+    return x === (g.includes(a) ? a : g.find((y) => y.checked) || g[0]);
+  });
+}
+
+// Give x the focus as a step of Tab does: the text of a field is selected, and the focus is shown. A browser may not
+// count a focus given by the page as one from the keyboard (:focus-visible), so the stop is marked for the style
+// sheet (.tab-here) for as long as it has the focus.
+function tabTo(x) {
+  x.focus();
+  if (document.activeElement !== x) return;
+  if (x.tagName === "INPUT" && typeof x.select === "function") { try { x.select(); } catch { /* a kind without text */ } }
+  x.classList.add("tab-here");
+  x.addEventListener("blur", () => x.classList.remove("tab-here"), { once: true });
+}
+
 // Modal dialog. buttons: [[label, value, primary]]. body: element. Returns a promise of the chosen value.
 // opts.check(value), optional: called before the window closes on any value but null (Cancel, Escape). It may be async;
 // a text it returns (or the message of an error it throws) is shown inside the window, next to opts.input, and the
@@ -261,21 +284,24 @@ export function modal(title, body, buttons, opts = {}) {
         if (p) done(p[1]); else if (opts.locked) shakeModal(); else done(null);
         return;
       }
-      if (e.key === "Tab") {                            // Tab goes round the window's own controls
-        const items = tabStops(box), a = document.activeElement;
-        const i = items.indexOf(a);
-        // at the ring's end (or with the focus on nothing of the window): round to its other end. From something of
-        // the window that is no stop of the ring (a list that scrolls, a button that has just been switched off) the
-        // browser goes on to the next stop itself, unless none follows on that side.
-        let edge = true;
-        if (i >= 0) edge = e.shiftKey ? i === 0 : i === items.length - 1;
-        else if (a && a !== box && box.contains(a)) {
-          const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
-          edge = !items.some((x) => (a.compareDocumentPosition(x) & side) && !a.contains(x));
-        }
-        if (!items.length) e.preventDefault();
-        else if (edge) { e.preventDefault(); items[e.shiftKey ? items.length - 1 : 0].focus(); }
+      if (e.key === "Tab" && !e.ctrlKey && !e.metaKey) {   // Tab goes round the window's own controls
+        // Every step is made here, none by the browser: which controls a browser's own Tab stops at differs between
+        // browsers and their settings (some pass over buttons and links), so the ring would have gaps there.
+        e.preventDefault();
         if (opts.locked) e.stopPropagation();
+        const a = document.activeElement, items = tabRing(box, a), back = e.shiftKey;
+        if (!items.length) return;
+        const i = items.indexOf(a);
+        let to = null;
+        if (i >= 0) to = items[(i + (back ? items.length - 1 : 1)) % items.length];
+        else if (a && a !== box && box.contains(a)) {
+          // from something of the window that is no stop of the ring (a list that scrolls, a button that has just
+          // been switched off): the nearest stop on that side of it in the page's order
+          const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+          const on = items.filter((x) => a.compareDocumentPosition(x) & side);
+          to = back ? on[on.length - 1] : on[0];
+        }
+        tabTo(to || items[back ? items.length - 1 : 0]);   // (round to the other end, or in from the window itself)
         return;
       }
       if (opts.locked) {                                // no shortcut of the editor behind it (undo, tools, save),

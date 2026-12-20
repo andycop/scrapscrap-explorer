@@ -126,9 +126,14 @@ the wait screens are reached as a reload finds a build running: PLAY and Try a l
 The `ring` section holds the Tab ring of the editor's windows: in each window it opens (New level, Open level, Save
 as, Clear the map, Export world, Install into the game, Share, The level site, the Build window on the map and in the
 3D preview, a build report, a build that did not finish) every stop of the ring can take the focus and is in sight,
-and Tab and Shift+Tab reach every control of the window and never leave it; and on a made-up window, that the ring
-leaves out what is hidden with its room kept, not shown, inert, disabled, with tabindex -1 or without size. The build
-and the site's changing routes are answered by the section itself.
+and Tab and Shift+Tab stop at every control of the window in order, come round again and never leave it; and on a
+made-up window, that the ring leaves out what is hidden with its room kept, not shown, inert, disabled, with tabindex
+-1 or without size. Every step has to be the window's own: the check reads that the browser's step was refused for
+each Tab, and tries the ring again with keys made up in the page, which no browser acts on, so it holds in a browser
+whose own Tab passes over buttons and links (WebKit on a Mac) though the run's browser is Chromium. It also holds
+that each stop reached is marked and shown, that Tab from a control that is no stop goes to the nearest stop, and
+that fields, a list and radio buttons are left by Tab for the next stop. The build and the site's changing routes
+are answered by the section itself.
 
 The `waitline` section holds the Build window's line for a long wait (#115): nothing for the first minute of a
 server that does not answer, then the line with for how long and what Stop waiting does; the line gone within two

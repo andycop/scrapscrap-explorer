@@ -1170,7 +1170,8 @@ build is not started. If the build had finished just before the cancel could sto
 says so, and the Install window does not open by itself. Nothing in the window moves as the build goes on, so Cancel
 build stays where it is. With the keyboard, Tab and Shift+Tab go round the window's own controls, More detail and
 Cancel build (and Stop waiting once it is offered), and never to the editor behind it; this holds for every window
-of the editor.
+of the editor. The window makes each of those steps itself and leaves none to the browser, so its ring is the same
+whichever controls the browser's own Tab stops at.
 
 When something goes wrong around a cancel, the window says so in its own lines, with the longer part under **More
 detail**, and keeps its size:
@@ -1660,6 +1661,13 @@ in Steam's usual folder, says what it is about to do and waits for you before it
 
 **The internet.** The app contacts the level site at the same times as the editor run any other way, and sends the
 same: see [The site window](#the-site-window).
+
+**Tab and the keyboard.** On a Mac, the kind of window the app shows its page in stops Tab only at text fields and
+lists, and passes over buttons and links, unless **Keyboard navigation** is on in System Settings, Keyboard;
+Option+Tab stops at the others. The app asks for Tab to stop at buttons and links whatever that setting is. Nobody
+has pressed Tab in the app since it asks for that: if Tab passes over the buttons of the top bar or of the player
+page, use Option+Tab or turn Keyboard navigation on. Inside the editor's windows (Build, Install, Open level and
+the others) Tab does not depend on any of this.
 
 **Where it keeps things.** Everything the app writes goes into one folder for your user, shared by every copy and
 version of the app: `~/Library/Application Support/SCRAPSCRAP Levels` (in Finder: **Go**, **Go to Folder**, and
