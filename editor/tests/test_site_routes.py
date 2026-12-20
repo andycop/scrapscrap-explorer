@@ -277,9 +277,113 @@ try:
     js = (EDITOR / "static" / "js" / "site.js").read_text(encoding="utf-8")
     check("  the window shows that message", 'st.check.result === "busy") showErr(st.check.message)' in js)
     page = (EDITOR / "static" / "index.html").read_text(encoding="utf-8")
-    check("the Site menu's first item reads Pair to the level site, and The level site once paired",
+    check("the Site menu's item for the site window reads Pair to the level site, and The level site once paired",
           'data-cmd="site" title="Pair this editor to the level site; also its address, the version check and a link to the site">Pair to the level site</button>' in page
-          and 'const text = paired ? "The level site" : "Pair to the level site";' in js and "finally { pair.close(); siteMenuItem(); }" in js)
+          and 'const text = st.paired ? "The level site" : "Pair to the level site";' in js and "finally { pair.close(); siteMenuItem(); }" in js)
+
+    print("the version line (what the player page, the SITE menu and the site window show)")
+    import release
+
+    def line():
+        return get("/api/site/status")[1]["version_line"]
+
+    f.unlink()
+    restart()
+    n = len(calls())
+    vl = line()
+    check("an editor that was not launched and has nothing stored: not checked, and no claim of a check",
+          vl == {"state": "not_checked", "editor_version": release.RELEASE, "latest_version": "", "message": "",
+                 "download_page_url": "", "retry_at_start": True}, vl)
+    post("/api/site/settings", {"check_for_updates": False})
+    th, made = start()
+    vl = line()
+    check("the check at start switched off: off, nothing sent", th is None and made == [] and vl["state"] == "off"
+          and vl["retry_at_start"] is False, vl)
+    post("/api/site/settings", {"check_for_updates": True})
+    vl = line()
+    check("  switched on after that start: not checked (the line does not say off any more, nor that a check ran)",
+          vl["state"] == "not_checked" and vl["retry_at_start"] is True, vl)
+    os.environ["SCRAPEDIT_NO_START_CHECK"] = "1"
+    th, made = start()
+    vl = line()
+    check("SCRAPEDIT_NO_START_CHECK set: not checked, not off (the window's setting is on), no retry promised",
+          th is None and vl["state"] == "not_checked" and vl["retry_at_start"] is False, vl)
+    del os.environ["SCRAPEDIT_NO_START_CHECK"]
+    FS.push("GET", "info", Reply(200, cur, delay=1.5))
+    restart()
+    th = sitelink.at_start()
+    vl = line()
+    check("while the check at start is asking: checking", th is not None and vl["state"] == "checking", vl)
+    th.join(30)
+    vl = line()
+    check("  its answer, the latest editor: current", vl["state"] == "current"
+          and vl["editor_version"] == release.RELEASE and vl["latest_version"] == "", vl)
+    th, made = start()                                   # the fake site's own answer: 1.3.0 is available
+    vl = line()
+    check("a newer editor: update, with its version and the download page on the configured site",
+          len(made) == 1 and vl["state"] == "update" and vl["latest_version"] == "1.3.0"
+          and vl["download_page_url"] == FS.origin + "/", vl)
+    FS.push("GET", "info", edge(503), edge(503), edge(503))
+    th, made = start()
+    vl = line()
+    check("  the next start's check not answered: the newer editor the site named earlier is still offered",
+          sitelink.load_state()["last_check"]["result"] == "not_answering" and vl["state"] == "update"
+          and vl["latest_version"] == "1.3.0", vl)
+    real_release = release.RELEASE
+    release.RELEASE = "1.3.0"
+    try:
+        restart()
+        vl = line()
+        check("  an editor updated since then to the version the site named does not offer itself",
+              vl["state"] == "not_checked" and vl["editor_version"] == "1.3.0", vl)
+    finally:
+        release.RELEASE = real_release
+    FS.push("GET", "info", Reply(200, cur))
+    th, made = start()
+    FS.push("GET", "info", edge(503), edge(503), edge(503))
+    th, made = start()
+    vl = line()
+    check("a check at start the site did not answer, after an earlier 'current': no answer, tried again at the next "
+          "start, and no claim to be up to date", vl["state"] == "no_answer" and vl["retry_at_start"] is True
+          and vl["latest_version"] == "", vl)
+    restart()
+    vl = line()
+    check("  an earlier run's answer is never passed off as this run's check", vl["state"] == "not_checked", vl)
+    code, st = post("/api/site/check", {"force": True})  # Check now (the fake site's own answer again)
+    FS.push("GET", "info", Reply(200, cur))
+    code, st = post("/api/site/check", {"force": True})
+    check("Check now answered: current, in the reply itself", st["version_line"]["state"] == "current", st["version_line"])
+    FS.push("GET", "info", Reply(200, fakesite.example("info.too-old.response")))
+    th, made = start()
+    vl = line()
+    check("too old for the site: too_old with the site's message and the download page", vl["state"] == "too_old"
+          and vl["message"] == sitelink.load_state()["version"]["message"] and vl["message"]
+          and vl["download_page_url"].startswith(FS.origin + "/"), vl)
+    restart()
+    check("  also after a restart (the site's features stay off)", line()["state"] == "too_old")
+    FS.push("GET", "info", Reply(200, cur))
+    th, made = start()
+    check("  a later current answer: current", line()["state"] == "current", line())
+    restart()
+    sitelink._mem["client"] = sc.Client(site_url="http://example.org", store=sitetoken.TokenStore(PAIRING),
+                                        pacer=sc.Pacer(gap=0), sleep=lambda s: None)
+    code, st = post("/api/site/check", {"force": True})
+    vl = st["version_line"]
+    check("a check this editor refused to send (a site address it does not accept): not sent, with the reason",
+          st["check"]["result"] == "refused" and vl["state"] == "not_sent" and vl["message"] == st["check"]["message"]
+          and vl["message"], (st["check"], vl))
+    check("none of these reads asked the site: only the checks did", fakesite.BLOCKED == [], fakesite.BLOCKED)
+    vjs = (EDITOR / "static" / "js" / "versionline.js").read_text(encoding="utf-8")
+    check("the page's words cover every state the server gives, in one module",
+          all(f'case "{k}"' in vjs for k in ("too_old", "update", "current", "checking", "no_answer", "not_sent", "off"))
+          and "not_checked" in vjs and "setInterval" not in vjs)
+    users = sorted(p.name for p in (EDITOR / "static" / "js").rglob("*.js")
+                   if "versionline.js" in p.read_text(encoding="utf-8") and p.name != "versionline.js")
+    check("  used by the player page and the editor's site window and menu", users == ["main.js", "site.js"]
+          and "versionline.js" in (EDITOR / "static" / "js" / "play" / "main.js").read_text(encoding="utf-8"), users)
+    restart()
+    f.write_text(kept, encoding="utf-8")
+    m = len(calls())
 
     print("a body that is not a JSON object")
     for path in ("/api/site/open", "/api/site/import", "/api/site/lookup", "/api/site/check", "/api/site/settings",

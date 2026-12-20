@@ -250,10 +250,16 @@ finally:
 check("  at_start() asked for five times in one run checks once", ran == [{"force": True, "auto": True}]
       and [t is not None for t in got] == [True, False, False, False, False], (ran, got))
 js = EDITOR / "static" / "js"
-for f in ("site.js", "siteopen.js"):
+for f in ("site.js", "siteopen.js", "versionline.js"):
     t = (js / f).read_text(encoding="utf-8")
     check(f"{f} sets no repeating timer", "setInterval" not in t)
 play = (js / "play" / "main.js").read_text(encoding="utf-8")
+vl = (js / "versionline.js").read_text(encoding="utf-8")
+tries = re.search(r"const TRIES = \[([0-9, ]+)\];", vl)
+check("the version line asks the editor's server again only a few times while the check at start runs (at most 8 "
+      "single timeouts, about a minute in all), from one place", tries is not None
+      and len(tries.group(1).split(",")) <= 8 and sum(int(x) for x in tries.group(1).split(",")) <= 90000
+      and vl.count("setTimeout(") == 1 and "TRIES.length" in vl, tries and tries.group(1))
 check("the player page sets no repeating timer and asks the site's list only from loadSite",
       "setInterval" not in play and play.count("api.playSiteLevels(") == 1)
 calls_check = [f.name for f in js.rglob("*.js") if "siteCheck(" in f.read_text(encoding="utf-8") and f.name != "api.js"]

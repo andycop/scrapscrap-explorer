@@ -47,7 +47,12 @@ RESULTS = ("ok", "not_answering", "site_error", "too_old", "refused")
 
 _lock = threading.RLock()          # the client in memory; state file writes
 _check_lock = threading.Lock()     # one check at a time
-_mem = {"client": None, "started": False}    # started: at_start() has run in this process
+_mem = {"client": None, "started": False, "start": "", "run": ""}
+# started: at_start() has run in this process. start: what it did, "" (not asked for yet), "off" (the setting was
+# off), "none" (no check for another reason: OFF_ENV, or the state could not be read), "running", "done". run: the
+# result of the last check that finished in this process (one of RESULTS), "" while there was none. Both are only for
+# the version line (version_line()): they are never stored, so a line never passes off an earlier run's check as
+# this run's.
 
 
 def now():
@@ -154,6 +159,7 @@ def forget():
     with _lock:
         _mem["client"] = None
         _mem["started"] = False
+        _mem["start"] = _mem["run"] = ""
 
 
 def _site_link(url, origin):
@@ -197,7 +203,50 @@ def status(editor_address):
     }
     if v:
         out["version"] = dict(v, download_page_url=_site_link(v["download_page_url"], origin))
+    out["version_line"] = version_line(st, out["version"], lc, too_old)
     return out
+
+
+def version_line(st, v, lc, too_old):
+    """What the one version line of the pages says (static/js/versionline.js has the words; the player page's menu
+    and OPTIONS, the editor's SITE menu and the site window all show this, so they cannot disagree). st: the stored
+    state; v, lc: its version and last_check for the configured site (or None); too_old: as in status(). No site
+    call. state is one of:
+      too_old      the site said this editor is too old for it (stored, so also from an earlier run: the site's
+                   features are off until a later answer says otherwise)
+      checking     the check at start of this run is asking the site now
+      update       the site said a newer editor exists: in this run, or in an earlier one and the version it named is
+                   not this editor's (so an editor updated since then does not offer itself)
+      current      a check of this run was answered: this editor is the latest
+      no_answer    the last check of this run got no usable answer from the site
+      not_sent     the last check of this run was refused by this editor before it reached the site (message says why)
+      off          no check in this run, and the check at start is switched off in the site window
+      not_checked  no check in this run for another reason (OFF_ENV, switched on only after the start, a first start
+                   not finished, an editor that was not launched)
+    retry_at_start: the next start will check again (the setting is on and OFF_ENV is not set)."""
+    with _lock:
+        start, run = _mem["start"], _mem["run"]
+    line = {"state": "not_checked", "editor_version": release.RELEASE, "latest_version": "", "message": "",
+            "download_page_url": "",
+            "retry_at_start": bool(st["check_for_updates"]) and not os.environ.get(OFF_ENV)}
+    if v:
+        line["download_page_url"] = v["download_page_url"]
+    if too_old:
+        line.update(state="too_old", message=v["message"] if v and v["status"] == "too_old" else "",
+                    latest_version=v["latest_version"] if v else "")
+    elif start == "running":
+        line["state"] = "checking"
+    elif v and v["status"] == "update_available" and (run == "ok" or v["latest_version"] not in ("", release.RELEASE)):
+        line.update(state="update", latest_version=v["latest_version"])
+    elif run == "ok":
+        line["state"] = "current"
+    elif run == "refused":
+        line.update(state="not_sent", message=lc["message"] if lc and lc["result"] == "refused" else "")
+    elif run:
+        line["state"] = "no_answer"
+    elif start == "off" and not st["check_for_updates"]:
+        line["state"] = "off"
+    return line
 
 
 def check(force=False, auto=False):
@@ -237,6 +286,8 @@ def check(force=False, auto=False):
             v = new["version"] = {"site_url": origin, "at": _iso(t), "status": "too_old", "message": _text(r.message),
                                   "latest_version": _text(getattr(r, "latest_version", ""), 20),
                                   "download_page_url": _site_link(getattr(r, "download_page_url", ""), origin)}
+        with _lock:
+            _mem["run"] = result["result"]               # for the version line: a check of this run has finished
         try:
             _store(**new)
         except OSError as e:
@@ -268,10 +319,15 @@ def at_start():
         if _mem["started"]:
             return None
         _mem["started"] = True
+    why = "none"
     try:
-        if os.environ.get(OFF_ENV) or not load_state()["check_for_updates"]:
-            return None
+        if not os.environ.get(OFF_ENV):
+            why = "running" if load_state()["check_for_updates"] else "off"
     except Exception:                                    # noqa: BLE001 (no home folder, ...: no start check)
+        pass
+    with _lock:
+        _mem["start"] = why
+    if why != "running":
         return None
 
     def run():
@@ -279,6 +335,9 @@ def at_start():
             check(force=True, auto=True)
         except Exception:                                # noqa: BLE001 (the start check never stops the editor)
             pass
+        finally:
+            with _lock:
+                _mem["start"] = "done"
 
     th = threading.Thread(target=run, daemon=True, name="site-start-check")
     th.start()
