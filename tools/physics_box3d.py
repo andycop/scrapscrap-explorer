@@ -35,6 +35,28 @@ import box3d as B3
 import physics as PH
 
 DT, SUBSTEPS = 1.0 / 60.0, 4     # Box3D's step (s) and substeps per step
+YARD_SUBSTEPS, YARD_DAMPING = 3, (0.5, 3.0)    # #131 "step": the values of the game's settle code (game-facts F-195)
+# #131 "place" (F-205): a piece is swept down onto what is under its pivot (a ray down; start that hit plus its half
+# extents' length plus 0.5, way down twice that length plus 3) and made YARD_SKIN above its first touch; a cast that
+# starts in something climbs YARD_CLIMB, up to YARD_CLIMBS times. The ray starts at y 2000, above the highest thing
+# there, as in the game's settle code; with "under" that length plus 0.5 above where the pour put the piece, and from
+# y 2000 only if that ray hits nothing: a piece stuck there is released where the pour put it, as without place (from
+# y 2000, pieces poured under a crane's arm in seven-cranes landed on the arm, up to 56 m up). With "climb", a piece
+# still stuck after YARD_CLIMBS climbs goes on up by YARD_CLIMB_MORE (m above its last climb, each farther than the
+# one before), the way down growing as much, while what it starts in is loose pieces or the ground: one that starts in
+# a fixed box, a wall, a cliff or a piece that never moves (a building's) stops there (an editor's choice, to keep
+# pieces under what is built over them).
+# "lie" (F-206): its smallest extent up, a heading at random and a tilt of up to YARD_TILT degrees about two axes (the
+# order of the turns is this editor's choice: the game's was not read). Random per piece: the same in every run.
+YARD_SKIN, YARD_CLIMB, YARD_CLIMBS, YARD_TILT = 0.005, 0.5, 4, 12.0
+YARD_CLIMB_MORE = (1.0, 2.0, 4.0, 8.0, 16.0)
+# #131 "rest" (F-204, values F-195): every YARD_CHECK steps a moving piece faster than YARD_REST_SPEED (m/s) or
+# YARD_REST_SPIN (rad/s) starts its count again with its damping on; slow for the first time, its damping goes off and
+# its count starts; slow YARD_REST_CHECKS checks more, it freezes if a contact with a normal at least YARD_SUPPORT up
+# holds it and none of those is with a moving piece, else it freezes anyway after YARD_GIVE_UP checks. What wakes a
+# frozen piece in the game's settle code is not in the register (F-204 has only that YardSettle.Wake can); here only
+# the follow rule still wakes one (the tiles' edges need it), not crush, tip or pin.
+YARD_CHECK, YARD_REST_SPEED, YARD_REST_SPIN, YARD_REST_CHECKS, YARD_GIVE_UP, YARD_SUPPORT = 4, 0.06, 0.3, 3, 30, 0.35
 TOUCH = 0.01                     # a contact point counts as touching within this gap (m)
 GUARD = 0.03                     # the ground guard (m): how far a moving piece may reach into the ground's triangles
 REST = 0.005                     # how far above a height field Box3D keeps a hull (m): B3_MESH_REST_OFFSET, 0.1 and 0.2
@@ -78,6 +100,30 @@ def _box(c, Rm, h):
     """The 8 corners of a box: centre c, rotation Rm, half sizes h."""
     s = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)], np.float64)
     return (s * h) @ np.asarray(Rm).T + c
+
+
+def _axis_R(axis, a):
+    """Rotation by angle a (rad) about axis 0 (x), 1 (y) or 2 (z)."""
+    c, s = np.cos(a), np.sin(a)
+    i, j = [(1, 2), (2, 0), (0, 1)][axis]
+    m = np.eye(3)
+    m[i, i], m[i, j], m[j, i], m[j, j] = c, -s, s, c
+    return m
+
+
+def _cast_points(q, n=B3.MAX_CAST_POINTS):
+    """At most n of points q for a shape cast (Box3D sweeps at most 64): all when few enough, else n spread over them
+    by farthest-point sampling, from the one furthest from their middle (the same every time)."""
+    q = np.asarray(q, np.float64)
+    if len(q) <= n:
+        return q
+    d = np.linalg.norm(q - q.mean(0), axis=1)
+    pick = [int(np.argmax(d))]
+    gap = np.linalg.norm(q - q[pick[0]], axis=1)
+    for _ in range(n - 1):
+        pick.append(int(np.argmax(gap)))
+        gap = np.minimum(gap, np.linalg.norm(q - q[pick[-1]], axis=1))
+    return q[pick]
 
 
 def ground_at(g, x, z):
@@ -155,7 +201,8 @@ def _scene(job):
     keys = np.unique(np.concatenate([key[ids], key[[p for p, _, _ in statics]] if len(statics) else [],
                                      key[[h[0] for h in halo]] if len(halo) else []]).astype(np.int64))
     hulls = {int(k): np.asarray(hv[ho[k]:ho[k + 1]], np.float64) for k in keys}
-    return dict(ground=ground, walls=walls, boxes=boxes, tris=tris, hulls=hulls)
+    parts = {int(k): [np.asarray(q, np.float64) for q in PH.key_parts(W, int(k))] for k in keys}
+    return dict(ground=ground, walls=walls, boxes=boxes, tris=tris, hulls=hulls, parts=parts)
 
 
 class _World:
@@ -166,6 +213,21 @@ class _World:
     def __init__(self, B, sc, o):
         self.B, self.o = B, o
         self.dt, self.touch = DT, TOUCH
+        self.yard = set(filter(None, str(o.get("yard", "")).split(",")))     # #131's switches (physics.YARD_ENV)
+        self.substeps = YARD_SUBSTEPS if "step" in self.yard else SUBSTEPS
+        self.damping = YARD_DAMPING if "step" in self.yard else (float(o["lin_damp"]), float(o["ang_damp"]))
+        if self.yard - {"step", "shapes"} and not B.yard:
+            raise RuntimeError(f"#131 {sorted(self.yard)}: this Box3D ({B.name}) has no casts bound (box3d.YARD_FUNCTIONS)")
+        self.why = {}                                       # #131 place: why pieces were not put down
+        if B.yard:
+            self._hits = []
+            self._fcn = B3.CastResultFcn(lambda sid, pt, n, f, mat, tri, child, ctx:
+                                         (self._hits.append((f, sid.index1)), f if f > 0 else 1.0)[1])
+            self._flt = B.DefaultQueryFilter()
+            self._rises = [c * YARD_CLIMB for c in range(YARD_CLIMBS + 1)]
+            if "climb" in self.yard:
+                for m in YARD_CLIMB_MORE:
+                    self._rises.append(self._rises[-1] + m)
         self.per_impulse = 1.0 / (DT * B.impulse_counted)    # a contact point's force (N) per unit of totalNormalImpulse
         self.own = []                                       # the hulls made here (the world keeps copies)
         self.hf = None
@@ -207,6 +269,7 @@ class _World:
         gb = self._body(B3.STATIC, np.array([g["x0"], -REST, g["z0"]]), np.eye(3), False)   # pieces rest on the grid
         self._sh(gb, B.CreateHeightFieldShape(self.ids[gb], C.byref(sd), self.hf))
         fx = self._body(B3.STATIC, np.zeros(3), np.eye(3), False)
+        self.solid = {fx}                                   # #131 climb: what stops one (and the pieces that never move)
         for c, h in sc["walls"]:
             self._sh(fx, B.CreateHullShape(self.ids[fx], C.byref(sd), self._hull(_box(np.array(c), np.eye(3), np.array(h)))))
         for c, Rm, h in sc["boxes"]:
@@ -214,7 +277,10 @@ class _World:
         for tv in sc["tris"]:
             self._sh(fx, B.CreateHullShape(self.ids[fx], C.byref(sd), self._hull(tv)))
         self.n_fixed = len(self.ids)                        # handles below this: the ground and the fixed body
-        self.hulls = {k: self._hull(v, k) for k, v in sc["hulls"].items()}
+        parts = sc.get("parts") or {k: [v] for k, v in sc["hulls"].items()}             # (one part: the hull)
+        self.hulls = {k: [self._hull(q, k) for q in parts[k]] for k in sc["hulls"]}         # a hull per part
+        self.cast_pts = {k: [_cast_points(q) for q in parts[k]] for k in sc["hulls"]}    # #131 place: what is swept
+        self.half_ext = {k: (v.max(0) - v.min(0)) / 2 for k, v in sc["hulls"].items()}  # half extents, piece frame
         self.roll = {k: float(o["roll"]) / inner_radius(v) for k, v in sc["hulls"].items()}   # rolling resistance
 
     def close(self):
@@ -255,7 +321,7 @@ class _World:
         bd.position = V3(float(P[0]), float(P[1]), float(P[2]))
         bd.rotation = _quat(R)
         if damp:
-            bd.linearDamping, bd.angularDamping = float(self.o["lin_damp"]), float(self.o["ang_damp"])
+            bd.linearDamping, bd.angularDamping = self.damping
         bid = B.CreateBody(self.w, C.byref(bd))
         if bid.index1 == 0:
             raise RuntimeError("b3CreateBody failed")
@@ -267,12 +333,13 @@ class _World:
         it may wake later)."""
         h = self._body(B3.DYNAMIC if moving else B3.STATIC, P, R, True)
         self.sd.baseMaterial.rollingResistance = self.roll[k]
-        self._sh(h, self.B.CreateHullShape(self.ids[h], C.byref(self.sd), self.hulls[k]))
+        for hull in self.hulls[k]:
+            self._sh(h, self.B.CreateHullShape(self.ids[h], C.byref(self.sd), hull))
         return h
 
     def step(self, n):
         for _ in range(n):
-            self.B.World_Step(self.w, self.dt, SUBSTEPS)
+            self.B.World_Step(self.w, self.dt, self.substeps)
 
     def collide(self):
         """The contacts where the bodies are now, without moving them."""
@@ -371,6 +438,81 @@ class _World:
         B = self.B; v = B.Body_GetLinearVelocity(self.ids[h])
         B.Body_SetLinearVelocity(self.ids[h], V3(v.x, max(v.y, 0.0), v.z))
 
+    def set_damping(self, h, on):
+        """#131 rest: body h's damping on (the job's values) or off."""
+        a, b = self.damping if on else (0.0, 0.0)
+        self.B.Body_SetLinearDamping(self.ids[h], float(a)); self.B.Body_SetAngularDamping(self.ids[h], float(b))
+
+    def _sweep(self, pts, origin, down):
+        """The fraction of the way down at which points pts (world axes, about origin) first touch something (1: not
+        within the way, 0: they start in something), and whether what they start in includes something solid (the
+        fixed body: walls, boxes, cliffs; and the pieces in self.solid)."""
+        self._hits.clear()
+        a = np.ascontiguousarray(pts, np.float32)
+        proxy = B3.ShapeProxy(a.ctypes.data_as(C.POINTER(V3)), len(a), 0.0)
+        self.B.World_CastShape(self.w, V3(*(float(c) for c in origin)), C.byref(proxy), V3(0.0, -float(down), 0.0),
+                               self._flt, self._fcn, None)
+        f = min((h[0] for h in self._hits), default=1.0)
+        return f, f <= 0 and any(g <= 0 and self.shape_body.get(i, -1) in self.solid for g, i in self._hits)
+
+    def land(self, k, P, R):
+        """#131 place (F-205): the pivot of a piece of mesh key k, turned R, put down at P's x, z YARD_SKIN above where
+        its shapes first touch what is there; None when nothing is under it, its shapes miss what the ray hit, or they
+        stay in something after YARD_CLIMBS climbs (with "climb": after the further ones, or at a fixed box)."""
+        x, z = float(P[0]), float(P[2])
+        L = float(np.linalg.norm(self.half_ext[k]))
+        down = 2 * L + 3.0
+        parts = [q @ R.T for q in self.cast_pts[k]]
+        why = "no ray hit"
+        for top in ((float(P[1]) + L + 0.5, 2000.0) if "under" in self.yard else (2000.0,)):    # (YARD_SKIN's notes)
+            r = self.B.World_CastRayClosest(self.w, V3(x, top, z), V3(0.0, -4000.0, 0.0), self._flt)
+            if not r.hit:
+                continue                                    # (the next start, if any)
+            why = "stuck"
+            for n, rise in enumerate(self._rises):
+                y0, way = r.point.y + L + 0.5 + rise, down + rise
+                hits = [self._sweep(q, (x, y0, z), way) for q in parts]
+                f = min(h[0] for h in hits)
+                if f > 0:
+                    break
+                if n >= YARD_CLIMBS and "climb" in self.yard and any(h[1] for h in hits):
+                    why = "stuck at a fixed box"            # (climb: not on up through it, nor a solid piece)
+                    break
+            if f <= 0:
+                break
+            if f >= 1.0:
+                why = "no touch"
+                break
+            if top < 2000.0:
+                self.why["under"] = self.why.get("under", 0) + 1
+            if n > YARD_CLIMBS:
+                self.why["climbed more"] = self.why.get("climbed more", 0) + 1
+            return np.array([x, y0 - f * way + YARD_SKIN, z])
+        self.why[why] = self.why.get(why, 0) + 1
+        return None
+
+    def lie(self, k, seed):
+        """#131 lie (F-206): a rotation laying a piece of mesh key k with its smallest extent up, at a heading at
+        random and tilted up to YARD_TILT degrees about x and z (random by seed)."""
+        rng = np.random.default_rng(seed)
+        i = int(np.argmin(self.half_ext[k]))
+        A = np.eye(3) if i == 1 else _axis_R(2, np.pi / 2) if i == 0 else _axis_R(0, -np.pi / 2)    # axis i -> up
+        yaw, tx, tz = rng.uniform(0, 2 * np.pi), *np.radians(rng.uniform(-YARD_TILT, YARD_TILT, 2))
+        return _axis_R(1, yaw) @ _axis_R(0, tx) @ _axis_R(2, tz) @ A
+
+
+def _supports(E, h_of, p_of, p):
+    """The pieces holding piece p up now, and where (in each one's frame and in the world): its contacts pushing it up
+    (normal over 0.3 up, as physics._holds counts them)."""
+    qs, loc, wor = [], [], []
+    for other, n, d, pos in E.contacts(h_of[p]):
+        q = p_of.get(other, -1)
+        if q < 0 or n[1] <= 0.3:
+            continue
+        Pm, Rm = E.pose(h_of[q])
+        qs.append(q); wor.append(pos); loc.append(Rm.T @ (pos - Pm))
+    return np.array(qs, np.int64), np.array(loc, np.float64).reshape(-1, 3), np.array(wor, np.float64).reshape(-1, 3)
+
 
 def _frame(sp):
     """A support (pieces, points in their frames, points in the world) from MuJoCo's frame to the game's, or back."""
@@ -400,6 +542,8 @@ def _run(j, sc, E, t0):
     def place_static(p, Pp, Rp):
         h = E.piece(int(key[p]), np.asarray(Pp, np.float64), np.asarray(Rp, np.float64), False)
         h_of[p] = h; p_of[h] = p
+        if "solid" in W and W["solid"][p]:                  # (#131 climb: a piece that never moves stops one)
+            E.solid.add(h)
 
     spose = {}
     for p, Pp, Rp in statics:
@@ -420,7 +564,7 @@ def _run(j, sc, E, t0):
     watched = set(frozen)
     hulls, ground = sc["hulls"], sc["ground"]
     up_y = np.array([0.0, 1.0, 0.0])
-    count = dict(guarded=0, box_up=0)
+    count = dict(guarded=0, box_up=0, unplaced=0, gave_up=0)
 
     def under(p, P, R):
         """How far the hull of piece p at (P, R) reaches under the ground grid (0: not)."""
@@ -527,8 +671,44 @@ def _run(j, sc, E, t0):
             qs.append(q); wor.append(cpos[c]); loc.append(Rm.T @ (cpos[c] - Pm))
         return np.array(qs, np.int64), np.array(loc, np.float64).reshape(-1, 3), np.array(wor, np.float64).reshape(-1, 3)
 
+    yrest = "rest" in E.yard
+    ycount, ysupp = {}, {}                                  # #131 rest: slow checks so far (absent: fast); supports
+
+    def yard_rest(bodies, hs, v, w):
+        """#131 rest (YARD_CHECK's notes): the indices of the bodies that freeze now, their supports in ysupp."""
+        cand, moving_now = [], set(bodies)
+        for k, p in enumerate(bodies):
+            if v[k] > YARD_REST_SPEED or w[k] > YARD_REST_SPIN:
+                if p in ycount:
+                    del ycount[p]; E.set_damping(hs[k], True)
+                continue
+            if p not in ycount:
+                ycount[p] = 0; E.set_damping(hs[k], False)
+                continue
+            ycount[p] += 1
+            if ycount[p] < YARD_REST_CHECKS:
+                continue
+            qs, loc, wor, held, on_moving = [], [], [], False, False
+            for other, n, d, pos in E.contacts(hs[k]):
+                if n[1] < YARD_SUPPORT:
+                    continue
+                held = True
+                q = p_of.get(other, -1)
+                if q < 0:
+                    continue
+                if q in moving_now:
+                    on_moving = True
+                Pm, Rm = E.pose(h_of[q])
+                qs.append(q); wor.append(pos); loc.append(Rm.T @ (pos - Pm))
+            if (held and not on_moving) or ycount[p] >= YARD_GIVE_UP:
+                count["gave_up"] += not (held and not on_moving)
+                cand.append(k)
+                ysupp[p] = (np.array(qs, np.int64), np.array(loc, np.float64).reshape(-1, 3),
+                            np.array(wor, np.float64).reshape(-1, 3))
+        return cand
+
     steps = amax = nh = builds = wakes = 0
-    chk = max(1, int(round(o["check"] / E.dt)))
+    chk = YARD_CHECK if yrest else max(1, int(round(o["check"] / E.dt)))
     latest, t_wave, t_end = set(), 0.0, 0.0
     v = np.zeros(0)
     batch = waves[0] if waves else np.zeros(0, np.int64)
@@ -546,11 +726,25 @@ def _run(j, sc, E, t0):
             for hq in halo[k0:nh]:
                 place_static(int(hq[0]), hq[1], hq[2])
             new = [int(p) for p in batch]
+            stuck = []                                      # #131 place: pieces it could not put down
             for p in new:
-                h = E.piece(int(key[p]), np.asarray(W["P"][p], np.float64), np.asarray(W["R"][p], np.float64), True)
+                Pp, Rp = np.asarray(W["P"][p], np.float64), np.asarray(W["R"][p], np.float64)
+                if "lie" in E.yard:
+                    Rp = E.lie(int(key[p]), p)
+                dy = 0.0
+                if "place" in E.yard:
+                    Pl = E.land(int(key[p]), Pp, Rp)
+                    if Pl is None:
+                        stuck.append(p); count["unplaced"] += 1
+                    else:
+                        dy = float(Pl[1] - Pp[1]); Pp = Pl
+                h = E.piece(int(key[p]), Pp, Rp, True)
                 h_of[p] = h; p_of[h] = p
-                ycom[p] = (lo[p, 1] + hi[p, 1]) / 2; lift[p] = shift[p] = 0.0; rest[p] = 0.0
-            push_out(new)
+                ycom[p] = (lo[p, 1] + hi[p, 1]) / 2 + dy; lift[p] = shift[p] = 0.0; rest[p] = 0.0
+            if "place" not in E.yard:
+                push_out(new)
+            elif stuck:                                     # (placed pieces start clear of everything)
+                push_out(stuck)
             latest, t_wave = set(new), 0.0
         builds += 1                                         # (where the MuJoCo job builds a model)
         hs = [h_of[p] for p in bodies]
@@ -561,11 +755,14 @@ def _run(j, sc, E, t0):
             dt = chk * E.dt; steps += chk; t_wave += dt
             guard_ground(bodies)
             v, w = E.velocities(hs)
-            touch = np.fromiter((E.touching(h) for h in hs), bool, len(hs))
-            calm = (v < o["v_freeze"]) & (w < o["w_freeze"]) & touch
-            for k, p in enumerate(bodies):
-                rest[p] = rest[p] + dt if calm[k] else 0.0
-            cand = [k for k, p in enumerate(bodies) if rest[p] >= o["rest_min"]]
+            if yrest:
+                cand = yard_rest(bodies, hs, v, w)
+            else:
+                touch = np.fromiter((E.touching(h) for h in hs), bool, len(hs))
+                calm = (v < o["v_freeze"]) & (w < o["w_freeze"]) & touch
+                for k, p in enumerate(bodies):
+                    rest[p] = rest[p] + dt if calm[k] else 0.0
+                cand = [k for k, p in enumerate(bodies) if rest[p] >= o["rest_min"]]
             if wi < len(waves):
                 landed = np.mean([v[k] < o["v_land"] for k, p in enumerate(bodies) if p in latest] or [1.0])
                 due = (t_wave >= o["t_min"] and landed >= o["landed"]) or t_wave >= o["t_max"] or len(cand) == len(bodies)
@@ -575,13 +772,13 @@ def _run(j, sc, E, t0):
                 due = False
                 done = len(cand) == len(bodies) or t_end >= o["settle_max"]
                 many = len(cand) >= max(8, 0.25 * len(bodies))
-            rebuild = due or done or many
+            rebuild = due or done or many or (yrest and bool(cand))     # (#131 rest: a piece at rest freezes at once)
         # The contacts now, as physics._contacts gives MuJoCo's: side 1 a body of this list, side 0 what it touches (a
         # body of the list, gb > 0, each such pair once; a static piece, fp >= 0; ground, walls, boxes, cliffs:
-        # neither), the normal pointing from side 0 to side 1.
+        # neither), the normal pointing from side 0 to side 1. (#131 rest: none read; its rule needs none of them.)
         ki = {p: k for k, p in enumerate(bodies)}
         gb, fp, nz, cpos, fn = [], [], [], [], []
-        for k, p in enumerate(bodies):
+        for k, p in enumerate([] if yrest else bodies):
             for other, n, d, pos, f in E.contacts(h_of[p], forces=True):
                 q = p_of.get(other, -1)
                 kq = ki.get(q, -1) if q >= 0 else -1
@@ -614,7 +811,7 @@ def _run(j, sc, E, t0):
                 elif woken.get(p, 0) < 6 and (np.linalg.norm(loc[s] @ Ra.T + Pa - wor[s], axis=1) > o["follow"]).any():
                     wake.add(p)
         test = [f for f in loads if f in fsup and f not in wake and woken.get(f, 0) < 2] \
-            if t_end < o["settle_max"] and o["wake_ratio"] > 0 else []     # also when all is at rest: the last loads
+            if t_end < o["settle_max"] and o["wake_ratio"] > 0 and not yrest else []    # also when all is at rest
         bmass = lambda b: PH._mass(bodies[b - 1])           # noqa: E731 (a body's mass, as physics._mass)
         if test:
             # It gives way again when what now rests on it would crush it or tip it over: each resting body's weight
@@ -681,9 +878,13 @@ def _run(j, sc, E, t0):
             if k in ck:
                 frozen[p] = E.pose(h_of[p])
                 fmass[p] = PH._mass(p)
-                hc = holds.get(k + 1, [])
-                fsup[p] = (E.com(h_of[p])[[0, 2]], fmass[p], cpos[[c for c, _, _ in hc]][:, [0, 2]].reshape(-1, 2))
-                supp[p] = support(hc, cpos, bodies)
+                if yrest:                                   # (its supports from yard_rest; at the end: read now)
+                    ycount.pop(p, None)
+                    supp[p] = ysupp.pop(p, None) or _supports(E, h_of, p_of, p)
+                else:
+                    hc = holds.get(k + 1, [])
+                    fsup[p] = (E.com(h_of[p])[[0, 2]], fmass[p], cpos[[c for c, _, _ in hc]][:, [0, 2]].reshape(-1, 2))
+                    supp[p] = support(hc, cpos, bodies)
                 for q in set(supp[p][0].tolist()):
                     rd.setdefault(q, set()).add(p)
                 E.freeze(h_of[p])
@@ -692,6 +893,8 @@ def _run(j, sc, E, t0):
         for f in wake:                                      # back into the simulation, at rest where it froze
             frozen.pop(f)
             E.unfreeze(h_of[f])
+            if yrest:
+                E.set_damping(h_of[f], True)
             still.append(f); rest[f] = 0.0
             woken[f] = woken.get(f, 0) + 1
         wakes += len(wake)
@@ -724,4 +927,5 @@ def _run(j, sc, E, t0):
         pieces=len(ids), watched=len(watched), again=len(watched) - len(kept), waves=len(waves), steps=steps, builds=builds,
         woken=wakes, build_seconds=round(tbuild, 2), statics_used_max=len(spose) + nh, seconds=time.time() - t0,
         active_max=amax, moving=moving, top_speed=float(v.max()) if len(v) else 0.0, guarded=count["guarded"],
-        box_up=count["box_up"], reduced_hulls=len(E.reduced)), kept, {p: (set(t), _frame(supp[p])) for p, t in dep.items()}
+        box_up=count["box_up"], reduced_hulls=len(E.reduced), unplaced=count["unplaced"], unplaced_why=dict(E.why),
+        gave_up=count["gave_up"]), kept, {p: (set(t), _frame(supp[p])) for p, t in dep.items()}
