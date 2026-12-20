@@ -118,7 +118,11 @@ THIS LEVEL, TRY AGAIN and so on) only do things; none of them is a way back. Lin
   LEVEL**. **Start SCRAPSCRAP** asks Steam to start the game on this computer, and only when you click it: the editor hands Steam's own address for the game to the system (Windows, macOS or Linux), and the line under the steps says what came of it: "Asked Steam to start the game.", that the game is already running (go to its window and start a new game there), or that Steam was not found or the start failed, in which case start SCRAPSCRAP from Steam yourself. The button and everything under it stay where they are whatever that line says. The page of a level that is in the game shows the same steps and button.
   Edit this level does what it does on the level's page.
 - **OPTIONS** shows where the game is and what is in it, puts the original game back (the same as **Restore
-  original** in the editor) and shows the editor's version.
+  original** in the editor) and shows the editor's version, with the version line under it.
+- **The version line** is the quiet line at the foot of the menu, and again in OPTIONS: which editor this is and what
+  the check for a new version found, for example "Editor 1.5.0: up to date." When a newer editor exists it says so,
+  with the link **Get it from the site**. It has a place of its own that is kept whatever it says, so nothing on the
+  screen moves when its words come or change. [The Site window](#the-site-window) lists everything it can say.
 - **QUIT** is shown only in the app's own window (the Windows app and the Mac app). While a level is being built it
   asks nothing: the build is cancelled, as CANCEL does, and the app closes once it has stopped (closing the window does
   the same). From that moment the app starts no new build, so TRY AGAIN pressed while it closes builds nothing.
@@ -1411,15 +1415,35 @@ and this editor's version. Opening the window does not contact the site.
 
 ![The Site window of an editor that is not paired](img/site-window.png)
 
-**Check now** asks the site whether this editor is current. The answer is one of:
+**The version line** in the window says which editor this is and what the check for a new version found. The same
+line, with the same words, is on the player page (at the foot of its menu and in OPTIONS). It never says that a check
+was made when none was: "up to date" is only said for a check answered since the editor started. It says one of:
 
-- **Editor up to date.**
-- an update line, such as "Editor 1.3.0 is available (you have 1.2.0).", with **Get it from the site**
-- a too-old message from the site, with **Get it from the site**. The site's features are then off in this editor
-  until you update it. Your levels, builds and installs keep working, and a pairing is kept.
+- "Editor 1.5.0: up to date." when a check since the editor started was answered and this is the latest editor.
+- "Editor 1.6.0 is available (you have 1.5.0)." with the link **Get it from the site**, which opens the site's
+  download page in your browser. This is the only state that stands out, and it is not an error.
+- the site's message that this editor is too old for it, with **Get it from the site**. The site's features are then
+  off in this editor until you update it. Your levels, builds and installs keep working, and a pairing is kept.
+- "Editor 1.5.0. The check for a new version at start is switched off.", with where to switch it on, when the
+  check at start is unticked and nothing was checked since the editor started.
+- "Editor 1.5.0. The level site did not answer the check for a new version.", and that the editor asks again the
+  next time it starts when the check at start is on. There is nothing for you to fix.
+- "Editor 1.5.0. The check for a new version was not sent.", with the reason, when the editor refused to send it
+  (for example a site address it does not accept).
+- "Editor 1.5.0. No check for a new version has been made since the editor started." in the other cases, for
+  example when the check at start was switched on only after this start.
+- "Editor 1.5.0" alone while the check at start is still asking the site. The editor does not wait for the answer
+  before it opens; a page that is open then shows the answer in the same place when it has come. For that it asks
+  the editor (not the site) again a few times in the first minute, and then no more.
 
-If the site does not answer, the window says so and keeps the last answer it had. The answer and the time of the last
-check are kept on your computer, so they are still shown after a restart.
+When a newer editor exists (the second and third lines above), the **Site** button of the top bar also has a small
+dot, and the line is the first item of the Site menu, a link to the site's download page. The dot does not change
+the button's size, and it is not shown in any other state.
+
+**Check now** asks the site whether this editor is current, and the version line then shows the answer. If the site
+does not answer, the window says so. The time of the last answer and of a later failed check are shown under the
+line; the answer and these times are kept on your computer. A newer editor that the site named in an earlier run is
+still offered after a restart, unless this editor is that version by now.
 
 **What is sent.** The version check is one question to the site. Besides the check at start and **Check now**, the
 editor asks it the first time in a run that the player page's list, a level opened or looked up from the site, or

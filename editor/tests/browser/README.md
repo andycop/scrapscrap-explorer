@@ -152,6 +152,16 @@ that fails and an undo during a save leave the level unsaved. It also holds Save
 exists, and the level it was made from stays as it was saved. Its saves go to the run's own copy of the levels; the
 build's answers are made by the section.
 
+The `verline` section holds the version line (`static/js/versionline.js`): on the player page's menu and in its
+OPTIONS, the words and the link's address in every state the editor's server can give, at 1920, 1366 and 900 wide
+(900 x 600, the least size of the app's window), the line whole and in sight in a place of its own, and BACK, the
+PLAY | EDIT switch, the menu's items and the options' rows at the same pixels in every state; a check at start that
+is still asking when the page loads, its answer shown in place without a reload, and the page asking the editor's
+server six more times at most and then no more (the page's clock is moved on); in the editor, the top bar's buttons
+at the same pixels in every state, the dot on SITE and the line as the SITE menu's first item only when a newer
+editor exists, and the site window's line with the same words. The section makes the states up itself (the run's
+editor's status with its version line replaced); no site is asked.
+
 `pictures.mjs` is not a check: it takes the manual's and the README's pictures (`docs/img`) again, with the same
 stand-in game folder, base data, Playwright and headless browser as the checks, on its own port (8796). See "The
 manual's pictures" in `docs/testing.md`.
