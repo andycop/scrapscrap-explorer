@@ -196,7 +196,10 @@ check("the same ground on a grid twice as coarse gives about the same picture (t
       float(np.abs(a[::2, ::2] - b).mean()) < 2.0, float(np.abs(a[::2, ::2] - b).mean()))
 
 print("the same bytes everywhere")
-made = mesa + outer() + 0.25 * (((I * 11 + J * 5) % 9) / 9.0) - 30.0 * np.clip((40.0 - np.hypot(X + 120, Z - 200)) / 25.0, 0.0, 1.0)
+# the made-up map itself is worked out with +, -, *, / and square roots only, like the drawing: np.hypot's last digit
+# differs between processors (seen on the hosted Linux run: the float64 value differed, the 8-bit one did not)
+made = (mesa + outer() + 0.25 * (((I * 11 + J * 5) % 9) / 9.0)
+        - 30.0 * np.clip((40.0 - np.sqrt((X + 120) * (X + 120) + (Z - 200) * (Z - 200))) / 25.0, 0.0, 1.0))
 col = ground(made, base=(-12.5, 14.25))
 col_fine = T.ground(made[:300, :300], 600 / 1024, X0, Z0, (-200.0, -200.0), (70, 62, 58), (232, 206, 160))
 PINNED = {  # MEASURED on Linux (x86-64) with this file; the same on every system or the pictures differ between them
