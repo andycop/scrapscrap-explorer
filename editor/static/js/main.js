@@ -19,6 +19,7 @@ import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
 import { foundationName, theFoundation } from "./foundationnames.js";
+import { watchListTitles } from "./listtitle.js";
 import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, updateKeys, fitKeys, validateTool, settingsTool, setFoundation } from "./panels.js";
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
 import { ICON } from "./icons.js";
@@ -106,6 +107,7 @@ let panelTimer = null;
 app.throttledPanel = () => { if (panelTimer) return; panelTimer = setTimeout(() => { panelTimer = null; renderPanel(); }, 120); };
 app.renderLayers = () => layersPanel(document.getElementById("layers-body"));
 setupLayersDrawer();
+watchListTitles();                                      // a closed list that cuts its chosen entry short gives it in its tooltip
 app.updateStatus = updateStatus;
 new ResizeObserver(fitKeys).observe(document.getElementById("st-keys"));   // also when the cursor readout grows
 app.setCursor = (c) => { c = c || ""; if (canvas.className !== c) canvas.className = c; };

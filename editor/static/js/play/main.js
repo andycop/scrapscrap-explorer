@@ -17,6 +17,7 @@ import { nextSteps } from "../startgame.js";
 import { modeSwitch, hold, release, onBusy, remember } from "../modeswitch.js";
 import { countdown } from "../countdown.js";
 import { versionLine, paint, follow } from "../versionline.js";
+import { watchListTitles } from "../listtitle.js";
 
 const STEAM = "https://store.steampowered.com/app/5279840/SCRAPSCRAP/";
 const main = document.getElementById("screen");
@@ -842,4 +843,5 @@ document.addEventListener("keydown", (e) => {                   // Escape: what 
   if (e.key !== "Escape" || e.defaultPrevented) return;
   goBack();
 });
+watchListTitles();                                      // a closed list that cuts its chosen entry short gives it in its tooltip
 render();

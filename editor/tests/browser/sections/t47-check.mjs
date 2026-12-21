@@ -8,6 +8,7 @@
 // are answered in the page without reaching the server, except in "settings" (on settings-test, a copy) and "build"
 // (four-piles, four-piles-paint and four-piles-fail, copies). At most three builds, all of four-piles copies.
 import { require, chromium, CHROMIUM } from "../pw.mjs";
+import { listsTitled } from "../lib.mjs";
 const fs = require("fs");
 const OUT = process.argv[2]; fs.mkdirSync(OUT, { recursive: true });
 const want = process.argv.slice(3), on = (s) => !want.length || want.includes(s);
@@ -441,21 +442,12 @@ if (on("settings")) {
   await page.click("#options-body .dsec-head"); await wait(300);
   const inDet = await page.evaluate(() => document.querySelector("#options-body .dsec-body").textContent);
   check("  Details holds Created, Saved, Cubes per cell, Pile estimate, Base data and Re-export base data", ["Created", "Saved", "Cubes per cell", "m3 per piece", "Spread m", "Exported", "Base as shipped", "Re-export base data"].every((t) => inDet.includes(t)), inDet.replace(/\n/g, " | ").slice(0, 300));
-  // the closed Foundation list shows each of its names whole at every size: its text box (client width less padding and
-  // a 24 px drop arrow) against the longest name measured in the list's own font
-  const cut = [];
+  // at every size, an entry the closed lists (Foundation, Physics) cut short is in the list's tooltip (lib.mjs listsTitled)
   for (const [w, hh] of [[1920, 1080], [1366, 768], [1280, 752], [900, 600]]) {
     await page.setViewportSize({ width: w, height: hh }); await wait(300);
-    const m = await page.evaluate(() => {
-      const x = [...document.querySelectorAll("#options-body select")].find((q) => [...q.options].some((o) => o.value === "conform"));
-      const cs = getComputedStyle(x), ctx = document.createElement("canvas").getContext("2d");
-      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      return { room: x.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 24, widest: Math.max(...[...x.options].map((o) => Math.ceil(ctx.measureText(o.textContent).width))) };
-    });
-    cut.push(`${w}: ${m.room} for ${m.widest}`); if (m.room < m.widest) cut.push("CUT");
+    await listsTitled(page, check, `  ${w}x${hh}: Level settings`);
   }
   await page.setViewportSize({ width: 1920, height: 1080 }); await wait(300);
-  check("  the closed Foundation list has room for its longest name at 1920, 1366, 1280x752 and 900 wide", !cut.includes("CUT"), cut.join("; "));
   // every field saves and reloads
   const setField = async (label, value) => page.evaluate(([label, value]) => {
     const l = [...document.querySelectorAll("#options-body label.field")].find((x) => x.firstChild.textContent === label);

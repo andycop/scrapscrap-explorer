@@ -292,10 +292,10 @@ chk("the player page: QUIT only inside the app's window", "canQuit() ? big(\"QUI
 chk("the player page: QUIT asks nothing while a level is being built (the app cancels the build, closes once it stops)",
     "await window.pywebview.api.quit();" in js and "KEEP BUILDING" not in js and "QUIT ANYWAY" not in js)
 chk("the player page uses the shared build-and-install steps, next steps, the PLAY | EDIT switch, the shared countdown, "
-    "the shared version line and the API helper only",
+    "the shared version line, the shared tooltip of a closed list and the API helper only",
     'from "../playflow.js"' in js and 'from "../api.js"' in js and 'from "../startgame.js"' in js and 'from "../modeswitch.js"' in js
-    and 'from "../countdown.js"' in js and 'from "../versionline.js"' in js
-    and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 6)
+    and 'from "../countdown.js"' in js and 'from "../versionline.js"' in js and 'from "../listtitle.js"' in js
+    and len(__import__("re").findall(r"^import ", js, __import__("re").M)) == 7)
 
 
 def fn(name):

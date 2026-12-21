@@ -288,12 +288,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---- form controls */
 .field { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 8px; margin: 6px 0; }
 .field > span:first-child { color: var(--dim); }
-/* a field whose control needs the panel's whole width (Level settings, Foundation): label above, as in .fields */
+/* a field whose control needs the panel's whole width (Level settings, Foundation and Physics): label above, as in .fields */
 .field.stack { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
-/* a list whose names are long (Level settings, Foundation: "Flat pad foundation (not recommended)", 37 letters). In
-   the page's font at 12.5 px that is about 279 px of text, more than the 289 px list less its padding and drop arrow
-   at 1366 and narrower; at 11 px it is about 245 px and shows whole */
-select.long-names { font-size: 11px; }
 .field .ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .field .ctl input[type=range] { flex: 1; min-width: 0; }
 .field .val { font-family: var(--mono); font-size: 12px; min-width: 44px; text-align: right; color: var(--text); }

@@ -136,3 +136,69 @@ export async function ringCheck(page, check, label) {
   }
   return out;
 }
+
+// Every closed list (select) shown on the page, and which of its entries its closed box cuts short: the box's text
+// room (client width less its padding and the drop arrow, LIST_ARROW as in static/js/listtitle.js) against the
+// entry's text measured in the list's own font. Returns one row per list, in page order:
+// { name, room, client, font, widest, text (the widest entry), cut (the entries that do not fit), chosen, title }.
+export const LIST_ARROW = 24;
+export const listRoom = (page) => page.evaluate((arrow) => {
+  const ctx = document.createElement("canvas").getContext("2d"), out = [];
+  for (const x of document.querySelectorAll("select")) {
+    const r = x.getBoundingClientRect(), cs = getComputedStyle(x);
+    if (!(r.width > 0 && r.height > 0) || x.closest("[hidden]") || cs.visibility === "hidden") continue;
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const room = x.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - arrow;
+    const es = [...x.options].map((o) => [o.textContent, Math.ceil(ctx.measureText(o.textContent).width)]);
+    const w = es.reduce((a, b) => (b[1] > a[1] ? b : a), ["", 0]);
+    const lab = x.closest("label");
+    out.push({ name: (lab && lab.firstChild && lab.firstChild.textContent) || x.getAttribute("aria-label") || x.id || x.className || "select", room, client: x.clientWidth,
+      font: cs.fontSize, widest: w[1], text: w[0], cut: es.filter((e) => e[1] > room).map((e) => e[0]), chosen: x.selectedOptions[0]?.textContent || "", title: x.getAttribute("title") || "" });
+  }
+  return out;
+}, LIST_ARROW);
+// The rule of static/js/listtitle.js, checked: each shown closed list with each of its entries chosen in turn (as a
+// person does, a change event; the pointer then comes over the list). Where the box cuts the chosen entry short, the
+// list's tooltip must hold that entry's text in full. The list is set back to its first choice after. One check;
+// returns the rows of listRoom with, for each, the entries cut and whether each had its tooltip.
+export async function listsTitled(page, check, label) {
+  const rows = await listRoom(page), bad = [];
+  const at = (i, fn, arg) => page.evaluate(([i, fn, arg]) => {
+    const x = [...document.querySelectorAll("select")].filter((q) => q.getBoundingClientRect().width > 0 && !q.closest("[hidden]") && getComputedStyle(q).visibility !== "hidden")[i];
+    return x ? new Function("x", "arg", fn)(x, arg) : null;
+  }, [i, fn, arg]);
+  const settle = () => page.evaluate(async () => { if (window.__editor) { const a = await import("/static/js/app.js"); await a.whenSettled(30000); } });
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i], first = await at(i, "return x.selectedIndex;"), n = await at(i, "return x.options.length;");
+    r.titled = [];
+    for (let k = 0; k < n; k++) {
+      const choose = async (k) => { await at(i, "if (x.selectedIndex !== arg) { x.selectedIndex = arg; x.dispatchEvent(new Event('change', { bubbles: true })); }", k); await settle(); await page.waitForTimeout(250); };
+      await choose(k);
+      const t = await at(i, "x.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return [x.selectedOptions[0].textContent, x.getAttribute('title') || ''];");
+      if (!t) continue;
+      if (r.cut.includes(t[0])) { const ok = t[1].includes(t[0]); r.titled.push([t[0], ok]); if (!ok) bad.push(`${r.name}: "${t[0]}" cut, tooltip "${t[1]}"`); }
+      if (k === n - 1) await choose(first);
+    }
+  }
+  check(`${label}: every closed list that cuts its chosen entry short gives that entry in full in its tooltip (${rows.length} list${rows.length === 1 ? "" : "s"})`, bad.length === 0,
+    bad.length ? bad.join("; ") : rows.map((r) => `${r.name}: longest ${r.widest} of ${r.room} px${r.cut.length ? `, cut and in the tooltip: ${r.cut.join(" | ")}` : ""}`).join("; "));
+  return rows;
+}
+
+// Text cut short by its box: shown elements that clip what overflows them (overflow other than visible, or an
+// ellipsis) and hold text of their own that is wider than the box. Returns { what, text, box, need }.
+export const cutText = (page) => page.evaluate(() => {
+  const out = [];
+  const own = (x) => [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) ||
+    ([...x.children].length > 0 && [...x.children].every((c) => getComputedStyle(c).display.startsWith("inline")) && x.textContent.trim());
+  for (const x of document.body.querySelectorAll("*")) {
+    if (/^(SCRIPT|STYLE|SVG|CANVAS|SELECT|OPTION|TEXTAREA|INPUT)$/i.test(x.tagName) || x.closest("svg")) continue;
+    const cs = getComputedStyle(x), r = x.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0) || cs.visibility === "hidden" || x.closest("[hidden]")) continue;
+    if (cs.overflowX === "visible" && cs.textOverflow !== "ellipsis") continue;
+    if (!own(x) || x.scrollWidth <= x.clientWidth + 1) continue;
+    out.push({ what: `${x.tagName.toLowerCase()}${x.id ? "#" + x.id : ""}${typeof x.className === "string" && x.className ? "." + x.className.trim().split(/\s+/).join(".") : ""}`,
+      text: x.textContent.trim().replace(/\s+/g, " ").slice(0, 60), box: x.clientWidth, need: x.scrollWidth });
+  }
+  return out;
+});

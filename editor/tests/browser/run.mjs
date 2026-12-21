@@ -52,6 +52,7 @@ const SECTIONS = [
   ["saved", "saved-check.mjs", null, []],
   ["verline", "verline-check.mjs", null, []],
   ["pourhold", "pourhold-check.mjs", null, []],
+  ["cuts", "cuts-check.mjs", null, []],
 ];
 
 if (!fs.existsSync(`${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data/level2`) || fs.lstatSync(`${STANDIN}/game/SCRAPSCRAP/scrapscrap_Data/level2`).isSymbolicLink()) {
