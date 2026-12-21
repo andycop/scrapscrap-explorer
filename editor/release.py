@@ -8,4 +8,4 @@ header and in a shared file's editor_version (anything else is refused), and com
 every 1.5.0 pre-release (the git tags 1.5.0-beta.1, 1.5.0-beta.2 and a release candidate such as 1.5.0-rc.1) is
 1.4.99 here: after 1.4.3, and before 1.5.0, so a pre-release copy is told when 1.5.0 is out. The pre-release's name is
 in its git tag and its download's file name only."""
-RELEASE = "1.4.99"
+RELEASE = "1.5.0"
