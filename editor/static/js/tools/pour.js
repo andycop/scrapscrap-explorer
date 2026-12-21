@@ -2,52 +2,49 @@
 // Scrap pourer: paint an amount of loose pieces onto the map. The budget is every loose piece the game ships (pouring
 // more is allowed: the build adds copies of the map's own pieces);
 // the exact placement of pieces happens at build time, the editor shows an estimated pile.
+// Pour and Erase act for as long as the button is held, moved or not: Rate pieces for every second held (a press
+// counts as 1/60 s at least), whatever the machine's frame rate (stream.js heldClock). Pour lays all of them down:
+// what the ground under the brush cannot take under the height cap goes to the ground around it (stream.js pourStep),
+// so a pour held in one place keeps pouring and the pile widens. The loop runs only between a press and its end:
+// release, stop() (Escape, the window losing focus, a tool change, the 3D preview opening), and not while the
+// pointer is off the map.
 import { N } from "../compose.js";
 import { S, economy, fmt, recountPour, startAt } from "../state.js";
 import { app, scheduleAnalysis, runAnalysis } from "../app.js";
 import { history, GridStroke, valueCmd } from "../history.js";
 import { el, slider, seg, sub, toast, details, help } from "../ui.js";
 import { computePileRect } from "../analysis.js";
-import { brushWeight, drawBrush } from "./sculpt.js";
+import { drawBrush } from "./sculpt.js";
+import * as stream from "./stream.js";
 
 export const pb = { mode: "pour", radius: 10, rate: 2500, falloff: 0.5 };
-let stroke = null, last = null, raf = 0, t0 = 0, strokeDelta = 0, strokePts = 0, statusAt = 0;
+let stroke = null, last = null, raf = 0, clock = null, strokeDelta = 0, strokePts = 0, statusAt = 0;
+let owed = 0, fullSaid = false;      // pour: crumbs carried to the next step; "no room" is said once a press
 const refresh = () => document.dispatchEvent(new CustomEvent("panel-refresh"));
 
 function vol() { return +S.level.settings.pile_volume_per_piece || 0.85; }
 function capPieces() { return (+S.level.pour.height_cap || 8) / vol(); }
 
 function dab(x, z, dt) {
-  const { x0, z0 } = S.base, R = pb.radius, P = S.pour;
-  const i0 = Math.max(0, Math.floor(x - R - x0)), i1 = Math.min(N - 1, Math.ceil(x + R - x0));
-  const j0 = Math.max(0, Math.floor(z - R - z0)), j1 = Math.min(N - 1, Math.ceil(z + R - z0));
-  if (i0 > i1 || j0 > j1) return;
-  const cells = [], ws = [];
-  let sw = 0;
-  for (let j = j0; j <= j1; j++)
-    for (let i = i0; i <= i1; i++) {
-      const cx = x0 + i + 0.5, cz = z0 + j + 0.5;
-      const w = brushWeight(Math.hypot(cx - x, cz - z), R, pb.falloff);
-      if (w <= 0) continue;
-      cells.push(j * N + i); ws.push(w); sw += w;
-    }
-  if (!sw) return;
-  const amount = pb.rate * dt;
+  const P = S.pour, amount = pb.rate * dt;
   let delta = 0;
   if (pb.mode === "pour") {
-    const cap = capPieces();
-    const add = cells.map((k, n) => Math.max(0, Math.min(amount * ws[n] / sw, cap - P[k])));     // no ceiling on the total
-    const tot = add.reduce((a, v) => a + v, 0), f = 1;
-    cells.forEach((k, n) => { P[k] += add[n] * f; }); delta = tot * f;
+    // every piece is laid down: under the brush first, then around it (touchRect for each radius tried)
+    const r = stream.pourStep(P, capPieces(), x, z, pb.radius, pb.falloff, S.base.x0, S.base.z0, amount, owed, touchRect);
+    delta = r.placed; owed = r.owed;
+    if (r.full && !fullSaid) {
+      fullSaid = true;
+      toast("No room left under the height cap around here. Raise Height cap, or pour somewhere else.", false, 5000);
+    }
   } else {
-    cells.forEach((k, n) => { const v = Math.min(amount * ws[n] / sw, P[k]); P[k] -= v; delta -= v; });
+    const { cells, rect } = brushCells(x, z, pb.radius);
+    let sw = 0;
+    for (const [, w] of cells) sw += w;
+    if (!sw) return;
+    for (const [k, w] of cells) { const old = P[k]; P[k] = Math.max(0, old - amount * w / sw); delta -= old - P[k]; }
+    touchRect(rect);
   }
   S.pourSum += delta; strokeDelta += delta; strokePts++;
-  S.pourTick = (S.pourTick || 0) + 1;     // a pile estimate computed before this is out of date
-  stroke.touch(i0, i1, j0, j1);
-  const st = S.level.settings;
-  computePileRect(P, vol(), +st.pile_blur || 1.5, S.derived.pile, S.derived.tmp, i0, i1, j0, j1);
-  app.view.invalidate("scrap");
 }
 
 // ---- move: press grabs the scrap under the brush, release lays it down under the brush; Shift while dragging keeps
@@ -55,19 +52,7 @@ function dab(x, z, dt) {
 // and as a last resort goes back where it came from).
 let carry = 0, taken = null;        // pieces in hand; cell -> pieces taken this stroke (float64)
 
-function brushCells(x, z, R) {
-  const { x0, z0 } = S.base, out = [];
-  const i0 = Math.max(0, Math.floor(x - R - x0)), i1 = Math.min(N - 1, Math.ceil(x + R - x0));
-  const j0 = Math.max(0, Math.floor(z - R - z0)), j1 = Math.min(N - 1, Math.ceil(z + R - z0));
-  for (let j = j0; j <= j1; j++)
-    for (let i = i0; i <= i1; i++) {
-      const cx = x0 + i + 0.5, cz = z0 + j + 0.5;
-      const w = brushWeight(Math.hypot(cx - x, cz - z), R, pb.falloff);
-      if (w <= 0) continue;
-      out.push([j * N + i, w]);
-    }
-  return { cells: out, rect: [i0, i1, j0, j1] };
-}
+const brushCells = (x, z, R) => stream.brushCells(x, z, R, pb.falloff, S.base.x0, S.base.z0);
 
 function touchRect(r) {
   if (r[0] > r[1] || r[2] > r[3]) return;
@@ -97,29 +82,10 @@ function pickUp(x, z, amount) {
   app.throttledPanel();
 }
 
-// lay `amount` pieces down under the brush at (x, z); returns what could not be placed
+// lay `amount` pieces down under the brush at (x, z), spreading outward where the height cap leaves no room; returns
+// what could not be placed
 function layDown(x, z, amount) {
-  const P = S.pour, cap = capPieces();
-  let rem = amount, R = pb.radius;
-  for (let grow = 0; grow < 6 && rem > 1e-9; grow++, R = R * 1.5 + 2) {
-    const { cells, rect } = brushCells(x, z, R);
-    for (let it = 0; it < 30 && rem > 1e-9; it++) {
-      let sw = 0;
-      for (const [k, w] of cells) if (P[k] < cap) sw += w;
-      if (sw <= 0) break;
-      let placed = 0;
-      for (const [k, w] of cells) {
-        if (P[k] >= cap) continue;
-        const old = P[k];
-        P[k] = Math.min(cap, old + rem * w / sw);
-        placed += P[k] - old;
-      }
-      rem -= placed;
-      if (placed <= 1e-9) break;
-    }
-    touchRect(rect);
-  }
-  return rem;
+  return stream.layDown(S.pour, capPieces(), x, z, pb.radius, pb.falloff, S.base.x0, S.base.z0, amount, 1e-9, touchRect);
 }
 
 function finishMove(x, z) {
@@ -140,15 +106,37 @@ function finishMove(x, z) {
   return moved;
 }
 
-function loop(ts) {
+// act for the time held since the last step, at the pointer's last place
+function step(now) {
+  const dt = clock ? clock.take(now) : 0;
+  if (!last || dt <= 0) return;
+  if (pb.mode !== "move") dab(last.x, last.z, dt);
+  else if (last.shift) pickUp(last.x, last.z, pb.rate * dt);
+}
+
+function loop() {
   if (!stroke) return;
-  const dt = Math.min(0.05, (ts - t0) / 1000); t0 = ts;
-  if (last && dt > 0) {
-    if (pb.mode !== "move") dab(last.x, last.z, dt);
-    else if (last.shift) pickUp(last.x, last.z, pb.rate * dt);
-  }
-  if (ts - statusAt > 100) { statusAt = ts; app.updateStatus(); }     // status bar text, ten times a second
+  const now = performance.now();
+  step(now);
+  if (now - statusAt > 100) { statusAt = now; app.updateStatus(); updateReadout(); }     // ten times a second
   raf = requestAnimationFrame(loop);
+}
+
+// Whether the pointer is over the map's part of the page.
+const onMap = (e) => e.sx == null || (e.sx >= 0 && e.sy >= 0 && e.sx <= app.view.w && e.sy <= app.view.h);
+
+// The panel's count of poured pieces, kept up while the button is held: the same nodes get new text, so nothing in
+// the panel moves (the panel itself is drawn again on release, as before).
+let readout = null;
+function readoutText(e) {
+  const over = e.remaining < -0.5;
+  return { n: fmt.int(e.budget - e.remaining), w: `width:${Math.min(100, 100 * (e.budget - e.remaining) / e.budget)}%`,
+    k: over ? "Above the map's" : "Remaining", v: fmt.int(over ? -e.remaining : e.remaining) };
+}
+function updateReadout() {
+  if (!readout || !readout.n.isConnected) return;
+  const t = readoutText(economy());
+  readout.n.textContent = t.n; readout.w.style.cssText = t.w; readout.k.textContent = t.k; readout.v.textContent = t.v;
 }
 
 function afterGrid() { scheduleAnalysis({ pour: true }); app.view.invalidate("scrap"); refresh(); }
@@ -229,20 +217,41 @@ export default {
     if (e.alt) { pb.mode = pb.mode === "pour" ? "erase" : "pour"; refresh(); }
     stroke = new GridStroke({ pour: "Pour scrap", erase: "Erase scrap", move: "Move scrap" }[pb.mode], () => S.pour, afterGrid);
     strokeDelta = 0; strokePts = 0;
+    owed = 0; fullSaid = false;
     last = { x: e.x, z: e.z, shift: e.shift };
-    t0 = performance.now();
+    const now = performance.now();
+    clock = stream.heldClock(now);
     if (pb.mode === "move") {
       carry = 0; taken = new Map();
+      clock.take(now);                                   // the press itself picks up everything under the brush
       pickUp(e.x, e.z, Infinity);
       if (carry <= 0) toast("No scrap under the brush to move", false, 2000);
-    } else dab(e.x, e.z, 1 / 60);
+    } else step(now);                                    // a quick click pours or erases 1/60 s worth
     raf = requestAnimationFrame(loop);
     return true;
   },
-  move(e) { if (stroke) last = { x: e.x, z: e.z, shift: e.shift }; },
+  move(e) {
+    if (!stroke) return;
+    const now = performance.now();
+    if (onMap(e)) {
+      last = { x: e.x, z: e.z, shift: e.shift };
+      if (clock.paused) { clock.resume(now); raf = requestAnimationFrame(loop); }
+    } else if (!clock.paused) {                          // off the map: nothing runs until the pointer is back or released
+      step(now); clock.pause(now); cancelAnimationFrame(raf);
+    }
+  },
+  // The press ends here although the button is still down (Escape, the window losing focus, a tool change, the 3D
+  // preview opening): what was poured stays, as one undo step. True if there was a press to end.
+  stop() {
+    if (!stroke) return false;
+    this.up(last || { x: 0, z: 0 });
+    return true;
+  },
   up(e) {
     if (!stroke) return;
     cancelAnimationFrame(raf);
+    step(performance.now());                             // up to the moment of release
+    clock = null;
     if (pb.mode === "move" && taken) { strokeDelta = finishMove(last ? last.x : e.x, last ? last.z : e.z); strokePts = 1; }
     const cmd = stroke.finish(); stroke = null; last = null;
     if (cmd) {
@@ -262,7 +271,7 @@ export default {
     return false;
   },
   keys() {
-    return [["Drag", { pour: "pour scrap", erase: "erase scrap", move: "pick up, release to lay it down" }[pb.mode]],
+    return [[pb.mode === "move" ? "Drag" : "Hold or drag", { pour: "pour scrap", erase: "erase scrap", move: "pick up, release to lay it down" }[pb.mode]],
       ...(pb.mode === "move" ? [["Shift+drag", "keep picking up"]] : []), ["X", "Pour, Erase, Move"], ["Alt+click", "Pour or Erase"], ["[ / ]", "brush radius"]];
   },
   draw(ctx, view) {
@@ -276,12 +285,12 @@ export default {
   },
   panel(body) {
     const e = economy();
-    const pct = 100 * (e.budget - e.remaining) / e.budget;
+    const t = readoutText(e);
+    readout = { n: document.createTextNode(t.n), w: el("div", { style: t.w }), k: el("span", {}, t.k), v: el("span", {}, t.v) };
     body.append(sub("Loose scrap poured", `the map has ${fmt.int(e.budget)}`));
-    body.append(el("div", { class: "big" }, `${fmt.int(e.budget - e.remaining)}`, el("span", { class: "hint" }, ` / ${fmt.int(e.budget)}`)));
-    body.append(el("div", { class: "meter" }, el("div", { style: `width:${Math.min(100, pct)}%` })));
-    body.append(el("div", { class: "kv" },
-      ...(e.remaining < -0.5 ? [el("span", {}, "Above the map's"), el("span", {}, fmt.int(-e.remaining))] : [el("span", {}, "Remaining"), el("span", {}, fmt.int(e.remaining))])));
+    body.append(el("div", { class: "big" }, readout.n, el("span", { class: "hint" }, ` / ${fmt.int(e.budget)}`)));
+    body.append(el("div", { class: "meter" }, readout.w));
+    body.append(el("div", { class: "kv" }, readout.k, readout.v));
     body.append(sub("Brush"));
     if (e.remaining <= 0.5 && pb.mode === "pour") body.append(el("div", { class: "hint" }, `Every one of the map's ${fmt.int(e.budget)} loose pieces is poured. Pouring more adds copies of the map's own pieces when the level is built.`));
     body.append(seg([["pour", "Pour", "Add pieces from the budget"], ["erase", "Erase", "Take pieces away (back into the budget)"], ["move", "Move", "Pick up the scrap under the brush and lay it down where you release"]], pb.mode, (v) => { pb.mode = v; refresh(); }));
@@ -311,6 +320,8 @@ export default {
     }, { status: "not pourable, piles, strokes" }));
     help("pour", [
       pb.mode === "move" ? "Press to pick up the scrap under the brush, drag, and release to lay it down there. Hold Shift while dragging to keep picking up along the way. The total does not change." : null,
+      pb.mode === "pour" ? "Hold to keep pouring: Rate pieces for every second the button is held, moved or not. Where the ground under the brush is full to the height cap, the scrap goes to the ground around it." : null,
+      pb.mode === "erase" ? "Hold to keep erasing: up to Rate pieces for every second the button is held, moved or not." : null,
       `Pile height is estimated from ${vol().toFixed(2)} m3 per piece (calibrated on the original piles, see settings), spread over ${S.level.settings.pile_blur} m. Scrap can be poured anywhere, the base included; Validation notes scrap at the player's start. X cycles Pour, Erase and Move, Alt+click switches between Pour and Erase, [ and ] change the radius.`,
     ]);
   },

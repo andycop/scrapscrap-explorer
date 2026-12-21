@@ -5,15 +5,12 @@ import { S } from "../state.js";
 import { requestCompose, recompose } from "../app.js";
 import { history, GridStroke } from "../history.js";
 import { el, slider, seg, sub, toast, details, help } from "../ui.js";
+import { brushWeight } from "./stream.js";
 
 export const brush = { mode: "raise", radius: 12, strength: 1.5, falloff: 0.6, flat: null, noiseScale: 8 };
 let stroke = null, last = null, raf = 0, t0 = 0;
 
-export function brushWeight(d, R, falloff) {
-  if (d >= R) return 0;
-  const inner = R * (1 - falloff);
-  return d <= inner ? 1 : 1 - sstep(inner, R, d);
-}
+export { brushWeight };
 
 function hash(i, j) {
   let h = (i * 374761393 + j * 668265263) | 0;
@@ -89,6 +86,13 @@ export default {
     return true;
   },
   move(e) { if (stroke) last = { x: e.x, z: e.z }; },
+  // The press ends here although the button is still down (Escape, the window losing focus, a tool change, the 3D
+  // preview opening): what was sculpted stays, as one undo step. True if there was a press to end.
+  stop() {
+    if (!stroke) return false;
+    this.up();
+    return true;
+  },
   up() {
     if (!stroke) return;
     cancelAnimationFrame(raf);
