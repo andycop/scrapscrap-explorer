@@ -3,8 +3,9 @@
 should show it names it.
 
 1. The files of make_icon.OUTPUTS are there: the Windows .ico has an image for every size in WINDOWS_SIZES (the
-   small ones as 32-bit bitmaps, 256 px as PNG), the Mac .icns has every entry of ICNS_ENTRIES as a PNG of its size,
-   and the pages' PNGs have their sizes.
+   small ones as 32-bit bitmaps, 256 px as PNG), the Mac .icns has every entry of ICNS_ENTRIES at its size (the 16
+   and 32 px entries ic04 and ic05 in the ARGB format with premultiplied colours, decoded here and compared with the
+   script's pictures, so a wrong channel order fails; the rest as PNGs), and the pages' PNGs have their sizes.
 2. The script draws the same pixels twice, and run again into a temporary folder it gives the committed files'
    pixels (within a small tolerance, for another Pillow's edge smoothing), so the files cannot drift from the script
    and CHOSEN cannot change without the files being made again.
@@ -53,15 +54,46 @@ def ico_images(path):
     return kind, out
 
 
+def unpack_argb(data, size):
+    """An icns ARGB image (header "ARGB", then the A, R, G and B channels each run-length packed) as an "RGBa" image
+    (colours premultiplied by alpha, as the script stores them), and whether every channel's packing ends in a run of
+    zeros. Control byte N: below 0x80, the next N + 1 bytes as they are; otherwise the next byte N - 0x80 + 3 times."""
+    assert data[:4] == b"ARGB", data[:4]
+    want, channels, at, zero_tails = size * size, [], 4, True
+    for _ in range(4):
+        out = bytearray()
+        while len(out) < want:
+            n = data[at]
+            last_zero_run = n >= 0x80 and data[at + 1] == 0
+            if n < 0x80:
+                out += data[at + 1:at + 2 + n]
+                at += 2 + n
+            else:
+                out += bytes([data[at + 1]]) * (n - 0x80 + 3)
+                at += 2
+        assert len(out) == want, (len(out), want)
+        zero_tails = zero_tails and last_zero_run
+        channels.append(Image.frombytes("L", (size, size), bytes(out)))
+    assert at == len(data), (at, len(data))
+    a, r, g, b = channels
+    return Image.merge("RGBa", (r, g, b, a)), zero_tails
+
+
 def icns_entries(path):
-    """[(type, RGBA image)] of an .icns, in the file's order (the table of contents skipped)."""
+    """[(type, RGBA image, 'png' or 'argb')] of an .icns, in the file's order (the table of contents skipped)."""
     data = Path(path).read_bytes()
     assert data[:4] == b"icns" and struct.unpack(">I", data[4:8])[0] == len(data)
+    sizes = dict(mi.ICNS_ENTRIES)
     out, at = [], 8
     while at < len(data):
         kind, length = data[at:at + 4].decode("ascii"), struct.unpack(">I", data[at + 4:at + 8])[0]
-        if kind != "TOC ":
-            out.append((kind, Image.open(io.BytesIO(data[at + 8:at + length])).convert("RGBA")))
+        body = data[at + 8:at + length]
+        if kind == "TOC ":
+            pass
+        elif body[:4] == b"ARGB":
+            out.append((kind, unpack_argb(body, sizes[kind])[0].convert("RGBA"), "argb"))
+        else:
+            out.append((kind, Image.open(io.BytesIO(body)).convert("RGBA"), "png" if body[:4] == b"\x89PNG" else "?"))
         at += length
     return out
 
@@ -95,10 +127,25 @@ check("the sizes below 256 are 32-bit bitmaps, 256 is a PNG",
       {s: (fmt, bits) for s, (_, fmt, (_, bits)) in ico.items()})
 
 icns = icns_entries(ICNS)
-check("the .icns has exactly the entries of ICNS_ENTRIES, in order", [k for k, _ in icns] == [k for k, _ in mi.ICNS_ENTRIES],
-      [k for k, _ in icns])
-check("each entry is a PNG of its size", [img.size for _, img in icns] == [(p, p) for _, p in mi.ICNS_ENTRIES],
-      [img.size for _, img in icns])
+check("the .icns has exactly the entries of ICNS_ENTRIES, in order",
+      [k for k, _, _ in icns] == [k for k, _ in mi.ICNS_ENTRIES], [k for k, _, _ in icns])
+check("each entry has its size", [img.size for _, img, _ in icns] == [(p, p) for _, p in mi.ICNS_ENTRIES],
+      [img.size for _, img, _ in icns])
+check("the 16 and 32 px entries ic04 and ic05 are ARGB, every other entry a PNG",
+      [(k, f) for k, _, f in icns] == [(k, "argb" if k in ("ic04", "ic05") else "png") for k, _ in mi.ICNS_ENTRIES],
+      [(k, f) for k, _, f in icns])
+icns_data = ICNS.read_bytes()
+for k, px in mi.ICNS_ENTRIES:
+    if k in ("ic04", "ic05"):
+        at = icns_data.index(k.encode("ascii"), 8 + 8 + 8 * len(mi.ICNS_ENTRIES))   # past the table of contents
+        body = icns_data[at + 8:at + struct.unpack(">I", icns_data[at + 4:at + 8])[0]]
+        img, zero_tails = unpack_argb(body, px)
+        want = mi.render(mi.CHOSEN, px, mac=True).convert("RGBa")
+        ok, why = close(img, want)
+        check(f"the ARGB entry {k} decodes, A R G B in that order and premultiplied, to the script's {px} px picture",
+              ok, why)
+        check("and each of its channels ends in a run of zeros (the clear corner; iconutil misread another ending)",
+              zero_tails)
 with Image.open(ICNS) as im:
     check("Pillow reads the .icns as an icon up to 1024 px", im.size == (1024, 1024), im.size)
 
@@ -119,7 +166,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for s in mi.WINDOWS_SIZES:
         ok, why = close(ico[s][0], again[s][0])
         check(f"the .ico's {s} px image is what the script draws for candidate {mi.CHOSEN}", ok, why)
-    for (k, img), (_, img2) in zip(icns, icns_entries(Path(tmp) / ICNS.relative_to(REPO))):
+    for (k, img, _), (_, img2, _) in zip(icns, icns_entries(Path(tmp) / ICNS.relative_to(REPO))):
         ok, why = close(img, img2)
         check(f"the .icns entry {k} is what the script draws", ok, why)
     for rel in pngs:
