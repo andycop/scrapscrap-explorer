@@ -8,7 +8,8 @@
 # (pip package mujoco-core), the fallback engine, is left out unless the environment variable SCRAPSCRAP_WITH_MUJOCO
 # is 1 when PyInstaller runs; requirements.txt installs it on Windows, so it is excluded explicitly otherwise.
 #
-# Beside the program: app.exe.config, as "SCRAPSCRAP Levels.exe.config" (the end of this file).
+# Beside the program: app.exe.config, as "SCRAPSCRAP Levels.exe.config"; in _internal: app-files.json, the list of
+# the app's files the launcher checks at start (both at the end of this file). The zip: packaging/windows/make_zip.py.
 import os
 import shutil
 from pathlib import Path
@@ -64,3 +65,11 @@ coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name=NAME)
 # needs: the app stopped at start with "Failed to resolve Python.Runtime.Loader.Initialize" (#105). The config's
 # loadFromRemoteSources lets .NET load the app's own DLLs with that mark. A folder built on the same PC has no mark.
 shutil.copyfile(ROOT / "packaging" / "windows" / "app.exe.config", Path(DISTPATH) / NAME / f"{NAME}.exe.config")
+
+# The list of the app's files with their sizes, _internal/app-files.json, written last: the launcher compares the
+# folder with it at each start and says plainly when files are missing (appfiles.py; a start while Windows is still
+# unpacking the zip failed deep inside numpy). Make the zip with make_zip.py, which checks the folder against it.
+import sys
+sys.path.insert(0, str(ROOT / "packaging" / "windows"))
+import appfiles
+appfiles.write(Path(DISTPATH) / NAME, f"{NAME}.exe")

@@ -110,7 +110,15 @@ out\build-venv\Scripts\pyinstaller.exe --noconfirm --distpath out\app --workpath
 ```
 
 The program is `out\app\SCRAPSCRAP Levels\SCRAPSCRAP Levels.exe`; it needs the whole `SCRAPSCRAP Levels` folder.
-Leave the environment variable `SCRAPSCRAP_WITH_MUJOCO` unset. [packaging/windows/README.md](packaging/windows/README.md)
+Leave the environment variable `SCRAPSCRAP_WITH_MUJOCO` unset. To carry the build to another Windows machine as a
+zip, make the zip with the repository's script, which checks the folder against the build's list of files and
+writes the program as the last entry:
+
+```bat
+out\build-venv\Scripts\python.exe packaging\windows\make_zip.py "out\app\SCRAPSCRAP Levels" out\SCRAPSCRAP-Levels-windows.zip
+```
+
+On the other machine, wait until the unpacking has finished before you start the app. [packaging/windows/README.md](packaging/windows/README.md)
 describes the app, where it keeps its data and how to start it with a data folder of its own for a test.
 
 macOS (Apple silicon, Python 3.13), from the source folder:
