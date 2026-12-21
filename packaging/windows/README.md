@@ -38,6 +38,10 @@ no Python install, no console window, no browser tab. From 1.5.0 the app is publ
   folder's own files in name order, then its subfolders, so the program first whatever the zip says); for it, the
   start check above is what helps.
 - `app.py --port N` uses that port and no other (for tests); without it the port comes from the settings.
+- Icon: the program and its window have the app's own icon, `editor/static/icon/app.ico` (16 to 256 px), drawn by
+  `packaging/icon/make_icon.py`: the spec gives it to `EXE(icon=...)` (File Explorer, the taskbar) and `app.py` passes
+  it to `webview.start(icon=...)` so the title bar can use its 16 px image (`window_icon()`). Not yet seen on a real
+  desktop.
 - Outside links (the site's pages, pairing) open in the user's default browser, only for http and https addresses and
   only on a click; the window itself never leaves the editor's page (`guard_links()` in `app.py`, for pywebview 6.2.1).
 - Downloads are allowed (pywebview's `ALLOW_DOWNLOADS`), so "Export level" works: pywebview asks where to save in a
@@ -214,6 +218,6 @@ WebView2 reports "Invalid window handle". The server, the builds and the install
 - A Store package's own folder is read-only, which is fine now that the app writes only to its per-user folder. A
   packaged (MSIX) app's `%LOCALAPPDATA%` may be redirected by Windows into the package's own storage; check where the
   data lands there and that an update of the package keeps it.
-- An app manifest, icon, version resource and code signing; an MSIX package; the WebView2 runtime is part of
+- An app manifest, version resource and code signing; an MSIX package; the WebView2 runtime is part of
   Windows 11 but not of every Windows 10.
 - A check of the window on a real desktop with this build.

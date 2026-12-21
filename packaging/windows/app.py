@@ -543,6 +543,18 @@ def screen_area():
         return None, 1.0
 
 
+def window_icon():
+    """{"icon": path} for webview.start on Windows, else {}. Without it pywebview 6.2.1 gives the window the program's
+    own icon through ExtractIconW (webview/platforms/winforms.py), one 32 px image that Windows shrinks for the title
+    bar; with the .ico's path it loads the file with .NET's Icon class, so the title bar can take the .ico's own
+    16 px drawing. The Mac app's icon is the bundle's (app.icns in the Mac spec): nothing is passed there."""
+    if sys.platform != "win32":
+        return {}
+    import paths
+    path = paths.static_dir() / "icon" / "app.ico"       # the page's static files, bundled with the app
+    return {"icon": str(path)} if path.is_file() else {}
+
+
 def main(link_guard=None, on_window=None):
     """link_guard: another system's launcher gives its own guard_links (packaging/macos/mac_app.py); Windows uses
     guard_links() above. on_window: called with the window once it is made and before it shows, for a setting of
@@ -649,7 +661,7 @@ def main(link_guard=None, on_window=None):
     if on_window is not None:
         on_window(window)                                # another system's own setting of the window
     storage = home / "webview"                           # keeps the page's own memory (last level, author name)
-    webview.start(show, window, private_mode=False, storage_path=str(storage))
+    webview.start(show, window, private_mode=False, storage_path=str(storage), **window_icon())
     print(f"--- {TITLE} closed", flush=True)
     guard.release()
     os._exit(0)                                          # ends the server thread and any helper threads with it

@@ -18,6 +18,7 @@ from PyInstaller.utils.hooks import collect_all
 NAME = "SCRAPSCRAP Levels"                               # the program and its folder: dist/<NAME>/<NAME>.exe
 ROOT = Path(SPECPATH).resolve().parents[1]
 EDITOR, TOOLS, FORMAT = ROOT / "editor", ROOT / "tools", ROOT / "scrapworld" / "src"
+ICON = EDITOR / "static" / "icon" / "app.ico"            # the app's icon (packaging/icon/make_icon.py); bundled with the page too
 
 datas = [
     (str(EDITOR / "static"), "editor/static"),
@@ -57,6 +58,7 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     upx=False,
+    icon=str(ICON),                                      # the program's icon in File Explorer and the taskbar
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name=NAME)
 
