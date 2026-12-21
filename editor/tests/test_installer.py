@@ -72,6 +72,27 @@ def raises(fn, text):
     return False, "no error"
 
 
+def running_as(proc, name, secs=10):
+    """Wait until the stand-in process runs under its own name (its start has finished), up to secs: a fixed half
+    second was not always enough on GitHub's macOS runner. Returns what psutil last saw of it, for a check's detail."""
+    import psutil
+    seen, end = "not seen", time.time() + secs
+    while time.time() < end:
+        if proc.poll() is not None:
+            return f"it ended at once, exit {proc.returncode}"
+        try:
+            p = psutil.Process(proc.pid)
+            got = (p.name(), Path(p.exe()).name)
+        except psutil.Error as e:
+            seen = repr(e)
+        else:
+            seen = f"seen as {got[0]!r}, program {got[1]!r}"
+            if name.lower() in (got[0].lower(), got[1].lower()):
+                return seen
+        time.sleep(0.1)
+    return seen
+
+
 def no_temp_files():
     return not list(GAME.glob("*" + installer.TMP_SUFFIX)) and not list(BACKUP.glob("*" + installer.TMP_SUFFIX))
 
@@ -103,9 +124,9 @@ if stand_in[0].is_file():
     exe = ROOT / stand_in[1]
     shutil.copy(stand_in[0], exe)
     proc = subprocess.Popen([str(exe), *stand_in[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=STAND_IN_ENV)
-    time.sleep(0.5)
+    seen = running_as(proc, exe.name)
     try:
-        check("detects a running process by name (psutil)", installer.game_running())
+        check("detects a running process by name (psutil)", installer.game_running(), seen)
         ok, msg = raises(lambda: installer.restore(), "game is running")
         check("  restore refused while it runs", ok, msg)
     finally:
@@ -122,10 +143,11 @@ if stand_in[0].is_file() and sys.platform != "win32":
     exe = ROOT / "scrapscrap.x86_64"
     shutil.copy(stand_in[0], exe)
     proc = subprocess.Popen([str(exe), *stand_in[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=STAND_IN_ENV)
-    time.sleep(0.5)
+    seen = running_as(proc, exe.name)
     try:
-        check("a process with the real game's name is ignored by the tests", not installer.game_running()
-              and installer.game_running.real())         # (the unwrapped check does see it)
+        wrapped, real = installer.game_running(), installer.game_running.real()   # (the unwrapped check does see it)
+        check("a process with the real game's name is ignored by the tests", not wrapped and real,
+              f"the tests' check {wrapped}, the real one {real}; the stand-in {seen}")
     finally:
         proc.kill(); proc.wait()
 
