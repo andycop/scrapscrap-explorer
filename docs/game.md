@@ -79,8 +79,8 @@ The currencies at a glance:
 - 83 buildings on the shipped map: huts, watching posts, containers and similar. Derived. Some carry an "L2" tag
   in the editor and are expected to behave like the others. Unknown.
 - 79 of the buildings carry loose scrap resting on them (about 24,500 pieces). Derived.
-- Moving a building: "original" foundation holds in game, "surface" collapses panel buildings, "conform" is
-  untested. Observed. See [Buildings and foundations](manual.md#buildings-and-foundations).
+- Moving a building: the editor's Original foundation holds in game, its Flat pad foundation collapses panel
+  buildings, its Fitted foundation is untested. Observed. See [Buildings and foundations](manual.md#buildings-and-foundations).
 
 ### Safes
 

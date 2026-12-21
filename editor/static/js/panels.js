@@ -13,17 +13,18 @@ import { el, sub, numberField, toast, modal, details, help, objectHead } from ".
 import { LAYERS, LAYER_GROUPS } from "./render.js";
 import { cliffState, cliffLegend } from "./cliffs.js";
 import { api } from "./api.js";
+import { FOUNDATION_NAMES, FOUNDATION_ORDER, foundationListName, foundationStep } from "./foundationnames.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const refresh = () => document.dispatchEvent(new CustomEvent("panel-refresh"));
 
-// One change of a level setting, as one undo step (Level settings, and the offer to switch a level to "rest").
+// One change of a level setting, as one undo step (Level settings, and the offer to switch a level's foundation).
 export function setSetting(label, k, v, after) {
   const st = S.level.settings, before = clone(st); st[k] = v;
   history.push(valueCmd(label, null, (x) => { S.level.settings = x; after && after(); app.updateStatus(); refresh(); }, before, clone(st)));
   after && after(); app.updateStatus(); refresh();
 }
-export const setFoundation = (v) => setSetting("Foundation mode", "foundation", v, recompose);
+export const setFoundation = (v) => setSetting(foundationStep(v), "foundation", v, recompose);
 
 // ---------------------------------------------------------------- object info
 // The default view holds what a maker decides or acts on; the position, the drop-off pad's fields and checks and the
@@ -236,13 +237,16 @@ export const settingsTool = {
     notes.addEventListener("change", () => set("Edit notes", "notes", notes.value));
     body.append(sub("Notes"), notes);
     body.append(sub("Build"));
-    // "rest" comes first, as the editor's default for new levels (compose.py NEW_LEVEL_FOUNDATION); a level that
-    // stores no foundation is one on "original" (main.js normalize, foundations.py UNSET)
-    const fsel = el("select", {}, ...[["rest", "rest: pads from the level's own ground (default)"], ["original", "original: ground relief comes with the building"], ["surface", "surface: flat pad, nothing buried"], ["conform", "conform: ground follows the underside"]]
-      .map(([v, t]) => el("option", { value: v, ...((st.foundation || "original") === v ? { selected: "" } : {}) }, t)));
+    // the names come from foundationnames.js; "rest" is first, as the editor's default for new levels (compose.py
+    // NEW_LEVEL_FOUNDATION); a level that stores no foundation is one on "original" (main.js normalize, foundations.py UNSET)
+    const fsel = el("select", { title: foundationListName(st.foundation || "original") }, ...FOUNDATION_ORDER
+      .map((v) => el("option", { value: v, ...((st.foundation || "original") === v ? { selected: "" } : {}) }, foundationListName(v))));
     fsel.addEventListener("change", () => setFoundation(fsel.value));
     body.append(el("label", { class: "field" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
-    body.append(el("div", { class: "hint" }, "How moved buildings meet the ground. Rest is the editor's default for a new level: nothing comes from the shipped map, a level pad is made from the level's own ground under each crane and each building whose Pad is on, and the building keeps its depth. A level made with another choice keeps it until you change it here. Tested in game: original holds (set-in pieces stay buried); surface makes panel buildings collapse. Conform is experimental."));
+    // (the closed list can cut a long name short: its tooltip and the lines under it give the name in full)
+    // one sentence for each, all four always shown: the text does not change with the choice, so nothing under it moves
+    body.append(el("div", { class: "hint" }, "How buildings and cranes meet the ground. A level keeps its choice until you change it here."));
+    body.append(el("div", { class: "hint foundation-does" }, ...FOUNDATION_ORDER.map((v) => el("div", {}, el("b", {}, foundationListName(v).replace(/ foundation/, "")), `: ${FOUNDATION_NAMES[v].does}`))));
     const psel = el("select", {}, ...[["on", "on: pieces come to rest as rigid bodies"], ["off", "off: lowered straight down only"]]
       .map(([v, t]) => el("option", { value: v, ...((st.physics === false ? "off" : "on") === v ? { selected: "" } : {}) }, t)));
     psel.addEventListener("change", () => set("Physical settle", "physics", psel.value === "on"));
