@@ -277,7 +277,7 @@ if (on("keys")) {
   await tool("pour"); await blur();
   const mode = () => E("const m = await import('/static/js/tools/pour.js'); return m.pb.mode;");
   k = await ownKeys(); await record("pour/pour");
-  check("Scrap pourer (Pour): Drag, X, Alt+click, [ / ] (pour.js down/onKey)", eq(k, ["Drag", "X", "Alt+click", "[ / ]"]) && (await keysNow())[0].what === "pour scrap", k.join(" | "));
+  check("Scrap pourer (Pour): Hold or drag, X, Alt+click, [ / ] (pour.js down/onKey)", eq(k, ["Hold or drag", "X", "Alt+click", "[ / ]"]) && (await keysNow())[0].what === "pour scrap", k.join(" | "));
   spot = await emptyAt();
   const ps0 = await E("let s = 0; for (const v of S.pour) s += v; return s;");
   await drag(spot, [spot[0] + 20, spot[1]], { hold: 250 });
@@ -538,6 +538,9 @@ async function compareReport(name, r, level) {
   const old = await reportPairs();
   await page.click('#modal-actions button:text-is("Close")').catch(() => {}); await wait(300);
   cur = NEW;
+  // the Foundation row names the foundation as the page does now (foundationnames.js); the earlier report showed the stored word
+  const FNAME = { rest: "Improved foundation", original: "Original foundation", surface: "Flat pad foundation", conform: "Fitted foundation" };
+  for (const p of old.kv) if (p[0] === "Foundation") p[1] = p[1].replace(/^(\w+)(?= \()/, (w) => FNAME[w] || w);
   const key = (p) => p[0] + " = " + p[1];
   const missing = old.kv.filter((p) => !all.kv.some((q) => key(q) === key(p) && q[2] === p[2]));
   check(`${name}: the report shows every row the old report showed, same label, value and colour (${old.kv.length} rows)`, !missing.length && all.kv.length === old.kv.length, JSON.stringify(missing));

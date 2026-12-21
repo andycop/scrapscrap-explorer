@@ -6,7 +6,7 @@ import { api } from "./api.js";
 import { nextSteps } from "./startgame.js";
 import { modeSwitch } from "./modeswitch.js";
 import { history, markDirty } from "./history.js";
-import { app, setTool, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
+import { app, setTool, stopStroke, select, updateTerrain, runAnalysis, scheduleAnalysis, isSettled, whenSettled, recompose } from "./app.js";
 import { View } from "./render.js";
 import { issueList, explainBuild, preflightTitle, goTo, explainInstall, explainImport, craneIndex, gameUpdateParts, gameUpdateIssue, setUpdateState } from "./problems.js";
 import { metres } from "./issues.js";
@@ -18,6 +18,7 @@ import { siteWindow, siteMenuItem } from "./site.js";
 import { shareWindow } from "./siteshare.js";
 import { siteSection, siteRows, siteOpenRequest, siteOpenPage } from "./siteopen.js";
 import { cliffState, hitCliff, loadCliffBuild } from "./cliffs.js";
+import { foundationName, theFoundation } from "./foundationnames.js";
 import { layersPanel, setupLayersDrawer, updateStatus, updateCursor, updateKeys, fitKeys, validateTool, settingsTool, setFoundation } from "./panels.js";
 import { makeSelectTool, DRAG_TYPE, armPlace } from "./tools/select.js";
 import { ICON } from "./icons.js";
@@ -202,6 +203,10 @@ function mapMenu(e, ev) {
   openObjectMenu(id, e.clientX + 2, e.clientY + 2, null);
 }
 canvas.addEventListener("pointercancel", endPointer);
+// A brush that acts while the button is held (Scrap pourer, Sculpt) stops when the window loses the focus or is hidden,
+// and on Escape (below); a tool change and the 3D preview stop it too (app.js setTool, preview3d.js open).
+window.addEventListener("blur", () => { stopStroke(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopStroke(); });
 canvas.addEventListener("pointerleave", () => { S.cursor = null; cursorSoon(); if (cliffState.hover) { cliffState.hover = null; app.view.request(); } if (app.tools[S.tool].draw) app.view.request(); });
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
@@ -232,6 +237,7 @@ canvas.addEventListener("drop", (e) => {
 document.addEventListener("keydown", (e) => {
   if (!S.level || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (e.key === "Escape" && stopStroke()) { e.preventDefault(); return; }   // a held brush first: its press ends, what it did stays
   if (ctrl && k === "z") { e.preventDefault(); doUndo(e.shiftKey ? "redo" : "undo"); return; }
   if (ctrl && k === "y") { e.preventDefault(); doUndo("redo"); return; }
   if (ctrl && k === "s") { e.preventDefault(); save(true); return; }
@@ -387,15 +393,15 @@ function updateRestOffer() {
   const name = S.name;
   const err = restOffer.error ? el("div", { class: "offer-err", role: "alert" }, restOffer.error) : null;
   const bar = el("div", { class: "offer-bar", id: "rest-offer", role: "region", "aria-label": "Foundation of this level" },
-    el("div", { class: "offer-say" }, "This level uses the editor's older foundation, \"original\". The newer one, \"rest\", makes a flat pad from the level's own ground under each crane and each building whose Pad is on."),
+    el("div", { class: "offer-say" }, `This level uses ${theFoundation("original")}. ${theFoundation("rest").replace(/^t/, "T")} sets each crane and each moved building on a flat pad made from the level's own ground.`),
     err,
     el("div", { class: "offer-acts" },
-      el("button", { class: "btn primary", id: "rest-offer-switch", title: "Sets Foundation to rest in Level settings. Undo (Ctrl+Z) puts it back.", ...(restOffer.busy ? { disabled: "" } : {}), onclick: () => {
+      el("button", { class: "btn primary", id: "rest-offer-switch", title: `Sets Foundation to ${foundationName("rest")} in Level settings. Undo (Ctrl+Z) puts it back.`, ...(restOffer.busy ? { disabled: "" } : {}), onclick: () => {
         if (S.name !== name) return;
         try { setFoundation("rest"); }
         catch (e) { restOffer.error = `The level was not switched (${e.message}). You can set Foundation in Level settings instead.`; updateRestOffer(); return; }
-        toast(`${name} now uses the foundation "rest". Undo (Ctrl+Z) puts it back.`, false, 6000);
-      } }, "Switch this level to rest"),
+        toast(`${name} now uses ${theFoundation("rest")}. Undo (Ctrl+Z) puts it back.`, false, 6000);
+      } }, `Switch this level to ${theFoundation("rest")}`),
       el("button", { class: "btn", id: "rest-offer-keep", title: "The level stays as it is and the editor does not ask again. Foundation stays in Level settings.", ...(restOffer.busy ? { disabled: "" } : {}), onclick: async () => {
         restOffer.busy = true; restOffer.error = ""; updateRestOffer();
         try { await api.declineRestOffer(name); if (restOffer.name === name) restOffer.asked = "declined"; }
@@ -498,10 +504,10 @@ async function askName(title, value) {
 // as the choice's tooltip. A new level starts with the foundation "rest" (compose.py NEW_LEVEL_FOUNDATION, the
 // editor's own choice), so the game's map is not the shipped map to the bit: each crane stands on a pad.
 const STARTS = [
-  ["map", "The game's map", "The game's map with its objects and scrap. Each crane is set on a flat pad (Foundation \"rest\").",
-    "Starts from the game's map, with its buildings, cranes and scrap where the game has them. The editor sets each crane on a flat pad made from the ground under it, and each building too once you turn its Pad on: that is the Foundation \"rest\", the editor's own choice for a new level. Choose \"original\" under Foundation in Level settings to build the map as shipped."],
+  ["map", "The game's map", `The game's map with its objects and scrap. Each crane sits on a flat pad (${foundationName("rest")}).`,
+    `Starts from the game's map, with its buildings, cranes and scrap where the game has them. The editor sets each crane on a flat pad made from the ground under it, and each building too once you turn its Pad on: that is ${theFoundation("rest")}, the editor's own choice for a new level. Choose ${foundationName("original")} under Foundation in Level settings to build the map as shipped.`],
   ["blank", "Blank map", "Plain ground with nothing placed and no scrap poured; every object waits in the Unplaced list.",
-    "Starts from plain ground. The level has the Foundation \"rest\", the editor's own choice for a new level; you can change it in Level settings."],
+    `Starts from plain ground. The level has ${theFoundation("rest")}, the editor's own choice for a new level; you can change it in Level settings.`],
 ];
 function startChoice(value = "map") {
   const box = el("div", { class: "starts" });
@@ -1516,7 +1522,7 @@ function buildReport(r, onLeave) {
     row("Files", Object.values(s.identical_to_pristine || {}).every(Boolean) ? "identical to the original game files" : "differ from the original game files", Object.values(s.identical_to_pristine || {}).every(Boolean) ? "ok" : "err");
   } else {
     const t = s.terrain || {}, b = s.buildings || {}, sc = s.scrap || {}, gf = s.grid_fidelity || {}, cl = (s.stay_put || {}).cliffs || {};
-    row("Foundation", `${s.foundation} (${{ original: "holds in game", surface: "panel buildings collapse in game", conform: "experimental", rest: "pads from the level's own ground" }[s.foundation] || "untested"})`, s.foundation === "surface" ? "warn" : "");
+    row("Foundation", `${foundationName(s.foundation)} (${{ original: "holds in game", surface: "panel buildings collapse in game", conform: "experimental", rest: "pads from the level's own ground" }[s.foundation] || "untested"})`, s.foundation === "surface" ? "warn" : "");
     const pa = s.parity;
     if (pa) row("Editor match", `the built ground is within ${pa.max_m.toFixed(2)} m of what the editor shows`, pa.max_m > pa.fail_m ? "err" : pa.max_m > pa.warn_m ? "warn" : "ok");
     row("Terrain", t.changed ? `changed over ${n(Math.round(t.changed_area_m2))} m2, up to ${t.max_change_m.toFixed(1)} m` : "unchanged");

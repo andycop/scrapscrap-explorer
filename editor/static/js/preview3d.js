@@ -14,7 +14,7 @@
 // the map (OFF, below) is switched off: greyed where it can be seen, and out of reach of the pointer and the keys.
 import { N, ROAD_DEFAULTS } from "./compose.js";
 import { S, on, baseAt, startAt, isUnplaced, riderCells, ridersReleased } from "./state.js";
-import { app } from "./app.js";
+import { app, stopStroke } from "./app.js";
 import { menuOpen } from "./menu.js";
 import { closePicker } from "./picker.js";
 import { api } from "./api.js";
@@ -118,6 +118,7 @@ function wantPieces() {
 }
 export function open() {
   if (viewer || !S.level || !S.terrain) return false;
+  stopStroke();                                         // a brush still held on the map ends its press
   const t0 = performance.now(), why = webglMissing();
   if (why) { unavailable(why); return false; }
   const t1 = performance.now();

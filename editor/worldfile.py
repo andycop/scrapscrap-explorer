@@ -13,7 +13,7 @@ Import treats the file as untrusted: exact member names only, bounded reads (zip
 bounds on every number and length limits on every string, exact grid shapes, finite values, known object ids or
 well formed added cranes, nothing evaluated, names from the file never used as paths.
 """
-import io, json, math, sys, zipfile
+import io, json, math, re, sys, zipfile
 from pathlib import Path
 
 import numpy as np
@@ -152,8 +152,17 @@ def check_level(doc, base, world_format=max(FORMATS)):
     """Validate an untrusted level document against the map (base). Returns a new document built only from known,
     checked fields (machine-specific fields are not part of the schema). world_format: the format of the world file it
     came in (format 1 cannot hold unplaced objects or sink_all_cliffs). Raises WorldError. The checks are the
-    package's (scrapworld.core.check_level), with the map's answers from base."""
-    return F.check_level(doc, world_format, MapData(base))
+    package's (scrapworld.core.check_level), with the map's answers from base. A foundation the package does not
+    know is refused in plain words, with the stored value as the detail when it is a plain word."""
+    try:
+        return F.check_level(doc, world_format, MapData(base))
+    except WorldError as e:
+        if str(e) != "unknown foundation mode":
+            raise
+        v = (doc.get("settings") or {}).get("foundation") if isinstance(doc, dict) and isinstance(doc.get("settings"), dict) else None
+        stored = f', stored as "{v}"' if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", v) else ""
+        raise WorldError("the level uses a foundation this version of the editor does not know; a newer version may open it "
+                         f"(unknown foundation mode{stored})") from None
 
 
 def sparse_objects(objs, base):

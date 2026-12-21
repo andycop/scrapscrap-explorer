@@ -72,8 +72,8 @@ check("an old level on \"original\": no bar until the editor knows the level was
 release(); hold = null;
 await page.waitForSelector("#rest-offer", { timeout: 10000 }); await quiet();
 let b = await bar();
-check("then a bar over the map offers \"rest\"", !!b && /older foundation, "original"/.test(b.text) && /"rest", makes a flat pad from the level's own ground under each crane and each building whose Pad is on/.test(b.text), b && b.text);
-check("  with one button to switch and one to decline", b && JSON.stringify(b.buttons) === JSON.stringify(["Switch this level to rest", "Keep as it is"]), b && b.buttons.join(" | "));
+check("then a bar over the map offers \"rest\", by its name on screen", !!b && /This level uses the original foundation\./.test(b.text) && /The improved foundation sets each crane and each moved building on a flat pad made from the level's own ground/.test(b.text) && !/"rest"|"original"|\brest\b/.test(b.text), b && b.text);
+check("  with one button to switch and one to decline", b && JSON.stringify(b.buttons) === JSON.stringify(["Switch this level to the improved foundation", "Keep as it is"]), b && b.buttons.join(" | "));
 check("  it is no window: the page's dialog is closed and the map answers", b && b.modalHidden && b.parent === "viewport" && b.position === "absolute" && b.inside);
 const withBar = await rects();
 same("  no control or region of the page moved or changed size when it came", before, withBar);
@@ -86,9 +86,9 @@ await shot("prompt-1366");
 // =================================================================== 2. one click switches, as Level settings does
 await page.click("#rest-offer-switch"); await wait(200);
 let s = await st();
-check("Switch this level to rest: the setting is \"rest\" at once, with no question asked", s.foundation === "rest" && (await page.evaluate(() => document.getElementById("modal").classList.contains("hidden"))));
+check("Switch this level to the improved foundation: the setting is \"rest\" at once, with no question asked", s.foundation === "rest" && (await page.evaluate(() => document.getElementById("modal").classList.contains("hidden"))));
 check("  the level has unsaved changes", s.dirty && s.save === "Unsaved changes", JSON.stringify(s));
-check("  it is one undo step, named as the setting's own change", s.undo && !s.redo && s.label === "Foundation mode", JSON.stringify(s));
+check("  it is one undo step, named as the setting's own change", s.undo && !s.redo && s.label === "Use improved foundation", JSON.stringify(s));
 check("  the bar is gone", (await bar()) === null);
 await quiet();
 const g1 = await ground();
@@ -96,7 +96,7 @@ check("  the ground is composed again with the pads of \"rest\"", g1[0] !== g0[0
 same("  no control or region moved or changed size when the bar went", before, await rects());
 await page.keyboard.press(","); await wait(400);
 const sel = await page.evaluate(() => { const x = [...document.querySelectorAll("#side select")].find((q) => [...q.options].some((o) => o.value === "conform")); return x && { value: x.value, options: [...x.options].map((o) => o.value), first: x.options[0].textContent }; });
-check("  Level settings shows rest chosen, first of the four and marked as the default", sel && sel.value === "rest" && sel.options.join() === "rest,original,surface,conform" && /\(default\)/.test(sel.first), JSON.stringify(sel));
+check("  Level settings shows rest chosen, first of the four, as the Improved foundation and marked as recommended", sel && sel.value === "rest" && sel.options.join() === "rest,original,surface,conform" && sel.first === "Improved foundation (recommended)", JSON.stringify(sel));
 await E("a.app.view.fit()"); await quiet();
 await shot("after-switch-1366");
 await page.keyboard.press("v"); await wait(300); await h.offMap();
@@ -165,8 +165,8 @@ const starts = await page.evaluate(() => [...document.querySelectorAll("#modal .
 const winRects = () => page.evaluate(() => { const o = {}; let i = 0; for (const x of document.querySelectorAll("#modal .modal-box, #modal .starts label, #modal .starts input, #modal input[type=text], #modal-actions button")) { const r = x.getBoundingClientRect(); o[`${x.tagName} ${i++}`] = [r.left, r.top, r.width, r.height]; } return o; });
 const m0 = starts.find((x) => x.name === "The game's map") || {};
 check("New level, The game's map: no longer called an exact copy", !!m0.line && !/exact copy/i.test(m0.line + m0.more), m0.line);
-check("  it says each crane is set on a flat pad, and names the setting", /Each crane is set on a flat pad \(Foundation "rest"\)/.test(m0.line), m0.line);
-check("  its tooltip says it is the editor's own choice and how to build the map as shipped", /editor's own choice/.test(m0.more) && /"original" under Foundation in Level settings to build the map as shipped/.test(m0.more), m0.more);
+check("  it says each crane is set on a flat pad, and names the setting", /Each crane sits on a flat pad \(Improved foundation\)/.test(m0.line), m0.line);
+check("  its tooltip says it is the editor's own choice and how to build the map as shipped", /editor's own choice/.test(m0.more) && /Choose Original foundation under Foundation in Level settings to build the map as shipped/.test(m0.more) && !/"rest"|"original"/.test(m0.line + m0.more), m0.more);
 const w0 = await winRects();
 await page.evaluate(() => { document.querySelector("#modal .starts .hint").textContent = "An exact copy of the shipped map, with every object and all its scrap, ready to change."; });
 const w1 = await winRects(), wd = diff(w0, w1);

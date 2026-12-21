@@ -267,8 +267,15 @@ export function select(id, opts = {}) {
   app.view.request();
 }
 
+// End a brush's press that is still going (a brush that acts while the button is held has stop()). True if one was.
+export function stopStroke() {
+  const t = app.tools && app.tools[S.tool];
+  return !!(t && t.stop && t.stop());
+}
+
 export function setTool(id) {
   const prev = app.tools[S.tool];
+  if (prev && prev.stop) prev.stop();
   if (prev && prev.deactivate) prev.deactivate();
   S.tool = id;
   const t = app.tools[id];
