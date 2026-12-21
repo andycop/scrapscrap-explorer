@@ -1708,10 +1708,9 @@ same: see [The site window](#the-site-window).
 
 **Tab and the keyboard.** On a Mac, the kind of window the app shows its page in stops Tab only at text fields and
 lists, and passes over buttons and links, unless **Keyboard navigation** is on in System Settings, Keyboard;
-Option+Tab stops at the others. The app asks for Tab to stop at buttons and links whatever that setting is. Nobody
-has pressed Tab in the app since it asks for that: if Tab passes over the buttons of the top bar or of the player
-page, use Option+Tab or turn Keyboard navigation on. Inside the editor's windows (Build, Install, Open level and
-the others) Tab does not depend on any of this.
+Option+Tab stops at the others. The app asks for Tab to stop at buttons and links whatever that setting is, so Tab
+reaches the buttons of the top bar and of the player page. Inside the editor's windows (Build, Install, Open level
+and the others) Tab does not depend on any of this.
 
 **Where it keeps things.** Everything the app writes goes into one folder for your user, shared by every copy and
 version of the app: `~/Library/Application Support/SCRAPSCRAP Levels` (in Finder: **Go**, **Go to Folder**, and

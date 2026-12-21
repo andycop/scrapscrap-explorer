@@ -8,6 +8,7 @@
 // are answered in the page without reaching the server, except in "settings" (on settings-test, a copy) and "build"
 // (four-piles, four-piles-paint and four-piles-fail, copies). At most three builds, all of four-piles copies.
 import { require, chromium, CHROMIUM } from "../pw.mjs";
+import { listsTitled } from "../lib.mjs";
 const fs = require("fs");
 const OUT = process.argv[2]; fs.mkdirSync(OUT, { recursive: true });
 const want = process.argv.slice(3), on = (s) => !want.length || want.includes(s);
@@ -441,6 +442,12 @@ if (on("settings")) {
   await page.click("#options-body .dsec-head"); await wait(300);
   const inDet = await page.evaluate(() => document.querySelector("#options-body .dsec-body").textContent);
   check("  Details holds Created, Saved, Cubes per cell, Pile estimate, Base data and Re-export base data", ["Created", "Saved", "Cubes per cell", "m3 per piece", "Spread m", "Exported", "Base as shipped", "Re-export base data"].every((t) => inDet.includes(t)), inDet.replace(/\n/g, " | ").slice(0, 300));
+  // at every size, an entry the closed lists (Foundation, Physics) cut short is in the list's tooltip (lib.mjs listsTitled)
+  for (const [w, hh] of [[1920, 1080], [1366, 768], [1280, 752], [900, 600]]) {
+    await page.setViewportSize({ width: w, height: hh }); await wait(300);
+    await listsTitled(page, check, `  ${w}x${hh}: Level settings`);
+  }
+  await page.setViewportSize({ width: 1920, height: 1080 }); await wait(300);
   // every field saves and reloads
   const setField = async (label, value) => page.evaluate(([label, value]) => {
     const l = [...document.querySelectorAll("#options-body label.field")].find((x) => x.firstChild.textContent === label);

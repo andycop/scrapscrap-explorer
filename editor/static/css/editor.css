@@ -288,6 +288,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---- form controls */
 .field { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 8px; margin: 6px 0; }
 .field > span:first-child { color: var(--dim); }
+/* a field whose control needs the panel's whole width (Level settings, Foundation and Physics): label above, as in .fields */
+.field.stack { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .field .ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .field .ctl input[type=range] { flex: 1; min-width: 0; }
 .field .val { font-family: var(--mono); font-size: 12px; min-width: 44px; text-align: right; color: var(--text); }
@@ -496,8 +498,10 @@ canvas.profile { width: 100%; height: 90px; background: var(--bg); border: 1px s
   background: var(--panel); border: 2px solid var(--accent-dim); padding: 5px 5px 5px 12px; font-size: 12.5px;
   white-space: nowrap; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 /* the offer to switch a level on the foundation "original" to "rest" (main.js updateRestOffer): over the map, out of
-   the layout, under the toast, the Layers drawer and every window */
-.offer-bar { position: absolute; left: 12px; bottom: 56px; z-index: 6; width: 430px; max-width: calc(100% - 24px); box-sizing: border-box;
+   the layout, under the toast, the Layers drawer and every window. 510 px holds its two buttons side by side; where the
+   map is narrower it keeps 12 px clear of the 2D / 3D button (css/preview3d.css .p3d-switch, 16 + 48 px from the
+   map's right edge) and the buttons go one above the other (900 wide) */
+.offer-bar { position: absolute; left: 12px; bottom: 56px; z-index: 6; width: 510px; max-width: calc(100% - 88px); box-sizing: border-box;
   background: var(--panel); border: 2px solid var(--accent-dim); padding: 9px 12px; font-size: 12.5px; line-height: 1.45;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
 .offer-bar .offer-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }

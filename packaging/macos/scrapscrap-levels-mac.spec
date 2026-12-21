@@ -20,6 +20,7 @@ ROOT = Path(SPECPATH).resolve().parents[1]
 EDITOR, TOOLS, FORMAT = ROOT / "editor", ROOT / "tools", ROOT / "scrapworld" / "src"
 LAUNCHER = ROOT / "packaging" / "windows"                # app.py, the launcher both systems share
 NAME = "SCRAPSCRAP Levels"
+ICON = ROOT / "packaging" / "macos" / "app.icns"        # the app's icon (packaging/icon/make_icon.py)
 BUNDLE_ID = "com.scrapscrap-explorer.levels"             # a trial value; fix it before the first signed build
 
 sys.path.insert(0, str(EDITOR))
@@ -81,7 +82,7 @@ coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name=NAME)
 app = BUNDLE(
     coll,
     name=f"{NAME}.app",
-    icon=None,
+    icon=str(ICON),                                      # Finder, the Dock and the app switcher
     bundle_identifier=BUNDLE_ID,
     version=RELEASE,
     info_plist={

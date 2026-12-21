@@ -242,15 +242,17 @@ export const settingsTool = {
     const fsel = el("select", { title: foundationListName(st.foundation || "original") }, ...FOUNDATION_ORDER
       .map((v) => el("option", { value: v, ...((st.foundation || "original") === v ? { selected: "" } : {}) }, foundationListName(v))));
     fsel.addEventListener("change", () => setFoundation(fsel.value));
-    body.append(el("label", { class: "field" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
-    // (the closed list can cut a long name short: its tooltip and the lines under it give the name in full)
+    // the label above and the list across the panel's width, so the default's name shows whole at every window size; a
+    // longer one cut short by the closed list is in its tooltip (and in the lines under it)
+    body.append(el("label", { class: "field stack" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
     // one sentence for each, all four always shown: the text does not change with the choice, so nothing under it moves
     body.append(el("div", { class: "hint" }, "How buildings and cranes meet the ground. A level keeps its choice until you change it here."));
     body.append(el("div", { class: "hint foundation-does" }, ...FOUNDATION_ORDER.map((v) => el("div", {}, el("b", {}, foundationListName(v).replace(/ foundation/, "")), `: ${FOUNDATION_NAMES[v].does}`))));
-    const psel = el("select", {}, ...[["on", "on: pieces come to rest as rigid bodies"], ["off", "off: lowered straight down only"]]
+    // laid out as Foundation, and short entries that show whole: the hint under it says what each does
+    const psel = el("select", {}, ...[["on", "On: pieces settle"], ["off", "Off: lowered straight down"]]
       .map(([v, t]) => el("option", { value: v, ...((st.physics === false ? "off" : "on") === v ? { selected: "" } : {}) }, t)));
     psel.addEventListener("change", () => set("Physical settle", "physics", psel.value === "on"));
-    body.append(el("label", { class: "field" }, el("span", {}, "Physics"), el("div", { class: "ctl" }, psel)));
+    body.append(el("label", { class: "field stack" }, el("span", {}, "Physics"), el("div", { class: "ctl" }, psel)));
     body.append(el("div", { class: "hint" }, "On: poured piles slump into heaps, stacks topple and pieces on slopes tip over or slide (on Box3D, the physics library the game ships, else on MuJoCo; about 14 s of processor time per 1,000 moved pieces on Box3D, 31 s on MuJoCo). Off: pieces are only lowered onto what is under them. With the Physics brush (H) you can keep the physics to the areas you paint."));
     body.append(sub("Economy"));
     const e = economy(), kvE = el("div", { class: "kv" });
