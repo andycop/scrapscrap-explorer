@@ -3,7 +3,10 @@
 // for "surface", "conform", "rest" or a level the editor has just made; one click switches the setting as Level
 // settings does (unsaved, one undo step, the ground composed again); "Keep as it is" is remembered beside the level
 // across a reopen and a Save as; an answer the server does not take stays in the bar as an error; the bar is away
-// while a build runs; and no control moves when it comes or goes (every control's rectangle, to the pixel).
+// while a build runs; and no control moves when it comes or goes (every control's rectangle, to the pixel). At 1920,
+// 1366, 1280x752 and 900 wide: Level settings' closed Foundation list shows each name whole (its text measured in the
+// list's own font), choosing each of the four moves nothing in the side column, and the bar's two buttons sit side by
+// side where the map is wide enough, inside the map and over no control.
 // The levels are copies of the run's own examples, made here; saves reach the run's own editor only.
 // usage: node restoffer-check.mjs OUTDIR [noshots] [shots=DIR]
 import { start, fs, BASE } from "../lib.mjs";
@@ -20,6 +23,8 @@ copy("seven-cranes", "ro-orig", (d) => { d.settings.foundation = "original"; });
 copy("seven-cranes", "ro-nokey", (d) => { delete d.settings.foundation; });
 copy("seven-cranes", "ro-making", (d) => { d.settings.foundation = "original"; });   // (no "build" in a name: lib.mjs keeps every such request from the server)
 for (const m of ["surface", "conform", "rest"]) copy("four-piles", `ro-${m}`, (d) => { d.settings.foundation = m; });
+copy("seven-cranes", "ro-list", (d) => { d.settings.foundation = "rest"; });           // part 6: the Foundation list at each size
+copy("seven-cranes", "ro-sizes", (d) => { d.settings.foundation = "original"; });      // part 6: the bar at each size
 const stored = (n) => JSON.parse(fs.readFileSync(`${L}/${n}/level.json`, "utf8")).settings.foundation;
 const answer = (n) => fs.existsSync(`${L}/${n}/prompts.json`) ? JSON.parse(fs.readFileSync(`${L}/${n}/prompts.json`, "utf8")).rest_offer : null;
 
@@ -194,5 +199,71 @@ for (let i = 0; i < 20; i++) {                             // the window that sa
 }
 await wait(400);
 check("after the build has ended the bar is back", (await bar()) !== null && (await st()).foundation === "original");
+
+// =================================================================== 6. the Foundation list and the bar at each window size
+const SIZES = [[1920, 1080], [1366, 768], [1280, 752], [900, 600]];
+// the closed list: its text box (client width less its padding and the drop arrow, taken as 24 px) against each
+// entry's text measured in the list's own font; and every box of the side column, the tabpanel scrolled to the top
+const listNow = () => page.evaluate(() => {
+  const x = [...document.querySelectorAll("#side select")].find((q) => [...q.options].some((o) => o.value === "conform"));
+  if (!x) return null;
+  const cs = getComputedStyle(x), ctx = document.createElement("canvas").getContext("2d");
+  ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const texts = [...x.options].map((o) => [o.value, o.textContent, Math.ceil(ctx.measureText(o.textContent).width)]);
+  const room = x.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 24;
+  const tp = x.closest(".tabpanel"), r = x.getBoundingClientRect(), lab = x.closest("label").firstChild.getBoundingClientRect();
+  return { value: x.value, title: x.title, shown: x.selectedOptions[0].textContent, room, client: x.clientWidth, font: ctx.font, texts,
+    widest: Math.max(...texts.map((t) => t[2])), rect: [r.left, r.top, r.width, r.height], label: [lab.left, lab.top, lab.width, lab.height],
+    hscroll: tp.scrollWidth > tp.clientWidth, panel: tp.clientWidth };
+});
+const sideRects = () => page.evaluate(() => {
+  const out = {}; let i = 0;
+  for (const x of document.querySelectorAll("#side *")) {
+    if (x.closest("[hidden]") || x.tagName === "OPTION") continue;
+    const r = x.getBoundingClientRect(); out[`${x.tagName} ${x.className || ""} ${i++}`] = [r.left, r.top, r.width, r.height];
+  }
+  return out;
+});
+const choose = async (v) => {
+  await page.evaluate((v) => { const x = [...document.querySelectorAll("#side select")].find((q) => [...q.options].some((o) => o.value === "conform")); x.value = v; x.dispatchEvent(new Event("change", { bubbles: true })); }, v);
+  await quiet();
+  await page.evaluate(() => { for (const t of document.querySelectorAll("#side .tabpanel")) t.scrollTop = 0; });
+  await wait(100);
+};
+await open("ro-list");
+await page.keyboard.press(","); await wait(400);
+for (const [w, hh] of SIZES) {
+  await h.size(w, hh); await choose("rest");
+  const r0 = await sideRects(), l0 = await listNow();
+  check(`${w}x${hh}: the closed Foundation list has room for its longest name, in its own font, with nothing cut`, l0 && l0.room >= l0.widest, l0 && `text box ${l0.room} px of ${l0.client}, longest ${l0.widest} px (${l0.font}); list ${l0.rect.map(Math.round)}`);
+  check("  no sideways scroll bar in the panel", l0 && !l0.hscroll, l0 && `panel ${l0.panel} px`);
+  const moved = [];
+  for (const v of ["original", "surface", "conform", "rest"]) {
+    await choose(v);
+    const l = await listNow(), d = diff(r0, await sideRects());
+    if (l.value !== v || l.title !== l.shown || d.length) moved.push(`${v}: ${l.value} "${l.title}" ${d.slice(0, 3).join(" | ")}`);
+  }
+  check("  choosing each of the four moves and resizes nothing in the side column, and the tooltip names the one chosen", moved.length === 0 && Object.keys(r0).length > 40, `${Object.keys(r0).length} boxes; ${moved.join(" || ")}`);
+  if (w === 1366 || w === 1280) await shot(`list-${w}x${hh}`);
+}
+await page.keyboard.press("Control+z"); await wait(200);
+// the bar: inside the map, over no control of the map, the buttons side by side where there is room
+await open("ro-sizes"); await page.waitForSelector("#rest-offer", { timeout: 10000 }); await quiet();
+for (const [w, hh] of SIZES) {
+  await h.size(w, hh); await quiet();
+  const m = await page.evaluate(() => {
+    const b = document.getElementById("rest-offer"), r = b.getBoundingClientRect(), v = document.getElementById("viewport").getBoundingClientRect();
+    const bs = [...b.querySelectorAll("button")].map((x) => x.getBoundingClientRect());
+    const hit = [...document.querySelectorAll("#viewport button, #viewport input, #viewport select, #viewport a, #viewport [role=button], #hud, #hud *")]
+      .filter((x) => !b.contains(x) && !x.closest("[hidden]") && getComputedStyle(x).visibility !== "hidden")
+      .filter((x) => { const q = x.getBoundingClientRect(); return q.width && q.height && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; })
+      .map((x) => x.id || x.className || x.tagName);
+    return { rect: [r.left, r.top, r.width, r.height].map(Math.round), map: [v.left, v.top, v.width, v.height].map(Math.round), buttons: bs.map((q) => [q.left, q.top, q.width, q.height].map(Math.round)),
+      inside: r.left >= v.left && r.right <= v.right && r.top >= v.top && r.bottom <= v.bottom, side: bs.length === 2 && Math.abs(bs[0].top - bs[1].top) < 1, hit };
+  });
+  check(`${w}x${hh}: the bar is inside the map and covers no control of it`, m.inside && m.hit.length === 0, `bar ${m.rect}, map ${m.map}; over ${m.hit.join(", ") || "nothing"}`);
+  check(`  its two buttons are ${w >= 1280 ? "side by side" : "where they fit"}`, w >= 1280 ? m.side : true, `${m.side ? "side by side" : "one above the other"}: ${JSON.stringify(m.buttons)}`);
+  if (w === 1366 || w === 1280) await shot(`bar-${w}x${hh}`);
+}
 
 await h.finish(`${OUT}/results.txt`);

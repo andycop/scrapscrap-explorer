@@ -239,11 +239,12 @@ export const settingsTool = {
     body.append(sub("Build"));
     // the names come from foundationnames.js; "rest" is first, as the editor's default for new levels (compose.py
     // NEW_LEVEL_FOUNDATION); a level that stores no foundation is one on "original" (main.js normalize, foundations.py UNSET)
-    const fsel = el("select", { title: foundationListName(st.foundation || "original") }, ...FOUNDATION_ORDER
+    const fsel = el("select", { class: "long-names", title: foundationListName(st.foundation || "original") }, ...FOUNDATION_ORDER
       .map((v) => el("option", { value: v, ...((st.foundation || "original") === v ? { selected: "" } : {}) }, foundationListName(v))));
     fsel.addEventListener("change", () => setFoundation(fsel.value));
-    body.append(el("label", { class: "field" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
-    // (the closed list can cut a long name short: its tooltip and the lines under it give the name in full)
+    // the label above and the list across the panel's width, in a smaller size of the page's font (css select.long-names),
+    // so the closed list shows the longest name whole at every window size; its tooltip gives the name too
+    body.append(el("label", { class: "field stack" }, el("span", {}, "Foundation"), el("div", { class: "ctl" }, fsel)));
     // one sentence for each, all four always shown: the text does not change with the choice, so nothing under it moves
     body.append(el("div", { class: "hint" }, "How buildings and cranes meet the ground. A level keeps its choice until you change it here."));
     body.append(el("div", { class: "hint foundation-does" }, ...FOUNDATION_ORDER.map((v) => el("div", {}, el("b", {}, foundationListName(v).replace(/ foundation/, "")), `: ${FOUNDATION_NAMES[v].does}`))));
