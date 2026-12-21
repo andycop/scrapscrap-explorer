@@ -57,14 +57,14 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_physics", "test_box3d", "test_physics_cache", "test_build_progress", "test_gamefile_index",
         "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site", "test_dataroot",
         "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d", "test_app_config",
-        "test_app_close", "test_estimate_replay", "test_cancel_cleanup", "test_progress_alive")
+        "test_app_close", "test_estimate_replay", "test_cancel_cleanup", "test_progress_alive", "test_pour_stream")
 # --tier fast: the files that need no game files (the rest form the build tier)
 TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_thumbnail", "test_rest_foundation", "test_rest_cranes", "test_base_feather", "test_new_level_default", "test_installer", "test_install_log", "test_firstrun",
              "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_firstcheck", "test_site_offline", "test_start_check",
              "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_physics_cache", "test_build_progress",
              "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site",
              "test_dataroot", "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d",
-             "test_app_config", "test_app_close", "test_estimate_replay", "test_cancel_cleanup", "test_progress_alive")
+             "test_app_config", "test_app_close", "test_estimate_replay", "test_cancel_cleanup", "test_progress_alive", "test_pour_stream")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
 BROWSER = "browser"                  # the browser checks (browser/run.mjs), only with --tier browser
 DEFAULT_SECONDS = 10

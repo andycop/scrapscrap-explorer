@@ -415,7 +415,9 @@ The base plateau is always kept and feathered into the new ground.
 
 ![Sculpt brush](img/sculpt.webp)
 
-A brush for the ground. Hold the mouse button and move; the longer you hold, the stronger the effect.
+A brush for the ground. Hold the mouse button, and move or stay in one place; the longer you hold, the stronger
+the effect. One press is one undo step. A press also ends, keeping what it did, when you press Escape, change the
+tool, open the 3D preview or leave the editor's window.
 
 | Mode | Effect |
 |---|---|
@@ -868,6 +870,15 @@ on the ground are set in the same way; puzzle terminals too, but no deeper than 
 The scrap pourer paints where the loose scrap lies. You paint an amount of pieces per square metre; the build then
 places real pieces to match.
 
+**Hold to keep pouring.** Pour and Erase work for as long as you hold the mouse button, whether you move or not.
+Pour adds Rate pieces for every second held, on a slow computer as on a fast one; a quick click adds a sixtieth of
+that. Held in one place, the pile grows to the height cap and then widens: once the ground under the brush is full,
+the scrap goes to the ground around it. If there is no room near the brush at all, the editor says so once and adds
+nothing; raise the height cap or pour somewhere else. The count at the top of the panel follows while you hold. One
+press is one undo step, however long you hold. A press also ends, keeping what it poured, when you press Escape,
+change the tool, open the 3D preview or leave the editor's window; while the pointer is off the map nothing is
+poured.
+
 **Budget.** The game has 241,737 loose pieces. A level made from the game's map starts with all of them placed
 where the shipped map has them, so "Remaining" is 0 and there is nothing left to pour; to pour somewhere new, first
 erase or move scrap elsewhere, or simply pour more. A blank map starts with none poured, so Remaining is 241,737.
@@ -880,8 +891,8 @@ buildings and safes are not pourable.
 
 | Mode | Effect |
 |---|---|
-| Pour | Adds pieces under the brush, from the remaining budget and beyond it, anywhere on the map, the base included. In the game the pieces rest on and against the base's own structures. |
-| Erase | Takes pieces away; they go back into the budget. |
+| Pour | Adds pieces under the brush, Rate pieces a second, from the remaining budget and beyond it, anywhere on the map, the base included. Where the ground under the brush is full to the height cap, they go to the ground around it. In the game the pieces rest on and against the base's own structures. |
+| Erase | Takes pieces away under the brush, up to Rate pieces a second; they go back into the budget. |
 | Move | Press to pick up the scrap under the brush, drag, and release to lay it down there. Hold Shift while dragging to keep picking up along the way. The total does not change. If there is not enough room under the height cap, it spreads further out, and as a last resort the rest goes back where it came from. |
 
 Brush settings: Radius (1 to 80 m), Rate (pieces per second), Falloff. **Height cap** (stored with the level)
