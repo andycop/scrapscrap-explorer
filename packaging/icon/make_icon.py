@@ -55,11 +55,14 @@ OUTPUTS = (
     ("editor/static/icon/icon-180.png", "png", (180,)),  # apple-touch-icon
 )
 
-# macOS: (entry type, pixel size), every entry a PNG. icp4 and icp5 are the 16 and 32 point icons at 1x; ic11, ic12,
-# ic13, ic14 and ic10 are the 16, 32, 128, 256 and 512 point icons at 2x; ic07, ic08 and ic09 the 128, 256 and 512
-# point icons at 1x. macOS's iconutil reads all ten back into an .iconset (checked on a Mac with this file).
-ICNS_ENTRIES = (("icp4", 16), ("icp5", 32), ("ic11", 32), ("ic12", 64), ("ic07", 128), ("ic13", 256),
+# macOS: (entry type, pixel size). ic04 and ic05 are the 16 and 32 point icons at 1x, written in the ARGB format
+# (ICNS_ARGB, see argb_bytes); every other entry is a PNG. ic11, ic12, ic13, ic14 and ic10 are the 16, 32, 128, 256 and 512 point
+# icons at 2x; ic07, ic08 and ic09 the 128, 256 and 512 point icons at 1x. The 1x small sizes were PNGs typed icp4
+# and icp5 at first: on a Mac, Finder's list view then showed the 16 point icon in wrong colours while the larger
+# sizes were right, so they are ARGB now, the format Apple's iconutil writes for ic04 and ic05.
+ICNS_ENTRIES = (("ic04", 16), ("ic05", 32), ("ic11", 32), ("ic12", 64), ("ic07", 128), ("ic13", 256),
                 ("ic08", 256), ("ic14", 512), ("ic09", 512), ("ic10", 1024))
+ICNS_ARGB = ("ic04", "ic05")                             # the entries written as ARGB, not PNG
 
 
 def level(size):
@@ -253,15 +256,52 @@ def write_ico(path, candidate, sizes):
     path.write_bytes(out + b"".join(data for _, data in frames))
 
 
+def icns_packbits(channel):
+    """One channel of an icns ARGB image, run-length packed: a control byte below 128 is followed by that many plus
+    one bytes as they are; 128 or more means the next byte repeated (control - 125) times, so 3 to 130 times."""
+    out, i, n = bytearray(), 0, len(channel)
+    while i < n:
+        run = 1
+        while i + run < n and run < 130 and channel[i + run] == channel[i]:
+            run += 1
+        if run >= 3:
+            out += bytes((run + 125, channel[i]))
+            i += run
+            continue
+        start = i                                        # literals, up to the next run of 3 or 128 bytes
+        while i < n and i - start < 128:
+            if i + 2 < n and channel[i] == channel[i + 1] == channel[i + 2]:
+                break
+            i += 1
+        out.append(i - start - 1)
+        out += channel[start:i]
+    return bytes(out)
+
+
+def argb_bytes(img):
+    """An icns ARGB image: the header "ARGB", then the A, R, G and B channels one after another, each packed.
+
+    The colours are stored premultiplied by alpha (Pillow's "RGBa"), so a fully clear pixel is 0, 0, 0, 0. Both were
+    checked with iconutil on a Mac: it reads the colour of a part-clear pixel as premultiplied (straight colours came
+    back too light at the rounded corners), and with straight colours it read the last run of the B channel as zeros,
+    which took the blue out of the plate's bottom row in the 16 px picture. With clear pixels at 0, the last run of every
+    channel is the clear corner's zeros, and it was read right."""
+    r, g, b, a = img.convert("RGBA").convert("RGBa").split()
+    return b"ARGB" + b"".join(icns_packbits(ch.tobytes()) for ch in (a, r, g, b))
+
+
 def write_icns(path, candidate):
-    """An .icns of PNG entries (ICNS_ENTRIES), written here so the file needs no Mac to make."""
+    """An .icns of the entries of ICNS_ENTRIES (ARGB for ICNS_ARGB, PNG for the rest), written here so the file
+    needs no Mac to make."""
     images = {}
-    for _, px in ICNS_ENTRIES:
-        if px not in images:
-            images[px] = png_bytes(render(candidate, px, mac=True))
-    body = b"".join(t.encode("ascii") + struct.pack(">I", 8 + len(images[px])) + images[px] for t, px in ICNS_ENTRIES)
+    for t, px in ICNS_ENTRIES:
+        if (t, px) not in images:
+            img = render(candidate, px, mac=True)
+            images[t, px] = argb_bytes(img) if t in ICNS_ARGB else png_bytes(img)
+    body = b"".join(t.encode("ascii") + struct.pack(">I", 8 + len(images[t, px])) + images[t, px]
+                    for t, px in ICNS_ENTRIES)
     toc = b"TOC " + struct.pack(">I", 8 + 8 * len(ICNS_ENTRIES)) + b"".join(
-        t.encode("ascii") + struct.pack(">I", 8 + len(images[px])) for t, px in ICNS_ENTRIES)
+        t.encode("ascii") + struct.pack(">I", 8 + len(images[t, px])) for t, px in ICNS_ENTRIES)
     data = toc + body
     path.write_bytes(b"icns" + struct.pack(">I", 8 + len(data)) + data)
 
