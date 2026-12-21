@@ -314,6 +314,11 @@ check("Export world and the share export give the same bytes", server.share_host
 print("malicious and malformed files")
 mem = members_of(data)
 rejected("not a zip", b"hello world" * 100)
+rejected("a foundation this editor does not know: said in plain words, the stored value as the detail",
+         edit_json(data, "level.json", lambda d: d["settings"].__setitem__("foundation", "floating")),
+         'the level uses a foundation this version of the editor does not know; a newer version may open it (unknown foundation mode, stored as "floating")')
+rejected("  a stored value that is no plain word is not repeated",
+         edit_json(data, "level.json", lambda d: d["settings"].__setitem__("foundation", "<b>x</b> " * 9)), "(unknown foundation mode)")
 rejected("empty", b"")
 rejected("truncated zip", data[: len(data) // 2])
 rejected("path traversal member name", zbytes([("../world.json" if n == "world.json" else n, b) for n, b in mem]), "exactly")

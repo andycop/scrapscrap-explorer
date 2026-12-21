@@ -205,7 +205,7 @@ way of checking is the editor project's own, not part of the game. It is listed 
 level, the one the first-start page offers under Try a level now: SCRAP SCRAP stands in the ground of a cleared map as
 two rows of raised flat-topped letters, north and south of the base, with poured scrap in a ring round the base and on
 the letter A of each word (4,923 pieces), and the three cranes, the puzzle terminals, the relics and six safes placed
-around the base. It uses the foundation "rest", which editors before 1.5.0 do not know: they refuse its
+around the base. It uses the Improved foundation (stored as `rest`), which editors before 1.5.0 do not know: they refuse its
 file. It is listed as scrap-scrap-welcome.
 
 ## Restoring the original game
@@ -312,8 +312,9 @@ blank map, imports without that warning.
 - **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all
   the way to the base when one crane's drop-off pad lies within the next one's reach. A crane price other than the
   default (7 power cells, 1 RAM) has not been tried in game yet.
-- **Foundations.** With the "original" foundation setting, moved buildings hold in game. With "surface", panel
-  buildings collapse in game; "conform" is experimental. A new level starts with "rest", the editor's own choice.
+- **Foundations.** With the Original foundation, moved buildings hold in game. With the Flat pad foundation, panel
+  buildings collapse in game; the Fitted foundation is experimental. A new level starts with the Improved
+  foundation, the editor's own choice.
 - **Crane heads pass through terrain.** A crane carries its load in a straight line at a fixed height, and the hook
   goes straight through any hill in the way. The editor warns where a hill reaches the load.
 - **Crane numbers in the editor are estimates.** The crane table in the build report has the final ones.

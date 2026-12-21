@@ -10,6 +10,7 @@ import { issue, plural } from "./issues.js";
 import { resetSculptArea } from "./sculptcheck.js";
 import { moveBuildingAway, objName } from "./clash.js";
 import { el, toast } from "./ui.js";
+import { foundationName, theFoundation, foundationStep } from "./foundationnames.js";
 
 const refresh = () => document.dispatchEvent(new CustomEvent("panel-refresh"));
 
@@ -53,13 +54,13 @@ export const FIXES = {
   "pad-one": { label: "Add pad", title: "Flatten the ground under this building (one undo step)", run: async (x) => (await import("./tools/select.js")).padOne(x.id) },
   "pad-all": { label: "Pad all", title: "Give every building a flat pad (one undo step)", run: async () => (await import("./tools/select.js")).padAll(true) },
   reset: { label: "Put back", title: "Return it to its place in the original map (one undo step)", run: (x) => resetObject(x.id) },
-  "foundation-original": { label: "Use original", title: "Set the foundation to original in Level settings (one undo step)", run: () => setFoundationOriginal() },
+  "foundation-original": { label: foundationStep("original"), title: `Set Foundation to ${foundationName("original")} in Level settings (one undo step)`, run: () => setFoundationOriginal() },
 };
 
 function setFoundationOriginal() {
   const st = S.level.settings, before = st.foundation;
   const apply = (v) => { S.level.settings.foundation = v; app.updateStatus(); refresh(); };
-  history.push({ label: "Foundation: original", undo: () => apply(before), redo: () => apply("original") });
+  history.push({ label: foundationStep("original"), undo: () => apply(before), redo: () => apply("original") });
   apply("original");
 }
 
@@ -225,11 +226,11 @@ const BUILD_TEXT = [
   [/^obstacles: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} overlap a building or object.`,
     "When the game starts they are pushed out and can be thrown around.", "Erase or move scrap away from buildings and objects, then build again.", { tool: "pour" }))],
   [/^(surface|conform) foundation: a building piece reaches ([\d.]+) m into the ground/, (m, level) => soft(level, issue("error",
-    `With the "${m[1]}" foundation a building would be pushed ${(+m[2]).toFixed(1)} m into the ground.`,
-    "Buildings set into the ground like this can break apart in the game.", 'Use the "original" foundation (Level settings), then build again.',
+    `With ${theFoundation(m[1])} a building would be pushed ${(+m[2]).toFixed(1)} m into the ground.`,
+    "Buildings set into the ground like this can break apart in the game.", `Choose ${foundationName("original")} in Level settings, then build again.`,
     { fix: "foundation-original", tool: "settings" }))],
   [/^unknown foundation mode/, () => issue("error", "The level's foundation setting is not one the editor knows.",
-    "The builder does not know how to set buildings on the ground.", 'Choose "original" in Level settings, then build again.', { fix: "foundation-original", tool: "settings" })],
+    "The builder does not know how to set buildings on the ground.", `Choose ${foundationName("original")} in Level settings, then build again.`, { fix: "foundation-original", tool: "settings" })],
   [/^the editor's terrain and the build's differ by up to ([\d.]+) m \(at x (-?\d+), z (-?\d+)\)/, (m, lvl) => issue(lvl,
     `The built ground differs from what the editor shows by up to ${(+m[1]).toFixed(1)} m in one place.`,
     "Things there may not sit exactly where you placed them.", lvl === "error" ? `Build again. ${AUTHOR}` : "Have a look there in the game; usually it does not matter.",

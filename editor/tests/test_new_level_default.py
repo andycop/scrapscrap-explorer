@@ -10,8 +10,9 @@ it is the editor's own choice, not a rule of the game.
   the offer       prompts.json beside the level remembers "Keep as it is": it is not part of level.json, leaves what
                   a build is made from (source_fingerprint) as it was, is copied with the level, and is no member of
                   a world file
-  the page        Level settings lists "rest" first, marked as the default, with the other three; no text calls it
-                  experimental; the page reads a level with no foundation as "original"
+  the page        Level settings lists "rest" first (shown as the Improved foundation, marked as recommended), with
+                  the other three; no text calls it experimental; the page reads a level with no foundation as
+                  "original"
 
 On a made-up base, in a temporary levels folder. Needs nothing from the game. Run: python -I editor/tests/test_new_level_default.py
 """
@@ -143,17 +144,22 @@ check("prompts.json is no member of a world file", "prompts.json" not in F.MEMBE
 print("the page")
 JS = EDITOR / "static" / "js"
 panels, main = (JS / "panels.js").read_text(encoding="utf-8"), (JS / "main.js").read_text(encoding="utf-8")
-opts = re.findall(r'\["(rest|original|surface|conform)", "([^"]+)"\]', panels[panels.index("const fsel"):panels.index("fsel.addEventListener")])
-check("Level settings lists rest first, then original, surface and conform", [o[0] for o in opts] == ["rest", "original", "surface", "conform"], opts)
-check("  rest is marked as the default, and each choice starts with its name", "(default)" in opts[0][1] and all(t.startswith(v + ": ") for v, t in opts)
-      and not any("(default)" in t for _, t in opts[1:]))
-check("  no choice is longer than the longest one was (the control keeps its size)", max(len(t) for _, t in opts) <= len("rest: on the level's own ground, no lift (experimental)"))
-texts = panels + main + (EDITOR.parent / "docs" / "manual.md").read_text(encoding="utf-8")
-hits = [m.group(0) for m in re.finditer(r"[^.\n]*\brest\b[^.\n]*experimental[^.\n]*|[^.\n]*experimental[^.\n]*\"rest\"[^.\n]*", texts, re.I)]
-check("no text of the page or the manual calls rest experimental", not hits, hits[:3])
+names = (JS / "foundationnames.js").read_text(encoding="utf-8")
+order = re.search(r"export const FOUNDATION_ORDER = \[([^\]]+)\]", names)
+order = re.findall(r'"(\w+)"', order.group(1)) if order else []
+table = {m.group(1): (m.group(2), m.group(3)) for m in re.finditer(r'^  (\w+): \{ name: "([^"]+)", tag: "([^"]*)"', names, re.M)}
+opts = [(v, table[v][0] + (f" ({table[v][1]})" if table[v][1] else "")) for v in order if v in table]
+check("Level settings lists rest first, then original, surface and conform", order == ["rest", "original", "surface", "conform"] and len(opts) == 4
+      and "FOUNDATION_ORDER" in panels[panels.index("const fsel"):panels.index("fsel.addEventListener")], order)
+check("  rest is the one marked as recommended, and no choice shows its stored word", "(recommended)" in opts[0][1] and not any("(recommended)" in t for _, t in opts[1:])
+      and not any(re.search(r"\b(rest|surface|conform)\b", t, re.I) for _, t in opts), opts)
+check("  no choice is longer than the longest one was (the control keeps its size)", max(len(t) for _, t in opts) <= len("rest: on the level's own ground, no lift (experimental)"), opts)
+texts = panels + main + names + (EDITOR.parent / "docs" / "manual.md").read_text(encoding="utf-8")
+hits = [m.group(0) for m in re.finditer(r"[^.\n]*(\brest\b|Improved foundation)[^.\n]*experimental[^.\n]*|[^.\n]*experimental[^.\n]*(\"rest\"|improved foundation)[^.\n]*", texts, re.I)]
+check("no text of the page or the manual calls rest (the Improved foundation) experimental", not hits and table.get("rest", ("", "x"))[1] == "recommended", hits[:3])
 check("the page reads a level with no foundation as \"original\"", re.search(r'doc\.settings = Object\.assign\(\{ notes: "", foundation: "original"', main) is not None)
 check("the offer is made for \"original\" only, by the setting's own change", 'S.level.settings.foundation === "original"' in main and 'setFoundation("rest")' in main
-      and "export const setFoundation = (v) => setSetting(\"Foundation mode\", \"foundation\", v, recompose);" in panels
+      and "export const setFoundation = (v) => setSetting(foundationStep(v), \"foundation\", v, recompose);" in panels
       and "fsel.addEventListener(\"change\", () => setFoundation(fsel.value));" in panels)
 
 print(f"\n{passed}/{passed + len(failures)} passed" + (f"; FAILED: {failures}" if failures else ""))
