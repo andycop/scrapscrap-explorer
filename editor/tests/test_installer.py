@@ -91,7 +91,11 @@ installer.game_running = real_running
 if sys.platform == "win32":
     stand_in = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "PING.EXE", FAKE_PROC + ".exe", ["-n", "30", "127.0.0.1"])
 elif sys.platform == "darwin":       # macOS kills a copy of a system program (/bin/sleep) at once; a copy of Python runs
-    stand_in = (Path(os.path.realpath(sys.executable)), FAKE_PROC, ["-c", "import time; time.sleep(30)"])
+    # The program running this test, not sys.executable: in a framework build of Python (python.org's, which GitHub's
+    # macOS runners install) bin/python3.x is a launcher that replaces itself with Resources/Python.app/Contents/MacOS/
+    # Python (CPython Makefile.pre.in installs Mac/pythonw there; Mac/Tools/pythonw.c), so a copy runs as "Python".
+    import psutil
+    stand_in = (Path(psutil.Process().exe()), FAKE_PROC, ["-c", "import time; time.sleep(30)"])
 else:
     stand_in = (Path(shutil.which("sleep") or "/nonexistent"), FAKE_PROC, ["30"])
 STAND_IN_ENV = dict(os.environ, PYTHONHOME=sys.base_prefix) if sys.platform == "darwin" else None  # the copy finds its library
@@ -106,6 +110,9 @@ if stand_in[0].is_file():
         check("  restore refused while it runs", ok, msg)
     finally:
         proc.kill(); proc.wait()
+    gone = time.time() + 10              # GitHub's Windows runner has listed the ended stand-in a moment after wait()
+    while installer.game_running() and time.time() < gone:
+        time.sleep(0.2)
     check("  not running after it exits", not installer.game_running())
 else:
     print("SKIP  real process detection: no stand-in program found")

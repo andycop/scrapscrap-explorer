@@ -2971,6 +2971,23 @@ def err(e):
     return jsonify(ok=False, error=getattr(e, "description", str(e))), e.code
 
 
+def local_server(port):
+    """The editor's HTTP server on 127.0.0.1: werkzeug's, a thread for each request (as make_server(threaded=True)
+    gives), bound without asking the system for the host name of 127.0.0.1. Python's HTTPServer.server_bind asks for
+    it (socket.getfqdn) and nothing here uses it; on some Macs that lookup waits about 35 seconds in the system's mDNS
+    search before the editor answers (packaging/macos/mac_app.py, "Start time", whose local_names() covers the Mac
+    app). The name is set to "localhost", what that lookup usually answers."""
+    import socketserver
+    from werkzeug.serving import ThreadedWSGIServer
+
+    class Server(ThreadedWSGIServer):
+        def server_bind(self):
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = "localhost", self.server_address[1]
+
+    return Server("127.0.0.1", port, app)
+
+
 def main():
     try:
         paths.config()
@@ -2998,8 +3015,7 @@ def main():
               + ", ".join(repr(n) for n in odd[:20]) + (" ..." if len(odd) > 20 else "")
               + ". Rename the folder to list it.", flush=True)
     quiet_server_banner()
-    from werkzeug.serving import make_server
-    srv = make_server("127.0.0.1", a.port, app, threaded=True)   # holds the port first: if it is in use, only that is said
+    srv = local_server(a.port)                           # holds the port first: if it is in use, only that is said
     print(f"level editor on {url} (running on this computer only; stop it with Ctrl+C)", flush=True)
     if not launch_first_start(url):
         say_ready()
