@@ -172,6 +172,14 @@ once. It also holds Erase held still, Sculpt (Raise) held still and ended by Esc
 Physics brush painting nothing more while held still. It counts the animation frames the page asks for. Nothing is
 saved.
 
+The `cuts` section holds the rule for closed lists (selects, `static/js/listtitle.js`): where a list's closed box cuts
+its chosen entry short, the list's tooltip gives that entry in full. At 1920, 1366, 1280x752 and 900 wide it opens
+every tool's panel and side tab, the details of one object of each kind and of the base, the Layers drawer, the
+windows New level, Open, Save as, Export, Install, Site and Share, and the player page's menu, list of levels and
+OPTIONS, and in each chooses every entry of every list in turn, measuring the entry in the list's own font against
+its closed box (`lib.mjs` `listsTitled`, also used by `restoffer` and `t47`). It prints a table of the lists with
+their worst case, and lists as INFO the text that a box clips (an ellipsis or a hidden overflow) in each view.
+
 `pictures.mjs` is not a check: it takes the manual's and the README's pictures (`docs/img`) again, with the same
 stand-in game folder, base data, Playwright and headless browser as the checks, on its own port (8796). See "The
 manual's pictures" in `docs/testing.md`.
