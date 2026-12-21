@@ -31,6 +31,13 @@ the running copy's window forward (or says it is open) and ends; a crashed copy 
 Output: a windowed app has no console, so everything the server prints goes to logs/app.log in the data folder
 (LogFile: a few files of 2 MB at most).
 
+Missing files: Windows' Extract All writes the program first and the libraries in _internal over the next 20 seconds
+or so, while the app's folder already looks complete. A start in that time failed inside numpy with a traceback and
+numpy's advice text. Now the launcher first compares the folder with the build's list of the app's files
+(appfiles.py, milliseconds), and the first large imports (the editor server and the window library) are wrapped
+(load()): either way a frozen app that cannot load its own files shows one plain message (MISSING_FILES) in a small
+window, writes the technical detail to the log, and ends with exit code 1 (cannot_start()).
+
 Helper runs: editor/selfcheck.py checks a new game version in a child process started as
 "<python> -I <path>/selfcheck.py --inner ...". Frozen, sys.executable is this program, so such a call arrives here
 and is run as that module, with no window.
@@ -97,6 +104,63 @@ def helper_run(argv):
         sys.stdout.flush()
         os._exit(0)
     return False
+
+
+MISSING_FILES = (f"{TITLE} could not start because some of its files are missing or not complete.\n\n"
+                 "If the zip is still being unpacked, wait until that has finished (the app's folder can look "
+                 "complete before every file is in it), then start the app again.\n\n"
+                 "If it still does not start, unpack the zip again into a new folder.")
+
+
+def bundle_dirs():
+    """(the app's folder, its _internal folder) of the frozen app."""
+    return Path(sys.executable).resolve().parent, Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+
+
+def alert(text):
+    """One small window with text and an OK button, made with what the system has, before anything of the app's own
+    libraries is loaded: on Windows the system's message box (user32, through ctypes, whose two files Extract All
+    writes among the first), on macOS an alert (onecopy.tell, osascript)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, TITLE, 0x30 | 0x10000)   # MB_ICONWARNING, MB_SETFOREGROUND
+            return
+        except Exception:                                # noqa: BLE001 (then as below)
+            pass
+    import onecopy
+    onecopy.tell(TITLE, text)
+
+
+def cannot_start(detail, log_dir=None):
+    """The app cannot load its own files: the detail goes to the log (opened here if it is not yet, and if it cannot
+    be, the message still shows), the user sees MISSING_FILES only, and the program ends with exit code 1."""
+    if log_dir is not None and not isinstance(sys.stdout, LogFile) and (FROZEN or sys.stdout is None):
+        try:
+            sys.stdout = sys.stderr = LogFile(log_dir)
+        except OSError:
+            _std_streams()
+    try:
+        print(f"\n--- {TITLE} {time.strftime('%Y-%m-%d %H:%M:%S')}: cannot start, some of its files are missing or "
+              f"not complete\n{detail}", flush=True)
+    except Exception:                                    # noqa: BLE001 (nowhere to write: the message still shows)
+        pass
+    alert(MISSING_FILES)
+    os._exit(1)
+
+
+def load(name):
+    """Import one of the app's large modules (the editor server with numpy and the rest; the window library). In the
+    frozen app an ImportError or OSError here means its files are not all there (a DLL that cannot be found):
+    cannot_start() says so plainly. Run from source it is raised as it is."""
+    import importlib
+    try:
+        return importlib.import_module(name)
+    except (ImportError, OSError):
+        if not FROZEN:
+            raise
+        import traceback
+        cannot_start(traceback.format_exc().rstrip())
 
 
 def pick_port(preferred):
@@ -486,11 +550,15 @@ def main(link_guard=None, on_window=None):
     global _window
     t0 = time.monotonic()
     asked = port_arg(sys.argv)
+    import appfiles
+    missing = appfiles.check(*bundle_dirs()) if FROZEN else None   # first: are the app's own files all there?
     import dataroot
     root = dataroot.launcher_env(FROZEN)                 # packaged: SCRAPEDIT_DATA_ROOT, a per-user folder
     import paths                                         # the editor's settings file (in the data folder)
     home = paths.CONFIG_FILE.parent
     log_dir = home / "logs"
+    if missing:
+        cannot_start(missing, log_dir)                   # before the lock, the server and the window
     if FROZEN or sys.stdout is None:
         sys.stdout = sys.stderr = LogFile(log_dir)
     print(f"\n--- {TITLE} start {time.strftime('%Y-%m-%d %H:%M:%S')} (frozen={FROZEN}, data folder {home})", flush=True)
@@ -519,7 +587,7 @@ def main(link_guard=None, on_window=None):
             except Exception:                            # noqa: BLE001 (server.main reports a bad settings file)
                 preferred = 8765
             port = pick_port(preferred)
-        import server                                    # the unchanged editor server
+        server = load("server")                          # the unchanged editor server (numpy and the rest)
         sys.argv = [sys.argv[0], "--port", str(port), "--no-browser"]
 
         def run_server():
@@ -535,7 +603,7 @@ def main(link_guard=None, on_window=None):
         threading.Thread(target=run_server, name="editor-server", daemon=True).start()
         return port
 
-    import webview
+    webview = load("webview")                            # the window library (pythonnet on Windows)
     # Downloads: the editor's "Export level" is a blob: link with a download attribute made by its own page. pywebview
     # 6.2.1 cancels every download unless ALLOW_DOWNLOADS is on (webview/platforms/edgechromium.py,
     # EdgeChrome.on_download_starting); with it on, that handler asks where to save in a Save dialog (Downloads

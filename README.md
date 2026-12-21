@@ -68,7 +68,8 @@ Download the app's zip from this project's **Releases** page on GitHub: `SCRAPSC
 `SCRAPSCRAP-Levels-1.5.0-mac-arm64.zip` for 1.5.0. No Python is needed, and the editor opens in a window of its own.
 
 - **Windows:** unzip it anywhere and run `SCRAPSCRAP Levels.exe` in the `SCRAPSCRAP Levels` folder; it needs the
-  whole folder. The first time you open the app, Windows shows a blue page saying "Windows protected your PC",
+  whole folder. Wait until Windows has finished unpacking (its progress window has closed) before you start the app:
+  the folder can look complete some seconds before every file is in it. The first time you open the app, Windows shows a blue page saying "Windows protected your PC",
   because the app is not signed. Click "More info", then "Run anyway". Windows does not ask again after that.
 - **Mac:** unpack the zip and drag `SCRAPSCRAP Levels` into Applications. The app is not signed, so macOS refuses to
   open it until you allow it once: the steps are in the manual, under [The Mac app](docs/manual.md#the-mac-app).

@@ -19,6 +19,24 @@ no Python install, no console window, no browser tab. From 1.5.0 the app is publ
   internet, and .NET then refused pythonnet's `Python.Runtime.dll`, which the window needs: the app stopped at start
   with "Failed to resolve Python.Runtime.Loader.Initialize" (#105). Its `loadFromRemoteSources` setting lets .NET load
   the app's own DLLs with that mark. A folder built on the same PC has no mark, so it started either way.
+- `appfiles.py` is the list of the app's own files. The spec writes `_internal\app-files.json` at the end of the
+  build (every file of the app's folder with its size, the program and the list itself left out), and the launcher
+  compares the folder with it first thing at each start: a few milliseconds (about 10 ms for the 573 files of
+  1.5.0-rc.7), nothing is opened or read, files that are not in the list are ignored. If a listed file is missing or
+  has another size, the app shows one small window ("could not start because some of its files are missing or not
+  complete ... If the zip is still being unpacked, wait until that has finished ...") and ends with exit code 1; the
+  detail goes to `logs\app.log`. The first large imports (the editor server, the window library) are wrapped the same
+  way, so an `ImportError` or `OSError` there gives the same message and never a traceback (`load()` and
+  `cannot_start()` in `app.py`). Why: Windows' Extract All writes the program first and the rest of the app over the
+  next 20 seconds or so, while the app's folder already shows its final contents. A start in that time stopped with
+  numpy's long "IMPORTANT: PLEASE READ THIS" error: `numpy.libs` and its two DLLs were not on disk yet.
+- `make_zip.py` makes the release zip from the built folder: standard library only, the folder under its own name,
+  deflate, a fixed order with everything under `_internal` first, then the `.exe.config`, then the program last. It
+  refuses a folder that does not match the build's list of files. A tool that unpacks in the zip's order (tar,
+  Python's zipfile; 7-Zip and most others are expected to, not checked) then writes the program only when the rest
+  is there. Extract All does not keep to the zip's order (measured on Windows 11 with 1.5.0-rc.7: it writes each
+  folder's own files in name order, then its subfolders, so the program first whatever the zip says); for it, the
+  start check above is what helps.
 - `app.py --port N` uses that port and no other (for tests); without it the port comes from the settings.
 - Outside links (the site's pages, pairing) open in the user's default browser, only for http and https addresses and
   only on a click; the window itself never leaves the editor's page (`guard_links()` in `app.py`, for pywebview 6.2.1).
@@ -53,9 +71,24 @@ venv\Scripts\pyinstaller.exe --noconfirm packaging\windows\scrapscrap-levels.spe
 ```
 
 The program is `dist\SCRAPSCRAP Levels\SCRAPSCRAP Levels.exe`; ship the whole `dist\SCRAPSCRAP Levels` folder,
-`SCRAPSCRAP Levels.exe.config` included.
+`SCRAPSCRAP Levels.exe.config` and `_internal\app-files.json` included.
 Tested with Python 3.13.17, PyInstaller 6.22.3 (hooks-contrib 2026.11), pywebview 6.2.1 (pythonnet 3.2.1). The
 freeze takes about 2 minutes. `requirements.txt` installs mujoco-core on Windows; the spec excludes it unless asked.
+
+Make the zip with `make_zip.py`, not by hand (the hand-made zips up to 1.5.0-rc.7 had the program as their second
+entry):
+
+```
+venv\Scripts\python.exe packaging\windows\make_zip.py "dist\SCRAPSCRAP Levels" SCRAPSCRAP-Levels-<version>-windows.zip
+```
+
+It takes about half a minute (743 entries and 118 MB for the 1.5.0-rc.7 folder) and its last line names the program
+as the last entry.
+
+The Mac zip (`ditto -c -k --keepParent`) is left as it is: in the 1.5.0-rc.6 Mac zip `Contents/Info.plist` is
+already the last entry. Whether Finder starts a half-unpacked app, and in which order its Archive Utility writes the
+files, was not checked. The Mac app runs the same launcher, so a failed first large import gives the same plain
+message there; the Mac spec writes no list of files, so the file check is skipped on a Mac.
 
 ## Where it keeps things
 
