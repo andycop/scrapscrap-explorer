@@ -2,7 +2,7 @@
 """The editor's client for the level site: every call the editor makes to the site goes through Client._call.
 
 Written to the editor-site contract (site repository, contract/contract.md, contract 1.3, with the edge rules of the
-proposed 1.4 section 8.4). A pinned copy of its openapi.yaml is in docs/site-contract/. Nothing in this module runs on
+proposed 1.4 section 8.4, and the two browse calls of contract 1.4: GET levels and a version's preview). A pinned copy of its openapi.yaml is in docs/site-contract/. Nothing in this module runs on
 import, and the editor's local server does not use it yet: the editor still makes no network call of its own.
 
 The site address is the setting "site_url" in the editor's config.json (default https://scrapscrap-explorer.com).
@@ -13,6 +13,8 @@ What every call does (Client._call):
 - sends exactly: Host, Accept-Encoding: identity, User-Agent: scrapedit, Scrapworld-Contract, Scrapworld-Editor
   (release.RELEASE), plus
   Authorization on token calls and the body headers (Content-Type, Content-Length, Idempotency-Key) where needed;
+  GET info alone also carries Scrapworld-First, Scrapworld-System and Scrapworld-Kind (and Cache-Control: no-cache
+  with a first check), which identify no computer and no person: see firstcheck.py;
 - the token goes only to the site it was paired with, and only over https (or loopback http);
 - follows at most one 308, only to the configured origin or https://scrapscrap-explorer.com, and never repeats a token
   call to any origin other than the paired one; no other redirect is followed (http.client follows none by itself);
@@ -46,6 +48,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 
+import firstcheck
 import release
 import sitetoken
 
@@ -65,6 +68,8 @@ LONG_READ_TIMEOUT = 120.0  # POST shares (contract 8.1); also the file download 
 JSON_DEADLINE = 60.0      # the whole reply of an ordinary call must arrive within this (the editor's choice)
 LONG_DEADLINE = 180.0     # the whole reply of a share upload or a file download (the editor's choice)
 CAP_JSON = 1 << 20        # 1 MiB: no JSON reply of the contract comes near it (the editor's choice)
+CAP_PREVIEW = 2 << 20     # 2 MiB: a level's preview image (the editor's choice)
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 GAP = 1.0                 # seconds between the starts of two calls (8.4 rule 3)
 BACKOFF_FIRST = 5.0       # 8.4 rule 2: 5 s, doubling, at most 60 s
 BACKOFF_MAX = 60.0
@@ -84,6 +89,7 @@ SHARE_ID_RE = re.compile(r"^sh_[A-Za-z0-9]{8,32}$")
 DEVICE_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 API_PATH_RE = re.compile(r"^/scrapworld-api/v1/[A-Za-z0-9/_.-]{1,200}$")
 CONTRACT_RE = re.compile(r"^1\.[0-9]{1,3}$")
+CURSOR_RE = re.compile(r"^[A-Za-z0-9._:~-]{1,31}$")      # a next_cursor of GET levels (opaque, at most 31 characters)
 CODE_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 SHARE_FIELDS = frozenset(("content_hash", "file_sha256", "update_of", "remix_of", "categories", "licence",
                           "editor_version"))
@@ -389,14 +395,16 @@ class Client:
 
     site_url: None reads the setting (configured_site_url()). store: a sitetoken.TokenStore (default: the per-user
     folder). pacer, sleep, clock: injectable for tests. connect(scheme, host, port, timeout) -> an http.client
-    connection: injectable for tests."""
+    connection: injectable for tests. first: a firstcheck.FirstCheck (default: one in the store's folder; a store
+    without a folder keeps no date, and GET info then says Scrapworld-First: none)."""
 
     def __init__(self, site_url=None, store=None, pacer=None, sleep=time.sleep, clock=time.monotonic, connect=None,
-                 connect_timeout=CONNECT_TIMEOUT, read_timeout=READ_TIMEOUT, long_read_timeout=LONG_READ_TIMEOUT,
+                 first=None, connect_timeout=CONNECT_TIMEOUT, read_timeout=READ_TIMEOUT, long_read_timeout=LONG_READ_TIMEOUT,
                  deadline=JSON_DEADLINE, long_deadline=LONG_DEADLINE):
         self.site_url = configured_site_url() if site_url is None else site_url
         self.origin, self.bad_site_url = check_site_url(self.site_url)
         self.store = store if store is not None else sitetoken.TokenStore()
+        self.first = first if first is not None else firstcheck.FirstCheck(getattr(self.store, "folder", None))
         self.pacer = pacer or PACER
         self.sleep, self.clock = sleep, clock
         self.connect = connect or _connect
@@ -419,13 +427,25 @@ class Client:
         with self._lock:
             if not force and self._info is not None and self.clock() - self._info_at < max_age:
                 return self._info
-        r = self._call("GET", "info", query={"platform": platform or this_platform()})
+        # whether this is the first check of the day, week and month, and what the editor runs as (firstcheck.py);
+        # the date is moved only by an answer of the site: HTTP 200 with a valid body
+        first_headers, claim = self.first.begin()
+        answered = False
+        try:
+            r = self._call("GET", "info", query={"platform": platform or this_platform()},
+                           extra_headers=first_headers)
+            ed = None
+            if r.ok:
+                d = r.data
+                ed = d.get("editor") if isinstance(d, dict) else None
+                if not (isinstance(ed, dict) and isinstance(ed.get("status"), str)
+                        and isinstance(ed.get("message"), str)
+                        and isinstance(d.get("contract_max"), str) and CONTRACT_RE.match(d["contract_max"])):
+                    return NotAnswering(message=NOT_ANSWERING, reason="edge", status=r.status)
+                answered = r.status == 200
+        finally:
+            self.first.done(claim, answered)
         if r.ok:
-            d = r.data
-            ed = d.get("editor") if isinstance(d, dict) else None
-            if not (isinstance(ed, dict) and isinstance(ed.get("status"), str) and isinstance(ed.get("message"), str)
-                    and isinstance(d.get("contract_max"), str) and CONTRACT_RE.match(d["contract_max"])):
-                return NotAnswering(message=NOT_ANSWERING, reason="edge", status=r.status)
             with self._lock:
                 self._info, self._info_at = r, self.clock()
                 self.too_old = ed["status"] == "too_old"
@@ -472,6 +492,32 @@ class Client:
         r = self._call("GET", url, expect="zip", cap=size, long=True, tries=tries)
         if r.ok and (len(r.data) != size or hashlib.sha256(r.data).hexdigest() != sha):
             return NotAnswering(message=NOT_ANSWERING, reason="hash_mismatch", status=r.status)
+        return r
+
+    def levels(self, cursor=None, limit=None, tries=1):
+        """GET levels (contract 2.11, from 1.4): one page of the levels the site lists, sort newest (the only value
+        this editor sends). Never with the token, even when paired. cursor: a next_cursor the site gave, passed back
+        unchanged; limit: 1 to 50 (None: the site's default). Ok.data is the LevelList as the site sent it (the
+        caller checks the items)."""
+        query = {"sort": "newest"}
+        if limit is not None:
+            if not (isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= 50):
+                return Refused(message="That is not a page size the site takes.", code="bad_request")
+            query["limit"] = limit
+        if cursor is not None:
+            if not (isinstance(cursor, str) and CURSOR_RE.match(cursor)):
+                return Refused(message="That is not a page of the site's list.", code="bad_request")
+            query["cursor"] = cursor
+        return self._call("GET", "levels", query=query, tries=tries)
+
+    def preview(self, slug, number, tries=1):
+        """GET levels/{slug}/versions/{number}/preview (contract 2.12, from 1.4): the version's preview image, never
+        with the token. Ok.data is the PNG's bytes (at most CAP_PREVIEW, with the PNG signature)."""
+        if not _slug_ok(slug) or not (isinstance(number, int) and not isinstance(number, bool) and number >= 1):
+            return Refused(message=BAD_LINK, code="bad_link")
+        r = self._call("GET", f"levels/{slug}/versions/{number}/preview", expect="png", cap=CAP_PREVIEW, tries=tries)
+        if r.ok and not r.data.startswith(PNG_SIGNATURE):
+            return NotAnswering(message=NOT_ANSWERING, reason="edge", status=r.status)
         return r
 
     def pair_start(self):
@@ -766,8 +812,8 @@ class Client:
         if 200 <= st < 300:
             if expect == "empty":
                 return Ok(status=st, data=None, contract=contract)
-            if expect == "zip":
-                if ctype == "application/zip":
+            if expect in ("zip", "png"):
+                if ctype == ("application/zip" if expect == "zip" else "image/png"):
                     return Ok(status=st, data=raw.body, contract=contract)
                 return NotAnswering(message=NOT_ANSWERING, reason="edge", status=st, retry_after=ra)
             d = _parse_json(raw.body) if ctype == "application/json" else None

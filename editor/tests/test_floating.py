@@ -3,8 +3,10 @@
 
   1. the settle, on made-up boxes: a box lands on the one under it, a box beside a taller one falls past it to the
      ground, a stack comes down together, two boxes that only hold each other up come down together, and fixed
-     boxes do not move; a box left 0.2 m in the ground (by the physics) is lifted out onto it; a puzzle terminal
-     holds scrap up at its colliders' top (not on the pour's padding around them), and a relic holds nothing up
+     boxes do not move; lowered in parts with a stop asked between them (a cancel), a heap of boxes comes down the
+     same as in one go, to the bit, and a stop that raises ends it; a box left 0.2 m in the ground (by the physics) is
+     lifted out onto it; a puzzle terminal holds scrap up at its colliders' top (not on the pour's padding around
+     them), and a relic holds nothing up
   2. the visual meshes: the middle of a barrel's mesh is 0.5 m above its pivot, a disk safe's 0.93 m; a building part
      scaled with its body (ScaleWithBody) gets the scale of its record's box: scaled, a typical part's mesh box is its
      record's box, unscaled it is not; drawn about the record's position (the pivot), (almost) no barrel, gas tank,
@@ -89,6 +91,45 @@ drop = lines.settle(np.array([0]), tol=0.02, follow=np.arange(1, len(P)))
 check("left in place: what rested on a piece that came down follows it (0.3 m each), the rest stays",
       all(abs(drop[k] - v) < 0.02 for k, v in {0: 0.3, 1: 0.3, 2: 0.3, 3: 0.0, 4: 0.0, 5: 0.0}.items()) and lines.followed == 2,
       (np.round(drop[:len(P)], 3), lines.followed))
+# the settle lowers the pieces in parts (settle.STOP_PIECES of them between two asks of a cancelled build's stop): the
+# same as in one go, to the bit; a stop that raises ends it there
+rng = np.random.default_rng(7)
+n_h = 400
+P_h = np.c_[rng.uniform(-4, 4, n_h), rng.uniform(0.5, 12.0, n_h), rng.uniform(-4, 4, n_h)]   # a heap of boxes in the air
+
+
+def heap():
+    return ST.Lines(P_h, np.repeat(I3[None], n_h, 0), np.full((n_h, 3), 0.25), np.zeros(n_h, np.int64), mesh, H, geo, r=0.03)
+
+
+class Stopped(BaseException):
+    pass
+
+
+was, asked, stops = ST.STOP_PIECES, [], [0]
+
+
+def stop_third():
+    stops[0] += 1
+    if stops[0] == 3:
+        raise Stopped
+
+
+try:
+    whole = heap(); d_whole = whole.settle(np.arange(n_h), tol=0.02)
+    ST.STOP_PIECES = 7
+    parts = heap(); d_parts = parts.settle(np.arange(n_h), tol=0.02, stop=lambda: asked.append(1))
+    try:
+        heap().settle(np.arange(n_h), tol=0.02, stop=stop_third)
+        ended = False
+    except Stopped:
+        ended = True
+finally:
+    ST.STOP_PIECES = was
+check("the settle in parts of 7 pieces, a stop asked between them: the same drops and places as in one go, to the bit",
+      np.array_equal(d_whole, d_parts) and np.array_equal(whole.y0, parts.y0) and np.array_equal(whole.box, parts.box)
+      and d_whole.max() > 1.0 and len(asked) > n_h // 7, (len(asked), round(float(d_whole.max()), 2), len(whole.passes)))
+check("  a stop that raises ends it there", ended and stops[0] == 3, stops[0])
 import re  # noqa: E402
 js = (Path(__file__).resolve().parents[1] / "static" / "js" / "problems.js").read_text(encoding="utf-8")
 
@@ -104,11 +145,14 @@ txt = BL.floating_warning(3, 7)
 m = re.match(js_regex("still hang more than"), txt)
 check("the build's floating warning is the one the problems list explains, with its counts",
       bool(m) and m.groups() == ("3", "0.05", "7"), txt)
-for err, marker in ((None, "is not installed"), (ModuleNotFoundError("No module named 'mujoco'"), "is not installed"),
+import physics_check as PC  # noqa: E402
+no_phys = re.search(r"^const WITHOUT_PHYSICS = /(.+)/;$", js, re.M)
+for err, marker in ((ModuleNotFoundError("No module named 'mujoco'"), "MuJoCo is not installed"),
                     (RuntimeError("invalid value for environment variable MUJOCO_GL: x"), "would not load")):
-    txt = BL.physics_missing_warning(err)
-    check(f"without the physics ({type(err).__name__}): the warning is the one the problems list explains ({marker})",
-          re.match(js_regex(marker), txt) is not None, txt[:90])
+    txt = BL.physics_not_run_warning(PC.check(None, env="off", mujoco_error=err))
+    check(f"without the physics ({type(err).__name__}): the warning carries its cause's code, and the page knows it ({marker})",
+          txt.startswith("physics: not run [box3d-off]: ") and marker in txt and bool(no_phys)
+          and re.match(no_phys.group(1), txt) is not None, txt[:90])
 lines = ST.Lines(np.array([[0.0, 0.0, 0.0], [2.0, 0.2, 0.0], [4.0, 0.19, 0.0]]), np.repeat(I3[None], 3, 0), np.full((3, 3), 0.2),
                  np.zeros(3, np.int64), mesh, H, geo, r=0.03)
 up = lines.lift_out(np.arange(3), tol=0.02)

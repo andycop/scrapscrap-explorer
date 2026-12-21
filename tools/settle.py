@@ -18,6 +18,8 @@ import numpy as np
 from numba import njit, prange
 
 R_DEFAULT = 0.03                     # line spacing (m)
+STOP_PIECES = 8192                   # pieces lowered between two calls of settle's stop (in a pass over a whole map's
+                                     # pieces, about a second; one go took 20 s)
 STEP = 0.002                         # height unit on a line (m)
 EMPTY = 65535
 CUBE_V = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], np.float64)
@@ -25,7 +27,7 @@ CUBE_T = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5,
                    [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]], np.int64)
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _extents(P, R, SC, mi, V, vo):
     n = P.shape[0]
     box = np.empty((n, 6))
@@ -41,7 +43,7 @@ def _extents(P, R, SC, mi, V, vo):
     return box
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _vertex_ground(P, R, SC, mi, V, vo, y0, H, ox, oz, tc):
     """Per item: its lowest vertex's height over the ground under it, less its base y0 (add the current y0 to get it
     for the item where it is now: it only moves up and down)."""
@@ -59,7 +61,7 @@ def _vertex_ground(P, R, SC, mi, V, vo, y0, H, ox, oz, tc):
     return out
 
 
-@njit(inline="always")
+@njit(inline="always", nogil=True)
 def _put(BOT, TOP, base, y0, gi0, gj0, ni, nj, r, x, y, z):
     i = min(max(int(np.floor(x / r)) - gi0, 0), ni - 1); j = min(max(int(np.floor(z / r)) - gj0, 0), nj - 1)
     u = int(round((y - y0) / STEP))
@@ -69,7 +71,7 @@ def _put(BOT, TOP, base, y0, gi0, gj0, ni, nj, r, x, y, z):
     if u > TOP[k]: TOP[k] = u
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _rasterise(P, R, SC, mi, V, T, vo, to, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP):
     """Every triangle's height on the grid lines through it (line (i, j) passes through ((i + .5) r, (j + .5) r))."""
     for p in prange(P.shape[0]):
@@ -99,7 +101,7 @@ def _rasterise(P, R, SC, mi, V, T, vo, to, r, y0, gi0, gj0, gni, gnj, off, BOT, 
                     _put(BOT, TOP, base, y0[p], gi0[p], gj0[p], ni, nj, r, xc, l1 * a[1] + l2 * b[1] + l3 * c[1], zc)
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _bilinear(H, ox, oz, tc, x, z):
     ny, nx = H.shape
     fx = (x - ox) / tc; fz = (z - oz) / tc
@@ -108,7 +110,7 @@ def _bilinear(H, ox, oz, tc, x, z):
     return (H[j, i] * (1 - u) + H[j, i + 1] * u) * (1 - v) + (H[j + 1, i] * (1 - u) + H[j + 1, i + 1] * u) * v
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _buckets(box, small, bx0, bz0, bs, nbx, nbz):
     n = small.shape[0]
     key = np.empty(n, np.int64)
@@ -124,7 +126,7 @@ def _buckets(box, small, bx0, bz0, bs, nbx, nbz):
     return order, start
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _gap(p, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order, start, nbx, nbz, bx0, bz0, bs, mb, big, vb, excl, cand):
     """Gap of item p (see the module notes) and the item it would land on (-1: the ground; -2: p is on no line, too
     thin to judge, gap 0). Items marked in excl are not supports."""
@@ -172,7 +174,7 @@ def _gap(p, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order,
     return g, w
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _settle(seq, dirty, can_move, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order, start, nbx, nbz, bx0, bz0,
             bs, mb, big, vb, tol, max_drop):
     """Go through seq (movable pieces, lowest first) and lower each dirty one by its gap as it is when its turn comes.
@@ -203,7 +205,7 @@ def _settle(seq, dirty, can_move, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP,
     return drop
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _over(moved, can_move, box, order, start, nbx, nbz, bx0, bz0, bs, mb, big):
     """Movable items over (or beside) the moved ones: the only ones whose support can have changed."""
     mark = np.zeros(box.shape[0], np.bool_)
@@ -226,7 +228,7 @@ def _over(moved, can_move, box, order, start, nbx, nbz, bx0, bz0, bs, mb, big):
     return np.flatnonzero(mark)
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _check(which, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order, start, nbx, nbz, bx0, bz0, bs, mb, big, vb, excl):
     gap = np.empty(which.shape[0]); who = np.empty(which.shape[0], np.int64)
     for k in prange(which.shape[0]):
@@ -235,7 +237,7 @@ def _check(which, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, 
     return gap, who
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _touching(which, fixed, tol, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, order, start, nbx, nbz, bx0,
               bz0, bs, mb, big, vb):
     """Per piece in which: up to 16 movable items it rests on (within tol under or into its underside, on any line)
@@ -289,7 +291,7 @@ def _touching(which, fixed, tol, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, 
     return sup, ground
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _grounded(which, sup, ground, n_items):
     """Pieces that reach the ground or something fixed through what they rest on."""
     at = np.full(n_items, -1, np.int64)
@@ -308,7 +310,7 @@ def _grounded(which, sup, ground, n_items):
     return g
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=True, nogil=True)
 def _below(which, box, r, y0, gi0, gj0, gni, gnj, off, BOT, TOP, H, ox, oz, tc, vb):
     """How far each piece's mesh reaches below the ground (m; <= 0: all of it is above)."""
     out = np.full(which.shape[0], -1e30)
@@ -404,19 +406,20 @@ class Lines:
         SUP[movable], GR[movable] = _touching(movable, fixed, float(tol), *self._args())
         return self._groups(movable, SUP, GR)
 
-    def settle(self, movable, tol=0.02, max_drop=60.0, passes=40, follow=()):
+    def settle(self, movable, tol=0.02, max_drop=60.0, passes=40, follow=(), stop=None):
         """Lower the given pieces (item indices) onto what is under them; returns the drop per item (m, >= 0).
         A pass finds the pieces that hang (in parallel) and lowers them lowest first, a piece that moves waking the
         ones over it; then groups that only hold each other up come down together. The first pass looks at every
         movable piece, later ones only at those over or beside what moved; what rests on what is kept up to date
         for the whole level, so a group is found wherever its loss of support began.
         follow (item indices): pieces that stay where they are unless what they rested on came down; then they come
-        down too, as movable pieces (and so on). self.followed: how many did."""
+        down too, as movable pieces (and so on). self.followed: how many did. stop, optional: called before each pass and
+        between its steps (a cancelled build's: it raises, and the settle ends there)."""
         movable = np.asarray(movable, np.int64)
         follow = np.setdiff1d(np.asarray(follow, np.int64), movable)
         self.passes, self.followed = [], 0
         y0_was, box_was = (self.y0.copy(), self.box.copy()) if len(follow) else (None, None)
-        drop = self._run(movable, tol, max_drop, passes)
+        drop = self._run(movable, tol, max_drop, passes, stop)
         while len(follow) and drop.any():
             can_f = np.zeros(len(self.P), np.bool_); can_f[follow] = True
             near = self._over(np.flatnonzero(drop > 0), can_f)
@@ -435,11 +438,11 @@ class Lines:
                 break
             self.followed += len(new)
             movable, follow = np.r_[movable, new], np.setdiff1d(follow, new)
-            drop = drop + self._run(movable, tol, max_drop, passes)
+            drop = drop + self._run(movable, tol, max_drop, passes, stop)
         self._drop = drop
         return drop
 
-    def _run(self, movable, tol, max_drop, passes):
+    def _run(self, movable, tol, max_drop, passes, stop=None):
         """The passes of settle() for the given movable pieces, from where the items are now; returns the drop per item."""
         import time
         self._drop = np.zeros(len(self.P))
@@ -450,16 +453,23 @@ class Lines:
         SUP = np.full((len(self.P), 16), -1, np.int64); GR = np.zeros(len(self.P), np.bool_)
         look = movable
         for _ in range(passes):
+            if stop is not None:
+                stop()
             t0 = time.time(); before = self._drop.copy()
             gap, _ = self.check(look)
             dirty = np.zeros(len(self.P), np.bool_); dirty[look[(gap > tol) & (gap < max_drop)]] = True
             n_dirty = int(dirty.sum())
-            if n_dirty:
-                seq = movable[np.argsort(self.box[movable, 1], kind="stable")]
-                self._drop += _settle(seq, dirty, can_move, *self._args(), float(tol), float(max_drop))
+            if n_dirty:                                  # lowest first, in parts as in one go (what a part changes, the
+                seq = movable[np.argsort(self.box[movable, 1], kind="stable")]   # next one sees), a stop between them
+                for a in range(0, len(seq), STOP_PIECES):
+                    if stop is not None:
+                        stop()
+                    self._drop += _settle(seq[a:a + STOP_PIECES], dirty, can_move, *self._args(), float(tol), float(max_drop))
             t1 = time.time()
             moved = np.flatnonzero(self._drop != before)
             upd = np.union1d(look, self._over(moved, can_move)) if len(moved) else look
+            if stop is not None:
+                stop()
             SUP[upd], GR[upd] = _touching(upd, fixed, float(tol), *self._args())
             ng = 0
             for grp in self._groups(movable, SUP, GR):

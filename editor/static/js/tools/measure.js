@@ -3,7 +3,7 @@
 import { bilinear } from "../compose.js";
 import { S } from "../state.js";
 import { app } from "../app.js";
-import { el, sub } from "../ui.js";
+import { el, sub, details, help } from "../ui.js";
 
 let a = null, b = null, dragging = false;
 const refresh = () => document.dispatchEvent(new CustomEvent("panel-refresh"));
@@ -36,6 +36,7 @@ export default {
   move(e) { if (dragging) { b = [e.x, e.z]; app.view.request(); app.throttledPanel(); } },
   up() { dragging = false; refresh(); },
   onKey(e) { if (e.key === "Escape") { a = b = null; app.view.request(); refresh(); return true; } return false; },
+  keys() { return [["Drag", "measure"], ["Esc", "clear"]]; },
   draw(ctx, view) {
     if (!a || !b) return;
     const [ax, ay] = view.toScreen(a[0], a[1]), [bx, by] = view.toScreen(b[0], b[1]);
@@ -50,18 +51,19 @@ export default {
     ctx.fillStyle = "#4fd1c5"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, mx, my);
   },
   panel(body) {
-    body.append(el("div", { class: "hint" }, "Drag on the map to measure. Esc clears."));
+    help("measure", ["Drag on the map to measure. Esc clears."]);
     const s = stats();
     if (!s) return;
     body.append(sub("Measurement"));
     body.append(el("div", { class: "kv" },
-      el("span", {}, "From"), el("span", {}, `${a[0].toFixed(1)}, ${a[1].toFixed(1)}  (${s.ha.toFixed(1)} m)`),
-      el("span", {}, "To"), el("span", {}, `${b[0].toFixed(1)}, ${b[1].toFixed(1)}  (${s.hb.toFixed(1)} m)`),
       el("span", {}, "Distance"), el("span", {}, `${s.d.toFixed(1)} m (3D ${s.d3.toFixed(1)} m)`),
       el("span", {}, "Height diff"), el("span", {}, `${s.dh >= 0 ? "+" : ""}${s.dh.toFixed(2)} m`),
       el("span", {}, "Average grade"), el("span", {}, `${(s.grade * 100).toFixed(1)}% (${(Math.atan(Math.abs(s.grade)) * 180 / Math.PI).toFixed(1)} deg)`),
       el("span", {}, "Steepest metre"), el("span", { class: s.walk ? "" : "warn" }, `${(s.maxg * 100).toFixed(0)}% (${(Math.atan(s.maxg) * 180 / Math.PI).toFixed(0)} deg)`),
       el("span", {}, "Climb / descent"), el("span", {}, `+${s.up.toFixed(1)} / -${s.down.toFixed(1)} m`),
       el("span", {}, "Walkable line"), el("span", { class: s.walk ? "ok" : "warn" }, s.walk ? "yes" : `no, steeper than ${S.level.settings.max_walk_slope} deg`)));
+    body.append(details("measure", "Details", (box) => box.append(el("div", { class: "kv" },
+      el("span", {}, "From"), el("span", {}, `${a[0].toFixed(1)}, ${a[1].toFixed(1)}  (${s.ha.toFixed(1)} m)`),
+      el("span", {}, "To"), el("span", {}, `${b[0].toFixed(1)}, ${b[1].toFixed(1)}  (${s.hb.toFixed(1)} m)`))), { status: "ends of the line" }));
   },
 };

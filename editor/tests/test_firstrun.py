@@ -98,7 +98,19 @@ check(st["state"] == "ok" and len(exports) == 1, "fresh: first start succeeds an
 check(all(f"{ORIG[f]}  {f}" in sums for f in FILES), "fresh: backup has SHA256SUMS of both files", sums)
 check(all((BACKUP / f).read_bytes() == (GAME / f).read_bytes() for f in FILES), "fresh: backup files equal the game files")
 r = client.get("/")
-check(b"first start" not in r.data and r.status_code == 200, "fresh: / serves the editor afterwards")
+check(b"first start" not in r.data and r.status_code == 200 and b"/static/js/play/main.js" in r.data,
+      "fresh: / serves the player page afterwards (the start page)")
+r = client.get("/editor")
+check(r.status_code == 200 and b"/static/js/main.js" in r.data, "fresh: /editor serves the editor")
+r = client.get("/play")
+check(r.status_code == 200 and b"/static/js/play/main.js" in r.data, "fresh: /play serves the player page")
+CFG.write_text(json.dumps(dict(json.loads(CFG.read_text()), start_page="editor")))
+paths._cfg = None
+r = client.get("/")
+check(b"/static/js/main.js" in r.data and b"play/main.js" not in r.data, "start_page editor: / serves the editor")
+check(b"play/main.js" in client.get("/play").data, "start_page editor: /play still serves the player page")
+CFG.write_text(json.dumps({k: v for k, v in json.loads(CFG.read_text()).items() if k != "start_page"}))
+paths._cfg = None
 import gamesetup  # noqa: E402
 check(gamesetup.job() is None and not (CFG.parent / "data" / "builds.json").exists()
       and json.loads(CFG.read_text())["pristine_dir"] == str(BACKUP), "fresh, known version: no setup job, no record, same backup folder")
@@ -126,9 +138,16 @@ reset()
 st = firstrun.run(server.export)
 check(st["state"] == "problem" and st["kind"] == "modified" and not exports, "modified: refused", st)
 check("27212244" in st["message"] and "Windows" in st["message"] and "Verify" in st["message"], "modified: message names the known build and the fix", st["message"])
+check("Restore original" in st["message"] and "another copy of the editor" in st["message"] and paths.display(BACKUP) in st["message"],
+      "modified, no backup: the message names the missing saved copy and both ways forward", st["message"])
+_page = (paths.static_dir() / "setup.html").read_text(encoding="utf-8")
+_m = next((ln for ln in _page.splitlines() if 'case "modified"' in ln), "")
+check("Two ways forward" in _m and "Restore original" in _m and "${VERIFY}" in _m and chr(0x2014) not in _m,
+      "modified, no backup: the first-start page says it in plain words, keeping the Steam steps", _m)
 check(not BACKUP.exists() or not any(BACKUP.iterdir()), "modified: no backup written")
 r = client.get("/")
 check(b"first start" in r.data, "modified: / serves the setup page")
+check(all(b"first start" in client.get(a).data for a in ("/editor", "/play")), "modified: /editor and /play serve the setup page too")
 r = client.get("/api/base/meta")
 check(r.status_code == 503 and "not set up" in r.get_json()["error"], "modified: base data API answers 503 with a message")
 j = client.get("/api/setup").get_json()
@@ -505,6 +524,194 @@ wl.info('127.0.0.1 - - [11/Dec/2026 09:00:04] "GET /api/levels HTTP/1.1" 200 -')
 wl.removeHandler(h)
 chk("server start: Flask's warning and banner dropped, answered progress polls dropped, other requests logged",
     len(seen) == 3 and "POST /api/setup" in seen[0] and '/api/setup HTTP/1.1" 500' in seen[1] and "GET /api/levels" in seen[2], seen)
+
+# 19. nothing is copied before the user agrees: at launch a first start that would make the backup waits for the
+# page's button (state "waiting", with what it is about to do); one that copies nothing runs at once
+import time  # noqa: E402
+
+
+def settle():
+    for _ in range(400):
+        if firstrun.STATE["state"] != "running":
+            return
+        time.sleep(0.05)
+
+
+needs.remove(BACKUP)
+reset()
+r = server.launch_first_start("http://127.0.0.1:1/")
+p = firstrun.STATE.get("plan") or {}
+chk("launch, no backup yet: the first start waits, nothing copied or read into base data",
+    r == "waiting" and firstrun.STATE["state"] == "waiting" and not BACKUP.exists() and not exports, (r, firstrun.STATE))
+chk("launch, no backup yet: the plan names the game's install folder, where the copy goes and its size",
+    p.get("game_dir") == str(GAME.parent.resolve()) and p.get("copy_dir") == str(BACKUP.resolve().parent)
+    and p.get("size") == 7 << 20 and (p.get("free") is None or p["free"] > 0), p)
+j = client.get("/api/setup").get_json()
+chk("waiting: /api/setup reports it, / serves the setup page",
+    j["needed"] and j["state"] == "waiting" and j["plan"] == p and b"Before we start" in client.get("/").data, j)
+r = client.post("/api/setup", json={"start": False})
+chk("waiting: Try again ({start: false}) still starts nothing",
+    r.status_code == 200 and r.get_json()["state"] == "waiting" and not BACKUP.exists() and not exports, r.get_json())
+r = client.post("/api/setup", json={"game_data_dir": str(GAME.parent), "start": False})
+chk("waiting: choosing a folder saves it and starts nothing",
+    r.status_code == 200 and r.get_json()["state"] == "waiting" and json.loads(CFG.read_text())["game_data_dir"] == str(GAME.resolve())
+    and not BACKUP.exists() and not exports, r.get_json())
+r = client.post("/api/setup", json={})
+settle()
+chk("waiting: the start button (POST {}) runs the first start: backup and base data",
+    r.status_code == 200 and firstrun.STATE["state"] == "ok" and (BACKUP / "SHA256SUMS").exists() and len(exports) == 1, firstrun.STATE)
+chk("done: setup no longer needed, plan cleared", not client.get("/api/setup").get_json()["needed"] and firstrun.STATE["plan"] is None)
+chk("launch, set up already: nothing to do", server.launch_first_start("http://127.0.0.1:1/") is None)
+reset()                                          # the backup is there, the base data is not: only checks and reads
+t = server.launch_first_start("http://127.0.0.1:1/")
+t.join(20) if hasattr(t, "join") else None
+chk("launch with a backup: runs at once (copies nothing)", hasattr(t, "join") and firstrun.STATE["state"] == "ok" and len(exports) == 1,
+    (t, firstrun.STATE))
+needs.remove(BACKUP)
+reset(game_data_dir=str(ROOT / "nowhere"))
+t = server.launch_first_start("http://127.0.0.1:1/")
+t.join(20) if hasattr(t, "join") else None
+chk("launch, game not found: runs at once and asks for the folder",
+    hasattr(t, "join") and firstrun.STATE["kind"] == "game_dir" and not BACKUP.exists(), firstrun.STATE)
+page = (Path(server.paths.static_dir()) / "setup.html").read_text(encoding="utf-8")
+chk("the setup page has the before, running and ready screens and a More detail section",
+    all(s in page for s in ('id="before"', 'id="running"', 'id="ready"', "<summary>More detail</summary>", "Set up the editor")))
+
+# 20. Try a level now: the Ready screen's welcome level (server.WELCOME_EXAMPLE, GET /api/welcome, the /welcome page)
+chk("welcome: the named example is shipped in levels/examples",
+    (server.examples_dir() / server.WELCOME_EXAMPLE).is_file(), server.WELCOME_EXAMPLE)
+reset()                                          # not set up: nothing offered, no error
+j = client.get("/api/welcome")
+chk("welcome: while the editor is not set up, nothing is offered (no error)",
+    j.status_code == 200 and j.get_json()["available"] is False, j.get_json())
+fake_export()                                    # set up now (stub base data)
+firstrun.STATE.update(state="ok")
+real_entries, real_info = server.example_entries, server.build_info
+entry = dict(file=server.WELCOME_EXAMPLE, name="welcome-test", description="", already=None)
+server.example_entries = lambda: [entry]
+j = client.get("/api/welcome").get_json()
+chk("welcome: offered with its file and level name, not imported yet",
+    j["available"] and j["file"] == server.WELCOME_EXAMPLE and j["name"] == "welcome-test" and j["level"] is None and j["build"] is None, j)
+entry["already"] = "welcome-test"
+server.build_info = lambda n: dict(level=n, installable=True, up_to_date=True)
+j = client.get("/api/welcome").get_json()
+chk("welcome: an imported level is named with its build state (the page skips the build when it is up to date)",
+    j["available"] and j["level"] == "welcome-test" and j["build"] == dict(level="welcome-test", installable=True, up_to_date=True), j)
+was = server.WELCOME_EXAMPLE
+server.WELCOME_EXAMPLE = "not-shipped.scrapworld"
+j = client.get("/api/welcome")
+chk("welcome: a setting that names a file that is not there offers nothing, without an error",
+    j.status_code == 200 and j.get_json()["available"] is False, j.get_json())
+server.WELCOME_EXAMPLE = was
+
+
+def broken():
+    raise OSError("unreadable")
+
+
+entry["already"] = None
+real_pic = server.welcome_preview_bytes
+server.welcome_preview_bytes = lambda: None
+j = client.get("/api/welcome").get_json()
+r = client.get("/api/welcome/preview.png")
+chk("welcome picture: none when the example has none (the page then shows only the text)",
+    j["available"] and j["preview"] is None and r.status_code == 404, (j, r.status_code))
+PNG = b"\x89PNG\r\n\x1a\n" + b"stand-in"
+server.welcome_preview_bytes = lambda: PNG
+j = client.get("/api/welcome").get_json()
+r = client.get("/api/welcome/preview.png")
+chk("welcome picture: the example's own preview is served and named in /api/welcome",
+    j["preview"] == "/api/welcome/preview.png" and r.status_code == 200 and r.data == PNG and r.mimetype == "image/png", (j, r.status_code))
+server.welcome_preview_bytes = real_pic
+chk("welcome picture: the real lookup gives nothing (no error) when the example cannot be read",
+    client.get("/api/welcome/preview.png").status_code == 404)
+server.example_entries = broken
+j = client.get("/api/welcome")
+chk("welcome: examples that cannot be read offer nothing, without an error",
+    j.status_code == 200 and j.get_json()["available"] is False, j.get_json())
+server.example_entries, server.build_info = real_entries, real_info
+r = client.get("/welcome")
+chk("welcome: /welcome serves the first-start page (a reload during Try a level now comes back to it)",
+    r.status_code == 200 and b"Try a level now" in r.data and b"api.welcome()" in r.data, r.status_code)
+JS = Path(server.paths.static_dir()) / "js"
+flowjs, apijs = (JS / "playflow.js").read_text(encoding="utf-8"), (JS / "api.js").read_text(encoding="utf-8")
+chk("welcome: the page runs the shared build-and-install steps (playflow.js, as the player page does) and imports for playing",
+    'import { playFlow } from "/static/js/playflow.js"' in page and "flow.run(prepare)" in page and "flow.resume(level, prepare)" in page
+    and "api.playImport(w.file)" in page and '"/api/play/import"' in apijs and "/api/welcome?t=" in apijs)
+chk("welcome: Cancel while the level is being built, and no question; cancelled said in place, not as an error, with "
+    "Try again; a build that had finished first is not put in the game",
+    'id="tcancel"' in page and '<span>Cancel</span><span>Cancelling...</span>' in page and "await flow.cancel()" in page and 'problem("The build was cancelled"' in page
+    and 'cancelled(retry, finished, note = "")' in page and '$("tptitle").classList.toggle("err", !cancelled);' in page
+    and 'problem("The build had finished before it could be cancelled"' in page and "confirm(" not in page)
+chk("welcome: the shared steps cancel the build they follow, and stop after it on a Cancel even when it had finished",
+    "async function cancel()" in flowjs and "api.buildCancel(following)" in flowjs and 'ev.cancelled(again, true, "")' in flowjs
+    and 'ev.cancelled(again, false, "")' in flowjs and '"/api/build/cancel"' in apijs)
+chk("welcome: after a reload the shared steps take the server's word that the build was cancelled (the progress answer's "
+    "last), and pass on what the server adds to a cancelled build",
+    "if (end.cancelled === true) ev.cancelled(again, false, \"\");" in flowjs and "p.last.level === name" in flowjs
+    and "ev.cancelled(again, false, cancelNote(settled.r));" in flowjs and "r.restore_problem" in flowjs and "r.leftover" in flowjs)
+chk("welcome: the shared steps use the editor's build, progress and install routes",
+    all(s in flowjs for s in ("api.build(name)", "api.buildProgress()", "api.installStatus(name)", "api.install(name)", "api.installJob()"))
+    and all(s in apijs for s in ("/api/levels/${enc(name)}/build", "/api/build/progress", '"/api/install"', '"/api/install/job"', "/api/install/status")))
+chk("welcome: the done screen says how to play and offers Try more levels and Edit this level, and names the restore controls",
+    all(s in page for s in ('<div id="tnext"></div>', 'nextSteps({ what: "The welcome level" })', 'id="tmore">Try more levels', 'id="tedit">Edit this level',
+                            "you can change it and build it again", "PUT THE ORIGINAL GAME", "Restore original", 'id="tryoffer"',
+                            "Open the editor", 'id="levels">See all levels', 'location.href = "/play#/levels"', "/editor?level=")))
+chk("welcome picture: on the Ready, progress and done screens, with an alt text, above the text in a narrow window",
+    page.count('<img class="pic hidden" alt="Map of the welcome level, seen from above">') == 3
+    and "@media (max-width: 560px) { .setup .withpic { flex-direction: column;" in page and "onerror" in page)
+
+# ---- the physics check at the end of the set-up (server.physics_check, tools/physics_check.py; its causes are in
+# editor/tests/test_physics_check.py): it never keeps the set-up from completing
+print("the physics check at the end of the set-up")
+OK_AV = dict(available=True, engine="Box3D 0.1.0", cause=None, user_fixable=False, why="", step="", detail="")
+FIX_AV = dict(available=False, engine=None, cause="library-missing", user_fixable=True, why="Why.", step="Step.", detail="Box3D: none; MuJoCo is not installed")
+AUTHOR_AV = dict(FIX_AV, cause="library-unknown", user_fixable=False)
+chk("set-up log line: ready, with the engine", firstrun.physics_line(OK_AV) == "Physics: ready (Box3D 0.1.0)")
+chk("set-up log line: not available, with the cause and the technical reasons",
+    firstrun.physics_line(FIX_AV) == "Physics: not available (library-missing). Box3D: none; MuJoCo is not installed")
+chk("set-up log line: an answer it cannot read is could not be checked, not an error",
+    firstrun.physics_line(None) == "Physics: could not be checked")
+real_pc, said, lines = server.physics_check, [], []
+real_ready, real_print = server.say_ready, print
+server.say_ready = lambda: said.append(1)
+try:
+    for what, answer, want in (("the physics ready", lambda: OK_AV, "Physics: ready (Box3D 0.1.0)"),
+                               ("a cause the user can fix", lambda: FIX_AV, "Physics: not available (library-missing)"),
+                               ("a cause only the author can fix", lambda: AUTHOR_AV, "Physics: not available (library-unknown)"),
+                               ("the check crashing", lambda: 1 / 0, "Physics: could not be checked")):
+        needs.remove(BACKUP)
+        reset()
+        server.physics_check = answer
+        del said[:], lines[:]
+        server.print = lambda *a, **k: lines.append(" ".join(str(x) for x in a))
+        try:
+            st = server._first_start()
+        finally:
+            del server.print
+        chk(f"set-up with {what}: it completes all the same (state ok, the editor says it is ready)",
+            st["state"] == "ok" and said == [1] and not firstrun.needed(), (st["state"], said))
+        chk("  and the log has the line", any(want in x for x in lines), lines)
+        chk("  the set-up's state holds nothing of it (the page and every build ask again)",
+            not any("physics" in str(k).lower() or "physics" in str(v).lower() for k, v in server.setup_state().items()))
+finally:
+    server.physics_check, server.say_ready = real_pc, real_ready
+page = (Path(server.paths.static_dir()) / "setup.html").read_text(encoding="utf-8")
+chk("set-up page: before the start button, one plain bullet says the physics is checked too",
+    '<li id="bphys"><b>The editor checks it can use physics,</b>' in page
+    and page.index('id="bphys"') < page.index('id="begin"'))
+chk("set-up page: it asks the server at the end of a set-up it followed, and shows only a cause the user can fix",
+    "else if (seen) physicsThenReady(); else readyScreen();" in page and "fetch(`/api/physics?t=" in page
+    and "if (p && !p.available && p.user_fixable) {" in page)
+chk("set-up page: that screen stays in the page, with the next step, Try again and Continue without physics",
+    all(x in page for x in ('<div id="physics" class="hidden">', "The editor is set up, but it cannot use physics yet",
+                            '`${p.step} Then press Try again.`', 'id="phretry">Try again</button>',
+                            'id="phskip">Continue without physics</button>', '"physics", "ready"',
+                            '$("phskip").addEventListener("click", () => { $("perr").textContent = ""; readyScreen(); });')))
+chk("set-up page: success, a cause only the author can fix and a check that did not answer are a More detail line only",
+    all(x in page for x in ("physLine = `Physics: ready (${p.engine})`", 'physLine = "Physics: could not be checked.',
+                            "physLine = `Physics: not available. ${p.why} ${p.step}", "detail(physLine);")))
+chk("set-up page: no pip advice of its own", "pip" not in page)
 
 print(f"{'all passed' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

@@ -2,7 +2,7 @@
 """Run the editor's tests, each in its own process, and print one line per test file.
 
   python -I editor/tests/run.py           the fast core (about 4 minutes): file-format soundness and unit checks
-                                           (world files, the format package, terrain rule, cliffs, cranes, footings,
+                                           (world files, the format package, terrain rule, cliffs, cranes, footings, the step limit,
                                            installer, first start, migration, lookups, platforms, added cranes, cliff
                                            removal, game file references, shape table, puzzle seating, install log,
                                            level copy, local server guard, seating rule, the site client against a
@@ -10,7 +10,12 @@
                                            own, the site window's local routes, pairing, opening a level from the
                                            site, sharing one, the physics on made-up scenes (on MuJoCo and on
                                            Box3D) and its saved results, the physics area as the editor keeps
-                                           it, and the Build window's estimate)
+                                           it, the Build window's estimate, the player page's routes and
+                                           disk rule, the Start SCRAPSCRAP button's route, its levels from the site, the packaged app's icon and data
+                                           folder and single-copy guard, and the physics where the program
+                                           has no source files, with what a failed physics step says, and
+                                           whether a build can run the physics, why not and the next step,
+                                           and what a cancelled build leaves when tidying up after it fails)
   python -I editor/tests/run.py full      every test_*.py in this folder (about an hour: many full builds)
   python -I editor/tests/run.py NAME ...  the named tests (test_ may be left out)
 
@@ -21,6 +26,10 @@ Options (docs/testing.md):
                        Each build holds about 0.9 GB of game data in memory: choose N by free memory, not by cores.
   --tier fast|build|all  fast: the files that need no game files, plus the scrapworld package's tests;
                        build: every other test file; all: both. Replaces the names above.
+  --tier browser       only the editor page's checks in a headless browser (browser/run.mjs). Opt-in, never part
+                       of fast, build, all or CI: it needs Node, playwright-core, a headless Chromium and a stand-in
+                       game folder in SCRAPEDIT_STANDIN and base data in
+                       SCRAPEDIT_BASE_CACHE (browser/README.md).
   --shard I/N          only the I-th of N shares of the chosen files (balanced by durations.json), for spreading a
                        run over machines
   --scratch DIR        the scratch folder for a parallel run (default out/test-runs/<time> in the project)
@@ -40,25 +49,33 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs", "test_cranes", "test_footing_groups",
+FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs", "test_cranes", "test_footing_groups", "test_step_limit", "test_thumbnail",
         "test_crane_cost", "test_installer", "test_firstrun", "test_migrate", "test_lookups", "test_platforms",
         "test_added_cranes", "test_cliff_removal", "test_references", "test_shape_table", "test_puzzle_seat",
         "test_install_log", "test_copy_source", "test_localguard", "test_seat_rule", "test_sitetoken",
-        "test_siteclient", "test_site_offline", "test_site_routes", "test_pairing", "test_open_link", "test_share",
+        "test_siteclient", "test_firstcheck", "test_site_offline", "test_start_check", "test_site_routes", "test_pairing", "test_open_link", "test_share",
         "test_physics", "test_box3d", "test_physics_cache", "test_build_progress", "test_gamefile_index",
-        "test_index_fallback", "test_physics_area")
+        "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site", "test_dataroot",
+        "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d", "test_app_config",
+        "test_app_close", "test_app_files", "test_app_icon", "test_make_zip", "test_estimate_replay", "test_cancel_cleanup", "test_progress_alive", "test_pour_stream", "test_foundation_names")
 # --tier fast: the files that need no game files (the rest form the build tier)
-TIER_FAST = ("test_cranes", "test_footing_groups", "test_installer", "test_install_log", "test_firstrun",
-             "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_site_offline",
+TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_thumbnail", "test_rest_foundation", "test_rest_cranes", "test_base_feather", "test_new_level_default", "test_installer", "test_install_log", "test_firstrun",
+             "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_firstcheck", "test_site_offline", "test_start_check",
              "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_physics_cache", "test_build_progress",
-             "test_gamefile_index", "test_index_fallback", "test_physics_area")
+             "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site",
+             "test_dataroot", "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d",
+             "test_app_config", "test_app_close", "test_app_files", "test_app_icon", "test_make_zip", "test_estimate_replay", "test_cancel_cleanup", "test_progress_alive", "test_pour_stream", "test_foundation_names")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
+BROWSER = "browser"                  # the browser checks (browser/run.mjs), only with --tier browser
 DEFAULT_SECONDS = 10
 
 
 def command(name):
     if name == SCRAPWORLD:
         return [sys.executable, "-I", "-m", "unittest", "discover", "-s", str(REPO / "scrapworld" / "tests")]
+    if name == BROWSER:
+        return ["node", str(HERE / "browser" / "run.mjs")] + (["--standin", os.environ["SCRAPEDIT_STANDIN"]]
+                                                              if os.environ.get("SCRAPEDIT_STANDIN") else [])
     return [sys.executable, "-I", str(HERE / f"{name}.py")]
 
 
@@ -117,7 +134,8 @@ def parallel(names, jobs, scratch, warm):
     scratch.mkdir(parents=True, exist_ok=True)
     logs = scratch / "logs"
     logs.mkdir(exist_ok=True)
-    env = dict(os.environ, NUMBA_CACHE_DIR=str(scratch / "numba"))     # compiled code stays out of the repo
+    env = dict(os.environ, NUMBA_CACHE_DIR=str(scratch / "numba"),     # compiled code stays out of the repo
+               SCRAPEDIT_NO_START_CHECK="1")     # no editor a test starts asks the level site at start (sitelink.py)
     print(f"scratch folder: {scratch}", flush=True)
     t_all = time.time()
     if warm:
@@ -177,7 +195,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description="Run the editor's tests (see this file's docstring).")
     ap.add_argument("names", nargs="*", help="fast (default), full, or test names")
     ap.add_argument("-j", "--jobs", type=int, default=1)
-    ap.add_argument("--tier", choices=("fast", "build", "all"))
+    ap.add_argument("--tier", choices=("fast", "build", "all", "browser"))
     ap.add_argument("--shard")
     ap.add_argument("--scratch")
     a = ap.parse_args(argv)
@@ -186,7 +204,8 @@ def main(argv):
         if a.names:
             ap.error("--tier replaces the test names; give one or the other")
         fast = list(TIER_FAST) + [SCRAPWORLD]
-        names = {"fast": fast, "build": [n for n in every if n not in TIER_FAST], "all": fast + [n for n in every if n not in TIER_FAST]}[a.tier]
+        names = {"fast": fast, "build": [n for n in every if n not in TIER_FAST], "all": fast + [n for n in every if n not in TIER_FAST],
+                 "browser": [BROWSER]}[a.tier]
     elif not a.names or a.names == ["fast"]:
         names = list(FAST)
     elif a.names == ["full"]:
@@ -200,7 +219,7 @@ def main(argv):
         return serial(names)
     names.sort(key=lambda x: -secs.get(x, DEFAULT_SECONDS))
     scratch = Path(a.scratch).resolve() if a.scratch else REPO / "out" / "test-runs" / time.strftime("%Y%m%d-%H%M%S")
-    warm = any(n not in TIER_FAST and n != SCRAPWORLD for n in names)
+    warm = any(n not in TIER_FAST and n not in (SCRAPWORLD, BROWSER) for n in names)
     return parallel(names, max(1, a.jobs), scratch, warm)
 
 

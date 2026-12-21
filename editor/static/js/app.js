@@ -41,8 +41,8 @@ const buildingPlaces = () => {
 let exactBase = null;
 function dropStaleBase() {
   const now = baseAt(), was = exactBase;
-  if (!exactF || !was || (was.x === now.x && was.z === now.z && was.lift === now.lift)) return;
-  const { x0, z0 } = S.base, R = now.plateau_outer + 2;
+  if (!exactF || !was || (was.x === now.x && was.z === now.z && was.lift === now.lift && was.plateau_outer === now.plateau_outer)) return;
+  const { x0, z0 } = S.base, R = Math.max(now.plateau_outer, was.plateau_outer) + 2;
   for (const at of [was, now]) {
     const i0 = Math.max(0, Math.floor(at.x - R - x0)), i1 = Math.min(N - 1, Math.ceil(at.x + R - x0));
     const j0 = Math.max(0, Math.floor(at.z - R - z0)), j1 = Math.min(N - 1, Math.ceil(at.z + R - z0));
@@ -149,7 +149,7 @@ function postAnalysis() {
   const bk = baseKey();
   if (sentBase !== S.base || sentBaseKey !== bk) {         // the level's base centre (the flood starts there)
     const a = baseAt();
-    W.postMessage({ type: "base", base: Object.assign({}, S.base.meta.base, { x: a.x, z: a.z }), shipped: S.base.meta.base, x0: S.base.x0, z0: S.base.z0, H0: sentBase === S.base ? null : S.base.H0 });
+    W.postMessage({ type: "base", base: Object.assign({}, S.base.meta.base, { x: a.x, z: a.z, plateau_outer: a.plateau_outer }), shipped: S.base.meta.base, x0: S.base.x0, z0: S.base.z0, H0: sentBase === S.base ? null : S.base.H0 });
     sentBase = S.base; sentBaseKey = bk;
   }
   const st = S.level.settings, maxSlope = +st.max_walk_slope || 45, H = Float64Array.from(S.H);
@@ -267,8 +267,15 @@ export function select(id, opts = {}) {
   app.view.request();
 }
 
+// End a brush's press that is still going (a brush that acts while the button is held has stop()). True if one was.
+export function stopStroke() {
+  const t = app.tools && app.tools[S.tool];
+  return !!(t && t.stop && t.stop());
+}
+
 export function setTool(id) {
   const prev = app.tools[S.tool];
+  if (prev && prev.stop) prev.stop();
   if (prev && prev.deactivate) prev.deactivate();
   S.tool = id;
   const t = app.tools[id];

@@ -5,67 +5,192 @@
 <meta charset="utf-8">
 <title>SCRAPSCRAP level editor: first start</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%23e8a33d%22/%3E%3C/svg%3E">
+<link rel="icon" href="/static/icon/icon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/static/icon/icon-16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="/static/icon/icon-180.png">
 <link rel="stylesheet" href="/static/css/editor.css">
 <style>
   html, body { overflow: auto; }
-  .setup { max-width: 760px; margin: 8vh auto; padding: 24px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-  .setup h1 { font-size: 18px; margin: 0 0 4px; }
-  .setup h2 { font-size: 15px; margin: 18px 0 8px; }
-  .setup p { line-height: 1.5; }
-  .setup .path { display: flex; gap: 8px; margin: 12px 0; }
+  .setup { max-width: 640px; margin: 8vh auto; padding: 24px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .setup h1 { font-size: 13px; margin: 0 0 14px; color: var(--dim); font-weight: 600; }
+  .setup h2 { font-size: 18px; margin: 0 0 12px; }
+  .setup p { line-height: 1.55; font-size: 13.5px; }
+  .setup .where { font: 12px var(--mono); background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 6px 9px; word-break: break-all; }
+  /* the plan of the Before we start screen: short bullets, each folder in its box under its bullet */
+  .setup ul.plan { margin: 0 0 12px; padding-left: 22px; font-size: 13.5px; line-height: 1.55; }
+  .setup ul.plan > li { margin: 0 0 9px; }
+  .setup ul.plan ul { margin: 3px 0 0; padding-left: 20px; }
+  .setup ul.plan .where { margin: 5px 0 4px; }
+  .setup .go { display: flex; align-items: center; gap: 16px; margin: 18px 0 4px; }
+  .setup .go .btn.primary { font-size: 14px; padding: 8px 18px; }
+  .setup .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+  .setup .path { display: flex; gap: 8px; margin: 8px 0 12px; }
   .setup .path input { flex: 1; font: 12px var(--mono); padding: 6px 8px; }
-  .setup .meter { margin: 10px 0; }
-  .setup .kv { margin-top: 16px; }
+  .setup .meter { margin: 12px 0; }
+  .setup .kv { margin-top: 12px; }
   .hidden { display: none; }
   .setup .steps { margin: 10px 0 0; padding-left: 22px; font: 12px var(--mono); color: var(--dim); line-height: 1.6; }
   .setup .steps li.now { color: var(--text, #fff); }
   .setup .steps li.bad, .setup .steps .res li.bad { color: var(--err); }
   .setup .steps .res { list-style: none; padding-left: 14px; margin: 0; color: var(--dim); }
   .setup .steps li.now .res, .setup .steps li.bad .res { color: var(--dim); }
-  .setup details { margin-top: 12px; }
+  .setup details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; color: var(--dim); }
+  .setup details summary { cursor: pointer; }
+  .setup details p { font-size: 12.5px; }
+  .setup #mtext { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .setup .kv span:nth-child(even) { overflow-wrap: anywhere; }
+  .setup ol.todo, .setup .nextsteps ol { padding-left: 22px; font-size: 13.5px; line-height: 1.7; }
+  .setup .nextsteps .btn.primary { font-size: 14px; padding: 8px 18px; }
+  /* the welcome level's picture beside its text; above it in a narrow window; without a picture only the text */
+  .setup .withpic { display: flex; gap: 18px; align-items: flex-start; }
+  .setup .withpic > div { flex: 1; min-width: 0; }
+  .setup .withpic .pic { flex: none; width: 150px; height: auto; margin-top: 4px; border: 1px solid var(--line); border-radius: 4px; }
+  .setup .withpic .pic.hidden { display: none; }
+  @media (max-width: 560px) { .setup .withpic { flex-direction: column; gap: 6px; } .setup .withpic .pic { width: 100%; max-width: 240px; } }
 </style>
 </head>
 <body>
 <div class="setup">
-  <h1>SCRAPSCRAP level editor: first start</h1>
-  <p class="hint" style="margin:0">Before the first use the editor keeps a verified backup of the two original game files it works with, and reads the original map from them.</p>
+  <h1>SCRAPSCRAP level editor</h1>
+
+  <div id="before" class="hidden">
+    <h2>Before we start</h2>
+    <ul class="plan">
+      <li><b>Found your game here:</b>
+        <div class="where" id="bgame"></div></li>
+      <li id="bcopy"><b>The editor will save a copy of the game's original map files here</b> (about <span id="bsize"></span>):
+        <div class="where" id="bwhere"></div>
+        That is how it can always put your game back the way it was.</li>
+      <li><b>This takes a minute or two.</b></li>
+      <li><b>Your game is not changed.</b> It only changes when you put a level in it.</li>
+      <li id="bphys"><b>The editor checks it can use physics,</b> which lets scrap in your levels settle.</li>
+      <li id="bsite"><b>The editor talks to the level site</b> (where players share levels):
+        <ul>
+          <li>each time it starts, to ask if there is a newer editor</li>
+          <li>when you look at levels from the site, or use a site feature</li>
+          <li>It says which editor version it is and what kind of computer it runs on. It never says who you are.</li>
+          <li>You can turn the check at start off later, in the Site menu.</li>
+          <li>More detail, below, says exactly what is sent.</li>
+        </ul></li>
+    </ul>
+    <p id="bspace" class="err hidden"></p>
+    <div class="go"><button class="btn primary" id="begin">Set up the editor</button>
+      <button class="link" id="other">Not the right folder?</button></div>
+  </div>
 
   <div id="running" class="hidden">
-    <h2 id="rtitle">Preparing</h2>
+    <h2>Setting up the editor</h2>
     <p id="phase">Starting...</p>
     <div class="meter"><div id="bar" style="width:0%"></div></div>
-    <p class="hint" id="rhint">The page continues by itself when it is done.</p>
-    <ol id="steps" class="steps hidden"></ol>
+    <p class="hint">This usually takes a minute or two. Please keep this window open: it moves on by itself when it is done.</p>
   </div>
 
   <div id="offer" class="hidden">
     <h2 id="otitle"></h2>
     <p id="omsg"></p>
     <p class="hint" id="ohint"></p>
-    <div class="row"><button class="btn primary" id="adopt"></button></div>
+    <div class="go"><button class="btn primary" id="adopt"></button></div>
   </div>
 
   <div id="problem" class="hidden">
     <h2 id="ptitle" class="err"></h2>
     <p id="pmsg"></p>
-    <div id="pcheck" class="kv hidden"><span>What stopped it</span><span id="pcheckname"></span><span>What to do</span><span id="ptodo"></span></div>
-    <details id="plogbox" class="hidden"><summary>What the setup did</summary><ol id="plog" class="steps"></ol></details>
-    <div id="pathbox">
-      <p id="folderhint">Enter the game's install folder, <code>SCRAPSCRAP</code> in Steam's <code>steamapps/common</code> folder. In Steam: right-click the game, Manage, Browse local files.</p>
-      <div class="path"><input id="gamedir" type="text" spellcheck="false" placeholder="path to the SCRAPSCRAP folder"><button class="btn primary" id="save">Save path and retry</button></div>
+    <div class="go"><button class="btn primary" id="retry">Try again</button></div>
+  </div>
+
+  <div id="physics" class="hidden">
+    <h2>The editor is set up, but it cannot use physics yet</h2>
+    <p id="phwhy"></p>
+    <p id="phstep"></p>
+    <p class="hint">You can go on without it: levels can still be built and played. Without physics the scrap in a level
+      you build is only lowered straight down, so piles keep their poured shape. The editor checks again at every build.</p>
+    <div class="go"><button class="btn primary" id="phretry">Try again</button>
+      <button class="btn" id="phskip">Continue without physics</button></div>
+  </div>
+
+  <div id="ready" class="hidden">
+    <h2>Ready</h2>
+    <p>The editor is set up. Nothing in the game was changed.</p>
+    <div id="tryoffer" class="withpic hidden">
+      <img class="pic hidden" alt="Map of the welcome level, seen from above">
+      <div><p>Want to see it working first? The editor can build a small welcome level and put it in the game. Building it
+        takes a few minutes, less on a fast computer.</p>
+      <p>The welcome level replaces the game's map until you put the original back. The editor can always do that with
+        one click.</p></div>
     </div>
-    <div class="row"><button class="btn" id="retry">Retry</button></div>
+    <div class="go"><button class="btn primary" id="try">Try a level now</button>
+      <button class="btn" id="levels">See all levels</button>
+      <button class="btn" id="open">Open the editor</button></div>
+  </div>
+
+  <div id="trying" class="hidden">
+    <h2>Putting the welcome level in the game</h2>
+    <div class="withpic">
+      <img class="pic hidden" alt="Map of the welcome level, seen from above">
+      <div><p id="tphase">Starting...</p>
+        <div class="meter"><div id="tbar" style="width:0%"></div></div>
+        <p class="hint">Please keep this window open: it moves on by itself when it is done. Do not start the game
+          until then.</p>
+        <div class="go"><button class="btn twolabel" id="tcancel" style="visibility:hidden"><span>Cancel</span><span>Cancelling...</span></button></div></div>
+    </div>
+  </div>
+
+  <div id="tproblem" class="hidden">
+    <h2 id="tptitle" class="err"></h2>
+    <p id="tpmsg"></p>
+    <div class="go"><button class="btn primary" id="tretry">Try again</button>
+      <button class="btn" id="topen2">Open the editor</button></div>
+  </div>
+
+  <div id="tdone" class="hidden">
+    <h2>The level is in the game</h2>
+    <div class="withpic">
+      <img class="pic hidden" alt="Map of the welcome level, seen from above">
+      <div id="tnext"></div>
+    </div>
+    <p>What next?</p>
+    <div class="go"><button class="btn" id="tmore">Try more levels</button>
+      <button class="btn" id="tedit">Edit this level</button></div>
+    <p class="hint">Edit this level opens your own copy of it in the editor: you can change it and build it again.</p>
+    <p id="teditnote" class="err hidden"></p>
+    <p>To put the original game back later: on the levels page choose <b>OPTIONS</b>, then <b>PUT THE ORIGINAL GAME
+      BACK</b>. In the editor it is <b>Install</b> at the top, then <b>Restore original</b>.</p>
+  </div>
+
+  <div id="pathbox" class="hidden">
+    <p id="folderhint">Enter the game's install folder, <code>SCRAPSCRAP</code> in Steam's <code>steamapps/common</code> folder. In Steam: right-click the game, Manage, Browse local files.</p>
+    <div class="path"><input id="gamedir" type="text" spellcheck="false" placeholder="path to the SCRAPSCRAP folder"><button class="btn" id="save">Use this folder</button></div>
   </div>
   <p id="perr" class="err"></p>
 
-  <div class="kv">
-    <span>Settings file</span><span id="cfg">-</span>
-    <span>Game data folder</span><span id="gd">-</span>
-    <span>Backup folder</span><span id="bk">-</span>
-  </div>
+  <details id="more">
+    <summary>More detail</summary>
+    <div id="msite" class="hidden">
+      <p><b>The level site.</b> The editor asks the level site whether there is a newer editor once when this set-up
+        is done, and once each time it starts after that. It also contacts the site when the player page lists the
+        site's levels, and when you use a site feature.</p>
+      <p>With that question it sends its version, the kind of system it runs on (Windows, macOS or Linux), whether it
+        is the packaged app, and whether this is its first check of the day, the week and the month.</p>
+      <p>That is so the site knows which editor versions are still in use: how far back it must keep working with
+        older editors, and when the format of shared levels can change without breaking the editors people have.</p>
+      <p>It sends nothing that identifies your computer or you. Your levels are sent only when you share them.</p>
+      <p>You can switch the question at start off in the editor, in the Site menu's window for the level site.</p>
+      <p><b>The set-up.</b></p>
+    </div>
+    <p id="mtext"></p>
+    <div id="pcheck" class="kv hidden"><span>What stopped it</span><span id="pcheckname"></span><span>What to do</span><span id="ptodo"></span></div>
+    <ol id="steps" class="steps hidden"></ol>
+    <div class="kv">
+      <span>Settings file</span><span id="cfg">-</span>
+      <span>Game data folder</span><span id="gd">-</span>
+      <span>Backup folder</span><span id="bk">-</span>
+    </div>
+  </details>
 </div>
-<script>
+<script type="module">
+import { api } from "/static/js/api.js";
+import { playFlow } from "/static/js/playflow.js";
+import { nextSteps } from "/static/js/startgame.js";
 const $ = (id) => document.getElementById(id);
 // The editor runs on this computer, so the browser's system is the game's system: show that system's game folder.
 const SYS = (() => { const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
@@ -77,7 +202,7 @@ const FOLDER_HINT = {
 };
 $("folderhint").innerHTML = `${FOLDER_HINT[SYS]} In Steam: right-click the game, Manage, Browse local files.`;
 $("gamedir").placeholder = SYS === "mac" ? "path to the SCRAPSCRAP folder or scrapscrap.app" : "path to the SCRAPSCRAP or scrapscrap_Data folder";
-let typed = false;
+let typed = false, choosing = false, seen = false, fromBackup = false;
 $("gamedir").addEventListener("input", () => { typed = true; });
 
 async function call(method, body) {
@@ -85,6 +210,11 @@ async function call(method, body) {
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
+}
+
+function size(n) {
+  const mb = n / 1048576;
+  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(mb / 10) * 10)} MB`;
 }
 
 // The setup for a game version the editor has no backup of yet: its steps, from the setup job. job.step_names are the
@@ -109,55 +239,294 @@ function logList(ol, job, running) {
   ol.replaceChildren(...items);
 }
 
+// The plain step shown while it runs, from the server's technical phase (firstrun.py, installer.check_backup) or the
+// setup job's step (gamesetup.STEPS, for a game version that is new to the editor).
+const COPY = "Keeping a copy of the game's original map files", READ = "Reading the game's map from that copy";
+function plainStep(st) {
+  const job = st.job, ph = st.phase || "";
+  if (st.setup_build) {
+    const names = ["Checking the game's files", COPY, "Checking that the editor can work with this game version", READ];
+    const n = job && job.step_no ? job.step_no : 1;
+    const i = n <= 2 ? 0 : n === 3 ? 1 : n === 4 ? 2 : 3;
+    return [i + 1, names.length, names[i]];
+  }
+  if (/^Checking the backup/.test(ph)) fromBackup = true;
+  if (fromBackup) {
+    const names = ["Checking the editor's copy of the game's files", READ];
+    const i = /^Reading/.test(ph) ? 1 : 0;
+    return [i + 1, names.length, names[i]];
+  }
+  const names = ["Checking the game's files", COPY, READ];
+  const i = /^Reading/.test(ph) ? 2 : /^Backing up/.test(ph) ? 1 : 0;
+  return [i + 1, names.length, names[i]];
+}
+
+const VERIFY = "In Steam, check the game's files: right-click SCRAPSCRAP, Properties, Installed Files, Verify integrity of game files. Then press Try again.";
+// Plain words for each kind of problem; the server's own text goes under More detail.
+function plainProblem(st, job) {
+  const todo = job && job.state === "failed" && job.todo;
+  switch (st.kind) {
+    case "game_dir": return ["The editor could not find SCRAPSCRAP", "Nothing was copied or changed. Show the editor where the game is installed:"];
+    case "modified": return ["The game holds changed map files, and this app has no copy of the originals", `The editor did not copy anything. If a level was put into the game with another copy of the editor, that copy has the saved copy of the game's original files that this app cannot find. Two ways forward: open that earlier copy and use Restore original, then press Try again here. Or: ${VERIFY}`];
+    case "update": return ["SCRAPSCRAP was updated", `The editor could not check the game's new files. Nothing was changed. ${VERIFY}`];
+    case "game_running": return ["SCRAPSCRAP is running", "Close the game, then press Try again. Nothing was changed."];
+    case "unsupported": return ["This version of the game is new to the editor", "The editor cannot work with this version of the game yet. Nothing in the game was changed. A later version of the editor may support it."];
+    case "backup": return ["The editor's copy of the game's files cannot be used", "The editor never replaces that copy by itself. Move its folder somewhere else (the folder is named under More detail), then press Try again."];
+    case "export": return ["The editor could not read the game's files", `Nothing in the game was changed. ${VERIFY}`];
+    case "busy": return ["The set-up could not start", `${st.message} Press Try again in a moment.`];
+    case "setup": return ["The set-up stopped before it finished", `${todo || "Press Try again."} Nothing in the game was changed.`];
+    default: return [st.title || "The editor is not set up yet", st.title ? "Press Try again. If it stops again, the details are under More detail." : "Press Try again to continue."];
+  }
+}
+
+function only(id) {
+  for (const s of ["before", "running", "offer", "problem", "physics", "ready", "trying", "tproblem", "tdone"]) $(s).classList.toggle("hidden", s !== id);
+  $("msite").classList.toggle("hidden", id !== "before");   // what the Before we start bullets sum up, in full
+}
+
 function show(st) {
-  if (!st.needed) { location.reload(); return; }
   $("cfg").textContent = st.config_file; $("gd").textContent = st.game_data_dir; $("bk").textContent = st.backup_dir;
+  if (!st.needed) {
+    setupDone = true;
+    if (!seen && location.pathname !== WELCOME_PATH) { location.reload(); return; }
+    $("pathbox").classList.add("hidden");
+    $("mtext").textContent = ""; $("steps").classList.add("hidden"); $("pcheck").classList.add("hidden");
+    if (location.pathname === WELCOME_PATH) resume(); else if (seen) physicsThenReady(); else readyScreen();
+    return;
+  }
+  if (location.pathname === WELCOME_PATH) history.replaceState(null, "", "/");
   if (!typed) $("gamedir").value = st.game_data_dir;
-  const running = st.state === "running", offer = !running && st.kind === "update" && st.offer, job = st.job;
-  $("running").classList.toggle("hidden", !running);
-  $("offer").classList.toggle("hidden", !offer);
-  $("problem").classList.toggle("hidden", running || !!offer);
-  if (running) {
+  $("more").classList.remove("hidden");
+  const job = st.job, waiting = st.state === "waiting" && st.plan, running = st.state === "running",
+    offer = !running && st.kind === "update" && st.offer;
+  let pathbox = false, detail = "", log = null;
+  if (waiting || running) seen = true;
+  if (waiting) {
+    only("before");
+    const p = st.plan;
+    $("bgame").textContent = p.game_dir;
+    $("bsize").textContent = size(p.size);
+    $("bwhere").textContent = p.copy_dir;
+    const short = p.free != null && p.free < p.size * 1.1;
+    $("bspace").classList.toggle("hidden", !short);
+    $("bspace").textContent = short ? `There may not be enough free space for the copy: ${size(p.free)} is free on that drive.` : "";
+    pathbox = choosing;
+    detail = "When you press the button, the editor checks the game's level2 and sharedassets2.assets against the game " +
+      "versions it knows (for a game version that is new to the editor: against Steam's own record of the installed " +
+      "files, followed by the editor's checks, about a minute), copies them with their checksums into a backup folder " +
+      `inside ${p.copy_dir}, and reads the original map from the copy into the editor's base data beside its settings ` +
+      `file. Game data folder: ${p.game_data_dir}.`;
+  } else if (running) {
+    only("running"); choosing = false;
+    const [n, of, text] = plainStep(st);
+    $("phase").textContent = `Step ${n} of ${of}: ${text}`;
     const setting = !!st.setup_build && job;
-    $("rtitle").textContent = st.setup_build ? `Setting up the editor for Steam build ${st.setup_build}` : "Preparing";
-    $("phase").textContent = `${st.phase || (job && job.step) || "Working"}...`;
     const f = setting && job.steps ? (job.step_no - 0.5) / job.steps : st.total ? st.done / st.total : 0.02;
     $("bar").style.width = `${Math.max(2, Math.min(99, 100 * f)).toFixed(1)}%`;
-    $("rhint").textContent = setting
-      ? "This game version is new to the editor, and its files are Steam's own. The editor backs them up and checks them; this takes up to two minutes. Nothing in the game folder is changed. The page continues by itself when it is done."
-      : "The page continues by itself when it is done.";
-    $("steps").classList.toggle("hidden", !setting);
-    if (setting) logList($("steps"), job, true);
+    detail = `${st.phase || (job && job.step) || "Working"}...` + (st.setup_build ? `\nSetting the editor up for Steam build ${st.setup_build} of the game.` : "");
+    if (setting) log = job;
   } else if (offer) {
+    only("offer");
     $("otitle").textContent = st.title;
     $("omsg").textContent = st.message;
     $("ohint").textContent = "Your levels are not changed. Close the game first.";
     $("adopt").textContent = "Set up for the new game version";
   } else {
-    $("ptitle").textContent = st.title || "The editor is not set up yet";
-    $("pmsg").textContent = st.message || "Press Retry to check the game files and prepare the editor.";
+    only("problem");
+    const [title, msg] = plainProblem(st, job);
+    $("ptitle").textContent = title;
+    $("pmsg").textContent = msg;
+    detail = st.message || "";
     const failed = job && job.state === "failed" && job.problem;
     $("pcheck").classList.toggle("hidden", !failed);
-    $("pcheckname").textContent = failed ? job.problem : ""; $("ptodo").textContent = failed ? (job.todo || "Press Retry.") : "";
-    $("plogbox").classList.toggle("hidden", !(job && (job.log || []).length));
-    if (job) logList($("plog"), job, false);
-    $("pathbox").classList.toggle("hidden", !(st.kind === "game_dir" || st.kind === "modified" || !st.kind));
+    $("pcheckname").textContent = failed ? job.problem : ""; $("ptodo").textContent = failed ? (job.todo || "Press Try again.") : "";
+    if (job && (job.log || []).length) log = job;
+    pathbox = choosing || st.kind === "game_dir" || st.kind === "modified" || !st.kind;
   }
+  if (running || waiting || offer) $("pcheck").classList.add("hidden");
+  $("pathbox").classList.toggle("hidden", !pathbox);
+  const host = waiting ? $("before") : $("problem"), go = host.querySelector(".go");   // the folder box: under the
+  if (waiting ? go.nextSibling !== $("pathbox") : go.previousSibling !== $("pathbox"))  // before screen's button, above Try again
+    host.insertBefore($("pathbox"), waiting ? go.nextSibling : go);
+  $("mtext").textContent = detail;
+  $("steps").classList.toggle("hidden", !log);
+  if (log) logList($("steps"), log, running);
 }
 
 async function poll() {
-  try { show(await call("GET")); } catch (e) { $("perr").textContent = `The editor server does not answer: ${e.message}`; }
-  setTimeout(poll, 1000);
+  try { show(await call("GET")); } catch (e) { $("perr").textContent = `The editor does not answer: ${e.message}`; }
+  if (!setupDone) setTimeout(poll, 1000);
 }
 
-$("adopt").addEventListener("click", async () => {
-  $("perr").textContent = ""; $("adopt").disabled = true;
-  try { show(await call("POST", { set_up: true })); } catch (e) { $("perr").textContent = e.message; } finally { $("adopt").disabled = false; }
+// ---------------------------------------------------------------- Try a level now
+// After the set-up, the Ready screen offers the welcome level (the server's WELCOME_EXAMPLE, GET /api/welcome): import
+// it for playing if it is not there yet (POST /api/play/import, as the player page does), build it and put it in the
+// game with the shared steps of static/js/playflow.js (the same routes the editor page uses). While it runs the
+// address is /welcome, so a reload picks the state up again. The wording never depends on the level.
+const WELCOME_PATH = "/welcome";
+let setupDone = false, welcome = null, level = null;
+
+async function getWelcome() {
+  try { welcome = await api.welcome(); } catch (_) { welcome = null; }
+  showPic(welcome && welcome.available ? welcome.preview : null);
+  return welcome && welcome.available ? welcome : null;
+}
+
+// The welcome level's own picture (GET /api/welcome/preview.png) beside the text, or nothing when it has none or it
+// does not load.
+let picSrc = null;
+function showPic(src) {
+  if (src === picSrc) return;
+  picSrc = src;
+  for (const img of document.querySelectorAll("img.pic")) {
+    img.classList.add("hidden");
+    img.onload = () => img.classList.remove("hidden");
+    img.onerror = () => img.classList.add("hidden");
+    if (src) img.src = src; else img.removeAttribute("src");
+  }
+}
+
+function detail(text) {
+  $("more").classList.toggle("hidden", !text);
+  $("mtext").textContent = text || "";
+}
+
+// The last step of a set-up this page followed: can the editor use physics (GET /api/physics, the same answer the
+// Build window gets before every build; nothing is kept from it). Ready says nothing of it but a line under More
+// detail. Only a cause the user can fix is shown, with its next step, Try again and Continue without physics; a
+// cause only the author can fix, or a check that did not answer, is a line under More detail and the set-up goes on.
+let physLine = "";
+async function physicsThenReady(btn) {
+  $("perr").textContent = ""; if (btn) btn.disabled = true;
+  let p = null;
+  try {
+    const r = await fetch(`/api/physics?t=${Date.now()}`);
+    p = r.ok ? await r.json() : null;
+  } catch (_) { p = null; }
+  finally { if (btn) btn.disabled = false; }
+  if (!p) physLine = "Physics: could not be checked. The editor checks again at every build.";
+  else if (p.available) physLine = `Physics: ready (${p.engine})`;
+  else physLine = `Physics: not available. ${p.why} ${p.step}${p.detail ? `\n${p.detail}` : ""}`;
+  if (p && !p.available && p.user_fixable) {
+    only("physics"); $("pathbox").classList.add("hidden");
+    $("phwhy").textContent = p.why;
+    $("phstep").textContent = `${p.step} Then press Try again.`;
+    detail(`Physics: not available (${p.cause}).${p.detail ? `\n${p.detail}` : ""}`);
+    if (btn) $("perr").textContent = "Checked again: the editor still cannot use physics.";
+    return;
+  }
+  readyScreen();
+}
+
+async function readyScreen() {
+  only("ready"); detail(physLine); history.replaceState(null, "", "/");
+  const w = await getWelcome();
+  $("tryoffer").classList.toggle("hidden", !w);
+  $("try").classList.toggle("hidden", !w);
+  $("levels").className = w ? "btn" : "btn primary";
+}
+
+function stepLine(n, of, text, f, more) {
+  only("trying");
+  $("tphase").textContent = `Step ${n} of ${of}: ${text}`;
+  $("tbar").style.width = `${Math.max(2, Math.min(99, 100 * f)).toFixed(1)}%`;
+  detail(more);
+}
+
+function problem(title, msg, more, retry, cancelled = false) {
+  only("tproblem");
+  $("tptitle").textContent = title; $("tpmsg").textContent = msg; detail(more);
+  $("tptitle").classList.toggle("err", !cancelled);      // a build cancelled on purpose is no error
+  $("tretry").onclick = retry;
+}
+
+// Cancel, while the welcome level is being built: no question (building it again brings back all it had done).
+let cancelling = false;
+$("tcancel").addEventListener("click", async () => {
+  if (cancelling) return;
+  cancelling = true;
+  $("tcancel").disabled = true; $("tcancel").classList.add("busy");
+  $("tphase").textContent = "Step 1 of 2: cancelling the build";
+  if (!(await flow.cancel())) { cancelling = false; $("tcancel").disabled = false; $("tcancel").classList.remove("busy"); }
 });
-$("retry").addEventListener("click", async () => { $("perr").textContent = ""; try { show(await call("POST", {})); } catch (e) { $("perr").textContent = e.message; } });
+
+// Plain words for what the shared steps report.
+const flow = playFlow({
+  step(stage, f, more, p) {
+    $("tcancel").style.visibility = stage === "build" ? "visible" : "hidden";
+    if (stage === "build" && (cancelling || (p && p.cancelling))) {
+      stepLine(1, 2, "cancelling the build", f / 2, more);
+      $("tcancel").disabled = true; $("tcancel").classList.add("busy");
+    }
+    else if (stage === "check") stepLine(1, 2, "building the level", 0.01, more);
+    else if (stage === "build") stepLine(1, 2, "building the level", f / 2, more);
+    else if (stage === "install") stepLine(2, 2, "putting the level in the game", 0.5 + f / 2, more);
+    else stepLine(2, 2, "waiting for another install or restore to finish", 0.5, more);
+  },
+  problem(kind, more, retry) {
+    const [t, m] = {
+      busy: ["Another level is being built", "The editor builds one level at a time. Wait until that build has finished, then press Try again."],
+      build: ["The welcome level could not be built", "Nothing in the game was changed. Press Try again to build it again, or open the editor."],
+      game: ["SCRAPSCRAP is running", "Close the game, then press Try again. The welcome level is built; nothing in the game was changed."],
+      install: ["The level could not be put in the game", "The game's files were checked before and after, so the game is unchanged or the level is fully in. Press Try again, or open the editor."],
+    }[kind] || ["Something went wrong", "Nothing in the game was changed. Press Try again, or open the editor."];
+    problem(t, m, more, retry);
+  },
+  done(msg) {                                           // the next steps, with the Start SCRAPSCRAP button (startgame.js)
+    if (!$("tnext").firstChild) $("tnext").append(nextSteps({ what: "The welcome level" }));
+    only("tdone"); detail(msg || "");
+  },
+  cancelled(retry, finished, note = "") {
+    cancelling = false; $("tcancel").disabled = false; $("tcancel").classList.remove("busy");
+    if (finished) problem("The build had finished before it could be cancelled", "The welcome level is built, but it was not put in the game: nothing in the game was changed. Press Try again to put it in the game, or open the editor.", "", retry, true);
+    else problem("The build was cancelled", "Nothing in the game was changed. Press Try again to build the welcome level again, or open the editor.", note || "", retry, true);
+  },
+});
+
+// The page's own first step: the welcome level, imported for playing when it is not there yet.
+async function prepare() {
+  history.replaceState(null, "", WELCOME_PATH);
+  let w = await getWelcome();
+  if (!w) { readyScreen(); return null; }
+  level = w.level || (await api.playImport(w.file)).name;
+  return level;
+}
+
+// A reload at /welcome: the build or install of the welcome level that is running, or how the last one ended;
+// else the Ready screen.
+async function resume() {
+  const w = await getWelcome();
+  if (!w) return readyScreen();
+  level = w.level;
+  if (!(await flow.resume(level, prepare))) readyScreen();
+}
+
+$("try").addEventListener("click", () => flow.run(prepare));
+$("levels").addEventListener("click", () => { location.href = "/play#/levels"; });
+$("tmore").addEventListener("click", () => { location.href = "/play#/levels"; });
+for (const b of ["open", "topen2"]) $(b).addEventListener("click", () => { location.href = "/editor"; });
+// Edit this level: a level fetched for playing is copied first (POST /api/play/edit), so the one in the list stays as it came.
+$("tedit").addEventListener("click", async () => {
+  $("teditnote").classList.add("hidden");
+  try {
+    const r = await api.playEdit(level || (welcome && welcome.level));
+    location.href = `/editor?level=${encodeURIComponent(r.name)}`;
+  } catch (e) { $("teditnote").textContent = `The editor could not open it: ${e.message}`; $("teditnote").classList.remove("hidden"); }
+});
+
+async function post(body, btn) {
+  $("perr").textContent = ""; if (btn) btn.disabled = true;
+  try { show(await call("POST", body)); return true; } catch (e) { $("perr").textContent = e.message; return false; } finally { if (btn) btn.disabled = false; }
+}
+$("phretry").addEventListener("click", () => physicsThenReady($("phretry")));
+$("phskip").addEventListener("click", () => { $("perr").textContent = ""; readyScreen(); });
+$("begin").addEventListener("click", () => { choosing = false; post({}, $("begin")); });
+$("other").addEventListener("click", () => { choosing = !choosing; $("pathbox").classList.toggle("hidden", !choosing); if (choosing) $("gamedir").focus(); });
+$("adopt").addEventListener("click", () => post({ set_up: true }, $("adopt")));
+$("retry").addEventListener("click", () => post({ start: false }, $("retry")));
 $("save").addEventListener("click", async () => {
-  $("perr").textContent = "";
-  try { typed = false; show(await call("POST", { game_data_dir: $("gamedir").value })); } catch (e) { typed = true; $("perr").textContent = e.message; }
+  typed = false;
+  if (await post({ game_data_dir: $("gamedir").value, start: false }, $("save"))) choosing = false; else typed = true;
 });
 poll();
 </script>

@@ -18,7 +18,7 @@ from numba import njit
 BIG = 1e30
 
 
-@njit(cache=True, inline="always")
+@njit(cache=True, inline="always", nogil=True)
 def column(R, h0, h1, h2, dx, dz, infl):
     """Vertical interval (relative to the box centre) of the line at (dx, dz) through the box.
 
@@ -42,14 +42,14 @@ def column(R, h0, h1, h2, dx, dz, infl):
     return lo, hi
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def reach_xz(R, h):
     ex = abs(R[0, 0]) * h[0] + abs(R[0, 1]) * h[1] + abs(R[0, 2]) * h[2]
     ez = abs(R[2, 0]) * h[0] + abs(R[2, 1]) * h[1] + abs(R[2, 2]) * h[2]
     return ex, ez
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def rasterise_boxes(C, R, H, x0, z0, cell, LO, HI, infl):
     """Union of vertical spans of boxes per cell: LO = min lower, HI = max upper (LO starts at +BIG, HI at -BIG)."""
     nz, nx = LO.shape
@@ -69,7 +69,7 @@ def rasterise_boxes(C, R, H, x0, z0, cell, LO, HI, infl):
                 if C[b, 1] + hi > HI[j, i]: HI[j, i] = C[b, 1] + hi
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _footprint(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex):
     """Cells under the box centred at (cx, cz). Every cell the box touches (box grown by half a cell sideways) gets
     its conservative lowest point bli, used against solid obstacles (TS), suspended obstacles and the checks after
@@ -109,7 +109,7 @@ def _footprint(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex):
     return m
 
 
-@njit(cache=True, inline="always")
+@njit(cache=True, inline="always", nogil=True)
 def ground_at(G, gx0, gz0, gc, x, z):
     """Bilinear height of the terrain grid G (origin gx0, gz0, cell gc) at x, z; the clamp of tools/foundation.py
     bilinear."""
@@ -119,7 +119,7 @@ def ground_at(G, gx0, gz0, gc, x, z):
     return G[j, i] * (1 - u) * (1 - v) + G[j, i + 1] * u * (1 - v) + G[j + 1, i] * (1 - u) * v + G[j + 1, i + 1] * u * v
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def ground_floor(Rp, h, cx, cz, m, bi, bj, blo, bex, Gc, G, gx0, gz0, gc):
     """Lowest centre height at which a box (centre x, z, rotation Rp, half h) clears the ground under it, sampled
     where the box actually is: its corners, edge midpoints and face centres against the terrain under each, and its
@@ -144,7 +144,7 @@ def ground_floor(Rp, h, cx, cz, m, bi, bj, blo, bex, Gc, G, gx0, gz0, gc):
     return y
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def seat_floor(Rp, h, cx, cz, G, gx0, gz0, gc, step):
     """For an object seated into the ground: (y_touch, y_seat, height). Its underside is every face of the box that
     looks down (outward normal at most 60 degrees from straight down; a box always has one), sampled on a grid of at
@@ -173,7 +173,7 @@ def seat_floor(Rp, h, cx, cz, G, gx0, gz0, gc, step):
     return yt, ys, 2 * hy
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _rest(m, bi, bj, blo, bhi, bli, bex, y_ground, seat, Gc, TS, S, OLO, OHI, nest, quant, work):
     """Resting centre height of a box over the footprint cells filled by _footprint. Returns (y, y_free).
 
@@ -225,7 +225,7 @@ ESCAPE_R = np.array([1.2, 1.8, 2.5, 3.2, 4.0])
 SEAT_STEP = 0.05               # m: sample spacing under a seated object (seat_floor)
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _place(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex, Gc, G, gx0, gz0, gc, seat, seat_max, TS, S,
            OLO, OHI, nest, quant, work, res):
     """Footprint and resting height of one box at (cx, cz). Returns m (footprint entries, <= 0: off the grid) and
@@ -258,7 +258,7 @@ def _place(Rp, h, cx, cz, x0, z0, cell, nx, nz, bi, bj, blo, bhi, bli, bex, Gc, 
     return m
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def pour(R, half, tx, tz, cand, ncand, nest, thick, quant, keep_ok, seat, seat_max, G, gx0, gz0, gc, Gc, TS, S, OLO, OHI,
          x0, z0, cell, bx, bz, keep_r, penalty, climb, region, out_x, out_y, out_z, out_k, out_depth, out_lim):
     """Drop pieces in the given order. For each, try its candidate offsets (cand[p, :ncand[p]], relative to its target
@@ -323,7 +323,7 @@ def pour(R, half, tx, tz, cand, ncand, nest, thick, quant, keep_ok, seat, seat_m
 
 # ---------------------------------------------------------------- checks (written separately from the pour loop)
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def replay_gaps(C, R, H, thick, T, OLO, OHI, x0, z0, cell):
     """Rebuild the scrap surface from scratch from final placements, in pour order (T = ground with solid obstacle
     columns folded in; S starts as T). Per piece returns
@@ -366,7 +366,7 @@ def replay_gaps(C, R, H, thick, T, OLO, OHI, x0, z0, cell):
     return gap, gapT
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _bucket(P, x0, z0, bs, nbx, nbz):
     n = P.shape[0]
     key = np.empty(n, np.int64)
@@ -382,7 +382,7 @@ def _bucket(P, x0, z0, bs, nbx, nbz):
     return order, start
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def aabb_support(P, E, A, AE, ground_top, x0, z0, bs, nbx, nbz, tol):
     """Grid-free support test on world-axis bounding boxes. Piece p (centre P, half extents E) counts as supported
     when the ground under its box is within `tol` of its underside, or when some other box in A (centres, AE half
@@ -420,7 +420,7 @@ def aabb_support(P, E, A, AE, ground_top, x0, z0, bs, nbx, nbz, tol):
     return out
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def obb_penetration(Ca, Ra, Ha, Cb, Rb, Hb, x0, z0, bs, nbx, nbz):
     """For each box in a, the deepest overlap (separating-axis test, 15 axes) with any box in b; 0 if none touch."""
     order, start = _bucket(Cb, x0, z0, bs, nbx, nbz)
@@ -473,7 +473,7 @@ def obb_penetration(Ca, Ra, Ha, Cb, Rb, Hb, x0, z0, bs, nbx, nbz):
     return out
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def alone_boxes(pc, pe, oc, oe, margin):
     """For each box (centre pc, world half extents pe): True when no box of (oc, oe) other than itself (equal centre
     and extents, as numpy allclose) lies within its xz box grown by margin and reaches no higher than its top plus
@@ -524,7 +524,7 @@ def alone_boxes(pc, pe, oc, oe, margin):
     return res
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def carry_lifts(px, pz, e, rank, bot, top, lift, front, rmax, rounds):
     """Carry lifts up through the pieces resting on lifted ones, in place (lift), for at most `rounds` rounds; returns
     how many pieces were lifted that had no lift before. Piece p rests on q when it was poured later (rank), their

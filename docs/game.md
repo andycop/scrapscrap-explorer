@@ -57,6 +57,10 @@ The currencies at a glance:
   map: resting pieces sit a median 2 mm from the ground with this model. Derived (inferred from how pieces rest,
   not read from game code). The editor up to 1.1.0 treats the position as the centre, which makes some placed safes
   and poured scrap float (issues #23 and #24).
+- By the game's code, the level build gives a piece's body a single box unless its template has `collideAsAuthored`
+  set (5 templates, 366 of the shipped pieces); the template's own cylinder or compound shape is used by the game's
+  pour-and-settle code, which nothing in the shipped game calls. Read (F-197, F-199, F-201, F-207); not seen in the
+  game.
 - Links join pieces. A link has two ends, a kind, a `ForceThreshold` and a `TorqueThreshold`. The field names
   suggest a link breaks under force. Unknown (no code reads them to simulate a break).
 - A building is a connected group of pieces (more than one piece joined by links). A loose piece is in no building
@@ -65,7 +69,8 @@ The currencies at a glance:
   safes (one piece each; their scrap is 40, 2 each). Derived (measured on the editor's data).
 - Pieces with `_unbreakable` set, or a structure material, are structure rather than junk. Read (field names); how
   the game treats them is Unknown.
-- The saved game lists destroyed pieces by key (`destroyedKeys`), so the map's piece order matters. Read. After a
+- The saved game lists destroyed pieces by key (`destroyedKeys`), so the map's piece order matters. Read. A key is
+  the layer's `LayerId` in its high 32 bits and the piece's `Key` in the low. Read (F-208). After a
   level is rebuilt with more scrap and installed, an existing save loads with the added pieces present; no new game
   is needed. Observed. See the [manual](manual.md#install-and-restore).
 
@@ -74,8 +79,8 @@ The currencies at a glance:
 - 83 buildings on the shipped map: huts, watching posts, containers and similar. Derived. Some carry an "L2" tag
   in the editor and are expected to behave like the others. Unknown.
 - 79 of the buildings carry loose scrap resting on them (about 24,500 pieces). Derived.
-- Moving a building: "original" foundation holds in game, "surface" collapses panel buildings, "conform" is
-  untested. Observed. See [Buildings and foundations](manual.md#buildings-and-foundations).
+- Moving a building: the editor's Original foundation holds in game, its Flat pad foundation collapses panel
+  buildings, its Fitted foundation is untested. Observed. See [Buildings and foundations](manual.md#buildings-and-foundations).
 
 ### Safes
 
@@ -353,14 +358,15 @@ Read.
 
 **Buy everything**
 
-| Currency | Current game (build 27323992) | Editor 1.4.3 | Mark |
+| Currency | Current game (build 27323992) | Editor up to 1.4.3 | Mark |
 |---|---|---|---|
 | Power cells | 6,405 (2,405 below the mega unlocks, 4,000 for the four megas) | 6,289 | Derived / Read |
 | RAM | 23 | 23 | Derived / Read |
 | Floppies | 109 | 99 | Derived / Read |
 
-The two sources disagree. The editor's figures are not reproduced by the current data; they probably come from the
-previous game build. Unconfirmed. Crane prices are extra: the editor adds them for each placed crane.
+The editor used the older figures up to 1.4.3. They are not reproduced by the current data; they probably come from
+the previous game build. Unconfirmed. Later versions use the current game's figures (F-126). Crane prices are extra:
+the editor adds them for each placed crane.
 
 A second price system exists in the skill tree data (152 `SkillTreeNode` entries, 134 resolved, 14 disabled, 4
 unresolved). Its legacy per-skill `cost` fields add up differently and do not match the stat prices above (for
@@ -431,8 +437,8 @@ The editor's research scripts that read prices and rewards are listed in the rep
 - How a relic's bonus is applied when it is collected.
 - The two numbers for the press relics (`PressSpeed1` and `PressSpeed2`).
 - Which price system the shop charges: the stat prices or the older skill tree costs.
-- Where the editor's 6,289 cells and 99 floppies came from (probably the previous build; unconfirmed), and why its
-  4,965 cells and 21 RAM differ from 4,945 and 19.
+- Where the editor's former 6,289 cells and 99 floppies (up to 1.4.3) came from (probably the previous build;
+  unconfirmed), and why its 4,965 cells and 21 RAM differ from 4,945 and 19.
 - Per-level floppy prices for the robot and machine tabs (only totals are recorded).
 - What `_megaUnlockShare` 0.95 gates.
 - What the tower target formula is (the level's cube target), and how `CompleteAt` 0.995 relates to it.
@@ -448,5 +454,5 @@ The editor's research scripts that read prices and rewards are listed in the rep
 - How a changed crane price or an added crane's unlock plays in game.
 - How a level with more scrap than 241,737 plays and runs.
 - What the "L2" buildings are.
-- What the piece shape model is exactly (box, cylinder or compound, offset from the pivot), and how the editor
-  should place pieces and safes by it (issues #23 and #24).
+- Whether a piece in the running game collides as one box, as the code reads (F-207), and how the editor should
+  place pieces and safes by the shape model (issues #23 and #24).

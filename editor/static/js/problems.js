@@ -10,6 +10,7 @@ import { issue, plural } from "./issues.js";
 import { resetSculptArea } from "./sculptcheck.js";
 import { moveBuildingAway, objName } from "./clash.js";
 import { el, toast } from "./ui.js";
+import { foundationName, theFoundation, foundationStep } from "./foundationnames.js";
 
 const refresh = () => document.dispatchEvent(new CustomEvent("panel-refresh"));
 
@@ -53,13 +54,13 @@ export const FIXES = {
   "pad-one": { label: "Add pad", title: "Flatten the ground under this building (one undo step)", run: async (x) => (await import("./tools/select.js")).padOne(x.id) },
   "pad-all": { label: "Pad all", title: "Give every building a flat pad (one undo step)", run: async () => (await import("./tools/select.js")).padAll(true) },
   reset: { label: "Put back", title: "Return it to its place in the original map (one undo step)", run: (x) => resetObject(x.id) },
-  "foundation-original": { label: "Use original", title: "Set the foundation to original in Level settings (one undo step)", run: () => setFoundationOriginal() },
+  "foundation-original": { label: foundationStep("original"), title: `Set Foundation to ${foundationName("original")} in Level settings (one undo step)`, run: () => setFoundationOriginal() },
 };
 
 function setFoundationOriginal() {
   const st = S.level.settings, before = st.foundation;
   const apply = (v) => { S.level.settings.foundation = v; app.updateStatus(); refresh(); };
-  history.push({ label: "Foundation: original", undo: () => apply(before), redo: () => apply("original") });
+  history.push({ label: foundationStep("original"), undo: () => apply(before), redo: () => apply("original") });
   apply("original");
 }
 
@@ -82,6 +83,7 @@ export function goTo(x) {
 // One problem as a clickable row: what (bold), why and what to do, and the fix button.
 // opts.before(): called before going to the problem or fixing it (a dialog closes itself there).
 // opts.goButton: the row itself is not a link, so a click on its text does nothing; a "Show on map" button goes there.
+// opts.noDetail: leave the "Technical detail" line out (Validation lists those in its closed Details section).
 export function issueRow(x, opts = {}) {
   const fix = x.fix && FIXES[x.fix];
   const go = () => { opts.before && opts.before(); goTo(x); };
@@ -92,7 +94,7 @@ export function issueRow(x, opts = {}) {
     el("div", { class: "txt" }, el("div", { class: "what" }, x.what),
       x.why ? el("div", { class: "why" }, x.why) : null,
       x.todo ? el("div", { class: "todo" }, x.todo) : null,
-      x.detail ? el("div", { class: "detail" }, `Technical detail: ${x.detail}`) : null,
+      x.detail && !opts.noDetail ? el("div", { class: "detail" }, `Technical detail: ${x.detail}`) : null,
       canGo && opts.goButton ? el("button", { class: "btn go", onclick: (e) => { e.stopPropagation(); go(); } }, "Show on map") : null),
     fix ? el("button", { class: "btn", title: fix.title, onclick: async (e) => {
       e.stopPropagation(); opts.before && opts.before();
@@ -104,7 +106,22 @@ export function issueRow(x, opts = {}) {
 }
 
 export function issueList(list, opts = {}) {
-  return el("div", { class: "list issues" }, ...list.map((x) => issueRow(x, opts)));
+  return el("div", { class: "list issues" }, ...list.map((x) => opts.compact ? compactRow(x, opts) : issueRow(x, opts)));
+}
+
+// A compact problem row (an object panel): one line, the level dot and the editor's "what" sentence without the
+// object's name (the panel heading names it), cut to fit. A click opens the full row in place, word for word, with
+// its fix button; open rows stay open through the panel's redraws (by object and problem, for the session).
+const openRows = new Set();
+const rowKey = (x) => `${x.id || ""}|${x.fix || ""}|${x.why || x.what}`;
+function compactRow(x, opts) {
+  const key = rowKey(x), open = openRows.has(key);
+  const name = opts.name || "", short = name && x.what.startsWith(`${name}: `) ? x.what.slice(name.length + 2) : x.what;
+  const lvl = { error: "Error", warning: "Warning", info: "Note" }[x.level] || "";
+  const line = el("button", { type: "button", class: "iline", "aria-expanded": String(open), title: open ? "Fold this problem" : x.what,
+    "data-fkey": `issue:${key}`, onclick: (e) => { e.stopPropagation(); if (openRows.has(key)) openRows.delete(key); else openRows.add(key); refresh(); } },
+  el("span", { class: "ic", role: "img", "aria-label": lvl }), el("span", { class: "iwhat" }, short), el("span", { class: "iarrow", "aria-hidden": "true" }, open ? "▾" : "▸"));
+  return el("div", { class: `issue-c ${x.level}` + (open ? " open" : "") }, line, open ? issueRow(x, opts) : null);
 }
 
 // ---------------------------------------------------------------- the build's own checks, in plain words
@@ -119,6 +136,10 @@ export function craneIndex(summary = {}) {
   return byGame;
 }
 
+// The builder's warnings of a build that ran without physics (tools/physics_check.py NOT_RUN, FAILED and LEGACY): the
+// server reads the cause out of them (the build's without_physics), and the build report and the Install window say
+// it once, above their lists, so the lists leave these warnings out.
+const WITHOUT_PHYSICS = /^physics: (?:not run \[|failed|MuJoCo is (?:not installed|installed but would not load))/;
 const AUTHOR = "If it happens again, report it to the author with the technical detail below.";
 
 // Known builder messages (by their stable start) to plain words. n = the first number in the message.
@@ -190,17 +211,6 @@ const BUILD_TEXT = [
     "The quick way of reading the big game file ran into a problem, so the editor threw that attempt away and built the level again the way earlier versions did. The build is complete and checked as usual; it only needed more memory and time.",
     "Nothing to do. If it happens on every build, report it to the author with the technical detail below.", { detail: raw, note: true })],
   // the physics and the settle (tools/build_level.py, the settle step): what the build did instead, in plain words
-  [/^physics: MuJoCo is not installed/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
-    "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is not installed in the editor's Python. So the scrap the build moved was lowered straight down onto what is under it: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
-    "Close the editor and run in its folder .venv\\Scripts\\pip install -r requirements.txt (Windows) or .venv/bin/pip install -r requirements.txt (Linux, Mac), then start it again and build again. MuJoCo has no ready-built package for Windows on Arm or Macs with an Intel processor: there, switch Physics off in Level settings.",
-    { tool: "settings", detail: raw })],
-  [/^physics: MuJoCo is installed but would not load/, (m, level, raw) => issue(level, "The scrap was only lowered, without the physics.",
-    "Neither physics engine could be used: not Box3D, the physics library the game ships (the technical detail says why), nor MuJoCo, which is installed but would not load. So the scrap the build moved was lowered straight down onto what is under it.",
-    `Close the editor and run in its folder .venv\\Scripts\\pip install --force-reinstall -r requirements.txt (Windows) or .venv/bin/pip install --force-reinstall -r requirements.txt (Linux, Mac), then start it again and build again. ${AUTHOR}`,
-    { detail: raw })],
-  [/^physics: failed/, (m, level, raw) => issue(level, "The physics stopped with an error, so the scrap was only lowered.",
-    "The scrap the build moved was lowered straight down onto what is under it instead: piles keep their poured shape, and stacks and pieces on slopes may not be stable.",
-    `Build again. ${AUTHOR}`, { detail: raw })],
   [/^settle: the pieces' meshes cannot be read/, (m, level, raw) => issue(level, "The scrap was left where the pour put it.",
     "The editor could not read the pieces' shapes from the game files, so the scrap the build moved did not come to rest: some of it may have air under it or lie partly in the ground.",
     `Build again. ${AUTHOR}`, { detail: raw })],
@@ -216,11 +226,11 @@ const BUILD_TEXT = [
   [/^obstacles: (\d+) poured pieces/, (m, level) => soft(level, issue("error", `${plural(+m[1], "scrap piece")} overlap a building or object.`,
     "When the game starts they are pushed out and can be thrown around.", "Erase or move scrap away from buildings and objects, then build again.", { tool: "pour" }))],
   [/^(surface|conform) foundation: a building piece reaches ([\d.]+) m into the ground/, (m, level) => soft(level, issue("error",
-    `With the "${m[1]}" foundation a building would be pushed ${(+m[2]).toFixed(1)} m into the ground.`,
-    "Buildings set into the ground like this can break apart in the game.", 'Use the "original" foundation (Level settings), then build again.',
+    `With ${theFoundation(m[1])} a building would be pushed ${(+m[2]).toFixed(1)} m into the ground.`,
+    "Buildings set into the ground like this can break apart in the game.", `Choose ${foundationName("original")} in Level settings, then build again.`,
     { fix: "foundation-original", tool: "settings" }))],
   [/^unknown foundation mode/, () => issue("error", "The level's foundation setting is not one the editor knows.",
-    "The builder does not know how to set buildings on the ground.", 'Choose "original" in Level settings, then build again.', { fix: "foundation-original", tool: "settings" })],
+    "The builder does not know how to set buildings on the ground.", `Choose ${foundationName("original")} in Level settings, then build again.`, { fix: "foundation-original", tool: "settings" })],
   [/^the editor's terrain and the build's differ by up to ([\d.]+) m \(at x (-?\d+), z (-?\d+)\)/, (m, lvl) => issue(lvl,
     `The built ground differs from what the editor shows by up to ${(+m[1]).toFixed(1)} m in one place.`,
     "Things there may not sit exactly where you placed them.", lvl === "error" ? `Build again. ${AUTHOR}` : "Have a look there in the game; usually it does not matter.",
@@ -328,6 +338,11 @@ export function explainBuild(r) {
     let craneDone = false;
     for (const raw of list) {
       if (level === "warning" && namedText.has(raw)) continue;    // listed above, one per building with a jump to it
+      if (level === "warning" && WITHOUT_PHYSICS.test(raw)) {  // said once above the list (r.without_physics)
+        if (!r.without_physics) res[key].push(issue(level, "The scrap was only lowered, without physics.",
+          "The scrap the build moved was lowered straight down onto what is under it, so piles keep their poured shape.", "Build again.", { detail: raw }));
+        continue;
+      }
       if (/^crane .+?: pad is /.test(raw)) {                 // crane pad rules: from the crane table, once
         if (!craneDone && (s.cranes || []).length) { res[key].push(...craneBuildIssues(s, level)); craneDone = true; continue; }
         if (craneDone) continue;

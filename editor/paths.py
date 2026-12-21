@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Where the editor finds things. No absolute paths in code: everything comes from editor/config.json, and relative
-paths in it resolve against the folder holding config.json. The environment variable SCRAPEDIT_CONFIG can point to
-another config file (used by the tests to aim the installer at a stand-in game folder).
+"""Where the editor finds things. No absolute paths in code: everything comes from config.json, and relative paths in
+it resolve against the folder holding config.json. The environment variable SCRAPEDIT_CONFIG can point to another
+config file (used by the tests to aim the installer at a stand-in game folder).
 
-Source checkout: that folder is editor/. Frozen by PyInstaller: it is the folder holding the exe, and read-only
-assets (static/) come from the bundle instead. A missing config.json is written with the defaults on first use.
+Which config.json: SCRAPEDIT_CONFIG if set; else, with a data root (editor/dataroot.py: SCRAPEDIT_DATA_ROOT, which the
+packaged app sets to a per-user folder), config.json in the data root, whose defaults keep every folder inside it
+(DEFAULTS_ROOT); else editor/config.json in a source checkout, or beside the exe when frozen without a data root.
+Read-only assets (static/) come from the bundle when frozen. A missing config.json is written with the defaults on
+first use.
 
 game_data_dir may be empty: then the standard Steam locations are searched (find_game_data_dir), and if the game is
 not found there the first-start page asks for the folder.
@@ -19,7 +22,11 @@ FROZEN = bool(getattr(sys, "frozen", False))
 SRC_DIR = Path(__file__).resolve().parent
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else SRC_DIR          # config.json, writable data
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", SRC_DIR.parent)) / "editor" if FROZEN else SRC_DIR   # static assets
-CONFIG_FILE = Path(os.environ["SCRAPEDIT_CONFIG"]).resolve() if os.environ.get("SCRAPEDIT_CONFIG") else APP_DIR / "config.json"
+import dataroot  # noqa: E402  (no imports of its own beyond the standard library)
+
+DATA_ROOT = None if os.environ.get("SCRAPEDIT_CONFIG") else dataroot.from_env()
+CONFIG_FILE = (Path(os.environ["SCRAPEDIT_CONFIG"]).resolve() if os.environ.get("SCRAPEDIT_CONFIG")
+               else DATA_ROOT / "config.json" if DATA_ROOT else APP_DIR / "config.json")
 
 # Version of the editor's base data (editor/export_base.py). Base data of an older version is exported again from
 # the backup at the next start (firstrun.needed). 2: the map's cliffs as plan outlines ("cliffs"). 3: the collision
@@ -44,6 +51,11 @@ DEFAULTS = {
     # its index (tools/gamefile_index.py enabled). The 1.4.1 key "indexed_build" is ignored: 1.4.1 wrote it as false
     # into every new config.json, so a saved false says nothing about what the user chose.
 }
+# A data root's own config.json: every folder inside the data root and nothing that depends on where the program is,
+# so every copy and version of the app reads it the same way (no tools_dir: the program's own tools folder is used).
+DEFAULTS_ROOT = dict({k: v for k, v in DEFAULTS.items() if k != "tools_dir"}, **dataroot.ROOT_LAYOUT)
+if DATA_ROOT:
+    DEFAULTS = DEFAULTS_ROOT
 
 # The shipped game files the editor knows, per platform. Both platforms of one Steam build hold the same level: the
 # same object ids, names, scene paths, positions, scrap pieces, links and terrain heights. They differ only in the
@@ -294,6 +306,21 @@ def path(key):
     return (p if p.is_absolute() else CONFIG_FILE.parent / p).resolve()
 
 
+def safe_join(base, name):
+    """base/name as a Path, for one file or folder name (never a path) that has been checked already, and only when
+    that place is inside base once every link is followed. Raises ValueError otherwise: name is not text, is empty, "."
+    or "..", holds a folder separator, a drive colon or a NUL, or leads out of base (a link inside base that points
+    outside it, or a name the system maps elsewhere). base itself may be a link: it is resolved first, so a levels
+    folder that is a link to another disk works as before. The Path returned is the resolved one."""
+    if not isinstance(name, str) or name in ("", ".", "..") or any(c in name for c in "/\\:\0"):
+        raise ValueError("not a plain file or folder name")
+    root = os.path.realpath(base)
+    full = os.path.realpath(os.path.join(root, name))
+    if not full.startswith(root.rstrip(os.sep) + os.sep):
+        raise ValueError("it leads outside its folder")
+    return Path(full)
+
+
 GAME_SUBDIR = ("steamapps", "common", "SCRAPSCRAP", "scrapscrap_Data")
 GAME_SUBDIR_MAC = ("steamapps", "common", "SCRAPSCRAP", "scrapscrap.app") + MAC_DATA
 _found = {}
@@ -429,8 +456,11 @@ def static_dir(): return BUNDLE_DIR / "static"
 
 
 def tools_on_path():
-    """Make the shared game-file helpers (tools/ss.py, tools/scrap.py) importable."""
-    t = str(path("tools_dir"))
+    """Make the shared game-file helpers (tools/ss.py, tools/scrap.py) importable. The folder: the environment
+    variable SCRAPEDIT_TOOLS_DIR if set (to run one checkout's editor with its own tools on a config.json whose
+    tools_dir names another checkout's), else the configured tools_dir, else the tools folder beside editor/."""
+    env = os.environ.get("SCRAPEDIT_TOOLS_DIR")
+    t = str(Path(env).resolve() if env else path("tools_dir") if config().get("tools_dir") else SRC_DIR.parent / "tools")
     if t not in sys.path:
         sys.path.insert(0, t)
 

@@ -8,7 +8,7 @@ import { N } from "../compose.js";
 import { S, fmt, PHYS_PAINTED } from "../state.js";
 import { app } from "../app.js";
 import { history, GridStroke } from "../history.js";
-import { el, slider, seg, sub } from "../ui.js";
+import { el, slider, seg, sub, details, help } from "../ui.js";
 import { drawBrush } from "./sculpt.js";
 
 export const phb = { mode: "paint", radius: 12 };
@@ -82,21 +82,22 @@ export default {
     if (e.key.toLowerCase() === "x" && !e.ctrlKey && !stroke) { phb.mode = phb.mode === "paint" ? "erase" : "paint"; refresh(); return true; }
     return false;
   },
+  keys() { return [["Drag", phb.mode === "paint" ? "paint the area" : "erase from the area"], ["X", "Paint or Erase"], ["Alt+click", "Paint or Erase"], ["[ / ]", "brush radius"]]; },
   draw(ctx, view) { drawBrush(ctx, view, phb.radius, 0, COLOUR[phb.mode]); },
   panel(body) {
     const off = S.level.settings.physics === false, { cells, pieces } = physicsAreaSummary();
     body.append(sub("Physics area"));
     if (off) body.append(el("div", { class: "hint warn" }, "The Physics setting of this level is off (Level settings), so the build lets no scrap come to rest as solid bodies, painted or not: it lowers every piece it moved straight down."));
     if (!cells) body.append(el("div", { class: "hint" }, "Nothing is painted, so the physics takes every piece the build moves, all over the map. Paint the piles you want to slump into heaps; the build then only lowers the pieces it moved elsewhere straight down onto what is under them, so stacks and towers there keep their shape."));
-    else {
-      body.append(el("div", { class: "kv" }, el("span", {}, "Painted"), el("span", {}, `${fmt.int(cells)} m2`),
-        el("span", {}, "Scrap poured in it"), el("span", {}, `${fmt.int(pieces)} pieces`)));
-      body.append(el("div", { class: "hint" }, "The build lets the pieces it moved whose middle is in the painted area come to rest as solid bodies, and only lowers the others straight down onto what is under them. Paint a whole pile: a pile cut by the edge slumps on one side only."));
-    }
+    else body.append(el("div", { class: "hint" }, "The build lets the pieces it moved whose middle is in the painted area come to rest as solid bodies, and only lowers the others straight down onto what is under them. Paint a whole pile: a pile cut by the edge slumps on one side only."));
     body.append(sub("Brush"));
     body.append(seg([["paint", "Paint", "Add the ground under the brush to the area"], ["erase", "Erase", "Take the ground under the brush out of the area"]], phb.mode, (v) => { phb.mode = v; refresh(); }));
     body.append(slider("Radius m", { min: 1, max: 80, step: 0.5, value: phb.radius, onInput: (v) => { phb.radius = v; } }));
     body.append(el("div", { class: "row" }, el("button", { class: "btn danger", disabled: !cells, onclick: clearArea, title: "Erase the whole area: the physics then takes every moved piece again" }, "Clear area")));
-    body.append(el("div", { class: "hint" }, "X switches between Paint and Erase, Alt+click too, [ and ] change the radius. The Physics area layer shows the area while this brush is off. The area is saved with the level and goes with it into exported world files."));
+    if (cells) body.append(details("physics", "Details", (box) => box.append(el("div", { class: "kv" }, el("span", {}, "Painted"), el("span", {}, `${fmt.int(cells)} m2`),
+      el("span", {}, "Scrap poured in it"), el("span", {}, `${fmt.int(pieces)} pieces`))), { status: "painted, scrap in it" }));
+    help("physics", [
+      "X switches between Paint and Erase, Alt+click too, [ and ] change the radius. The Physics area layer shows the area while this brush is off. The area is saved with the level and goes with it into exported world files.",
+    ]);
   },
 };

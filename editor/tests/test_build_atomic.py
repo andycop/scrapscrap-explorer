@@ -83,6 +83,13 @@ c = localclient.client(server.app)
 name = "atomic"
 lv = paths.levels_dir() / name
 check("new level", c.post("/api/levels", json={"name": name}).status_code == 200)
+# The level is built many times here, and what is checked is how a build is swapped in, not what it holds: with the
+# foundation "original" the level is the shipped map with nothing changed, which builds in seconds (a new level
+# starts with "rest", whose crane pads make each build pour and settle scrap again).
+_doc = json.loads((lv / "level.json").read_text(encoding="utf-8"))
+check("the new level starts with the foundation rest", _doc["settings"].get("foundation") == "rest")
+_doc["settings"]["foundation"] = "original"
+(lv / "level.json").write_text(json.dumps(_doc, indent=1), encoding="utf-8")
 
 print("a good build")
 r = c.post(f"/api/levels/{name}/build", json={})

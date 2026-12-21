@@ -6,8 +6,10 @@
   "test_buried": 282,
   "test_examples_new": 180,
   "test_pour_pieces": 184,
+  "test_pour_stream": 2,
   "test_physics_rebuild": 160,
   "test_physics_area_build": 200,
+  "test_build_cancel": 120,
   "test_build_atomic": 145,
   "test_base_move": 131,
   "test_cliff_removal": 100,
@@ -21,6 +23,7 @@
   "test_format_split": 25,
   "test_crane_cost": 25,
   "test_siteclient": 8,
+  "test_firstcheck": 4,
   "test_site_offline": 6,
   "test_sitetoken": 1,
   "test_site_routes": 5,
@@ -34,5 +37,6 @@
   "test_floating": 115,
   "test_gamefile_index": 1,
   "test_indexed_build": 220,
-  "test_index_fallback": 3
+  "test_index_fallback": 3,
+  "test_gamestart": 3
 }

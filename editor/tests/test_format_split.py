@@ -32,7 +32,8 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
-require("test_format_split", base=True, examples=("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld", "compass-test.scrapworld"))
+require("test_format_split", base=True, examples=("blank-map.scrapworld", "four-piles.scrapworld", "seven-cranes.scrapworld", "compass-test.scrapworld",
+                                                 "scrap-scrap-welcome.scrapworld"))
 
 EDITOR = Path(__file__).resolve().parents[1]
 REPO = EDITOR.parent
@@ -78,7 +79,9 @@ SITE = S.Limits(max_file_bytes=4 << 20)
 VECTORS = {"blank-map": "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc",
            "four-piles": "3efdfc38e13dd7cb58ce027b76316daf7c857c0cb289cda3d93efbeb8eb88b80",
            "seven-cranes": "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233",
-           "compass-test": "97b9d280de7dfd0d51d91cf6436d2cdc266f324c82f21505e2dc452f32b011a2"}
+           "compass-test": "97b9d280de7dfd0d51d91cf6436d2cdc266f324c82f21505e2dc452f32b011a2",
+           # the welcome level, MEASURED 2026-12-19 (format 2, foundation "rest")
+           "scrap-scrap-welcome": "822c3932813ba107de1947042762aea91f0e0c22c01293d7c5a56c22b13db1b1"}
 failures, passed = [], 0
 
 
@@ -107,6 +110,7 @@ check("old relief", F.OLD_RELIEF == compose.OLD_RELIEF)
 check("pour pieces", F.POUR_PIECES == compose.POUR_PIECES)
 check("building pad keys", set(F.PAD_KEYS) == set(compose.PAD_DEFAULTS))
 check("base tolerance", F.BASE_SAME_M == compose.BASE_SAME_M)
+check("base feather range", F.BASE_FEATHER_RANGE == compose.BASE_FEATHER_RANGE)
 kinds = {bo["kind"] for bo in base.objects.values()}
 check("every object kind of the map is known to the package", kinds <= set(F.OBJECT_KINDS), kinds)
 check("every map object id is <kind>:<name> (the light check reads the kind from it)",
@@ -254,6 +258,14 @@ else:
                   o.get("light") is False and o.get("messages") == [newer], o)
             check(f"1.2.0 import refuses {name} (format 3) as made by a newer editor",
                   o.get("read_world") == "refused: " + newer, o)
+            continue
+        if json.loads(zipfile.ZipFile(io.BytesIO(b)).read("level.json")).get("settings", {}).get("foundation") == "rest":
+            # the foundation "rest" (since the 1.5.0 pre-releases) in a format 2 file: an editor that does not know
+            # the word refuses the file and says so, never reads it as another foundation
+            check(f"1.2.0 light check refuses {name} (foundation rest) with its unknown foundation message",
+                  o.get("light") is False and o.get("messages") == ["unknown foundation mode"], o)
+            check(f"1.2.0 import refuses {name} (foundation rest) with its unknown foundation message",
+                  o.get("read_world") == "refused: unknown foundation mode", o)
             continue
         check(f"1.2.0 light check passes this editor's export of {name}", o.get("light") is True, o)
         check(f"1.2.0 import accepts {name}", o.get("read_world") == "accepted", o)

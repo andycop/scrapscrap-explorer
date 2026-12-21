@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Shared editor state and a tiny event bus.
-import { N, BASE_SAME_M } from "./compose.js";
+import { N, BASE_SAME_M, baseOuter } from "./compose.js";
 
 export const S = {
   base: null,          // { meta, H0: Float64Array, scrap0: Float32Array, objById: Map, x0, z0 }
@@ -21,6 +21,7 @@ export const S = {
   selection: null,     // object id
   cursor: null,        // { x, z }
   dirty: false,
+  dirtyWhy: null,          // what last changed the level since it was saved (an undo step's name, or what the editor did), for the tooltip
   savedAt: null,
 };
 
@@ -81,8 +82,11 @@ export function baseAt(level = S.level) {
     if (!(Math.abs(dz) > BASE_SAME_M)) dz = 0;
     if (!(Math.abs(lift) > BASE_SAME_M)) lift = 0;
   }
-  const moved = dx !== 0 || dz !== 0;
-  return Object.assign({}, b, { x: dx === 0 ? b.x : +lb.x, z: dz === 0 ? b.z : +lb.z, dx, dz, lift, moved, changed: moved || lift !== 0 });
+  const moved = dx !== 0 || dz !== 0, outer = baseOuter(b, level);
+  // plateau_outer: where the blend round the plateau ends in this level (the level's own Feather, or the game data's);
+  // feather: its width; ownFeather: the level sets it
+  return Object.assign({}, b, { x: dx === 0 ? b.x : +lb.x, z: dz === 0 ? b.z : +lb.z, dx, dz, lift, moved, changed: moved || lift !== 0,
+    plateau_outer: outer, feather: outer - b.plateau_inner, ownFeather: outer !== b.plateau_outer });
 }
 // Where the player starts in this level: the shipped start moved with the base, heading unchanged.
 export function startAt(level = S.level) {
@@ -108,7 +112,7 @@ export function baseLimits() {
   return (S.base.baseLimits = { r, x: b.x_range || [g.x0 + r, g.x0 + N - r], z: b.z_range || [g.z0 + r, g.z0 + N - r], lift });
 }
 // A short key of the level's base, for caches that depend on it.
-export function baseKey(level = S.level) { const a = baseAt(level); return `${a.x},${a.z},${a.lift}`; }
+export function baseKey(level = S.level) { const a = baseAt(level); return `${a.x},${a.z},${a.lift},${a.plateau_outer}`; }
 
 export function angDiff(a, b) { return ((a - b + 540) % 360) - 180; }
 export function normYaw(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
@@ -116,7 +120,9 @@ export function normYaw(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
 // What it costs to buy everything in the game, and what the shipped map supplies. Power cells come from the scrap
 // (10 scrap make a cube, cubes per cell from the level settings); RAM and floppies come from the puzzle terminals
 // (2 RAM and 2 floppies each) and the safes (4 floppies each), whose numbers a level cannot change.
-export const ECON = { upgradeCells: 6289, upgradeRam: 23, upgradeFloppies: 99, ramSupply: 28, floppySupply: 108 };
+// Buying everything, before crane prices: docs/game-facts.md F-126 (the four mega unlocks: F-123). Kept equal to
+// ECON in editor/economy.py by test_cleanmap.
+export const ECON = { upgradeCells: 6405, megaCells: 4000, upgradeRam: 23, upgradeFloppies: 109, ramSupply: 28, floppySupply: 108 };
 export const CRANE_COST = { power: 7, ram: 1 };     // unlock price of every shipped crane (power cells, RAM)
 
 // An object left out of the game (the clean map): not drawn, not checked, not counted. It keeps its place, so

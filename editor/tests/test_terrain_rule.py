@@ -62,7 +62,7 @@ def rule1(composed):
 
 
 print("the original terrain: exactly rule 1")
-doc = server.new_document("t")
+doc = server.shipped_document("t")
 check("no replace weight", C.replace_weight(doc, b) is None)
 rng = np.random.default_rng(3)
 sculpt = np.zeros((N, N)); sculpt[200:260, 300:380] = rng.normal(0, 2, (60, 80))
@@ -71,7 +71,7 @@ t2 = C.to_tile_heights(comp, b, B.tile, (tox, toz), tc, C.replace_weight(doc, b)
 check("sculpted original terrain: the same floats as rule 1", np.array_equal(t2, rule1(comp)))
 doc["terrain"]["old_relief"] = "smooth"
 check("original terrain ignores old_relief", C.replace_weight(doc, b) is None)
-keep = server.clear_document(server.new_document("keep"), b)
+keep = server.clear_document(server.shipped_document("keep"), b)
 keep["terrain"]["old_relief"] = "keep"
 check("generated terrain, old_relief keep: no replace weight", C.replace_weight(keep, b) is None)
 _, sk = C.compose_heightmap(keep, sculpt=sculpt.astype(np.float32), base=b, stages=True)
@@ -79,7 +79,7 @@ tk = C.to_tile_heights(sk["pre"], b, B.tile, (tox, toz), tc, C.replace_weight(ke
 check("generated terrain, old_relief keep: the same floats as rule 1", np.array_equal(tk, rule1(sk["pre"])))
 
 print("a blank level, old_relief smooth (the default): smooth on the game tile")
-blank = server.clear_document(server.new_document("blank"), b)
+blank = server.clear_document(server.shipped_document("blank"), b)
 check("absent old_relief means smooth", C.terrain_params(blank)["old_relief"] == "smooth" and "old_relief" not in blank["terrain"])
 r = C.replace_weight(blank, b)
 check("generated terrain has a replace weight between 0 and 1", r is not None and r.min() >= 0 and r.max() <= 1 and r.max() == 1.0,
@@ -136,7 +136,7 @@ def fake_build(name, mode, rule, stats_flag, old_relief=None):
     d = ROOT / name
     (d / "build").mkdir(parents=True)
     (d / "build_input").mkdir()
-    lv = server.new_document(name)
+    lv = server.shipped_document(name)
     if mode == "generated":
         lv["terrain"] = dict(C.TERRAIN_DEFAULTS, mode="generated")
         if old_relief:
@@ -198,7 +198,7 @@ finally:
 
 print("world files")
 import worldfile as W  # noqa: E402
-lv = server.new_document("w"); lv["terrain"] = server.blank_terrain(b)
+lv = server.shipped_document("w"); lv["terrain"] = server.blank_terrain(b)
 sc, po = np.zeros((N, N), np.float32), b.grid("scrap.f32").astype(np.float32)
 check("smooth (absent): format 1", W.needs_format(lv) == 1)
 lv["terrain"]["old_relief"] = "smooth"

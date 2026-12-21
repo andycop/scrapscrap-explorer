@@ -2,7 +2,8 @@
 """The clean map (GitHub issue 1): objects a level leaves out of the game (level.json objects[id].unplaced) and
 levels with less scrap than the map ships.
 
-  1. the level contents numbers (editor/economy.py) use the page's constants (static/js/state.js)
+  1. the level contents numbers (editor/economy.py) use the page's constants (static/js/state.js), and the
+     buy-everything figures are the register's (docs/game-facts.md F-126, GitHub issue 27)
   2. world files: format 1 for every level that does not use the clean map, format 2 when it does; both read back;
      format 1 cannot carry unplaced objects or sink_all_cliffs
   3. the removal of baked pieces on its own (tools/unplace.py), on the shipped baked world: kept pieces unchanged and
@@ -56,6 +57,11 @@ check("ECON matches state.js", js_econ == economy.ECON, (js_econ, economy.ECON))
 m = re.search(r"export const CRANE_COST = (\{[^}]*\})", js)
 js_cc = json.loads(re.sub(r"(\w+):", r'"\1":', m.group(1))) if m else None
 check("CRANE_COST matches state.js", js_cc == economy.CRANE_COST, js_cc)
+m = re.search(r"\| F-126 \| Buying everything costs ([\d,]+) power cells \(([\d,]+) of them mega unlocks\), (\d+) RAM and "
+              r"(\d+) floppies", (REPO / "docs" / "game-facts.md").read_text(encoding="utf-8"))
+reg = tuple(int(g.replace(",", "")) for g in m.groups()) if m else None
+ours = tuple(economy.ECON[k] for k in ("upgradeCells", "megaCells", "upgradeRam", "upgradeFloppies"))
+check("buying everything is the register's F-126 (cells, of them megas, RAM, floppies)", reg == ours, (reg, ours))
 
 require("test_cleanmap", base=True, pristine=True)
 import compose as C  # noqa: E402
@@ -71,14 +77,14 @@ b = C.load_base()
 N = C.N
 e = b.meta["economy"]
 
-lc = economy.level_contents(server.new_document("x"), b, e["loose_pieces"])
+lc = economy.level_contents(server.shipped_document("x"), b, e["loose_pieces"])
 check("the shipped map: every object placed", all(v["placed"] == v["shipped"] and v["unplaced"] == 0 for v in lc["objects"].values()), lc["objects"])
 check("the shipped map: RAM and floppies as shipped", lc["resources"]["ram"]["present"] == economy.ECON["ramSupply"]
       and lc["resources"]["floppies"]["present"] == economy.ECON["floppySupply"], lc["resources"])
 check("the shipped map: power cells as shipped", abs(lc["resources"]["power_cells"]["present"] - lc["resources"]["power_cells"]["shipped"]) < 0.5,
       lc["resources"]["power_cells"])
 check("the shipped map: all relics", lc["resources"]["relics"]["present"] == 18, lc["resources"]["relics"])
-blank = server.clear_document(server.new_document("blank"), b)
+blank = server.clear_document(server.shipped_document("blank"), b)
 lc = economy.level_contents(blank, b, 0.0)
 check("a blank level: nothing placed, every object unplaced", all(v["placed"] == 0 and v["unplaced"] == v["shipped"] for v in lc["objects"].values()), lc["objects"])
 check("a blank level: no RAM, floppies, power cells or relics, buying everything costs the same",
@@ -107,7 +113,7 @@ def rezip(data, edit):
     return out.getvalue()
 
 
-doc = server.new_document("w1")
+doc = server.shipped_document("w1")
 w1 = W.export_world(doc, sculpt0, pour0, b)
 check("an ordinary level is written as format 1", world_json(w1)["format"] == 1, world_json(w1)["format"])
 r1 = W.read_world(w1, b, {})
@@ -115,7 +121,7 @@ check("  reads back as format 1, no unplaced count", r1["format"] == 1 and "unpl
 xzy = lambda objs: {k: (p["x"], p["z"], p["yaw"], p.get("unplaced")) for k, p in objs.items()}
 check("  objects read back at the same places, none unplaced", xzy(r1["level"]["objects"]) == xzy(W.check_level(doc, b, 1)["objects"])
       and not any(p.get("unplaced") for p in r1["level"]["objects"].values()))
-doc2 = server.new_document("w2")
+doc2 = server.shipped_document("w2")
 for oid in ("puzzle:Puzzle_CableMatch", "safe:352335", "building:L1:690"):
     doc2["objects"][oid]["unplaced"] = True
 w2 = W.export_world(doc2, sculpt0, pour0, b)
@@ -129,16 +135,16 @@ r3 = W.read_world(w3, b, {})
 check("a blank level: format 2, sink_all_cliffs and the empty grid read back",
       r3["format"] == 2 and r3["level"]["settings"].get("sink_all_cliffs") is True and float(r3["pour"].sum()) == 0.0,
       (r3["format"], r3["level"]["settings"], float(r3["pour"].sum())))
-doc4 = server.new_document("w4"); doc4["settings"]["sink_all_cliffs"] = True
+doc4 = server.shipped_document("w4"); doc4["settings"]["sink_all_cliffs"] = True
 check("sink_all_cliffs alone makes format 2", world_json(W.export_world(doc4, sculpt0, pour0, b))["format"] == 2)
-doc6 = server.new_document("w6"); doc6["objects"]["building:L1:690"]["riders"] = "released"
+doc6 = server.shipped_document("w6"); doc6["objects"]["building:L1:690"]["riders"] = "released"
 w6 = W.export_world(doc6, sculpt0, pour0, b)
 r6 = W.read_world(w6, b, {})
 check("a bare building (riders released) makes format 2 and reads back", world_json(w6)["format"] == 2
       and r6["level"]["objects"]["building:L1:690"].get("riders") == "released", world_json(w6)["format"])
-doc7 = server.new_document("w7"); doc7["objects"]["building:L1:690"]["riders"] = "with"
+doc7 = server.shipped_document("w7"); doc7["objects"]["building:L1:690"]["riders"] = "with"
 check('riders "with" is the same as absent: format 1', world_json(W.export_world(doc7, sculpt0, pour0, b))["format"] == 1)
-doc8 = server.new_document("w8"); bo8 = b.objects["building:L1:690"]
+doc8 = server.shipped_document("w8"); bo8 = b.objects["building:L1:690"]
 doc8["objects"]["building:L1:690"].update(x=bo8["x"] + 30, riders_at={"x": bo8["x"] + 30, "z": bo8["z"], "yaw": bo8["yaw"]})
 w8 = W.export_world(doc8, sculpt0, pour0, b)
 r8 = W.read_world(w8, b, {})
@@ -156,7 +162,7 @@ try:
 except W.WorldError as x:
     x8 = str(x)
 check("riders_at without a yaw is refused", "missing" in x8, x8)
-doc5 = server.new_document("w5"); doc5["objects"]["relic:ActorRelic_StaminaBar"]["unplaced"] = False; doc5["settings"]["sink_all_cliffs"] = False
+doc5 = server.shipped_document("w5"); doc5["objects"]["relic:ActorRelic_StaminaBar"]["unplaced"] = False; doc5["settings"]["sink_all_cliffs"] = False
 w5 = W.export_world(doc5, sculpt0, pour0, b)
 check("unplaced false and sink_all_cliffs false are the same as absent: format 1", world_json(w5)["format"] == 1
       and "unplaced" not in W.read_world(w5, b, {})["level"]["objects"]["relic:ActorRelic_StaminaBar"])
@@ -175,7 +181,7 @@ check("a format 1 file cannot hold unplaced objects", msg is not None and "forma
 msg = refused(rezip(w2, lambda w: w.update(format=4)))
 check("a newer format is refused as before", msg == "unsupported world file format (made by a newer editor?)", msg)
 try:
-    W.check_level(dict(server.new_document("x"), objects={"crane:added:" + "0" * 32: {"x": 0, "z": 0, "yaw": 0, "added": True,
+    W.check_level(dict(server.shipped_document("x"), objects={"crane:added:" + "0" * 32: {"x": 0, "z": 0, "yaw": 0, "added": True,
                   "source": "crane:Machine_Crane", "save_id": 1, "name": "c", "unplaced": True}}), b, 2)
     msg = None
 except W.WorldError as x:
@@ -309,7 +315,7 @@ def build(name, doc, pour, sculpt=None, **switches):
             setattr(BL, k, v)
 
 
-r = build("unedited", server.new_document("unedited"), pour0)
+r = build("unedited", server.shipped_document("unedited"), pour0)
 st = r["stats"]
 check("an unedited level passes and is byte-identical to the shipped files", r["ok"] and st.get("unchanged") is True
       and all((st.get("identical_to_pristine") or {}).values()), (r["fails"][:2], st.get("identical_to_pristine")))
@@ -317,7 +323,7 @@ check("  and removes nothing", not (st.get("removed_pieces") or {}).get("total")
 
 one = {"puzzle": "puzzle:Puzzle_CableMatch", "relic": "relic:ActorRelic_StaminaBar", "crane": "crane:Machine_Crane",
        "building": "building:L1:690", "safe": "safe:352335"}
-doc = server.new_document("one")
+doc = server.shipped_document("one")
 for oid in one.values():
     doc["objects"][oid]["unplaced"] = True
 for mode, pour in (("remove", pour0), ("remove", pour0 * 0.5), ("park", pour0 * 0.5)):
@@ -367,7 +373,7 @@ check("rider counts from the server match the builder's riders", counts_[bid] ==
 cnt_ = np.zeros((N, N)); np.add.at(cnt_, (np.floor(Bb.pos[sel_, 2] - b.z0).astype(int), np.floor(Bb.pos[sel_, 0] - b.x0).astype(int)), 1)
 g_ = pour0.astype(np.float64) - cnt_                     # put away: its riders leave the grid (the budget goes up)
 g_[N // 2 - 5:N // 2 + 5, N // 2 + 60:N // 2 + 70] += len(sel_) / 100.0     # pour everything: the remainder elsewhere
-docb = server.new_document("bare"); docb["objects"][bid]["riders"] = "released"
+docb = server.shipped_document("bare"); docb["objects"][bid]["riders"] = "released"
 r = build("bare", docb, g_.astype(np.float32))
 st = r["stats"]
 check("bare: passes its checks", r["ok"], r["fails"][:3])
@@ -379,7 +385,7 @@ check("bare: contents give its riders as released", lc["buildings"][bid] == {"ri
 
 print("  a blank map with one building placed back with its scrap (the page's put away / place back)")
 riders_c = localclient.client(server.app).get("/api/base/riders?counts=1").get_json()
-docp = server.clear_document(server.new_document("placeback"), b)
+docp = server.clear_document(server.shipped_document("placeback"), b)
 docp["objects"][bid].pop("unplaced")
 gp = np.zeros(N * N, np.float32)
 rg = np.array(riders_c[bid]["grid"]).reshape(-1, 2)
@@ -405,7 +411,7 @@ check("placeback with an empty grid: still a valid build (riders the grid has no
 print("  scrap taken out of the middle of the deepest pile")
 j_, i_ = np.unravel_index(np.argmax(pour0), pour0.shape)
 g_ = pour0.copy(); g_[j_ - 4:j_ + 5, i_ - 4:i_ + 5] = 0
-r = build("pile", server.new_document("pile"), g_)
+r = build("pile", server.shipped_document("pile"), g_)
 st = r["stats"]
 check("pile: passes its checks", r["ok"], r["fails"][:3])
 check("pile: the pieces are left out", st["scrap"]["left_out"] == int(round(float(pour0[j_ - 4:j_ + 5, i_ - 4:i_ + 5].sum()))), st["scrap"]["left_out"])
@@ -430,7 +436,7 @@ def more(name, extra, doc=None):
     side = max(1, int(np.ceil(np.sqrt(extra / 20))))
     j0, i0 = N // 2 + 60, N // 2 + 60                     # a block south-east of the base
     g_[j0:j0 + side, i0:i0 + side] += extra / side ** 2
-    return build(name, doc or server.new_document(name), g_.astype(np.float32))
+    return build(name, doc or server.shipped_document(name), g_.astype(np.float32))
 
 
 for extra in (1, 1000, 50000):
@@ -454,7 +460,7 @@ for extra in (1, 1000, 50000):
     tt = (st["removed_pieces"].get("typetree_read_back") or {}).get("pieces")
     check(f"{tag}: read back with the game's layouts", tt == [244580 + extra, 1526], tt)
     del raw1, env1, sf1, o1, bl1, ks
-r = build("exact", server.new_document("exact"), pour0)
+r = build("exact", server.shipped_document("exact"), pour0)
 check("exactly the shipped count: byte-identical", r["ok"] and all((r["stats"].get("identical_to_pristine") or {}).values()), r["stats"].get("identical_to_pristine"))
 r = more("mixed", 1000, doc)                              # doc: one unplaced object of each kind (above)
 st = r["stats"]

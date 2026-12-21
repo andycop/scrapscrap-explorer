@@ -6,7 +6,8 @@ ctypes: no compiled glue and nothing to install. Box3D is Erin Catto's, under th
 Which library: the game's own for the system the editor runs on (find), unless the environment variable
 SCRAPSCRAP_BOX3D says otherwise: "off" never uses Box3D, a file path uses that library instead (a newer Box3D build,
 say). usable() applies that and checks the library. When it gives no library the physics runs on MuJoCo, and its note
-says why.
+says why. check() is usable() with a short code for the reason (CODES), which tools/physics_check.py turns into what
+the user is told.
 
 The structs below are Box3D's own, field for field, for the versions in LAYOUTS. The library is asked its version
 (b3GetVersion returns three ints in every version) before any call that passes a struct, and one this editor has no
@@ -42,7 +43,23 @@ IMPULSE_COUNTED = {(0, 1): 2, (0, 2): 1}
 
 
 class Unusable(OSError):
-    """A library this editor can't use as Box3D; the message says why."""
+    """A library this editor can't use as Box3D; the message says why, and code which kind of reason it is (CODES)."""
+    code = "unknown"
+
+
+class NotBox3D(Unusable):
+    """A file that loads but is not a Box3D library."""
+    code = "not-loadable"
+
+
+# Why check() gives no library, by its code. "off": SCRAPSCRAP_BOX3D=off; "override": SCRAPSCRAP_BOX3D names a file
+# that is not there or cannot be used; "unsupported-system": the editor doesn't use Box3D on this system; "no-folder":
+# no game folder, or one that is not there; "wrong-system": the game's folder holds only the library of another system;
+# "missing": the game's folder has no library; "not-loadable": the file would not load, or is not a Box3D library;
+# "unknown": a Box3D this editor has no layout for (its version, its precision, a function, a struct); "check-failed":
+# the check itself stopped with an error.
+CODES = ("off", "override", "unsupported-system", "no-folder", "wrong-system", "missing", "not-loadable", "unknown",
+         "check-failed")
 
 
 class Version(C.Structure):
@@ -192,27 +209,31 @@ def _system():
     return "win32" if sys.platform == "win32" else "linux" if sys.platform.startswith("linux") else sys.platform
 
 
-def find(data_dir):
-    """The game's own Box3D library for the system the editor runs on, given the game's scrapscrap_Data folder, or
-    None (none there, or a system the editor doesn't use Box3D on)."""
+def find(data_dir, system=None):
+    """The game's own Box3D library for the system the editor runs on (system: another, as LIBRARIES names them),
+    given the game's scrapscrap_Data folder, or None (none there, or a system the editor doesn't use Box3D on)."""
     if not data_dir:
         return None
-    for rel in LIBRARIES.get(_system(), ()):
+    for rel in LIBRARIES.get(system or _system(), ()):
         p = Path(data_dir) / rel
         if p.is_file():
             return p
     return None
 
 
-def _missing(data_dir):
-    """Why find() found nothing, in a few words."""
-    if _system() not in LIBRARIES:
-        return "the editor doesn't use Box3D on this system yet (untested there)"
+def _missing(data_dir, system=None):
+    """Why find() found nothing: (a few words, its code in CODES)."""
+    system = system or _system()
+    if system not in LIBRARIES:
+        return "the editor doesn't use Box3D on this system yet (untested there)", "unsupported-system"
     if not data_dir:
-        return "no game folder set"
-    if _system() == "linux" and any((Path(data_dir) / r).is_file() for r in LIBRARIES["win32"]):
-        return "the game's folder has the Windows build's library (box3d.dll), which Python on Linux can't load"
-    return "no Box3D library for this system in the game's folder"
+        return "no game folder set", "no-folder"
+    if system == "linux" and any((Path(data_dir) / r).is_file() for r in LIBRARIES["win32"]):
+        return ("the game's folder has the Windows build's library (box3d.dll), which Python on Linux can't load",
+                "wrong-system")
+    if not Path(data_dir).is_dir():
+        return "no Box3D library for this system in the game's folder (the folder is not there)", "no-folder"
+    return "no Box3D library for this system in the game's folder", "missing"
 
 
 def _open(path):
@@ -231,7 +252,7 @@ def _checked(lib, path):
     try:
         get = lib.b3GetVersion
     except AttributeError:
-        raise Unusable(f"{Path(path).name} is not a Box3D library (no b3GetVersion)") from None
+        raise NotBox3D(f"{Path(path).name} is not a Box3D library (no b3GetVersion)") from None
     get.restype, get.argtypes = Version, []
     v = get()
     version = (v.major, v.minor, v.revision)
@@ -297,26 +318,33 @@ def usable(data_dir, env=None):
     """(path, version, note): the Box3D library the physics will use and its version, or (None, None, why not).
     env: SCRAPSCRAP_BOX3D's value (None: the environment's). The note is "" when Box3D will be used. Never raises: a
     check that fails (a folder it can't read, say) means no Box3D."""
+    return check(data_dir, env)[:3]
+
+
+def check(data_dir, env=None, system=None):
+    """usable(), with the kind of reason: (path, version, note, code). code is "" when Box3D will be used, else one
+    of CODES. system: look for the game's library of another system than the one the editor runs on (as LIBRARIES
+    names them; for tests). Never raises. Loads the library to look at it and lets it go again; writes nothing."""
     try:
         env = (os.environ.get(ENV, "") if env is None else env).strip()
         if env.lower() == "off":
-            return None, None, f"turned off ({ENV}=off)"
+            return None, None, f"turned off ({ENV}=off)", "off"
         if env:
             path = Path(env).expanduser().absolute()
             if not path.is_file():
-                return None, None, f"{ENV}={env}: no such file"
+                return None, None, f"{ENV}={env}: no such file", "override"
         else:
-            path = find(data_dir)
+            path = find(data_dir, system)
             if path is None:
-                return None, None, _missing(data_dir)
+                return (None, None) + _missing(data_dir, system)
         try:
-            return path, probe(path), ""
+            return path, probe(path), "", ""
         except Unusable as e:
-            return None, None, str(e)
+            return None, None, str(e), "override" if env else e.code
         except OSError as e:
-            return None, None, f"{path.name} would not load ({_first_line(e)})"
+            return None, None, f"{path.name} would not load ({_first_line(e)})", "override" if env else "not-loadable"
     except Exception as e:                              # noqa: BLE001 (then the physics goes by MuJoCo)
-        return None, None, f"the check for a Box3D library failed ({_first_line(e)})"
+        return None, None, f"the check for a Box3D library failed ({_first_line(e)})", "check-failed"
 
 
 def _first_line(e):

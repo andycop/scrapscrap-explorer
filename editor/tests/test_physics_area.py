@@ -4,7 +4,8 @@
   1. compose.physics_area reads physics.f32: None with no file or nothing painted, the painted cells from
      PHYSICS_PAINTED up, and ValueError for a damaged file
   2. the server's grid routes: "physics" is a grid; a painted grid is saved and read back, an unpainted one leaves no
-     file; a grid of the wrong size or with values that are not numbers is refused
+     file and reads as no content (204: a 404 shows in the browser's console as an error); a grid of the wrong size
+     or with values that are not numbers is refused
   3. a copy of the level takes the area along, and making a copy for a new game version (migrate) does too
   4. the source fingerprint (whether the last build is up to date): an unpainted area or none leave it as it was, a
      painted or damaged one changes it
@@ -121,7 +122,13 @@ r.close()                                    # let go of the served file: Window
 r = put("physics", grid().tobytes())
 check("an unpainted area leaves no file", r.status_code == 200 and not (d / F).exists(), r.status_code)
 r = client.get("/api/levels/routes/grid/physics")
-check("  and reads as none (the page starts it empty)", r.status_code == 404, r.status_code)
+check("  and reads as none, with no content, not as a 404 (the page starts it empty)",
+      r.status_code == 204 and r.get_data() == b"", r.status_code)
+r = client.get("/api/levels/no-such-level/grid/physics")
+check("  a level that does not exist: 404", r.status_code == 404, r.status_code)
+(level("no-sculpt") / "sculpt.f32").unlink()
+r = client.get("/api/levels/no-sculpt/grid/sculpt")
+check("  another grid a level has no file of: 404, as before", r.status_code == 404, r.status_code)
 r = put("physics", grid(rect=(0, 1, 0, 1), value=0.25).tobytes())
 check("  also when every value is under PHYSICS_PAINTED", r.status_code == 200 and not (d / F).exists(), r.status_code)
 r = put("physics", b"\0" * 400)
@@ -171,6 +178,8 @@ for f in list((JS / "tools").glob("*.js")) + [JS / "panels.js"]:
 check("the Physics brush has the key H, and no other tool has it", re.search(r'id: "physics", label: "Physics brush", key: "h"', tool)
       and keys.get("h") == ["physics.js"], keys.get("h"))
 check("the page loads and saves the grid as physics", 'api.grid(name, "physics")' in main and 'api.putGrid(name, "physics", S.phys)' in main)
+check("an area read as no content (nothing painted) starts empty, without the note that it could not be read",
+      "if (phys.length && phys.length !== N * N) toast(" in main)
 check("the Physics brush is in the toolbar", re.search(r"\[terrainTool, sculptTool, roadTool, pourTool, physicsTool\]", main) is not None)
 check("the Physics area layer exists and is drawn with the others", '{ id: "physarea", label: "Physics area"' in rnd
       and re.search(r'const RASTERS = \[[^\]]*"physarea"', rnd) is not None)

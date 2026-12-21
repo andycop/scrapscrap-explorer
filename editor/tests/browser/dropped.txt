@@ -1,0 +1,48 @@
+Checks of the earlier scripts that the suite does not run, and why
+==================================================================
+
+Dropped (the subject no longer exists, or the suite must not do it)
+
+1. [t47 build] "Install into the stand-in game folder: done, and the window then says the level is installed"
+   The suite installs into no game folder, the stand-in included (the task's rule). The Install window is still
+   opened and its fields checked against the editor before task 4/7; then it is cancelled. Install and restore
+   POSTs are refused in every section.
+2. [t47 build] "Restore original puts the stand-in back (Installed now: original files)"
+   Same reason: nothing is installed, so there is nothing to restore.
+3. [t9] "keys 1 and 4 show their palette as before (list, Unplaced section, Add crane for cranes)"
+   Since task 10 the palettes have no list of their own: keys 1 to 5 open the Objects list filtered to the kind.
+   The t10 section checks that instead ("keys 1 to 5 choose their palette and open the list filtered to that
+   kind", "the kind's own buttons show with only that kind: New crane row (4), Pad all and Unpad unmoved (1)").
+
+Not carried over because there was nothing to carry
+
+- Task 1: its folder (build/t1) holds screenshots only; it had no check script.
+- The shots-only blocks of t47 and the other scripts take screenshots and check nothing; they run with --shots.
+
+Changed to match the page as it is now (still run, same subject)
+
+- [t6] action buttons and Tab order of a crane's panel: "Make another" added in task 10 is allowed / expected.
+- [t6] the crane's failing pad check: a problem row is one line since task 10 (.issue-c); the fix button is checked
+  after one click opens the row, and Plan pad is clicked there.
+- [t9] every list check reads the Objects list as it is now (objectlist.js: views UNPLACED / PLACED / ALL, kind
+  filters, .ol-row rows) instead of the old details groups; the counts are read with every kind shown.
+- [t9] "every tool key takes its tool and shows the first tab": keys 1 to 5 show the Objects list since task 10.
+- [t47 build], [t2] and the others: the known 404 for a level's empty physics grid is recognised by its address.
+- [t13] the one console error it expects (the build request it cuts off on purpose) is left out of its error check.
+- [merge-brush] the build report's Physics row is read with the report's Details open (task 4/7 put it there).
+- [merge-brush] the contributor's text is read from 9b86e1e, the 1.5 line's last change to it (the painted area now
+  goes into exported world files), since the refresh branch merged the 1.5 line; before that merge it was read from
+  3f66cdf.
+- [t15] new with the merge of the 1.5 line: the Export window's format 3 line, export and import of a painted area,
+  the Import window's Physics area row, and the Share window (not answering; New version of chosen by default).
+- [t2] the letters typed in the LEVEL menu: Export world and Import world are buttons of the bar now, so e and i find
+  no item and the focus stays on New level.
+- [nomove] measured at 900 wide too (the smallest window of the packaged app), where Import and Export are glyphs and
+  the problem count keeps a least width.
+- [fb102] new: Import and Export on the bar, the SITE menu's first item paired and not paired, and the pairing
+  window's code (kept selected through the countdown, Copy, Copied).
+- [t2] the way to the player page is the PLAY half of the PLAY | EDIT switch at the bar's right end now; the Game
+  menu's "Play levels" is gone. The check follows the switch and still compares where it leads with the old link.
+- [t2], [nomove] in a window 1500 wide or less the bar's tag shows only its slash and the save state shows "Unsaved"
+  (the element still holds "Unsaved changes"; the second word is not displayed), which gives the PLAY | EDIT switch
+  its 112 px at the bar's end; the checks of the name fitting whole at 1366 and of nothing moving are unchanged.

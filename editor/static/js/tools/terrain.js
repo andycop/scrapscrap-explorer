@@ -4,7 +4,7 @@
 import { S } from "../state.js";
 import { updateTerrain, recompose } from "../app.js";
 import { history, valueCmd } from "../history.js";
-import { el, slider, seg, sub } from "../ui.js";
+import { el, slider, seg, sub, help } from "../ui.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const PARAMS = [
@@ -30,7 +30,6 @@ export default {
   down() { return false; },
   panel(body) {
     const t = S.level.terrain;
-    body.append(el("div", { class: "hint" }, "Seeded random terrain from a few parameters, generated on the server with the same noise as the build tools. The base plateau is always kept and feathered into the new ground; the tile edge blends back to the original."));
     body.append(seg([["original", "Original"], ["generated", "Generated"]], t.mode, (v) => {
       const before = clone(t); t.mode = v; updateTerrain(); commit(v === "generated" ? "Use generated terrain" : "Use original terrain", before);
       document.dispatchEvent(new CustomEvent("panel-refresh"));
@@ -62,8 +61,7 @@ export default {
       commit(keep.checked ? "Keep the old ground's ridges" : "Smooth the old ground's ridges", before);
     });
     body.append(el("label", { class: "field" }, el("span", {}, "Keep the ridges of the game's old ground"), el("div", { class: "ctl" }, keep)));
-    body.append(el("div", { class: "hint" }, t.mode !== "generated" ? "Only for generated terrain."
-      : "Jagged lines remain where the game's cliffs and roads were. Untick for smooth ground. They are finer than the editor's map, so they show only in the game."));
+    if (t.mode !== "generated") body.append(el("div", { class: "hint" }, "Only for generated terrain."));
     body.append(el("div", { class: "row" },
       el("button", { class: "btn primary", onclick: () => { const before = clone(t); t.mode = "generated"; updateTerrain(); commit("Regenerate terrain", before); } }, "Regenerate"),
       el("button", { class: "btn", title: "Back to the default terrain settings", onclick: () => {
@@ -72,7 +70,11 @@ export default {
         updateTerrain(); commit("Reset terrain parameters", before);
         document.dispatchEvent(new CustomEvent("panel-refresh"));
       } }, "Defaults")));
-    body.append(el("div", { class: "hint" }, "Sculpting, roads and building pads are layered on top of this, so regenerating keeps them."));
+    help("terrain", [
+      "Seeded random terrain from a few parameters, generated on the server with the same noise as the build tools. The base plateau is always kept and feathered into the new ground; the tile edge blends back to the original.",
+      t.mode === "generated" ? "Jagged lines remain where the game's cliffs and roads were. Untick for smooth ground. They are finer than the editor's map, so they show only in the game." : null,
+      "Sculpting, roads and building pads are layered on top of this, so regenerating keeps them.",
+    ]);
   },
 };
 

@@ -444,6 +444,16 @@ try:
     js = (EDITOR / "static" / "js" / "sitepair.js").read_text(encoding="utf-8")
     check("the window always cancels when it closes, and shows the notice",
           "close() { stopTimer(); api.sitePairCancel()" in js and "view.notice" in js)
+    css = (EDITOR / "static" / "css" / "editor.css").read_text(encoding="utf-8")
+    waiting = js[js.index('if (view.state === "waiting") {'): js.index('const again = view.state === "expired"')]
+    check("while a code shows, a tick sets the time left and never makes the code's element again (a selection stays)",
+          "shown.left.textContent = left(view.seconds_left || 0);" in waiting and "if (!shown || shown.key !== key) shown = codePart(key);" in waiting
+          and "site-code" not in waiting and js.count('class: "site-code"') == 1)
+    check("the code is selected whole by one click, and Copy beside it has a name, a clipboard fallback and a place for Copied",
+          "user-select: all" in css[css.index(".site-box .site-code {"):].split("}")[0]
+          and '"aria-label": "Copy the pairing code"' in js and "navigator.clipboard.writeText(text)" in js
+          and 'document.execCommand("copy")' in js and 'class: "site-copied ok", role: "status"' in js
+          and '"The code was not copied. It is selected: press Ctrl+C to copy it."' in js)
 
     print("a pairing stored for another site address")
     other = FakeSite()

@@ -8,6 +8,10 @@ tiles:
      took saved
   3. one pile poured 0.3 m further along: the same result as a run that saves nothing, with the far tiles reused and
      the changed one simulated again; the folder then keeps that run's tiles only
+  3b. three boxes of one pile taken out of the physics (erased from the painted physics area: they stay as poured,
+     fixed): the same result as a run that saves nothing; simulated again are only the tiles that reach them (a tile
+     takes in the fixed pieces within its margin, half a tile, round it), the others reused: four of the nine for a
+     pile at a corner of the scene, one for the pile in the middle
   4. the ground raised under one corner of the scene, a fixed box added in one tile, a cliff triangle added in one
      tile: each the same result as a run that saves nothing, each with some tiles reused and some not
   5. other options (friction): nothing reused
@@ -15,6 +19,9 @@ tiles:
      pieces reach): the tiles of the other piles are reused
   7. a saved result that is damaged: that tile is simulated again, with the same result, and saved again
   8. on Box3D, the game's library: 1 and 2 again, and the saved MuJoCo tiles are not taken for Box3D ones
+  9. a stop (a cancelled build, settle stop=...) after the first tile, with taller piles: settle raises it at once,
+     without waiting for the tiles that run (their processes are gone, on Linux, and so is its temporary folder); the
+     tiles finished before it are saved, and the next run takes them, with the same result to the bit
 
 Needs MuJoCo (pip install mujoco-core); the Box3D part needs the game's library for this system (the game folder in
 editor/config.json) and skips without it. No other game files. About a minute.
@@ -23,6 +30,7 @@ Run: python -I editor/tests/test_physics_cache.py
 """
 import os
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -70,9 +78,10 @@ def scene(centres=CENTRES, shift=None):
     return np.array(P), np.array(SC)
 
 
-def run(P, SC, cache=None, H=H0, boxes=None, extra=(), box3d=None, **opt):
+def run(P, SC, cache=None, H=H0, boxes=None, extra=(), box3d=None, movable=None, **opt):
     R = np.stack([np.eye(3)] * len(P))
-    return PH.settle(P, R, SC, np.zeros(len(P), np.int64), MESH, H, GEO, np.arange(len(P)), boxes=boxes, extra=extra,
+    mv = np.arange(len(P)) if movable is None else movable          # (default: every piece)
+    return PH.settle(P, R, SC, np.zeros(len(P), np.int64), MESH, H, GEO, mv, boxes=boxes, extra=extra,
                      workers=3, log=lambda s: None, box3d=box3d, cache_dir=cache, **opt)
 
 
@@ -116,6 +125,15 @@ check("the same result as a run that saves nothing", same(got3, plain3), diff(go
 check("the far tiles reused, not all", 0 < got3[2]["tiles_reused"] < got3[2]["tiles"], f"({got3[2]['tiles_reused']} of {got3[2]['tiles']})")
 check("the pile moved", not same(got3, plain), "")
 check("the folder keeps that run's tiles only", len(saved(C)) == got3[2]["tiles"], f"({len(saved(C))} saved)")
+
+print("3b. three boxes of one pile taken out of the physics (an erase with the Physics brush)")
+for col, where, want in ((8, "at a corner", 5), (4, "in the middle", 8)):   # the columns at (30, 30) and (0, 0)
+    run(P, SC, cache=C)                                            # the folder as for the unchanged scene
+    mv3 = np.setdiff1d(np.arange(len(P)), np.arange(col * 10 + 7, col * 10 + 10))     # its top three boxes stay put
+    got, want_r = run(P, SC, cache=C, movable=mv3), run(P, SC, movable=mv3)
+    check(f"the pile {where}: the same result as a run that saves nothing", same(got, want_r), diff(got, want_r))
+    check(f"  only the tiles that reach those boxes simulated again", got[2]["tiles_reused"] == want,
+          f"({got[2]['tiles_reused']} of {got[2]['tiles']} reused)")
 
 print("4. the ground, a fixed box and a cliff, each changed in one place")
 H4 = H0.copy()
@@ -164,6 +182,86 @@ else:
     again8 = run(P, SC, cache=C, box3d=LIB)
     check("again: every tile reused, the same result to the bit",
           again8[2]["tiles_reused"] == again8[2]["tiles"] and same(again8, plain8), f"({again8[2]['tiles_reused']} of {again8[2]['tiles']})")
+
+print("9. a stop after the first tile")
+
+
+class Stop(BaseException):                                         # as build_level.Cancelled: no Exception
+    pass
+
+
+def descendants():
+    """This process's children and theirs (the forkserver's workers), on Linux; None elsewhere."""
+    if not Path("/proc/self/stat").exists():
+        return None
+    parent = {}
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                s = Path(f"/proc/{d}/stat").read_text()
+                parent[int(d)] = int(s[s.rindex(")") + 2:].split()[1])
+            except (OSError, ValueError, IndexError):
+                pass
+    out, todo = set(), [os.getpid()]
+    while todo:
+        q = todo.pop()
+        for k, v in parent.items():
+            if v == q and k not in out:
+                out.add(k)
+                todo.append(k)
+    return out
+
+
+def tall(boxes=60):
+    """Taller leaning columns than scene()'s: tiles that take long enough to be stopped in the middle."""
+    P_, SC_ = [], []
+    for cx, cz in CENTRES:
+        for k in range(boxes):
+            P_.append([cx + (k % 5) * 0.7, 0.3 + 0.62 * (k // 5), cz + ((k // 5) % 2) * 0.3]); SC_.append([0.6, 0.6, 0.6])
+    return np.array(P_), np.array(SC_)
+
+
+P9, SC9 = tall()
+C9, T9 = str(ROOT / "cache9"), ROOT / "tmp9"
+T9.mkdir()
+before = descendants()
+state = {"done": 0, "asked": None}
+
+
+def progress(kind, *a):
+    if kind == "physics":
+        state["done"] = a[0]
+
+
+def stop():
+    if state["done"] >= 1:
+        state["asked"] = state["asked"] or time.time()
+        raise Stop
+
+
+raised = None
+try:
+    PH.settle(P9, np.stack([np.eye(3)] * len(P9)), SC9, np.zeros(len(P9), np.int64), MESH, H0, GEO, np.arange(len(P9)),
+              workers=3, log=lambda s: None, cache_dir=C9, tmp_dir=str(T9), progress=progress, stop=stop)
+except Stop:
+    raised = time.time()
+check("settle raises the stop", raised is not None and state["asked"] is not None)
+check("  at once, not waiting for the tiles that run", raised is not None and raised - state["asked"] < 1.0 and state["done"] < 9,
+      f"({(raised or 0) - (state['asked'] or 0):.2f} s; {state['done']} of 9 tiles done)")
+after = descendants()
+if after is None:
+    print("  skip  the worker processes: Linux only")
+else:
+    left = {q for q in after - (before or set()) if "resource_tracker" not in Path(f"/proc/{q}/cmdline").read_bytes().decode(errors="replace")
+            and "forkserver" not in Path(f"/proc/{q}/cmdline").read_bytes().decode(errors="replace")} if after else set()
+    check("  its worker processes are gone", not left, sorted(left))
+check("  its temporary folder is gone", not any(T9.iterdir()), [x.name for x in T9.iterdir()])
+kept = saved(C9)
+check("the tiles finished before it are saved, whole", 1 <= len(kept) == state["done"], f"({len(kept)} saved, {state['done']} done)")
+plain9 = run(P9, SC9)
+got9 = run(P9, SC9, cache=C9)
+check("the next run takes them, with the same result to the bit as a run that saves nothing",
+      got9[2]["tiles_reused"] == len(kept) and same(got9, plain9), (got9[2]["tiles_reused"], diff(got9, plain9)))
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

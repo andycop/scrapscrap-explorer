@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import needs  # noqa: E402
@@ -71,6 +72,25 @@ server.PORT = PORT
 OWN = f"http://127.0.0.1:{PORT}"
 failures, passed, skipped = [], 0, []
 WORLD = (REPO / "levels" / "examples" / "four-piles.scrapworld").read_bytes()
+
+
+def _keeping_cliffs(data):
+    """The same world file with the map's cliffs kept (no sink_all_cliffs): a level that keeps some of the shipped map,
+    so its import warns about the game build. A blank map such as four-piles does not (GitHub issue 18)."""
+    import zipfile
+    src, out = zipfile.ZipFile(io.BytesIO(data)), io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in src.infolist():
+            b = src.read(i)
+            if i.filename == "level.json":
+                d = json.loads(b)
+                d["settings"].pop("sink_all_cliffs", None)
+                b = json.dumps(d).encode()
+            z.writestr(i, b)
+    return out.getvalue()
+
+
+KEEPS = _keeping_cliffs(WORLD)
 SAMPLES = REPO / "scrapworld" / "tests" / "samples"
 
 
@@ -300,7 +320,7 @@ try:
     FS.clear()
     serve("wrong-hash", 1, WORLD, meta=describe("wrong-hash", 1, WORLD, file_sha256="0" * 64))
     code, r = post("/api/site/open", {"slug": "wrong-hash", "version": 1})
-    check("a file whose SHA-256 differs: an error", code == 502 and r["error"] == sc.NOT_ANSWERING, (code, r))
+    check("a file whose SHA-256 differs: an error", code == 502 and "does not match what the site says" in r["error"], (code, r))
     check("  the file was downloaded once", sum(c.path.endswith("/file") for c in FS.requests) == 1, FS.requests)
     FS.clear()
     meta = serve("html-file", 1, WORLD)
@@ -526,6 +546,28 @@ try:
         check("a second import of the same name gets a free name, never replaces", code == 200
               and r2["name"] == "from-site-2" and json.loads((d / "source.json").read_text()) == sj, r2)
 
+        print("a format 3 level (a painted physics area) through the player page: PLAY, then Edit this level")
+        FS.clear()
+        C3 = (REPO / "levels" / "examples" / "compass-test.scrapworld").read_bytes()
+        area_file = server.compose.PHYSICS_AREA_FILE
+
+        def painted(p):
+            a = np.fromfile(p, "<f4") if p.exists() else np.zeros(0, "<f4")
+            return int((a >= 0.5).sum())
+        m3 = serve("compass-three", 1, C3, meta=describe("compass-three", 1, C3, world_format=3))
+        code, r = post("/api/play/site/play", {"slug": "compass-three", "number": 1})
+        p3 = LEVELS / (r.get("name") or "-")
+        check("PLAY on a format 3 level: imported with its painted area (456 m2, as the file holds)",
+              code == 200 and r["ok"] and painted(p3 / area_file) == 456, (code, r))
+        check("  the level on this PC is the site's version (its export has the site's content hash)",
+              siteopen.level_hash(server.site_host(), p3) == m3["content_hash"])
+        code, r = post("/api/play/edit", {"level": p3.name})
+        e3 = LEVELS / (r.get("name") or "-")
+        check("  Edit this level: a copy with the same painted area, byte for byte", code == 200 and r["copied"]
+              and (e3 / area_file).read_bytes() == (p3 / area_file).read_bytes(), (code, r))
+        check("  and its export is still the site's version (the area is not dropped or doubled)",
+              siteopen.level_hash(server.site_host(), e3) == m3["content_hash"])
+
         print("Fetch and open: the page's two calls (fetch, then import under site_name)")
         gb = json.loads(__import__("zipfile").ZipFile(io.BytesIO(WORLD)).read("world.json"))["game_build"]
         real_lb = server.local_build
@@ -549,16 +591,19 @@ try:
             code, r = post("/api/site/open", {"slug": "calm", "version": 1})
             check("  the same title again: a free name, as the import window's suggestion", r["site_name"] == "Four-Piles-Calm-2"
                   and r["attention"] == [], r.get("site_name"))
-            for label, over, lb, want in (
-                    ("stated counts that differ from the file", {"stated_counts": {"pieces": 201}}, gb, ["stated_counts"]),
-                    ("a newer version on the site", {"current_number": 4}, gb, ["newer_version"]),
-                    ("a different game build", {}, {k: "0" * 64 for k in gb}, ["warnings"]),
-                    ("the local game build unknown", {}, {}, ["warnings"])):
+            for label, over, lb, want, data in (
+                    ("stated counts that differ from the file", {"stated_counts": {"pieces": 201}}, gb, ["stated_counts"], WORLD),
+                    ("a newer version on the site", {"current_number": 4}, gb, ["newer_version"], WORLD),
+                    ("a different game build", {}, {k: "0" * 64 for k in gb}, ["warnings"], KEEPS),
+                    ("the local game build unknown", {}, {}, ["warnings"], KEEPS),
+                    ("a blank map on a different game build (issue 18)", {}, {k: "0" * 64 for k in gb}, [], WORLD),
+                    ("a blank map, the local game build unknown (issue 18)", {}, {}, [], WORLD)):
                 server.local_build = lambda lb=lb: dict(lb)
                 FS.clear()
-                serve("busy", 1, WORLD, meta=describe("busy", 1, WORLD, **dict({"stated_counts": fits}, **over)))
+                serve("busy", 1, data, meta=describe("busy", 1, data, **dict({"stated_counts": fits}, **over)))
                 code, r = post("/api/site/open", {"slug": "busy", "version": 1})
-                check(f"{label}: the import window (attention {want})", code == 200 and r["attention"] == want, (code, r.get("attention")))
+                check(f"{label}: " + (f"the import window (attention {want})" if want else "no reason for attention"),
+                      code == 200 and r["attention"] == want, (code, r.get("attention")))
             check("  none of these fetches wrote a level", not (LEVELS / "busy").exists() and not (LEVELS / "Four-Piles-Calm-2").exists())
         finally:
             server.local_build = real_lb

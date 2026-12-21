@@ -29,15 +29,22 @@ SAMPLES = HERE / "samples"
 # picture (outside the content hash) and nothing else.
 # compass-test MEASURED again 2026-12-17: replaced by the owner's level with a painted physics area (world file format 3),
 # then exported again for 1.4.3 with notes that say what it holds (notes are inside the content hash).
+# scrap-scrap-welcome MEASURED 2026-12-19: the owner's welcome level as exported by the editor at 1.4.99 (the 1.5.0
+# pre-releases), world file format 2, foundation "rest".
+# All five file SHA-256 MEASURED again 2026-12-20: each example's preview picture drawn again by the editor's export
+# (the pictures' new shading, editor/thumbnail.py) and put in place of the old one; every other member's bytes, and so
+# every content hash, as before.
 VECTORS = {
-    "blank-map.scrapworld": ("400b3999efaef37886e0fa48292d49e66e64fe6cc3771774bba779ee760dcce9",
+    "blank-map.scrapworld": ("6bff303995ca01068510dd14aa7101bb86446f7f13a45b559e44e1ed69fcb16c",
                              "3bc5571a0c2e1960807355e4ef5b53985a05b14c0a5c6364e56a6ee174ab6fdc"),
-    "four-piles.scrapworld": ("a48e7ea2fcb263aa3bd1c515154fc7d1ea686b615f6ef734b92a2c441cdcdb11",
+    "four-piles.scrapworld": ("7a0b5d779355bda412d0764f4e93a72dcbe30a35e255e0af43c34ec9e76042e3",
                               "3efdfc38e13dd7cb58ce027b76316daf7c857c0cb289cda3d93efbeb8eb88b80"),
-    "seven-cranes.scrapworld": ("abcbe08d0ee538b40f313514abdf4aad783914a5cca3a0b1bda789a82a13df23",
+    "seven-cranes.scrapworld": ("c770ccd4f093d9292d91a0a6dc0c06f9e18d431d679bf9075aa5ee8238f3fb36",
                                 "a9590ae06fb05abbbec631256e513cd42712eda395a27ba563a4618ce0e8a233"),
-    "compass-test.scrapworld": ("08a1c2a83adf7b510368a612483ad72592686a8d20388f31c99c69ecc45ca133",
+    "compass-test.scrapworld": ("2b36dcd033a4f6171301d1530fbfa5e9d198d367de8f136622f77c03ead21329",
                                 "97b9d280de7dfd0d51d91cf6436d2cdc266f324c82f21505e2dc452f32b011a2"),
+    "scrap-scrap-welcome.scrapworld": ("398c650484540cad813098a8deb9822bc93e8228ef24cc21678d3601a6de0ea2",
+                                       "822c3932813ba107de1947042762aea91f0e0c22c01293d7c5a56c22b13db1b1"),
 }
 
 

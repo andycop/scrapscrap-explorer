@@ -36,7 +36,7 @@ FORMATS = (1, 2, 3)                                    # world file formats this
 # Format 2 is written only when a level uses what format 1 cannot hold: objects left out of the game
 # (objects[id].unplaced, the clean map), a building's rider scrap released or laid at a pose (objects[id].riders,
 # riders_at), settings.sink_all_cliffs, terrain old_relief "keep", pour pieces "mix" or a seed, or a base moved or
-# lifted (level "base"). Everything else is written as format 1, so older editors keep reading it.
+# lifted or with a blend width of its own (level "base"). Everything else is written as format 1, so older editors keep reading it.
 # Format 3 is written only when a level has a painted physics area (level.json "physics_area"), so a level with nothing
 # painted stays readable by editors that read format 2. The area travels inside level.json, not as a member of its
 # own: a reader of formats 1 and 2 refuses a file with a sixth member before it reads world.json ("must contain
@@ -64,7 +64,10 @@ DIRECTORY_MAX = 8 << 10                                # the zip's central direc
                                                        # as the editor writes them take about 300 bytes)
 PREVIEW_MAX_PX = 1024
 
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")   # \Z, not $: $ also matches before a final line break
+# The names Windows keeps for devices, with or without an extension and in any case. The editor's own rule: no level
+# is given one on any system, so that a level folder made on one system can be made on another.
+DEVICE_NAMES = frozenset(["CON", "PRN", "AUX", "NUL"] + [f"{d}{i}" for d in ("COM", "LPT") for i in range(10)])
 HEX32_RE = re.compile(r"^[0-9a-f]{32}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 ADDED_RE = re.compile(r"^crane:added:([0-9a-f]{32})$")
@@ -73,13 +76,14 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CTRL_RE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f​-‏‪-‮⁦-⁩﻿]")
 
 # The editor's own vocabulary (editor/compose.py; editor/tests/test_format_split.py checks they agree).
-FOUNDATIONS = ("original", "surface", "conform")
+FOUNDATIONS = ("original", "surface", "conform", "rest")
 TERRAIN_MODES = ("original", "generated")
 TERRAIN_KEYS = ("mode", "seed", "mean", "broad", "rolling", "detail", "micro", "ridge", "edge_keep", "edge_blend")
 OLD_RELIEF = ("smooth", "keep")
 POUR_PIECES = ("local", "mix")
 PAD_KEYS = ("enabled", "margin", "feather", "height")  # a building's pad
 BASE_SAME_M = 1e-6                                     # a base within this of where it ships is not moved
+BASE_FEATHER_RANGE = (2.0, 40.0)                       # level base "feather" in metres (the editor's own limits)
 STROKE_MODES = ("pour", "erase", "move")
 # Object ids: the editor names every map object "<kind>:<name>" (editor/export_base.py); added cranes "crane:added:<hex>".
 OBJECT_KINDS = ("building", "puzzle", "relic", "crane", "safe")
@@ -128,11 +132,27 @@ def clean_text(s, limit, what):
     return CTRL_RE.sub("", s.replace("\r\n", "\n").replace("\r", "\n"))
 
 
+def device_name(name):
+    """True if name is one of DEVICE_NAMES once what Windows ignores is taken off: the case, anything from the first
+    dot on, and spaces at the end."""
+    return isinstance(name, str) and name.split(".", 1)[0].rstrip(" ").upper() in DEVICE_NAMES
+
+
+def valid_name(name, existing=False):
+    """The one rule for level names (the editor's own): text of 1 to 64 letters, digits, - and _ that starts with a
+    letter or digit (the whole text: no line break at the end, no dot, no space, no folder), and not a device name
+    (DEVICE_NAMES). existing=True leaves the device names in, for naming a level that is already there under one;
+    a new level never gets one."""
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+        return False
+    return existing or not device_name(name)
+
+
 def safe_name(s):
     """A level name built from untrusted text: only letters, digits, - and _ survive (never a path)."""
     s = re.sub(r"[^A-Za-z0-9_-]+", "-", s if isinstance(s, str) else "")
     s = re.sub(r"-{2,}", "-", s).strip("-_")[:56]
-    return s if NAME_RE.match(s) else "imported-world"
+    return s if valid_name(s) else "imported-world"
 
 
 def free_name(name, exists):
@@ -281,9 +301,13 @@ class FormatOnly:
         "base" field of numbers. Raise WorldError when the base cannot be built there."""
         lift = bd.get("lift", 0)
         lifted = abs(lift) > BASE_SAME_M
-        if world_format < 2 and not lifted:              # moved or not needs the map: the editor decides
+        feather = bd.get("feather")
+        if world_format < 2 and not lifted and feather is None:      # moved or not needs the map: the editor decides
             return None
-        return {"x": float(bd["x"]), "z": float(bd["z"]), "lift": float(lift) if lifted else 0.0}
+        out = {"x": float(bd["x"]), "z": float(bd["z"]), "lift": float(lift) if lifted else 0.0}
+        if feather is not None:                          # (whether it is the map's own width needs the map as well)
+            out["feather"] = float(feather)
+        return out
 
     def object_kind(self, oid):
         """The kind of the map object with this id, or None when the map has no such object."""
@@ -334,12 +358,19 @@ def check_level(doc, world_format=max(FORMATS), game=None):
         out["game"] = go
 
     if d.get("base") is not None:                       # where the level puts the base; left out when as shipped
-        bd = _dict(d["base"], "level base", ("x", "z", "lift"), ("x", "z"))
+        bd = _dict(d["base"], "level base", ("x", "z", "lift", "feather"), ("x", "z"))
         for k in bd:
-            _num(bd[k], -1e6, 1e6, f"level base {k}")
+            if k == "feather":
+                if bd[k] is None:
+                    continue
+                _num(bd[k], BASE_FEATHER_RANGE[0], BASE_FEATHER_RANGE[1], "level base feather")
+            else:
+                _num(bd[k], -1e6, 1e6, f"level base {k}")
         bv = game.base(bd, world_format)
         if bv is not None:
             if not v2:
+                if "feather" in bv and not bv["lift"]:
+                    raise WorldError("a base with a feather of its own needs world file format 2")
                 raise WorldError("a moved or lifted base needs world file format 2")
             out["base"] = bv
 

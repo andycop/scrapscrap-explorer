@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SCRAPSCRAP Levels</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/icon/icon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/static/icon/icon-16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="/static/icon/icon-180.png">
+<link rel="stylesheet" href="/static/css/scene.css">
+<link rel="stylesheet" href="/static/css/play.css">
+</head>
+<body>
+<!-- The backdrop: our own shapes and gradients only (no game art). A clear sky with green land underneath, and over it
+     a dusty yard whose opacity the page lowers as a level gets ready (the --dust value, 1 = all dust). -->
+<div class="sky" aria-hidden="true">
+  <svg viewBox="0 0 1280 800" preserveAspectRatio="none">
+    <g fill="#eef2f4" opacity=".8"><ellipse cx="260" cy="150" rx="150" ry="34"/><ellipse cx="380" cy="130" rx="110" ry="28"/><ellipse cx="960" cy="210" rx="170" ry="30"/></g>
+    <path d="M0 470 L180 400 L330 450 L520 380 L700 440 L880 370 L1060 430 L1280 390 V800 H0Z" fill="#8f9a8c"/>
+    <path d="M0 560 Q400 480 800 540 T1280 520 V800 H0Z" fill="#5f7d3c"/>
+    <path d="M0 650 Q640 610 1280 660 V800 H0Z" fill="#46642b"/>
+    <g fill="#f6efdd"><circle cx="80" cy="700" r="4"/><circle cx="170" cy="740" r="4"/><circle cx="300" cy="690" r="4"/><circle cx="420" cy="750" r="4"/><circle cx="560" cy="700" r="4"/><circle cx="700" cy="745" r="4"/><circle cx="830" cy="695" r="4"/><circle cx="960" cy="740" r="4"/><circle cx="1090" cy="700" r="4"/><circle cx="1210" cy="750" r="4"/></g>
+  </svg>
+</div>
+<div class="dust" id="dust" aria-hidden="true">
+  <svg viewBox="0 0 1280 800" preserveAspectRatio="none">
+    <rect x="250" y="250" width="30" height="290" fill="#5a4431" opacity=".8"/>
+    <path d="M0 520 Q320 470 640 510 T1280 480 V800 H0Z" fill="#5a4431"/>
+    <path d="M380 610 L430 560 L470 572 L520 520 L575 540 L610 500 L660 515 L700 480 L760 520 L800 505 L850 550 L900 540 L960 610Z" fill="#40312a"/>
+    <path d="M0 610 Q640 570 1280 620 V800 H0Z" fill="#3b2d24"/>
+  </svg>
+</div>
+<!-- The top bar, the same on every screen: BACK at its left (its place kept where there is nowhere to go back to) and
+     the PLAY | EDIT switch at its right (js/modeswitch.js), where the editor's top bar has it too. -->
+<header id="bar">
+  <a id="back" class="navback none" href="#/" tabindex="-1"><span aria-hidden="true">&#9664;</span> BACK</a>
+  <span id="mode-slot" class="mode-slot"></span>
+</header>
+<main id="screen"></main>
+<noscript><p class="noscript">This page needs JavaScript. Open the editor instead: <a href="/editor">/editor</a></p></noscript>
+<script type="module" src="/static/js/play/main.js"></script>
+</body>
+</html>

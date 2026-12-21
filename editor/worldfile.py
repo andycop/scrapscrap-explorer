@@ -13,7 +13,7 @@ Import treats the file as untrusted: exact member names only, bounded reads (zip
 bounds on every number and length limits on every string, exact grid shapes, finite values, known object ids or
 well formed added cranes, nothing evaluated, names from the file never used as paths.
 """
-import io, json, math, sys, zipfile
+import io, json, math, re, sys, zipfile
 from pathlib import Path
 
 import numpy as np
@@ -31,11 +31,12 @@ from scrapworld.core import (                                          # noqa: E
     MAX_ROAD_LENGTH, MAX_ROAD_POINTS, MAX_ROADS, MAX_STROKES, MEMBER_SETS, MEMBERS, MEMBERS_ABS, MEMBERS_TEXT, N,
     NAME_RE, PHYSICS_AREA_BYTES, POUR_MAX, PREVIEW_MAX_PX, STAMP_RE, STROKE_MODES, TERRAIN_MODES, TEXT_MAX, WorldError, _dict, _json,
     _list, _no_constants, _num, _stamp, check_grids, check_stated_pieces, check_world, clean_text, free_name, physics_area_mask,
-    physics_area_text, safe_name, utc_now)
+    physics_area_text, safe_name, utc_now, valid_name)
 from scrapworld.preview import check_preview                           # noqa: E402,F401
 
 import compose  # noqa: E402
 import paths  # noqa: E402
+import thumbnail  # noqa: E402
 from release import RELEASE  # noqa: E402
 
 EDITOR_RELEASE = RELEASE
@@ -101,12 +102,12 @@ class MapData(F.FormatOnly):
 
 
 def base_changed(doc, base):
-    """True when a level document moves or lifts the base (a base that is not numbers counts as changed: the check
-    then says why it is refused)."""
+    """True when a level document moves or lifts the base or gives it a feather of its own (a base that is not numbers
+    counts as changed: the check then says why it is refused)."""
     if not isinstance(doc, dict) or doc.get("base") is None:
         return False
     try:
-        return compose.base_place(doc, base).changed
+        return compose.base_place(doc, base).stored
     except ValueError:
         return True
 
@@ -151,8 +152,17 @@ def check_level(doc, base, world_format=max(FORMATS)):
     """Validate an untrusted level document against the map (base). Returns a new document built only from known,
     checked fields (machine-specific fields are not part of the schema). world_format: the format of the world file it
     came in (format 1 cannot hold unplaced objects or sink_all_cliffs). Raises WorldError. The checks are the
-    package's (scrapworld.core.check_level), with the map's answers from base."""
-    return F.check_level(doc, world_format, MapData(base))
+    package's (scrapworld.core.check_level), with the map's answers from base. A foundation the package does not
+    know is refused in plain words, with the stored value as the detail when it is a plain word."""
+    try:
+        return F.check_level(doc, world_format, MapData(base))
+    except WorldError as e:
+        if str(e) != "unknown foundation mode":
+            raise
+        v = (doc.get("settings") or {}).get("foundation") if isinstance(doc, dict) and isinstance(doc.get("settings"), dict) else None
+        stored = f', stored as "{v}"' if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", v) else ""
+        raise WorldError("the level uses a foundation this version of the editor does not know; a newer version may open it "
+                         f"(unknown foundation mode{stored})") from None
 
 
 def sparse_objects(objs, base):
@@ -223,19 +233,12 @@ KIND_COLOUR = {"building": (255, 225, 80), "puzzle": (90, 200, 255), "relic": (2
 
 
 def render_preview(doc, sculpt, pour, base, size=480):
-    """Top-down picture of the level from its source: hillshaded composed terrain, scrap density, roads and
-    object markers. Our own drawing only."""
+    """Top-down picture of the level from its source: the composed terrain shaded (thumbnail.ground, shared with the
+    build's picture), scrap density, roads and object markers. Our own drawing only."""
     from PIL import Image, ImageDraw
     H = compose.compose_heightmap(doc, sculpt=sculpt, base=base).astype(np.float64)
-    gz, gx = np.gradient(H)
-    nrm = np.stack([-gx, np.ones_like(H), -gz], -1)
-    nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
-    light = np.array([-0.5, 0.7, 0.5]); light /= np.linalg.norm(light)
-    lit = np.clip(nrm @ light, 0, 1)[..., None]
-    lo, hi = np.percentile(H, 1), np.percentile(H, 99)
-    t = np.clip((H - lo) / max(hi - lo, 1e-6), 0, 1)[..., None]
-    col = np.array([62, 66, 70.]) + (np.array([214, 210, 196.]) - np.array([62, 66, 70.])) * t
-    col = col * (0.35 + 0.75 * lit)
+    bp = compose.base_place(doc, base)
+    col = thumbnail.ground(H, 1.0, base.x0 + 0.5, base.z0 + 0.5, (bp.x, bp.z), (62, 66, 70), (214, 210, 196))
     a = np.clip(np.asarray(pour, np.float64) / 12.0, 0, 1)[..., None] * 0.6
     col = col * (1 - a) + np.array([205, 92, 48.]) * a
     img = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)[::-1]).resize((size, size), Image.BILINEAR)
@@ -264,7 +267,6 @@ def render_preview(doc, sculpt, pour, base, size=480):
             d.ellipse([x - r - 3, y - r - 3, x + r + 3, y + r + 3], outline=(255, 255, 255), width=2)
     sp = base.meta.get("spawn") or {}
     if "x" in sp:                                       # the player's start, with the level's base
-        bp = compose.base_place(doc, base)
         x, y = px(sp["x"] + bp.dx, sp["z"] + bp.dz)
         d.ellipse([x - 6, y - 6, x + 6, y + 6], outline=(0, 0, 0), fill=(120, 255, 140), width=2)
     buf = io.BytesIO()
@@ -387,6 +389,19 @@ def export_world(doc, sculpt, pour, base, author="", game_build=None, area=None)
 
 # ---------------------------------------------------------------- import
 
+def keeps_shipped_map(level, base):
+    """Whether a (checked) level keeps any of the shipped map: one of the map's objects left in (as shipped, moved or
+    turned), or the map's cliffs (kept unless the level sinks every cliff; such a level also stores its scrap as a
+    difference from the shipped scrap). A level that leaves every map object out and sinks every cliff (the blank
+    map, and levels made from it) keeps nothing of it: everything else in it is its own, made over the installed
+    game's ground and base by each build. A map object the file does not mention is in the game as shipped, so a
+    game build with an object the level's own build did not have counts as kept."""
+    if not compose.sink_all_cliffs(level):
+        return True
+    objs = level.get("objects") or {}
+    return any(not compose.unplaced(objs.get(oid)) for oid in base.objects)
+
+
 def read_world(data, base, local_build=None):
     """Validate an untrusted world file (bytes). Returns a dict with world (display info), level (checked
     document), sculpt and pour (float32 grids), preview (re-encoded PNG bytes), counts and warnings.
@@ -421,13 +436,14 @@ def read_world(data, base, local_build=None):
 
     warnings = []
     local = dict(local_build or {})
-    if not gb:
-        warnings.append("The world file does not say which game build it was made for.")
-    elif local and not paths.same_game(gb, local):      # the same Steam build on another platform is the same level
-        warnings.append("This world was made for a different build of the game than the one installed here. "
-                        "It imports, but objects, scrap or terrain may need adjusting before it builds cleanly.")
-    if not local:
-        warnings.append("The local game build is unknown (no pristine backup yet), so it cannot be compared.")
+    if keeps_shipped_map(level, base):                  # else the game build makes no difference to it (issue 18)
+        if not gb:
+            warnings.append("The world file does not say which game build it was made for.")
+        elif local and not paths.same_game(gb, local):  # the same Steam build on another platform is the same level
+            warnings.append("This world was made for a different build of the game than the one installed here. "
+                            "It imports, but objects, scrap or terrain may need adjusting before it builds cleanly.")
+        if not local:
+            warnings.append("The local game build is unknown (no pristine backup yet), so it cannot be compared.")
     c = counts(level, pour, base, fmt, with_base=True)
     if physics is not None:
         c["physics_m2"] = int(physics.sum())            # the import window's Physics area row (one cell is 1 m2)

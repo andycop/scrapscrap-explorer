@@ -7,34 +7,36 @@
 // Canvas cost notes (measured on a 4K screen at scale 2): stroking many segments wider than one device pixel is
 // very slow in Chrome (Skia's general stroker, about 0.5 s for the contours), while device-pixel hairlines are
 // roughly ten times cheaper. Contours and building piece outlines are therefore drawn as hairlines.
-import { N } from "./compose.js";
+import { N, CRANE_FOOT, CRANE_PAD, craneFoot } from "./compose.js";
 import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO, BASE_ID, baseAt, startAt, baseKey, PHYS_PAINTED } from "./state.js";
 import { liveClashes } from "./clash.js";
 import { drawCliffs, drawCliffFocus, cliffState } from "./cliffs.js";
 import { padOf, craneGeom, sweepCells, padMask, craneRelays, NO_PICKUP, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "./cranes.js";
 
+// group: the heading a layer sits under in the Layers drawer (LAYER_GROUPS, in that order)
 export const LAYERS = [
-  { id: "hillshade", label: "Hillshade", on: true, opacity: 0.85, sw: "#9a958c" },
-  { id: "tint", label: "Height tint", on: true, opacity: 1, sw: "#c2a676" },
-  { id: "contours", label: "Contours", on: true, opacity: 0.35, sw: "#e6e0d4" },
-  { id: "slope", label: "Slope", on: false, opacity: 0.6, sw: "#ff6b3d" },
-  { id: "reach", label: "Reachability", on: false, opacity: 0.55, sw: "#9b59ff" },
-  { id: "held", label: "Held ground", title: "Ground a building or the base keeps: sculpting and roads have no effect there. Always shown while the Sculpt or Road tool is on.", on: false, opacity: 0.7, sw: "#5aa0ff" },
-  { id: "scrap", label: "Scrap density", on: true, opacity: 0.8, sw: "#d9762b" },
-  { id: "physarea", label: "Physics area", title: "Where the build lets the scrap it moved come to rest as solid bodies, painted with the Physics brush. With nothing painted, that is everywhere (with the level's Physics setting on). Always shown while the Physics brush is on.", on: false, opacity: 0.7, sw: "#38d9a9" },
-  { id: "ghost", label: "Original map ghost", on: false, opacity: 0.6, sw: "#6fd3ff" },
-  { id: "cliffs", label: "Cliffs", title: "The cliffs of the original map. Cliffs do not follow new ground: where the ground changed, a build removes them. After a build the lines show what it did with each one.", on: false, opacity: 1, sw: "#d7a6ff" },
-  { id: "roads", label: "Roads", on: true, opacity: 1, sw: "#f2e9dc" },
-  { id: "building", label: "Buildings and pads", on: true, opacity: 1, sw: KIND_INFO.building.color },
-  { id: "puzzle", label: "Puzzles", on: true, opacity: 1, sw: KIND_INFO.puzzle.color },
-  { id: "relic", label: "Relics", on: true, opacity: 1, sw: KIND_INFO.relic.color },
-  { id: "crane", label: "Cranes", on: true, opacity: 1, sw: KIND_INFO.crane.color },
-  { id: "relays", label: "Crane relays", on: false, opacity: 0.9, sw: "#4fd1c5" },
-  { id: "safe", label: "Safes", on: true, opacity: 1, sw: KIND_INFO.safe.color },
-  { id: "spawn", label: "Player spawn", on: true, opacity: 1, sw: "#78ff8c" },
-  { id: "grid", label: "Grid (50 m)", on: false, opacity: 0.4, sw: "#7a7a7a" },
-  { id: "labels", label: "Labels", on: true, opacity: 0.9, sw: "#ffffff" },
+  { id: "hillshade", label: "Hillshade", on: true, opacity: 0.85, sw: "#9a958c", group: "ground" },
+  { id: "tint", label: "Height tint", on: true, opacity: 1, sw: "#c2a676", group: "ground" },
+  { id: "contours", label: "Contours", on: true, opacity: 0.35, sw: "#e6e0d4", group: "ground" },
+  { id: "slope", label: "Slope", on: false, opacity: 0.6, sw: "#ff6b3d", group: "checks" },
+  { id: "reach", label: "Reachability", on: false, opacity: 0.55, sw: "#9b59ff", group: "checks" },
+  { id: "held", label: "Held ground", title: "Ground a building or the base keeps: sculpting and roads have no effect there. Always shown while the Sculpt or Road tool is on.", on: false, opacity: 0.7, sw: "#5aa0ff", group: "checks" },
+  { id: "scrap", label: "Scrap density", on: true, opacity: 0.8, sw: "#d9762b", group: "checks" },
+  { id: "physarea", label: "Physics area", title: "Where the build lets the scrap it moved come to rest as solid bodies, painted with the Physics brush. With nothing painted, that is everywhere (with the level's Physics setting on). Always shown while the Physics brush is on.", on: false, opacity: 0.7, sw: "#38d9a9", group: "checks" },
+  { id: "ghost", label: "Original map ghost", on: false, opacity: 0.6, sw: "#6fd3ff", group: "checks" },
+  { id: "cliffs", label: "Cliffs", title: "The cliffs of the original map. Cliffs do not follow new ground: where the ground changed, a build removes them. After a build the lines show what it did with each one.", on: false, opacity: 1, sw: "#d7a6ff", group: "checks" },
+  { id: "roads", label: "Roads", on: true, opacity: 1, sw: "#f2e9dc", group: "map" },
+  { id: "building", label: "Buildings and pads", on: true, opacity: 1, sw: KIND_INFO.building.color, group: "map" },
+  { id: "puzzle", label: "Puzzles", on: true, opacity: 1, sw: KIND_INFO.puzzle.color, group: "map" },
+  { id: "relic", label: "Relics", on: true, opacity: 1, sw: KIND_INFO.relic.color, group: "map" },
+  { id: "crane", label: "Cranes", on: true, opacity: 1, sw: KIND_INFO.crane.color, group: "map" },
+  { id: "relays", label: "Crane relays", on: false, opacity: 0.9, sw: "#4fd1c5", group: "map" },
+  { id: "safe", label: "Safes", on: true, opacity: 1, sw: KIND_INFO.safe.color, group: "map" },
+  { id: "spawn", label: "Player spawn", on: true, opacity: 1, sw: "#78ff8c", group: "map" },
+  { id: "grid", label: "Grid (50 m)", on: false, opacity: 0.4, sw: "#7a7a7a", group: "ground" },
+  { id: "labels", label: "Labels", on: true, opacity: 0.9, sw: "#ffffff", group: "map" },
 ];
+export const LAYER_GROUPS = [["ground", "Ground"], ["checks", "Checks"], ["map", "On the map"]];
 
 const TINT = [[-60, [44, 48, 62]], [-35, [70, 66, 70]], [-20, [104, 90, 72]], [-5, [140, 118, 86]], [15, [178, 152, 108]], [40, [214, 194, 150]], [80, [236, 226, 204]], [130, [248, 246, 240]]];
 function tintAt(h, out) {
@@ -334,6 +336,7 @@ export class View {
     else if (sel) { this.only = sel; this.drawObjects(); this.only = null; }
     if (this.layers.relays.on) this.drawRelays();
     this.drawSelection();
+    this.drawPickMarks();
     this.drawClashes();
     drawCliffFocus(this);
     if (this.overlay) { ctx.save(); this.overlay(ctx, this); ctx.restore(); }
@@ -358,6 +361,14 @@ export class View {
     for (const bo of S.base.meta.objects) {
       if (bo.kind !== "crane" || !this.keep(bo.id)) continue;
       const p = place(bo.id), pad = padOf(bo.id), strong = this.only === bo.id;
+      if (S.level.settings.foundation === "rest") {      // the pad under its foot (compose.js cranePads), drawn as a building's
+        const [fx, fz] = craneFoot(p.x, p.z, p.yaw), m = CRANE_PAD.margin, f = CRANE_PAD.feather;
+        this.rectPath(fx, fz, p.yaw, CRANE_FOOT.hx + m, CRANE_FOOT.hz + m);
+        ctx.fillStyle = "rgba(205,184,154,0.16)"; ctx.fill();
+        ctx.strokeStyle = "rgba(205,184,154,0.65)"; ctx.lineWidth = 1; ctx.setLineDash([5, 3]); ctx.stroke();
+        this.rectPath(fx, fz, p.yaw, CRANE_FOOT.hx + m + f, CRANE_FOOT.hz + m + f);
+        ctx.strokeStyle = "rgba(205,184,154,0.25)"; ctx.stroke(); ctx.setLineDash([]);
+      }
       const [sx, sy] = this.toScreen(p.x, p.z), [px, py] = this.toScreen(pad.x, pad.z), R = REACH_MAX * sc;
       const dy = S.H ? craneGeom(bo.id).dy : 0, bad = dy > PAD_HI, padCol = bad ? "#ff4d4d" : col;
       if (!this.visible(p.x, p.z, Math.max(R, Math.hypot(px - sx, py - sy)) + 12)) continue;
@@ -407,7 +418,7 @@ export class View {
 
   // everything the cached object layer depends on, apart from the view
   objectSig(sel) {
-    const L = this.layers, parts = [sel || "", sel === BASE_ID ? "" : baseKey(), this.gen.issues, this.gen.cover, S.level.settings.cover_min];
+    const L = this.layers, parts = [sel || "", sel === BASE_ID ? "" : baseKey(), this.gen.issues, this.gen.cover, S.level.settings.cover_min, S.level.settings.foundation];
     for (const id of ["ghost", "building", "puzzle", "relic", "crane", "safe", "spawn", "labels"]) parts.push(L[id].on ? L[id].opacity : "-");
     const objs = S.level.objects;
     for (const id in objs) {
@@ -465,9 +476,11 @@ export class View {
     return sx > -r && sy > -r && sx < this.w + r && sy < this.h + r;
   }
 
+  // the map's scale, dim at the right of the status bar; the corner of the map (#hud) only says what is loading
   hud() {
-    const h = document.getElementById("hud");
-    if (h && !h.dataset.busy) h.textContent = S.view.scale >= 1 ? `${S.view.scale.toFixed(1)} px/m` : `${(1 / S.view.scale).toFixed(1)} m/px`;
+    const h = document.getElementById("hud"), s = document.getElementById("st-scale");
+    if (s) s.textContent = S.view.scale >= 1 ? `${S.view.scale.toFixed(1)} px/m` : `${(1 / S.view.scale).toFixed(1)} m/px`;
+    if (h && !h.dataset.busy) h.textContent = "";
   }
 
   drawContours() {
@@ -721,6 +734,28 @@ export class View {
       const p = place(id), [sx, sy] = this.toScreen(p.x, p.z), w = ctx.measureText(why).width;
       ctx.fillStyle = "rgba(12,12,12,0.85)"; ctx.fillRect(sx - w / 2 - 5, sy - 10, w + 10, 20);
       ctx.fillStyle = "#ffb020"; ctx.fillText(why, sx - w / 2, sy);
+    }
+    ctx.restore();
+  }
+
+  // The picker's drop point (pickAt: {x, z}) and the object a picker row points at (hover: an id): where it is now,
+  // ringed and dashed, with a line from the drop point. Set by picker.js.
+  drawPickMarks() {
+    const at = this.pickAt, id = this.hover, ctx = this.ctx;
+    if (!at && !id) return;
+    ctx.save();
+    ctx.strokeStyle = "#f2b632"; ctx.lineWidth = 2;
+    let ax, ay;
+    if (at) {
+      [ax, ay] = this.toScreen(at.x, at.z);
+      ctx.beginPath(); ctx.arc(ax, ay, 9, 0, 7); ctx.moveTo(ax - 15, ay); ctx.lineTo(ax + 15, ay); ctx.moveTo(ax, ay - 15); ctx.lineTo(ax, ay + 15); ctx.stroke();
+    }
+    if (id && S.base.objById.has(id) && S.level.objects[id] && !S.level.objects[id].unplaced) {
+      const bo = S.base.objById.get(id), p = place(id), [sx, sy] = this.toScreen(p.x, p.z);
+      const r = Math.max(14, (bo.kind === "building" ? Math.max(bo.hx, bo.hz) : (bo.radius || 1)) * S.view.scale + 8);
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.stroke();
+      if (at) { ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(sx, sy); ctx.stroke(); }
     }
     ctx.restore();
   }

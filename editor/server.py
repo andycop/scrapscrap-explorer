@@ -6,7 +6,7 @@ Folders come from editor/config.json (see paths.py). Binds to 127.0.0.1 only, an
 127.0.0.1 or localhost with its port that the editor's own page sends (local_guard). The game install and the pristine
 backup are only written by installer.py, on an explicit install or restore from the UI.
 """
-import argparse, datetime, hashlib, json, os, re, shutil, sys, threading, time, traceback
+import argparse, datetime, functools, hashlib, json, math, os, re, shutil, sys, threading, time, traceback
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +21,7 @@ import sitelink  # noqa: E402  (loads the site client only when a site route or 
 import sitepair  # noqa: E402  (the same: the pairing's poll thread starts only when the player pairs)
 import worldfile  # noqa: E402
 
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+NAME_RE = worldfile.NAME_RE                              # the pattern only; the rule is worldfile.valid_name
 GRIDS = ("sculpt", "pour", "physics")    # physics: the physics area, painted with the Physics brush (compose.physics_area)
 N = compose.N
 GRID_BYTES = N * N * 4
@@ -30,6 +30,9 @@ app = Flask(__name__, static_folder=None)
 lock = threading.Lock()
 build_lock = threading.Lock()                          # one build at a time; edits and saves go on meanwhile
 building_level = None                                   # the level being built while build_lock is held
+build_stop = None                                       # its Cancel (threading.Event, cancel_build), meanwhile
+last_build = None                                       # how the last build request of this run ended: level, cancelled
+no_new_builds = None                                    # why no build is started any more (refuse_builds), or None
 INTERRUPTED = "the build was interrupted (the editor was closed or restarted); build the level again"
 
 
@@ -61,9 +64,15 @@ def recover_interrupted_builds():
             else:
                 old.replace(build)
         if stale:
-            write_atomic(bf, json.dumps(dict(source=meta.get("source"), built=False, interrupted=True, fails=[INTERRUPTED],
-                                             warnings=[], time=meta.get("time")), indent=1))
+            write_atomic(bf, interrupted_record(meta))
         print(f"level {d.name}: cleaned up after an interrupted build", flush=True)
+
+
+def interrupted_record(meta, why=INTERRUPTED):
+    """The build record (built_from.json) of a build that was cut off: not built, not installable, to be built again.
+    meta: the record it replaces."""
+    return json.dumps(dict(source=meta.get("source"), built=False, interrupted=True, fails=[why], warnings=[],
+                           time=meta.get("time")), indent=1)
 
 
 def now():
@@ -88,10 +97,59 @@ def export():
     return log
 
 
+NAME_RULE = "level names use letters, digits, - and _ (max 64)"
+DEVICE_RULE = ("the editor does not use the names Windows keeps for devices (CON, PRN, AUX, NUL, COM0 to COM9, "
+               "LPT0 to LPT9) as level names")
+
+
 def level_dir(name):
-    if not NAME_RE.match(name or ""):
-        abort(400, "level names use letters, digits, - and _ (max 64)")
-    return paths.levels_dir() / name
+    """The folder of the level called name: the only place a level name becomes a path. The name must pass the
+    editor's name rule (worldfile.valid_name; anything else, text or not, is a 400) and the folder must be inside the
+    levels folder once links are followed (paths.safe_join). A device name is refused unless a level saved under it
+    is already there, so such a level can still be opened and copied to another name, and no new one is made."""
+    if not worldfile.valid_name(name, existing=True):
+        abort(400, NAME_RULE)
+    try:
+        d = paths.safe_join(paths.levels_dir(), name)
+    except ValueError:
+        abort(400, DEVICE_RULE if not worldfile.valid_name(name) else
+              f"the folder of level {name} is a link that leads outside the levels folder; the editor does not open it")
+    if not worldfile.valid_name(name) and not (d / "level.json").exists():
+        abort(400, DEVICE_RULE)
+    return d
+
+
+def level_taken(name):
+    """True if the levels folder already holds something called name (for worldfile.free_name), or name cannot be
+    used there (paths.safe_join refuses it)."""
+    try:
+        return paths.safe_join(paths.levels_dir(), name).exists()
+    except ValueError:
+        return True
+
+
+def listed_level(d):
+    """True if the folder d in the levels folder is a level the editor lists: a level name (one already there may be
+    a device name), and inside the levels folder once links are followed."""
+    if not worldfile.valid_name(d.name, existing=True):
+        return False
+    try:
+        paths.safe_join(d.parent, d.name)
+    except ValueError:
+        return False
+    return True
+
+
+def unlisted_levels():
+    """The folders in the levels folder that hold a level.json but are not listed (listed_level)."""
+    out, root = [], paths.levels_dir()
+    for d in (sorted(root.iterdir()) if root.is_dir() else []):
+        try:
+            if (d / "level.json").exists() and not listed_level(d):
+                out.append(d.name)
+        except OSError:
+            continue
+    return out
 
 
 def write_atomic(path, data):
@@ -138,7 +196,20 @@ def migration(d):
 
 
 def new_document(name):
-    """A level that is exactly the shipped map: every object where the game has it, the original scrap."""
+    """A new level as the New level window starts it, before a blank one is cleared (clear_document): every object
+    where the game has it, the original scrap, and the foundation the editor gives new levels, its own choice
+    (compose.NEW_LEVEL_FOUNDATION, "rest"). So a new level from the game's map is not the shipped map to the bit: each
+    placed crane has a pad under its foot (shipped_document is the map with nothing changed). The foundation is always
+    written here: a level that stores none is built as "original" (foundations.UNSET), as it was before."""
+    doc = shipped_document(name)
+    doc["settings"]["foundation"] = compose.NEW_LEVEL_FOUNDATION
+    return doc
+
+
+def shipped_document(name):
+    """A level that is exactly the shipped map: every object where the game has it, the original scrap, and the
+    foundation "original" (what every new level was given before "rest"; the tests build it as the map with nothing
+    changed)."""
     b = base()
     objects = {}
     for o in b.meta["objects"]:
@@ -314,10 +385,44 @@ def setting_up():
     return firstrun.needed() or firstrun.STATE["state"] == "running"
 
 
+def page(name):
+    """A page of the editor, or the first-start page while the editor is not set up yet."""
+    r = send_from_directory(paths.static_dir(), "setup.html" if setting_up() else name)
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+def start_page():
+    """Which page the editor's own address ("/") opens: "play" (the player page, the default) or "editor" (config.json
+    "start_page": "editor", for a maker who wants to start in the editor). Never written by the editor."""
+    return "editor" if paths.config().get("start_page") == "editor" else "play"
+
+
 @app.get("/")
+def home():
+    """The start page: the player page (play.html), or the editor with "start_page": "editor" in the settings. The
+    editor itself is always at /editor and the player page at /play."""
+    return page("index.html" if start_page() == "editor" else "play.html")
+
+
+@app.get("/editor")
 def index():
-    page = "setup.html" if setting_up() else "index.html"
-    r = send_from_directory(paths.static_dir(), page)
+    """The editor's page."""
+    return page("index.html")
+
+
+@app.get("/play")
+def play_page():
+    """The player page: pick a level on this PC and put it in the game (static/play.html, static/js/play/)."""
+    return page("play.html")
+
+
+@app.get("/welcome")
+def welcome_page():
+    """The first-start page again, for its "Try a level now" steps: the page moves its address here when they start,
+    so a reload while the welcome level is built or installed comes back to them (setup.html picks the state up
+    from /api/welcome, /api/build/progress and /api/install/job)."""
+    r = send_from_directory(paths.static_dir(), "setup.html")
     r.headers["Cache-Control"] = "no-cache"
     return r
 
@@ -340,8 +445,11 @@ def setup_get():
 
 @app.post("/api/setup")
 def setup_post():
-    """Retry the first-start work, optionally with a new game folder (written to config.json). {"set_up": true} runs
-    the offered setup for an updated game (firstrun.STATE["offer"]). Poll GET /api/setup."""
+    """Start (or retry) the first-start work, optionally with a new game folder (written to config.json). {"set_up":
+    true} runs the offered setup for an updated game (firstrun.STATE["offer"]). {"start": false} (the page's folder
+    choice and Try again) starts nothing that would copy files: when the first start would make the backup, the state
+    becomes "waiting" with what it is about to do (firstrun.plan) and the page's start button sends {}. Poll GET
+    /api/setup."""
     body = request.get_json(force=True, silent=True) or {}
     if firstrun.STATE["state"] == "running":
         return jsonify(setup_state())
@@ -350,11 +458,17 @@ def setup_post():
         if msg:
             abort(400, msg)
     set_up = bool(body.get("set_up"))
+    if body.get("start", True) is False and not set_up:
+        p = firstrun.plan()
+        if p:
+            firstrun.wait(p)
+            return jsonify(setup_state())
     if set_up:
         reason = _setup_busy()
         if reason:
             abort(409, reason)
-    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None, offer=None)
+    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None, offer=None,
+                          plan=None)
     threading.Thread(target=_first_start, args=(set_up,), daemon=True).start()
     return jsonify(setup_state())
 
@@ -362,15 +476,35 @@ def setup_post():
 def _first_start(set_up=False):
     st = firstrun.run(_game_setup_export, set_up=set_up, busy=_setup_busy)
     if st["state"] == "ok":
+        try:                                            # for the log; the page asks again itself (GET /api/physics)
+            print(f"[first start] {firstrun.physics_line(physics_check())}", flush=True)
+        except Exception:                               # noqa: BLE001 (the set-up is done either way)
+            traceback.print_exc()
+            print("[first start] Physics: could not be checked", flush=True)
         say_ready()
+        start_check()                                   # a first start: the site is asked only now, after the page said so
     return st
+
+
+LAUNCHED = False                                         # True once main() runs: only a launched editor checks at start
+
+
+def start_check():
+    """The version check at start (sitelink.at_start: once in a run, not when switched off). Called at launch when
+    the editor is already set up, and at the end of a first start that succeeded: the first-start page says what the
+    editor sends before its set-up button is pressed, and nothing is sent before that set-up is done. Does nothing
+    unless the editor was launched (main()), so a test that drives the routes never asks a site by this path."""
+    if LAUNCHED:
+        sitelink.at_start()
 
 
 URL = None                                               # set at launch; None under tests, which start no server
 
 
 def say_ready():
-    print("\nThe editor is ready." + (f"\nVisit {URL} to edit your game files.\n" if URL else ""), flush=True)
+    where = (f"Visit {URL} to edit your levels ({URL}play to play them)." if start_page() == "editor"
+             else f"Visit {URL} to play levels, or {URL}editor to make them.")
+    print("\nThe editor is ready." + (f"\n{where}\n" if URL else ""), flush=True)
 
 
 def desktop_here():
@@ -392,6 +526,26 @@ def open_browser(url):
         webbrowser.open(url)
     except Exception:                                    # noqa: BLE001 (the address is printed either way)
         pass
+
+
+def launch_first_start(url):
+    """At launch: when the first start would copy the game's files (firstrun.plan), start nothing and wait for the
+    page's start button (or POST /api/setup); when it would only check, read or report, run it beside the server.
+    Returns "waiting", the started thread, or None when no first start is needed."""
+    if not firstrun.needed():
+        return None
+    p = firstrun.plan()
+    if p:
+        firstrun.wait(p)
+        print(f"First start: the editor needs a copy of the game's original files before its first use. Nothing is "
+              f"copied yet: open {url} and press the start button there (or POST /api/setup).", flush=True)
+        return "waiting"
+    print(f"First start: checking the game files and preparing the editor. Open {url} to follow it.", flush=True)
+    firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None,
+                          offer=None, plan=None)
+    t = threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True)
+    t.start()
+    return t
 
 
 def _first_start_at_launch(url):
@@ -459,6 +613,46 @@ def base_riders():
     return jsonify(out)
 
 
+@functools.lru_cache(maxsize=2)
+def _pieces_blob(base_dir, mtime):
+    import foundations as FN
+    b = base()
+    B = FN.bodies(b.dir)
+    index, ctr, ax, off = {}, [], [], 0
+    for k, bid in enumerate(B.ids):
+        bid = str(bid); bo = b.objects.get(bid)
+        sel = np.asarray(B.struct_sel[k])
+        if not bo or not len(sel):
+            continue
+        g = float(FN.bilinear(B.tile, *B.tile_geo, np.array([bo["x"]]), np.array([bo["z"]]))[0])
+        ctr.append(B.pos[sel] - np.array([bo["x"], g, bo["z"]]))
+        ax.append((B.R[sel] * B.half[sel][:, None, :]).reshape(-1, 9))
+        index[bid] = [off, int(len(sel))]; off += len(sel)
+    head = json.dumps({"n": off, "buildings": index}, separators=(",", ":")).encode()
+    head += b" " * (-(4 + len(head)) % 4)
+    body = b""
+    if off:
+        body = (np.concatenate(ctr).astype("<f4").tobytes()
+                + np.clip(np.rint(np.concatenate(ax) * 1000), -32767, 32767).astype("<i2").tobytes())
+    return len(head).to_bytes(4, "little") + head + body
+
+
+@app.get("/api/base/pieces.bin")
+def base_pieces():
+    """The structure pieces of every building of the base, as boxes, for the 3D preview's close view (read only).
+    One binary answer: a uint32 (little endian) length, that many bytes of JSON {"n": pieces, "buildings": {id:
+    [first piece, pieces]}} padded with spaces to a multiple of four bytes, then float32 x 3 per piece (the box's
+    centre: metres east, up and north of the building's place in meta.json, up counted from the shipped ground at
+    that place), then int16 x 9 per piece (its three half axes in millimetres, row by row: the east
+    parts of the three, their up parts, their north parts). The boxes are the game files' record boxes of the
+    pieces (foundations.Bodies), not their meshes; the loose scrap riding on a building is left out."""
+    import foundations as FN
+    b = base()
+    p = Path(b.dir) / FN.CACHE
+    FN.bodies(b.dir)
+    return Response(_pieces_blob(str(b.dir), p.stat().st_mtime if p.exists() else 0), mimetype="application/octet-stream")
+
+
 def rider_counts():
     """Loose scrap pieces riding on each building of the shipped map (the builder's riders), {building id: count}."""
     import foundations as FN
@@ -516,7 +710,7 @@ def levels_list():
     if root.is_dir():
         for d in sorted(root.iterdir()):
             p = d / "level.json"
-            if NAME_RE.match(d.name) and p.exists():
+            if listed_level(d) and p.exists():
                 try:
                     doc = read_json(p)
                 except Exception:
@@ -547,7 +741,52 @@ def levels_new():
     write_atomic(d / "sculpt.f32", np.zeros((N, N), "<f4").tobytes())
     write_atomic(d / "pour.f32", (np.zeros((N, N), "<f4") if blank else b.grid("scrap.f32").astype("<f4")).tobytes())
     write_atomic(d / "level.json", json.dumps(doc, indent=1))
+    (d / PROMPTS_FILE).unlink(missing_ok=True)           # (a level made over an old one of the same name)
     return jsonify(doc)
+
+
+# What the page has asked the user about a level and need not ask again: levels/<name>/prompts.json, beside the level
+# and copied with it. It is not part of level.json, so it changes neither what a build is made from
+# (source_fingerprint) nor a world file, and no other reader of a level ever sees it.
+#   rest_offer   "declined": the user answered "Keep as it is" to the offer to switch a level on the foundation
+#                "original" (stored, or none stored) to "rest". Absent: not asked yet.
+PROMPTS_FILE = "prompts.json"
+REST_OFFER_STATES = ("declined",)
+
+
+def read_prompts(d):
+    """The level folder's prompts.json as {"rest_offer": state or None}; a missing or damaged file is nothing asked."""
+    try:
+        p = read_json(Path(d) / PROMPTS_FILE)
+    except (OSError, ValueError):
+        p = {}
+    v = p.get("rest_offer") if isinstance(p, dict) else None
+    return dict(rest_offer=v if v in REST_OFFER_STATES else None)
+
+
+def write_prompts(d, p):
+    write_atomic(Path(d) / PROMPTS_FILE, json.dumps(p, indent=1))
+
+
+@app.get("/api/levels/<name>/prompts")
+def level_prompts(name):
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    return jsonify(read_prompts(d))
+
+
+@app.post("/api/levels/<name>/prompts")
+def level_prompts_set(name):
+    """{"rest_offer": "declined"}: remember that the user keeps this level's foundation as it is. Changes nothing else."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    if (request.get_json(silent=True) or {}).get("rest_offer") != "declined":
+        abort(400, 'Give {"rest_offer": "declined"}.')
+    with lock:
+        write_prompts(d, dict(rest_offer="declined"))
+    return jsonify(read_prompts(d))
 
 
 @app.get("/api/levels/<name>")
@@ -594,6 +833,10 @@ def level_grid_get(name, g):
         abort(404)
     d = level_dir(name)
     if not (d / f"{g}.f32").exists():
+        if g == "physics" and (d / "level.json").exists():
+            # nothing painted: the level keeps no file (level_grid_put) and the page starts the area empty. No content,
+            # not a 404, which the browser's console shows as an error every time such a level is opened
+            return Response(status=204)
         abort(404)
     return send_from_directory(d, f"{g}.f32", mimetype="application/octet-stream", max_age=0)
 
@@ -619,16 +862,32 @@ def level_grid_put(name, g):
 
 @app.post("/api/levels/<name>/copy")
 def level_copy(name):
-    """Copy a saved level to a new name."""
+    """Copy a saved level to a new name: {"to": name}. With the level's own files go what the editor keeps beside
+    them: source.json (the level on the site this one came from or was shared as, so a copy is offered "New version
+    of" it as the original is: siteshare) and prompts.json. Refused (409) when a level of that name exists, unless
+    {"overwrite": true}: then the copy takes that level's place, and of these files it is left with exactly the ones
+    the copied level has (so nothing of the replaced level's link to the site stays). The page's Save as asks for
+    this copy first and then saves the open level, as it is in the page, under the new name."""
     src = level_dir(name)
-    to = (request.get_json(force=True) or {}).get("to", "")
+    body = request.get_json(force=True) or {}
+    to = body.get("to", "")
     dst = level_dir(to)
-    if (dst / "level.json").exists():
+    if not (src / "level.json").exists():
+        abort(404)
+    over = (dst / "level.json").exists()
+    if over and body.get("overwrite") is not True:
         abort(409, f"level {to} already exists")
+    if src == dst:
+        return jsonify(ok=True)
+    if over:
+        level_not_building(to)
     dst.mkdir(parents=True, exist_ok=True)
-    for f in LEVEL_FILES + ("source.json",):             # source.json: the remix parentage of an imported level
-        if (src / f).exists():
-            shutil.copyfile(src / f, dst / f)
+    with lock:
+        for f in LEVEL_FILES + ("source.json", PROMPTS_FILE):   # source.json: the level's link to the site
+            if (src / f).exists():
+                shutil.copyfile(src / f, dst / f)
+            else:
+                (dst / f).unlink(missing_ok=True)
     return jsonify(ok=True)
 
 
@@ -819,6 +1078,12 @@ PHYS_FIXED = 2.0
 PHYS_ENGINES = {"MuJoCo": (0.031, 0.52), "Box3D 0.1": (0.0137, 0.44), "Box3D 0.2": (0.0097, 0.48)}
 SETTLE_FIXED, SETTLE_PER_PIECE = 2.0, 0.00017
 AFTER_DEFAULT = (("writing_files", 1.0), ("read_back_and_checks", 4.0), ("preview_image", 0.5))
+# The stages before the physics, in the order they end, and how a plan from the pieces splits its time over them: the
+# fixed part mostly to reading the game files and shaping the ground, the part per piece to matching and pouring.
+PRE_STAGES = ORDER[:7]
+PRE_FIXED_SPLIT = {"reading_originals": 0.7, "terrain_and_foundations": 0.2, "buildings": 0.03, "objects": 0.03,
+                   "the_rest": 0.04}
+PRE_PIECE_SPLIT = {"scrap_matching": 0.5, "scrap_pour": 0.5}
 
 
 def physics_workers():
@@ -847,16 +1112,21 @@ def physics_speed(engine):
 def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, physics_share=1.0):
     """Expected seconds of a build before the physics ("pre"), in it ("physics") and after it ("post", in the order
     they come: "post_parts", [(stage, seconds)] for the settle, writing the files, the checks and the preview), the
-    physics' seconds to start and per moved piece ("phys_fixed", "rate"), and what this is based on ("basis": "last
-    build" or "pieces"). prior: stats.json of the level's previous build, or None; pour_pieces: the pieces the level's
-    pour grid holds now; physics_on: whether the physics will run (the level's Physics setting, and an engine to run
-    it); engine: the engine it will run on (physics_engine: "Box3D 0.1.0", "MuJoCo"; None: MuJoCo); physics_share:
-    the share of the poured scrap the physics takes (the painted physics area's, 1 with none painted).
+    physics' seconds to start and per moved piece ("phys_fixed", "rate"), each stage before the physics ("pre_parts",
+    [(stage, seconds)] in PRE_STAGES order, adding up to "pre"), and what this is based on ("basis": "last build" when
+    the previous build's times are used, else "pieces"; "phys_basis", the physics' own: "last build" when its time or
+    speed is the previous build's, else "engine"). prior: stats.json of the level's previous build, or None;
+    pour_pieces: the pieces the level's pour grid holds now; physics_on: whether the physics will run (the level's
+    Physics setting, and an engine to run it); engine: the engine it will run on (physics_engine: "Box3D 0.1.0",
+    "MuJoCo"; None: MuJoCo); physics_share: the share of the poured scrap the physics takes (the painted physics
+    area's, 1 with none painted).
     The previous build's times count when its pour grid held about as many pieces (half to twice), scaled to them;
     otherwise they come from the pieces. Its physics' time counts only when its physics ran on the same engine
-    (engine_key). The physics' speed per moved piece is the previous build's when it ran on the same engine and moved
-    enough pieces to measure it (10,000; a small run is mostly starting up, and a level made from the game's map pours
-    the whole map's scrap but moves only what its changes reach), else the engine's speed measured above."""
+    (engine_key) and simulated every tile: one that took tiles from the build before it (tools/physics.py saved
+    results, "tiles_reused") spent its time on the others only, and says nothing of how long simulating them takes.
+    The physics' speed per moved piece is the previous build's when its time counts and it moved enough pieces to
+    measure it (10,000; a small run is mostly starting up, and a level made from the game's map pours the whole map's
+    scrap but moves only what its changes reach), else the engine's speed measured above."""
     n = max(float(pour_pieces or 0.0), 0.0)
     pr = prior if isinstance(prior, dict) else {}
 
@@ -876,18 +1146,26 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
     k = n / then if then else -1.0
     like = bool(f("total")) and 0.5 <= k <= 2.0          # a previous build with about as many pieces
     # a previous build whose physics ran on the engine this one will use (not one Box3D failed mid-build: its physics
-    # time holds both runs)
+    # time holds both runs), simulating every tile (not one that took saved results: its physics time is short for
+    # them, down to the second or so of reading them when it took all, which would make this build's look as short)
     same = (engine_key(ph.get("engine")) == engine_key(engine)
-            and not str(ph.get("engine_note") or "").startswith("Box3D failed"))
+            and not str(ph.get("engine_note") or "").startswith("Box3D failed")
+            and not num(ph.get("tiles_reused")))
     cpu, busy = physics_speed(engine)
     fixed, rate = PHYS_FIXED, cpu / (workers or physics_workers()) / busy
-    if same and f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000:
+    measured = bool(same and f("total") and num(ph.get("seconds")) and num(ph.get("pieces")) >= 10000)
+    if measured:
         rate = max(num(ph.get("seconds")) - PHYS_FIXED, 0.0) / num(ph.get("pieces"))
     after = [(s, f(s)) for s in POST_STAGES] if f("total") else list(AFTER_DEFAULT)
     if like:
         pre = max(f("total") - f("physics") - f("settle") - sum(x for _, x in after), 0.0)
+        raw = [(s, f(s)) for s in PRE_STAGES]
     else:
         pre = PRE_FIXED + n * PRE_PER_PIECE
+        raw = [(s, PRE_FIXED * PRE_FIXED_SPLIT.get(s, 0.0) + n * PRE_PER_PIECE * PRE_PIECE_SPLIT.get(s, 0.0))
+               for s in PRE_STAGES]
+    whole = sum(x for _, x in raw)                       # each stage before the physics, adding up to pre
+    pre_parts = [(s, x * pre / whole if whole else pre / len(raw)) for s, x in raw]
     physics = f("physics") * k if like and same and f("physics") else (fixed + n * rate if n else 0.0)
     # a painted physics area: the physics for its share of the scrap only (the last build's physics time may have been
     # for another area)
@@ -898,9 +1176,12 @@ def build_plan(prior, pour_pieces, physics_on=True, workers=None, engine=None, p
     moved_then = num(sub("settle").get("moved_pieces"))
     settle_rate = f("settle") / moved_then if f("total") and f("settle") and moved_then >= 10000 else SETTLE_PER_PIECE
     parts = [("settle", settle)] + after
-    return dict(pre=pre, physics=physics if physics_on else 0.0, post=sum(x for _, x in parts), post_parts=parts,
-                phys_fixed=fixed, rate=rate, settle_rate=settle_rate, physics_on=bool(physics_on),
-                basis="last build" if f("total") else "pieces")
+    # "last build" only when its times are the plan's (about as many pieces): a previous build of a very different size
+    # leaves the time before the physics to the pieces, a first guess
+    return dict(pre=pre, pre_parts=pre_parts, physics=physics if physics_on else 0.0, post=sum(x for _, x in parts),
+                post_parts=parts, phys_fixed=fixed, rate=rate, settle_rate=settle_rate, physics_on=bool(physics_on),
+                basis="last build" if like else "pieces",
+                phys_basis="last build" if measured or (like and same and f("physics")) else "engine")
 
 
 def replan(plan, moved, physics_pieces=None):
@@ -917,21 +1198,67 @@ def replan(plan, moved, physics_pieces=None):
                 basis="last build" if plan.get("basis") == "last build" else "moved")
 
 
+# A stage that runs past its expected time is not taken as about to end: it is given OVERRUN of the time it has run past
+# it as still to come, so the time left stops going down and then grows slowly, instead of standing at "a few seconds"
+# while the stage goes on. The stages after the physics take as much longer (or shorter) than planned as the physics
+# does: PACE_DAMP seconds on both sides of that pace keep a short physics from saying much, and the pace stays within
+# PACE_LIMITS. (All the editor's choices, from recorded builds replayed on a computer as busy and 2.5 times busier.)
+OVERRUN = 0.25
+PACE_DAMP = 30.0
+PACE_LIMITS = (0.5, 3.0)
+
+
+def stage_left(planned, t_in):
+    """Seconds a stage planned to take planned seconds still takes after t_in seconds (OVERRUN past its time)."""
+    return max(planned - t_in, OVERRUN * (t_in - planned), 0.0)
+
+
+def pace(took, planned):
+    """How much longer than planned the stages still to come take, from a stage that took took seconds of planned."""
+    lo, hi = PACE_LIMITS
+    return min(max((took + PACE_DAMP) / (planned + PACE_DAMP), lo), hi) if planned >= 0 and took >= 0 else 1.0
+
+
+def physics_planned(ph):
+    """The physics' expected seconds for the tiles it simulates (a progress record's phys): its estimate for its moved
+    pieces, less the share of them taken from the last build's saved results so far (those take no time)."""
+    reused = min(ph.get("reused") or 0, ph.get("pieces") or 0)
+    return ph["est"] * (1.0 - reused / ph["pieces"]) if ph.get("pieces") else ph["est"]
+
+
+def ease(x):
+    """How much of a stage the bar shows, x: its time so far over its planned time. In step with the plan up to nine
+    tenths at the planned end, then ever slower, never all of it: only the next stage starting fills it."""
+    if x <= 1.0:
+        return 0.9 * max(x, 0.0)
+    return 1.0 - 0.1 * math.exp(-(x - 1.0))
+
+
 def progress_view(rec, t):
     """The Build window's figures for a progress record at time t (time.time()): elapsed seconds, the estimate of the
-    whole build and the time left (seconds), the share done (0..1, for a bar), what the build does now, what the
-    estimate is based on, and the estimate made at the start ("planned"). rec: started (time.time()), plan
-    (build_plan, None while the level is read), stages [(stage that ended, time)], phys (None, or t0, done, total,
-    pieces and est, the physics' expected seconds for its moved pieces; reused and tiles_reused, the pieces and tiles
-    taken from the last build's saved results so far, which take no time: the estimate goes by the others)."""
+    whole build and the time left (seconds), the share done (0..1, for a bar), what the build does now, whether it is
+    still before the end of the pour ("early"), what the estimate is based on, and the estimate made at the start
+    ("planned"). rec: started (time.time()), plan (build_plan, None while the level is read), stages [(stage that
+    ended, time)], phys (None, or t0, done, total, pieces and est, the physics' expected seconds for its moved pieces;
+    reused and tiles_reused, the pieces and tiles taken from the last build's saved results so far, which take no time:
+    the estimate goes by the others).
+    The share done goes by the build's stages in their order, each given its planned part of the whole: within a stage
+    it follows the time (ease) but never passes the stage's end, so a plan that is far off (a first guess from the
+    pieces) holds the bar back at the stage that runs instead of filling it while early stages still run. It stays
+    under 1 until the build is done (the route also keeps it from going back)."""
     el = max(t - rec["started"], 0.0)
     out = dict(elapsed=round(el, 1), estimate=None, remaining=None, fraction=None, basis=None, planned=None,
-               step="Reading the level")
+               step="Reading the level", early=True)
     plan = rec.get("plan")
     if not plan:
         return out
     stages = rec.get("stages") or []
     ph = rec.get("phys")
+    pre_parts = plan.get("pre_parts") or [(s, plan["pre"] / len(PRE_STAGES)) for s in PRE_STAGES]
+    whole = plan["pre"] + plan["physics"] + plan["post"]
+    # the furthest stage reached (some stages end more than once, and every build ends with "the_rest")
+    reached = max((ORDER.index(st) for st, _ in stages if st in ORDER), default=-1)
+    last = ORDER[reached] if reached >= 0 else None
 
     def first(names, after=-1.0):
         return next((ts for st, ts in stages if st in names and ts >= after), None)
@@ -945,12 +1272,17 @@ def progress_view(rec, t):
         t_from = -1.0 if t_phys_end is None else t_phys_end  # (the settle also ends once just before the physics)
         done = {st for st, ts in stages if ts >= t_from}
         pending = [x for st, x in plan["post_parts"] if st not in done]
-        rem = max(pending[0] - (t - stages[-1][1]), 0.0) + sum(pending[1:]) if pending else 0.0
+        t_in = max(t - stages[-1][1], 0.0)
+        k = pace(t_phys_end - ph["t0"], physics_planned(ph)) if ph is not None and t_phys_end is not None else 1.0
+        rem = stage_left(k * pending[0], t_in) + k * sum(pending[1:]) if pending else 0.0
         rem = max(rem, 2.0)                              # until the build says it is done
+        at = plan["pre"] + plan["physics"] + plan["post"] - sum(pending)
+        if pending and pending[0] > 0:
+            at += pending[0] * ease(t_in / pending[0])
     elif ph is not None:
         t_in = max(t - ph["t0"], 0.0)
         reused = min(ph.get("reused") or 0, ph.get("pieces") or 0)
-        est = ph["est"] * (1.0 - reused / ph["pieces"]) if ph.get("pieces") else ph["est"]
+        est = est0 = physics_planned(ph)
         # the share done by pieces (tiles differ a lot in size), as of the last tile that finished: between two tiles
         # the time left counts down instead of growing with the time since then. Reused tiles count for neither.
         if ph.get("pieces") and ph.get("pieces_done") is not None:
@@ -960,16 +1292,35 @@ def progress_view(rec, t):
             n = ph["total"] - ph.get("tiles_reused", 0)
             f = (ph["done"] - ph.get("tiles_reused", 0)) / n if n > 0 else 1.0
         t_last = max(ph.get("t_last", ph["t0"]) - ph["t0"], 0.0)
-        if f >= 0.05 and t_last > 0:                     # going by how fast its tiles finish, more so as more finish
-            w = min(1.0, f / 0.3)
-            est = w * (t_last / f) + (1.0 - w) * est
-        rem = max(est - t_in, 0.0) + plan["post"]
-    else:
-        rem = max(plan["pre"] - el, 1.0) + plan["physics"] + plan["post"]
-    # what it does now: after the furthest stage reached (some stages end more than once, and every build ends with
-    # "the_rest"); the settle after the physics ends before the files are written
-    reached = max((ORDER.index(st) for st, _ in stages if st in ORDER), default=-1)
-    last = ORDER[reached] if reached >= 0 else None
+        if f >= 0.05 and t_last > 0:                     # going by how fast its tiles finish, more so as more finish:
+            if plan.get("phys_basis") == "last build":
+                # the rest at a pace between the last build's and the one so far, which counts in step with the share
+                # done: the tiles of its passes finish in bursts, so their pace swings, while the same level took that
+                # time before (a computer busier than then still shows, more and more as the tiles finish)
+                k = 1.0 + f * (t_last / f / est0 - 1.0) if est0 > 0 else 1.0
+                est = t_last + (1.0 - f) * est0 * k
+            else:                                        # after a first guess: from 30% done on only
+                w = min(1.0, f / 0.3)
+                est = w * (t_last / f) + (1.0 - w) * est
+        phys_left = stage_left(est, t_in)
+        rem = phys_left + pace(t_in + phys_left, est0) * plan["post"]
+        # (the pieces of the tiles done are measured, so they count too)
+        at = plan["pre"] + plan["physics"] * min(max(ease(t_in / est if est > 0 else 1.0), f), 0.99)
+    else:                                                # before the physics: the stage after the furthest reached
+        # reading the game files and shaping the ground take turns, each ending many times: one stage here, running
+        # until the buildings are placed (parts[1], whose own short time is passed over: it cannot be told apart)
+        parts = [(PRE_STAGES[0], pre_parts[0][1] + pre_parts[1][1])] + list(pre_parts[2:])
+        k = 0 if reached < 2 else reached                # parts[k]: the stage that runs now
+        if k < len(parts):
+            d = parts[k][1]
+            t_k = rec["started"] if k == 0 else min(ts for st, ts in stages if st == ORDER[reached])
+            t_in = max(t - t_k, 0.0)
+            rem = max(stage_left(d, t_in), 1.0) + sum(x for _, x in parts[k + 1:]) + plan["physics"] + plan["post"]
+            at = sum(x for _, x in parts[:k]) + (d * ease(t_in / d) if d > 0 else 0.0)
+        else:                                            # the pour is done; the physics starts next
+            rem = max(plan["physics"] + plan["post"], 1.0)
+            at = plan["pre"]
+    # what it does now: after the furthest stage reached; the settle after the physics ends before the files are written
     if ph is not None and t_phys_end is None:
         step = (f"Physics: scrap coming to rest ({ph['done']:,} of {ph['total']:,} areas"
                 + (f", {ph['tiles_reused']:,} reused from the last build)" if ph.get("tiles_reused") else ")"))
@@ -980,15 +1331,17 @@ def progress_view(rec, t):
     else:
         step = STEP_AFTER.get(last, "Building")
     out.update(estimate=round(el + rem, 1), remaining=round(rem, 1),
-               fraction=round(el / (el + rem), 3) if el + rem > 0 else 0.0, basis=plan["basis"],
-               planned=round(plan["pre"] + plan["physics"] + plan["post"], 1), step=step)
+               fraction=round(min(max(at / whole, 0.0), 0.99), 3) if whole > 0 else 0.0, basis=plan["basis"],
+               planned=round(whole, 1), step=step,
+               early=reached < ORDER.index("scrap_pour") and ph is None and t_post is None)
     return out
 
 
 def progress_begin(name):
     with progress_lock:
         PROGRESS.clear()
-        PROGRESS.update(level=name, started=time.time(), plan=None, stages=[], phys=None, line="")
+        t = time.time()                                 # alive: when the build last gave a sign of life (an event or
+        PROGRESS.update(level=name, started=t, plan=None, stages=[], phys=None, line="", alive=t)   # a log line)
 
 
 def progress_plan(plan):
@@ -1008,6 +1361,7 @@ def progress_event(kind, *a):
     with progress_lock:
         if not PROGRESS:
             return
+        PROGRESS["alive"] = t
         if kind == "stage" and a:
             PROGRESS["stages"].append((str(a[0]), t))
         elif kind == "moved" and a:                     # the pieces the build moves (before the physics and settle),
@@ -1022,7 +1376,7 @@ def progress_event(kind, *a):
             plan = PROGRESS.get("plan")
             if plan:
                 cpu, busy = physics_speed(a[0] if a else "MuJoCo")
-                PROGRESS["plan"] = dict(plan, rate=cpu / physics_workers() / busy)
+                PROGRESS["plan"] = dict(plan, rate=cpu / physics_workers() / busy, phys_basis="engine")
             PROGRESS["phys"] = None                     # its next tick starts the count and the clock again
         elif kind == "physics" and len(a) >= 3:
             try:
@@ -1053,28 +1407,61 @@ def progress_line(m):
     with progress_lock:
         if PROGRESS:
             PROGRESS["line"] = text
+            PROGRESS["alive"] = time.time()
+
+
+def physics_check():
+    """Whether a build can run the physics here and now, on which engine, and if not why and what to do about it:
+    tools/physics_check.py check's answer for the game folder the build reads. The one answer for the build's time
+    estimate (physics_engine), the Build window's note and the first set-up's check (GET /api/physics); the builder
+    asks the same function. Asked again every time, never kept: a game update or a moved folder can change it. Cheap
+    (it loads the game's physics library to look at it; it writes nothing). Never raises: a check that stops with an
+    error is logged and answers cause "check-failed"."""
+    try:
+        paths.tools_on_path()
+        import physics_check as PC
+        return PC.check(paths.game_data_dir(), frozen=paths.FROZEN)
+    except Exception as e:                              # noqa: BLE001 (a check never stops a build or the set-up)
+        traceback.print_exc()
+        print(f"[physics check] could not check: {type(e).__name__}: {e}", flush=True)
+        return dict(available=False, engine=None, cause="check-failed", user_fixable=False,
+                    why="The editor could not check whether it can use physics.",
+                    step="Report it to the author with the editor's log.", detail=f"{type(e).__name__}: {e}")
 
 
 def physics_engine(doc):
     """The engine a build of this level document will run the physics on, named as the build's stats.json names it
     ("Box3D 0.1.0", "MuJoCo"), or None when it won't run the physics: its Physics setting is off, or neither Box3D
-    (tools/box3d.py usable, for the game folder the build reads) nor MuJoCo can be used. Box3D's check failing counts
-    as no Box3D here: the estimate then goes by MuJoCo."""
+    nor MuJoCo can be used (physics_check). Box3D's check failing counts as no Box3D here: the estimate then goes by
+    MuJoCo."""
     if (doc.get("settings") or {}).get("physics") is False:
         return None
+    return physics_check().get("engine")
+
+
+PHYSICS_KEYS = ("available", "engine", "cause", "user_fixable", "why", "step", "detail")
+
+
+@app.get("/api/physics")
+def physics_get():
+    """physics_check() for the pages (the Build window before a build, the first set-up page), worked out again on
+    every request. Changes nothing."""
+    av = physics_check()
+    r = jsonify({k: av.get(k) for k in PHYSICS_KEYS})
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def without_physics(warnings):
+    """For a build's warnings: None, or what the pages show for a build that ran without physics (its cause, whether
+    the user can fix it, why, the next step and the technical detail: tools/physics_check.py without_physics). The
+    build's answer and the Install window's build state both carry it, so the two agree."""
     try:
         paths.tools_on_path()
-        import box3d
-        lib, version, _ = box3d.usable(paths.game_data_dir())
-        if lib:
-            return box3d.name(version)
-    except Exception:                                   # noqa: BLE001 (an estimate never stops a build)
-        pass
-    try:
-        paths.tools_on_path()
-        import physics as PH
-        return "MuJoCo" if PH.available() else None
-    except Exception:                                   # noqa: BLE001 (then the builder cannot run it either)
+        import physics_check as PC
+        return PC.without_physics(warnings, frozen=paths.FROZEN)
+    except Exception:                                   # noqa: BLE001 (then the page shows the warning as it is)
+        traceback.print_exc()
         return None
 
 
@@ -1089,17 +1476,35 @@ def prior_stats(d):
 
 @app.get("/api/build/progress")
 def build_progress():
-    """How far the running build is (progress_view), or running false when no build runs. Reads only."""
+    """How far the running build is (progress_view), or running false when no build runs; cancelling true once it has
+    been cancelled (cancel_build), with the step CANCELLING. quiet: the seconds since the running build last gave a
+    sign of life (an event or a log line of the builder; null when no build runs), so the page can tell a build in a
+    long step, which the server knows is running, from a server that does not answer. This answer never waits on the
+    build: it takes progress_lock only, which the builder's events hold for moments (the builder's long compiled
+    steps let other threads run: tools/pour.py and tools/settle.py, nogil). With no build running, last says how the last build
+    request since the editor started ended: its level and whether it was cancelled (null when there was none), so a
+    page that followed a build without having sent its request (the player page after a reload) can tell a cancelled
+    build from a finished one. Changes nothing but the record's highest share done so far, so the share shown never
+    goes back."""
     with progress_lock:
         rec = None
         if PROGRESS:
             rec = dict(PROGRESS, stages=list(PROGRESS["stages"]),
                        phys=dict(PROGRESS["phys"]) if PROGRESS.get("phys") else None)
-    if rec is None:
+    if rec is None:                                     # last: how the last build request ended (level_build)
         r = jsonify(running=False, level=None, elapsed=0.0, estimate=None, remaining=None, fraction=None, basis=None,
-                    planned=None, step="", line="")
+                    planned=None, step="", line="", early=False, cancelling=False, quiet=None, last=last_build)
     else:
-        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), **progress_view(rec, time.time()))
+        t = time.time()
+        v = progress_view(rec, t)
+        v["quiet"] = round(max(0.0, t - float(rec.get("alive") or rec["started"])), 1)
+        if v["fraction"] is not None:                   # the share done never goes back (a plan made again, a slow
+            with progress_lock:                         # physics tile): the most shown so far for this build
+                if PROGRESS.get("started") == rec["started"]:
+                    PROGRESS["shown"] = v["fraction"] = max(PROGRESS.get("shown") or 0.0, v["fraction"])
+        if rec.get("cancelling"):                       # cancelled (cancel_build): it stops at its next safe point
+            v["step"] = CANCELLING
+        r = jsonify(running=True, level=rec["level"], line=rec.get("line", ""), cancelling=bool(rec.get("cancelling")), **v)
     r.headers["Cache-Control"] = "no-store"
     return r
 
@@ -1109,23 +1514,81 @@ def level_build(name):
     """Build the level into levels/<name>/build/ with tools/build_level.py, in this process. Also writes the builder's
     inputs to build_input/ for reference. Returns the build summary, failed checks and warnings. One build at a time:
     the lock is taken before anything of the level is written, so a second request cannot touch a running build."""
-    global building_level
+    global building_level, build_stop, last_build
     d = level_dir(name)
     if not (d / "level.json").exists():
         abort(404)
+    if no_new_builds:                                   # the app's window is closing (refuse_builds)
+        abort(503, no_new_builds)
     if not build_lock.acquire(blocking=False):
         abort(409, f"this level is already being built" if building_level == name else f"a build is already running (level {building_level})")
-    building_level = name
+    if no_new_builds:                                   # (asked again with the lock: refuse_builds came meanwhile)
+        build_lock.release()
+        abort(503, no_new_builds)
+    building_level, build_stop = name, threading.Event()
     progress_begin(name)
+    ended = dict(level=name, cancelled=False)
     try:
-        return run_build(name, d)
+        return run_build(name, d, build_stop, ended)
     finally:
+        last_build = ended                              # before the progress says that no build runs
         progress_end()
-        building_level = None
+        building_level = build_stop = None
         build_lock.release()
 
 
-def run_build(name, d):
+CLOSING = "The app is closing, so no build was started."
+
+
+def refuse_builds(why=CLOSING):
+    """From now on no build is started: a build request answers 503 with why. For the app while its window closes
+    (packaging/windows/app.py stop_build_then_close), so that no build starts in the moment between the cancelled
+    build stopping and the window closing. A build that runs is not touched (cancel_build stops it). why None lets
+    builds start again."""
+    global no_new_builds
+    no_new_builds = why
+
+
+CANCELLING = "Cancelling the build"
+
+
+def cancel_build(level=None):
+    """Cancel the running build, or only level's: the builder stops at its next safe point (between the steps of each
+    stage, seconds apart at most, and every quarter of a second while the physics' areas run, whose processes then end
+    at once; tools/build_level.py build cancel), leaves the level's previous build and its record as they were
+    (run_build), and its build request answers cancelled. Returns the name of the level whose build is being
+    cancelled, or None when no such build runs. The Build window's and the player page's Cancel (POST
+    /api/build/cancel), and the app (Windows or Mac) when its window is closed during a build."""
+    stop, name = build_stop, building_level
+    if stop is None or name is None or (level is not None and level != name):
+        return None
+    stop.set()
+    with progress_lock:
+        if PROGRESS.get("level") == name:
+            PROGRESS["cancelling"] = True
+    print(f"[build {name}] cancelled; it stops at its next safe point", flush=True)
+    return name
+
+
+@app.post("/api/build/cancel")
+def build_cancel():
+    """Cancel the running build (cancel_build). Body {"level": name}, optional: only that level's build, so a page that
+    shows an old build cannot cancel a newer one. Answers cancelling true and the level, or cancelling false when no
+    such build runs (it may just have finished: its own request then answers as usual). Nothing to confirm: Build again
+    brings back all a cancelled build had done, and the physics' saved results stay."""
+    want = (request.get_json(silent=True) or {}).get("level")
+    if want is not None and not isinstance(want, str):
+        abort(400, "level: the name of the level whose build to cancel")
+    name = cancel_build(want)
+    return jsonify(cancelling=name is not None, level=name if name is not None else building_level)
+
+
+def run_build(name, d, stop=None, ended=None):
+    """The build of level name in folder d (level_build holds the lock). stop: a threading.Event that cancels it
+    (cancel_build): the level's build/ is then left as it was by the builder, and build_input/ (the record that says
+    whether that build is installable, and the inputs it was built from) is put back as it was before this build
+    (restore_after_cancel, which never leaves the record saying that a build runs). ended, optional: a dict whose
+    "cancelled" is set when the build was cancelled (level_build's last_build)."""
     b = base()
     doc, sculpt, pour = compose.load_level(d)
     try:                                                # the Build window's estimate (GET /api/build/progress)
@@ -1145,6 +1608,7 @@ def run_build(name, d):
     if pour is None:
         pour = np.zeros((N, N), np.float32)
     out = d / "build_input"
+    before = {f.name: f.read_bytes() for f in out.iterdir() if f.is_file()} if out.is_dir() else None   # (cancel)
     out.mkdir(parents=True, exist_ok=True)
     write_atomic(out / "level.json", json.dumps(doc, indent=1))
     write_atomic(out / "height.f32", H.astype("<f4").tobytes())
@@ -1181,11 +1645,23 @@ def run_build(name, d):
             print(f"[build {name}] {m}", flush=True)
             progress_line(m)
         r = build_level.build(d, build_dir, data_dir=paths.game_data_dir(), pristine_dir=paths.pristine_dir(),
-                              log=log, progress=progress_event)
+                              log=log, progress=progress_event, cancel=stop.is_set if stop is not None else None)
     except Exception as ex:                             # noqa: BLE001 (the builder returns its own crashes; this is a fault around it)
         traceback.print_exc()
         r = dict(ok=False, crashed=True, error=f"{type(ex).__name__}: {ex}", warnings=[], stats={},
                  fails=[f"the builder could not start ({type(ex).__name__}: {ex}); nothing was written"])
+    if r.get("cancelled"):                              # build/ untouched: build_input/ as it was, its record last
+        if ended is not None:
+            ended["cancelled"] = True
+        trouble = restore_after_cancel(name, out, before)
+        left = r.get("leftover")
+        if left:
+            left = paths.display(Path(left))
+        # leftover: the builder's work folder that could not be removed (where it is); restore_problem: build_input/
+        # could not be put back as it was (what the page says about it). Neither makes the cancel an error.
+        return jsonify(ok=False, built=False, cancelled=True, fails=[], warnings=[], leftover=left or None,
+                       restore_problem=trouble,
+                       message=cancelled_message(trouble, left))
     if r.get("crashed"):                                # previous build files untouched; this record says it failed
         record(crashed=True, fails=list(r["fails"]), error=r.get("error"))
         return jsonify(ok=False, built=False, crashed=True, error=f"builder crashed: {r.get('error')}",
@@ -1193,8 +1669,80 @@ def run_build(name, d):
     record(built=bool(r["ok"]), fails=list(r["fails"]), warnings=list(r["warnings"]))
     st = r["stats"]
     return jsonify(ok=True, connected=True, built=r["ok"], fails=r["fails"], warnings=r["warnings"],
+                   without_physics=without_physics(r["warnings"]),
                    written=paths.display(build_dir), files=sorted(p.name for p in build_dir.iterdir()) if build_dir.exists() else [],
                    preview=(build_dir / "preview.png").exists(), summary=build_summary(st), report=report)
+
+
+RESTORE_KEPT = ("The editor could not put back all of the files it keeps about the level's last build "
+                "(another program may hold one open, or the disk is full). The last build itself is as it was.")
+RESTORE_AGAIN = ("The editor could not put back the files it keeps about the level's last build "
+                 "(another program may hold one open, or the disk is full), so it no longer knows whether that build "
+                 "can be installed. Build the level again before installing it.")
+NOT_RESTORED = "a build was cancelled and the record of the build before it could not be put back; build the level again"
+
+
+def cancelled_message(trouble, leftover):
+    """The cancelled build's message for the pages: what came of it, in plain words."""
+    m = "The build was cancelled. " + (trouble or "The level's last build is as it was.")
+    if leftover:
+        m += f" The build's work folder could not be removed and is still there: {leftover}. The next build of this level removes it."
+    return m
+
+
+def restore_after_cancel(name, out, before):
+    """After a cancelled build: build_input/ (folder out) as it was before the build (restore_folder). Returns None
+    when it is, else what the page says about it. It never raises and never leaves the record (built_from.json)
+    saying that a build runs: when the folder cannot be put back whole (a file held open, a full disk), the record
+    alone is put back as it was, since it is what decides whether the level's last build can be installed
+    (RESTORE_KEPT); when that cannot be done either, or there was no record, the record is marked interrupted, as at
+    a start after a build that was cut off (interrupted_record), or removed (RESTORE_AGAIN). The cancelled build is in
+    no case shown as built: its files were never moved into build/."""
+    try:
+        restore_folder(out, before)
+        return None
+    except Exception as ex:                             # noqa: BLE001 (said to the page; the cancel stays a cancel)
+        traceback.print_exc()
+        print(f"[build {name}] cancelled, but build_input could not be put back as it was: {type(ex).__name__}: {ex}", flush=True)
+    bf = out / "built_from.json"
+    prev = (before or {}).get("built_from.json")
+    if prev is not None:
+        try:
+            write_atomic(bf, prev)
+            return RESTORE_KEPT
+        except Exception as ex:                         # noqa: BLE001
+            print(f"[build {name}] the previous build record could not be written back: {type(ex).__name__}: {ex}", flush=True)
+    for put in (lambda: write_atomic(bf, interrupted_record(record_of(prev), NOT_RESTORED)), lambda: bf.unlink(missing_ok=True)):
+        try:
+            put()
+            break
+        except Exception as ex:                         # noqa: BLE001
+            print(f"[build {name}] the build record could not be changed: {type(ex).__name__}: {ex}", flush=True)
+    else:                                               # nothing can be written there: the next start marks it
+        print(f"[build {name}] the build record still says a build runs; the editor marks it interrupted at its next start", flush=True)
+    return RESTORE_AGAIN
+
+
+def record_of(raw):
+    """A build record's bytes as a dict ({} when there are none or they cannot be read)."""
+    try:
+        meta = json.loads(raw) if raw is not None else {}
+        return meta if isinstance(meta, dict) else {}
+    except Exception:                                   # noqa: BLE001
+        return {}
+
+
+def restore_folder(folder, before):
+    """Put a folder's files back as they were (before: {name: bytes}, None: there was no folder), each whole, the
+    build record (built_from.json) last: a cancelled build's inputs and record go, the previous build's come back."""
+    if before is None:
+        shutil.rmtree(folder, ignore_errors=True)
+        return
+    for f in folder.iterdir():
+        if f.is_file() and f.name not in before:
+            f.unlink(missing_ok=True)
+    for n in sorted(before, key=lambda n: n == "built_from.json"):
+        write_atomic(folder / n, before[n])
 
 
 def build_summary(st):
@@ -1297,7 +1845,8 @@ def build_info(name):
     b, bf = d / "build", d / "build_input" / "built_from.json"
     info = dict(level=name, exists=all((b / f).exists() for f in installer.FILES), up_to_date=False, built_at=None,
                 built=None, fails=[], warnings=[], folder=paths.display(b), installable=False, crashed=False, state=None,
-                older_rule=False, older_note=None, other_game_version=False, other_game_reason=None)
+                older_rule=False, older_note=None, other_game_version=False, other_game_reason=None,
+                without_physics=None)
     if bf.exists() and (d / "level.json").exists():
         try:
             meta = read_json(bf)
@@ -1311,7 +1860,7 @@ def build_info(name):
             same_rule = same_ground and same_scrap
             info.update(built_at=meta.get("time"), built=meta.get("built"), fails=meta.get("fails", []), warnings=meta.get("warnings", []),
                         crashed=bool(meta.get("crashed")), interrupted=bool(meta.get("interrupted")), state=meta.get("state"),
-                        older_rule=not same_rule,
+                        older_rule=not same_rule, without_physics=without_physics(meta.get("warnings", [])),
                         up_to_date=meta.get("source") == source_fingerprint(d) and not meta.get("crashed")
                         and not meta.get("interrupted") and meta.get("state") != "building")
             info["installable"] = info["exists"] and meta.get("built") is True and not info["crashed"]
@@ -1445,6 +1994,23 @@ def _game_setup_export():
     _game_update_seen.clear()
 
 
+@app.post("/api/game/start")
+def game_start():
+    """Ask Steam to start the game (editor/gamestart.py), for the Start SCRAPSCRAP button shown once a level is in the
+    game. Takes no input: the one address it opens is fixed in gamestart.py, and a request that sends anything is
+    refused. Not started while the game runs or an install or restore runs. Replies {"state", "detail"}."""
+    import gamestart
+    if request.args or request.get_json(silent=True) or (request.get_data() or b"").strip() not in (b"", b"{}"):
+        abort(400, "this request takes no input")
+
+    def busy():
+        j = installer.job()
+        return bool(j and j.get("state") == "running")
+    out = gamestart.start(running=installer.game_running, busy=busy)
+    print(f"start the game: {out['state']}" + (f" ({out['detail']})" if out["detail"] else ""), flush=True)
+    return jsonify(ok=out["state"] == "asked", **out)
+
+
 @app.get("/api/game/setup/job")
 def game_setup_job():
     import gamesetup
@@ -1530,7 +2096,7 @@ def world_inspect():
     """Check a world file and describe it for the confirmation dialog. Writes nothing."""
     import base64
     r = world_upload()
-    exists = lambda n: (paths.levels_dir() / n).exists()
+    exists = level_taken
     return jsonify(ok=True, world=r["world"], counts=r["counts"], warnings=r["warnings"],
                    name=worldfile.free_name(r["world"]["name"], exists),
                    preview="data:image/png;base64," + base64.b64encode(r["preview"]).decode("ascii"))
@@ -1550,7 +2116,7 @@ def import_world(r, wanted, created=None):
     if created and not r["level"].get("created"):
         r = dict(r, level=dict(r["level"], created=created))
     with lock:
-        exists = lambda n: (paths.levels_dir() / n).exists()
+        exists = level_taken
         name = worldfile.free_name(wanted, exists)
         worldfile.write_level(level_dir(name), r, name, stamp=now())
     return jsonify(ok=True, name=name, warnings=r["warnings"])
@@ -1558,7 +2124,7 @@ def import_world(r, wanted, created=None):
 
 # ---------------------------------------------------------------- example levels (levels/examples/*.scrapworld)
 
-EXAMPLE_ORDER = ("blank-map", "four-piles", "seven-cranes", "compass-test")     # listed first, in this order; any other example after, by name
+EXAMPLE_ORDER = ("blank-map", "four-piles", "seven-cranes", "compass-test", "scrap-scrap-welcome")     # listed first, in this order; any other example after, by name
 # Examples an earlier release shipped and this one does not, by file name and the SHA-256 of the file as shipped. A user
 # who unpacks a new release over an old folder keeps them; a file that is still byte for byte the old example is left
 # out of the list (never deleted). A file of that name with any other content is listed as usual.
@@ -1570,7 +2136,8 @@ RETIRED_EXAMPLES = {
 # creation time, which is how the Examples window knows it (example_level). Exported files hold no times since 1.3.0, so
 # an example's time comes from here, and an example imported now gets the same time as one imported before.
 EXAMPLE_CREATED = {"blank-map": "2026-12-11T20:51:24", "four-piles": "2026-12-11T20:51:58",
-                   "seven-cranes": "2026-12-09T20:40:08", "compass-test": "2026-12-14T16:30:00"}
+                   "seven-cranes": "2026-12-09T20:40:08", "compass-test": "2026-12-14T16:30:00",
+                   "scrap-scrap-welcome": "2026-12-19T14:31:13"}
 _example_cache = {}
 _retired_cache = {}
 
@@ -1582,8 +2149,9 @@ def examples_dir():
 
 
 def example_info(f, b):
-    """{name, description, created} of one example world file, read through worldfile.read_world (it has no cheaper
-    header read). created: the file's own (files up to 1.2.0), else EXAMPLE_CREATED's, else None. Cached on the
+    """{name, description, created, preview, pieces, maker} of one example world file, read through worldfile.read_world (it has no
+    cheaper header read); preview: the file's own preview picture (its preview.png, checked and re-encoded by
+    read_world, as the import window shows it), PNG bytes; pieces: its scrap grid's total; maker: its author, or "". created: the file's own (files up to 1.2.0), else EXAMPLE_CREATED's, else None. Cached on the
     file's size and time and the base data folder. Raises if the file cannot be read."""
     st = f.stat()
     key = (f.name, st.st_size, st.st_mtime_ns, str(paths.base_dir()))
@@ -1597,7 +2165,8 @@ def example_info(f, b):
             notes = (f"Has {c['added_cranes']} added cranes, {c['moved_objects']} moved objects, {c['roads']} roads and "
                      f"{c['pieces']:,} pieces of scrap.")
         name = worldfile.safe_name(r["world"]["name"])
-        _example_cache[key] = dict(name=name, description=notes,
+        _example_cache[key] = dict(name=name, description=notes, preview=r.get("preview"),
+                                   pieces=int(round(float(r["pour"].sum()))), maker=str(r["world"].get("author") or ""),
                                    created=r["level"].get("created") or EXAMPLE_CREATED.get(name))
     return _example_cache[key]
 
@@ -1667,14 +2236,329 @@ def examples_import():
     f = (request.get_json(silent=True) or {}).get("file")
     if not isinstance(f, str) or not f or "/" in f or "\\" in f or ".." in f:
         abort(400, "Give the file name of an example level, without a folder.")
-    if f not in {e["file"] for e in example_entries()}:
+    listed = next((e["file"] for e in example_entries() if e["file"] == f), None)
+    if listed is None:
         abort(400, f"There is no example level called {f[:80]}.")
+    path = examples_dir() / listed                      # from the list of shipped examples, never from the request
     try:
-        data = (examples_dir() / f).read_bytes()
+        data = path.read_bytes()
     except OSError as e:
         abort(400, f"Not imported: the example cannot be read ({e.strerror or e}).")
     r = read_world_bytes(data)
-    return import_world(r, r["world"]["name"], created=example_info(examples_dir() / f, base())["created"])
+    return import_world(r, r["world"]["name"], created=example_info(path, base())["created"])
+
+
+# The welcome level: the shipped example the first-start page offers under "Try a level now" (setup.html), by its file
+# name in levels/examples. To offer another level, put its .scrapworld file in levels/examples and name it here. When
+# the file is missing or cannot be read, the page offers only "Open the editor".
+WELCOME_EXAMPLE = "scrap-scrap-welcome.scrapworld"
+
+
+@app.get("/api/welcome")
+def welcome():
+    """The welcome level for the first-start page: available (WELCOME_EXAMPLE is a readable shipped example and the
+    editor is set up), file, name (the example's level name), level (the level already imported from it, as the
+    Examples window finds it, or None), build (that level's build_info, or None) and preview (the address of its
+    picture, GET /api/welcome/preview.png, or None). Reads only; the page imports, builds and installs it with the
+    usual routes."""
+    out = dict(available=False, file=WELCOME_EXAMPLE, name=None, level=None, build=None, preview=None)
+    if setting_up():
+        return jsonify(out)
+    try:
+        e = next((e for e in example_entries() if e["file"] == WELCOME_EXAMPLE), None)
+    except Exception:                                   # noqa: BLE001 (no welcome level then, never an error page)
+        e = None
+    if e:
+        out.update(available=True, name=e["name"], level=e["already"], build=build_info(e["already"]) if e["already"] else None,
+                   preview="/api/welcome/preview.png" if welcome_preview_bytes() else None)
+    r = jsonify(out)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def welcome_preview_bytes():
+    """The welcome example's own preview picture (example_info's, read from the file), or None."""
+    f = examples_dir() / WELCOME_EXAMPLE
+    try:
+        return example_info(f, base()).get("preview") if f.is_file() and not setting_up() else None
+    except Exception:                                   # noqa: BLE001 (no picture then)
+        return None
+
+
+@app.get("/api/welcome/preview.png")
+def welcome_preview():
+    """The welcome level's picture for the first-start page (the example file's preview.png). 404 without one."""
+    data = welcome_preview_bytes()
+    if not data:
+        abort(404)
+    return Response(data, mimetype="image/png", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------- the player page (static/play.html, playstore.py)
+import playstore  # noqa: E402
+
+
+def in_game_now():
+    """What the game holds now, for the player page: {kind, level (a level of this editor, or None), label}. kind
+    "busy" while an install or restore runs; "unknown" when it cannot be told."""
+    j = installer.job()
+    if j and j.get("state") == "running":
+        return dict(kind="busy", level=None, label="an install or restore is running")
+    try:
+        got = installer.installed()
+    except Exception:                                   # noqa: BLE001 (unreadable game folder: the page says nothing)
+        return dict(kind="unknown", level=None, label="")
+    level = got.get("level") if got.get("kind") == "build" and not got.get("stale") else None
+    return dict(kind=got.get("kind"), level=level, label=got.get("label", ""))
+
+
+def play_status(info, name, in_game):
+    """The status the player page shows for a level: "in_game", "ready" (an installable build made from the level as
+    it is saved) or "not_built"."""
+    if in_game and in_game == name:
+        return "in_game"
+    return "ready" if info["installable"] and info["up_to_date"] else "not_built"
+
+
+def example_of_level(name, entries):
+    """The shipped example a level was imported from (example_entries' "already"), or None."""
+    return next((e for e in entries if e["already"] == name), None)
+
+
+def safe_entries():
+    try:
+        return example_entries()
+    except Exception:                                   # noqa: BLE001 (no examples then, never an error page)
+        return []
+
+
+def example_counts(file):
+    """{pieces, maker, notes} of a shipped example (its world file, read once and cached by example_info)."""
+    f = examples_dir() / file
+    info = example_info(f, base())
+    return dict(pieces=info.get("pieces"), maker=info.get("maker") or "", notes=info["description"])
+
+
+@app.get("/api/play/levels")
+def play_levels():
+    """The player page's list "ON THIS PC": every level in the levels folder, then each shipped example not imported
+    yet. Each row: id ("level:<name>" or "example:<file>"), kind, name, maker, status (play_status; "not_built" for
+    an example), picture (an address, or None), fetched (playstore.fetched), played. Also in_game (in_game_now).
+    Reads only."""
+    if setting_up():
+        abort(503, "The editor is not set up yet.")
+    entries, now_in = safe_entries(), in_game_now()
+    rows, root = [], paths.levels_dir()
+    for d in (sorted(root.iterdir()) if root.is_dir() else []):
+        if not listed_level(d) or not (d / "level.json").exists():
+            continue
+        try:
+            info = build_info(d.name)
+        except Exception:                               # noqa: BLE001 (a level it cannot read is left out)
+            continue
+        mark = playstore.read_mark(d)
+        ex = example_of_level(d.name, entries)
+        has_pic = (d / "build" / "preview.png").exists() or ex is not None
+        rows.append(dict(id=f"level:{d.name}", kind="level", name=d.name, maker=(mark or {}).get("maker") or "",
+                         status=play_status(info, d.name, now_in["level"]), fetched=playstore.fetched(d, source_fingerprint),
+                         played=(mark or {}).get("played"), built_at=info["built_at"] if info["exists"] else None,
+                         picture=f"/api/play/levels/{d.name}/picture.png" if has_pic else None))
+    rows.sort(key=lambda r: r["name"])                  # in the game first, then the last played, then by name
+    rows.sort(key=lambda r: r["played"] or "", reverse=True)
+    rows.sort(key=lambda r: r["status"] != "in_game")
+    for e in entries:
+        if e["already"]:
+            continue
+        maker = ""
+        try:
+            maker = example_counts(e["file"])["maker"]
+        except Exception:                               # noqa: BLE001
+            pass
+        rows.append(dict(id=f"example:{e['file']}", kind="example", name=e["name"], maker=maker, status="not_built",
+                         fetched=False, played=None, built_at=None, file=e["file"],
+                         picture=f"/api/play/examples/{e['file']}/picture.png"))
+    r = jsonify(levels=rows, in_game=now_in, keep=playstore.KEEP)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def build_bytes(d):
+    try:
+        return sum((d / "build" / f).stat().st_size for f in installer.FILES)
+    except OSError:
+        return None
+
+
+@app.get("/api/play/levels/<name>")
+def play_level(name):
+    """One level for the player page's level page: maker, notes, pieces (its scrap grid's sum), build (exists,
+    installable, up_to_date, built_at, bytes on disk), build_seconds (playstore.build_seconds), fetched, status, in_game,
+    picture. Reads only; nothing slow (no build estimate is computed)."""
+    d = level_dir(name)
+    if not (d / "level.json").exists():
+        abort(404)
+    doc = read_json(d / "level.json")
+    try:
+        pieces = int(round(float(np.fromfile(d / "pour.f32", "<f4").sum()))) if (d / "pour.f32").exists() else 0
+    except (OSError, ValueError):
+        pieces = None
+    info, now_in, mark = build_info(name), in_game_now(), playstore.read_mark(d)
+    ex = example_of_level(name, safe_entries())
+    notes = ((doc.get("settings") or {}).get("notes") or "").strip() or (ex["description"] if ex else "")
+    r = jsonify(id=f"level:{name}", kind="level", name=name, maker=(mark or {}).get("maker") or "", notes=notes[:600],
+                pieces=pieces, fetched=playstore.fetched(d, source_fingerprint), keep=playstore.KEEP,
+                status=play_status(info, name, now_in["level"]), in_game=now_in,
+                build=dict(exists=info["exists"], installable=info["installable"], up_to_date=info["up_to_date"],
+                           built_at=info["built_at"] if info["exists"] else None, bytes=build_bytes(d) if info["exists"] else None,
+                           other_game_version=info["other_game_version"]),
+                build_seconds=playstore.build_seconds(d),
+                picture=f"/api/play/levels/{name}/picture.png" if (d / "build" / "preview.png").exists() or ex else None)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def example_entry(file):
+    """The listed shipped example whose file name is file (404 without one). Paths are built from its "file", which
+    comes from listing the examples folder, never from the request's value."""
+    e = next((e for e in safe_entries() if e["file"] == file), None)
+    if e is None:
+        abort(404)
+    return e
+
+
+@app.get("/api/play/examples/<file>")
+def play_example(file):
+    """A shipped example for the player page's level page (one not imported yet): name, maker, notes, pieces, and
+    "level" when it has been imported meanwhile. Reads only."""
+    e = example_entry(file)
+    c = example_counts(e["file"])
+    r = jsonify(id=f"example:{file}", kind="example", file=file, name=e["name"], level=e["already"], maker=c["maker"],
+                notes=c["notes"][:600], pieces=c["pieces"], fetched=False, status="not_built", build=None,
+                build_seconds=None, keep=playstore.KEEP, in_game=in_game_now(),
+                picture=f"/api/play/examples/{file}/picture.png")
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def png(data):
+    if not data:
+        abort(404)
+    return Response(data, mimetype="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/play/examples/<file>/picture.png")
+def play_example_picture(file):
+    """A shipped example's own picture (its world file's preview.png). 404 without one."""
+    e = example_entry(file)
+    try:
+        return png(example_info(examples_dir() / e["file"], base()).get("preview"))
+    except worldfile.WorldError:
+        abort(404)
+
+
+@app.get("/api/play/levels/<name>/picture.png")
+def play_level_picture(name):
+    """A level's picture: its build's preview.png, else the picture of the shipped example it was imported from. 404
+    without one."""
+    d = level_dir(name)
+    if (d / "build" / "preview.png").exists():
+        return send_from_directory(d / "build", "preview.png", max_age=0)
+    ex = example_of_level(name, safe_entries()) if (d / "level.json").exists() else None
+    return png(example_info(examples_dir() / ex["file"], base()).get("preview") if ex else None)
+
+
+@app.post("/api/play/import")
+def play_import():
+    """{"file": example file}: import a shipped example exactly as the Examples window does (examples_import), then
+    mark the new level as fetched for playing (playstore.mark_fetched), so the disk rule may remove its build later."""
+    r = examples_import()
+    name = r.get_json()["name"]
+    f = example_entry(request.get_json(silent=True)["file"])["file"]     # listed: examples_import took it
+    try:
+        maker = example_counts(f)["maker"]
+    except Exception:                                   # noqa: BLE001
+        maker = ""
+    d = level_dir(name)
+    playstore.mark_fetched(d, source_fingerprint(d), dict(example=f), maker)
+    return jsonify(ok=True, name=name, fetched=True)
+
+
+@app.post("/api/play/start")
+def play_start():
+    """{"level": name, "build": bool}: the player page is about to play a level (build it if "build", then put it in
+    the game). Stamps the level as played (fetched levels only), and when it builds, applies the editor's disk rule
+    (playstore.plan): removes the builds of fetched levels beyond the most recently played ones. Removes nothing while
+    a build, an install or a restore runs, or when what the game holds cannot be told. Replies removed, kept and,
+    when nothing was removed on purpose, skipped (why)."""
+    body = request.get_json(silent=True) or {}
+    name = body.get("level")
+    if not worldfile.valid_name(name, existing=True) or not (level_dir(name) / "level.json").exists():
+        abort(400, "Give the name of a saved level.")
+    d = level_dir(name)
+    played = playstore.stamp_played(d, source_fingerprint)
+    out = dict(ok=True, played=played, removed=[], kept=[], skipped=None)
+    if body.get("build") is not True:
+        return jsonify(out)
+    out.update(prune_builds(name))
+    return jsonify(out)
+
+
+def prune_builds(playing):
+    """The disk rule, with the locks: no build may start while builds are removed (build_lock is held), and no install
+    or restore may start while they are moved aside (installer's job lock is held for the renames only). What the game
+    holds is read first; if an install or restore ran meanwhile, nothing is removed."""
+    root = paths.levels_dir()
+    before = installer.job()
+    if before and before.get("state") == "running":
+        return dict(skipped="an install or restore is running")
+    now_in = in_game_now()
+    if now_in["kind"] in ("busy", "unknown", None):
+        return dict(skipped="what the game holds could not be told")
+    if not build_lock.acquire(blocking=False):
+        return dict(skipped="a build is running")
+    aside = []
+    try:
+        p = playstore.plan(root, playing, now_in["level"], source_fingerprint)
+        same = lambda j: tuple((j or {}).get(k) for k in ("started", "label", "kind"))   # noqa: E731
+        with installer._job_lock:                      # (private to installer; held only for the renames)
+            j = installer._job
+            if (j and j.get("state") == "running") or same(j) != same(before):
+                return dict(skipped="an install or restore ran meanwhile", kept=p["kept"])
+            for n in p["remove"]:
+                try:
+                    aside.append(playstore.set_aside(level_dir(n)))
+                except OSError as e:
+                    print(f"player: could not remove the build of {n} ({e.strerror or e})", flush=True)
+    finally:
+        build_lock.release()
+    playstore.remove_aside(aside)
+    playstore.clean_leftovers(root)
+    removed = [f.parent.name for f in aside]
+    if removed:
+        print(f"player: removed the builds of {', '.join(removed)} (only the {playstore.KEEP} levels fetched for "
+              f"playing that were played last keep theirs)", flush=True)
+    return dict(removed=removed, kept=p["kept"], skipped=None)
+
+
+@app.post("/api/play/edit")
+def play_edit():
+    """{"level": name}: the level to open in the editor for "Edit this level". A level the player page fetched (and that
+    is still as imported) is not changed: a copy is made under a free name (as the editor's copy does: the level files
+    and source.json, never the player's record), which is the user's own. Any other level is opened as it is."""
+    name = (request.get_json(silent=True) or {}).get("level")
+    if not worldfile.valid_name(name, existing=True) or not (level_dir(name) / "level.json").exists():
+        abort(400, "Give the name of a saved level.")
+    src = level_dir(name)
+    if not playstore.fetched(src, source_fingerprint):
+        return jsonify(ok=True, name=name, copied=False)
+    with lock:
+        to = worldfile.free_name(name, level_taken)
+        dst = level_dir(to)
+        dst.mkdir(parents=True)
+        for f in LEVEL_FILES + ("source.json", PROMPTS_FILE):   # as level_copy: the painted physics area too
+            if (src / f).exists():
+                shutil.copyfile(src / f, dst / f)
+    return jsonify(ok=True, name=to, copied=True)
 
 
 # ---------------------------------------------------------------- open a level from the site (siteopen.py)
@@ -1724,7 +2608,7 @@ def site_open():
         got = siteopen.fetch(site_host(), slug, version)
     except siteopen.Refusal as e:
         return site_refusal(e)
-    exists = lambda n: (paths.levels_dir() / n).exists()
+    exists = level_taken
     return jsonify(ok=True, id=got["id"], site=got["site"], attention=siteopen.attention(got["site"], got["result"]),
                    site_name=siteopen.site_name(got["site"], exists), **siteopen.describe(got["result"], exists))
 
@@ -1759,6 +2643,192 @@ def site_lookup():
     except siteopen.Refusal as e:
         return site_refusal(e)
     return jsonify(ok=True, **r)
+
+
+# ---------------------------------------------------------------- the player page: levels from the site (sitelist.py)
+import sitelist  # noqa: E402  (calls the site only from these routes, through the one site client)
+
+
+def site_matches(origin):
+    """The levels on this PC that are a version from the site, as the player page matches them to the site's list:
+    {"hash": {content_hash: name}, "slug": {slug: [(number, name), ...]}}. A level counts when the player page fetched
+    it and it is still as fetched (its record names the site, slug, number and content hash), or when it was imported
+    from the site in the editor and is unchanged since (source.json, with the same local fingerprint). A level fetched
+    for playing wins over another copy of the same version. "slug" lists only levels fetched for playing (for "a newer
+    version is on the site"). Reads only."""
+    by_hash, by_slug, editor_hash = {}, {}, {}
+    root = paths.levels_dir()
+    for d in (sorted(root.iterdir()) if root.is_dir() else []):
+        if not listed_level(d) or not (d / "level.json").exists():
+            continue
+        m = playstore.read_mark(d)
+        src = (m or {}).get("source") if isinstance((m or {}).get("source"), dict) else None
+        if src and src.get("site") == origin and playstore.fetched(d, source_fingerprint):
+            h, slug, n = src.get("content_hash"), src.get("slug"), src.get("number")
+            if isinstance(h, str):
+                by_hash.setdefault(h, d.name)
+            if isinstance(slug, str) and isinstance(n, int):
+                by_slug.setdefault(slug, []).append((n, d.name))
+            continue
+        s = siteopen.read_source(d)
+        if s and s.get("site_url") == origin and isinstance(s.get("content_hash"), str):
+            try:
+                if source_fingerprint(d) == s.get("local_fingerprint"):
+                    editor_hash.setdefault(s["content_hash"], d.name)
+            except Exception:                           # noqa: BLE001 (an unreadable level is not a match)
+                pass
+    for h, n in editor_hash.items():
+        by_hash.setdefault(h, n)
+    return {"hash": by_hash, "slug": by_slug}
+
+
+def site_row(x, matches, now_in):
+    """One site version as the player page shows it: id "site:<slug>@<number>", kind "site", name (the site's title),
+    maker, status ("site", "newer", or the status of the level on this PC that is this exact version), level (that
+    level's name, or None), picture (an address, or None), and what the level page needs."""
+    name = matches["hash"].get(x["content_hash"])
+    older = sorted(n for n in matches["slug"].get(x["slug"], []) if n[0] < x["number"])
+    status, info = "site", None
+    if name:
+        try:
+            info = build_info(name)
+            status = play_status(info, name, now_in["level"])
+        except Exception:                               # noqa: BLE001 (unreadable: shown as on the site)
+            name = None
+    elif older:
+        status = "newer"
+    local = paths.pristine_steam_build()
+    return dict(id=f"site:{x['slug']}@{x['number']}", kind="site", slug=x["slug"], number=x["number"],
+                name=x["title"], maker=x["maker"], status=status, level=name,
+                older_level=older[-1][1] if older and not name else None,
+                picture=f"/api/play/site/levels/{x['slug']}/{x['number']}/picture.png" if x["has_preview"] else None,
+                size_bytes=x["size_bytes"], world_format=x["world_format"], steam_build=x["steam_build"],
+                created_at=x["created_at"], published_at=x["published_at"], page_url=x["page_url"],
+                content_hash=x["content_hash"],
+                readable=x["world_format"] in worldfile.FORMATS and x["size_bytes"] <= worldfile.MAX_FILE,
+                other_build=bool(x["steam_build"] and local and str(local).isdigit() and x["steam_build"] != str(local)),
+                info=info)
+
+
+@app.get("/api/play/site/levels")
+def play_site_levels():
+    """The player page's list "FROM THE SITE": one page of the site's list (GET levels, contract 2.11), each row merged
+    with the level on this PC that is the same version (site_row). ?cursor=<next_cursor> for the next page (only one
+    the site gave); ?again=1 asks the site even if the page was fetched less than 30 seconds ago (TRY AGAIN). Replies
+    state ("ok", "no_site", "offline", "error", "too_old", "old_site", "rate_limited", "bad_cursor"), message,
+    download_page_url (too_old), retry_after (rate_limited), levels, next_cursor, visit_url. Reads only: the site's
+    public list, never with the token."""
+    cursor = request.args.get("cursor") or None
+    got = sitelist.page(cursor, force=request.args.get("again") == "1")
+    rows = []
+    if got["state"] == "ok" and got["levels"]:
+        origin, now_in = sitelink.client().origin, in_game_now()
+        matches = site_matches(origin)
+        rows = [dict(site_row(x, matches, now_in), info=None) for x in got["levels"]]
+    st = sitelink.status(editor_address())
+    r = jsonify(state=got["state"], message=got.get("message", ""), download_page_url=got.get("download_page_url", ""),
+                retry_after=got.get("retry_after"), levels=rows, next_cursor=got.get("next_cursor"),
+                visit_url=st["visit_url"], site_url=st["site_url"])
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def site_version_args(slug, number):
+    if not siteopen.SLUG_RE.match(slug or "") or not (1 <= number <= 999_999_999):
+        abort(404)
+
+
+@app.get("/api/play/site/levels/<slug>/<int:number>")
+def play_site_level(slug, number):
+    """One site version for the player page's level page: the row of play_site_levels, plus, when this exact version is
+    on this PC, its build (as /api/play/levels/<name>), and newer_on_site when the site's current version is newer than
+    this one (known from the site's description after a reload). From the list kept in memory; after a reload, from the
+    site's description of the version (GET levels/{slug}/versions/{number}). Reads only."""
+    site_version_args(slug, number)
+    x, st, extra = sitelist.describe(slug, number)
+    if x is None:
+        code = 404 if st == "gone" else 200
+        return jsonify(ok=False, state=st, message=extra.get("message", ""),
+                       download_page_url=extra.get("download_page_url", "")), code
+    origin, now_in = sitelink.client().origin, in_game_now()
+    row = site_row(x, site_matches(origin), now_in)
+    info = row.pop("info")
+    build = build_seconds = None
+    if row["level"] and info:
+        d = level_dir(row["level"])
+        build = dict(exists=info["exists"], installable=info["installable"], up_to_date=info["up_to_date"],
+                     built_at=info["built_at"] if info["exists"] else None,
+                     bytes=build_bytes(d) if info["exists"] else None)
+        build_seconds = playstore.build_seconds(d)
+        if not row["picture"] and (d / "build" / "preview.png").exists():
+            row["picture"] = f"/api/play/levels/{row['level']}/picture.png"
+    r = jsonify(ok=True, state="ok", **row, build=build, build_seconds=build_seconds, keep=playstore.KEEP,
+                in_game=now_in, fetched=bool(row["level"]),
+                newer_on_site=bool(x.get("current_number") and x["current_number"] > number))
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.get("/api/play/site/levels/<slug>/<int:number>/picture.png")
+def play_site_picture(slug, number):
+    """A site version's preview image (contract 2.12): kept on disk once fetched; fetched one at a time, and only for a
+    version the list described. 404 when there is none to show."""
+    site_version_args(slug, number)
+    data = sitelist.preview(slug, number)
+    if not data:
+        abort(404)
+    return Response(data, mimetype="image/png", headers={"Cache-Control": "private, max-age=300"})
+
+
+PLAY_SITE_WORDS = {"FETCHING": "busy", "TOO_OLD": "too_old"}
+
+
+@app.post("/api/play/site/play")
+def play_site_play():
+    """{"slug", "number"}: PLAY on a site level. When this exact version is on this PC already (site_matches), replies
+    its name and fetches nothing. Else fetches the version with the verified path of Open from link (siteopen.fetch:
+    the site's description, the file within its stated size, its SHA-256, the editor's full check, its content hash),
+    imports it under a free name made from the site's title with its source.json (siteopen.import_fetched), and marks it
+    as fetched for playing (playstore.mark_fetched, source {site, slug, number, content_hash} and the maker). Replies
+    {ok, name, reused}; a refusal replies {ok: false, error, kind} where kind is "download", "gone", "hash", "check",
+    "format", "too_large", "busy", "too_old", "disk" or "" for the page's words. Never sends the token."""
+    body = site_body()
+    slug, number = body.get("slug"), body.get("number")
+    if not (isinstance(slug, str) and siteopen.SLUG_RE.match(slug) and isinstance(number, int)
+            and not isinstance(number, bool) and 1 <= number <= 999_999_999):
+        abort(400, "Give the slug and number of a version on the site.")
+    origin = sitelink.client().origin
+    if not origin:
+        return jsonify(ok=False, error=sitelist.NO_SITE, kind=""), 409
+    x = sitelist.known(slug, number)
+    if x:
+        name = site_matches(origin)["hash"].get(x["content_hash"])
+        if name:
+            return jsonify(ok=True, name=name, reused=True)
+    try:
+        got = siteopen.fetch(site_host(), slug, number)
+        name = site_matches(origin)["hash"].get(got["site"]["content_hash"])
+        if name:                                         # the same version came in meanwhile, or the list was not known
+            siteopen.PENDING.pop(got["id"], None)
+            return jsonify(ok=True, name=name, reused=True)
+        exists = level_taken
+        name, _, _ = siteopen.import_fetched(site_host(), got["id"], siteopen.site_name(got["site"], exists))
+    except siteopen.Refusal as e:
+        kind = e.kind or next((k for m, k in PLAY_SITE_WORDS.items() if e.message == getattr(siteopen, m)), "")
+        return jsonify(ok=False, error=e.message, kind=kind), e.status
+    except OSError as e:
+        import errno
+        disk = e.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", -1))
+        return jsonify(ok=False, error=f"The level could not be written on this PC ({e.strerror or type(e).__name__}).",
+                       kind="disk" if disk else ""), 507 if disk else 500
+    s = got["site"]
+    d = level_dir(name)
+    try:
+        playstore.mark_fetched(d, source_fingerprint(d), dict(site=origin, slug=s["slug"], number=s["number"],
+                                                              content_hash=s["content_hash"]), s.get("maker") or "")
+    except OSError as e:                                 # imported, but not marked: it stays the user's own level
+        print(f"player: could not mark {name} as fetched ({e.strerror or e})", flush=True)
+    return jsonify(ok=True, name=name, reused=False)
 
 
 # ---------------------------------------------------------------- the level site (sitelink.py)
@@ -1915,23 +2985,25 @@ def main():
                          "port forward brings the editor to another port (may be given more than once)")
     a = ap.parse_args()
     print(f"config: {paths.CONFIG_FILE}")
-    global URL, PORT
+    global URL, PORT, LAUNCHED
+    LAUNCHED = True
     PORT = a.port
     EXTRA_HOSTS.update(a.allow_host)
     url = URL = f"http://127.0.0.1:{a.port}/"
     recover_interrupted_builds()
+    odd = unlisted_levels()
+    if odd:
+        print(f"levels folder: {len(odd)} folder(s) hold a level but are not listed, because the name is not a level "
+              f"name ({NAME_RULE}) or the folder is a link that leads outside the levels folder: "
+              + ", ".join(repr(n) for n in odd[:20]) + (" ..." if len(odd) > 20 else "")
+              + ". Rename the folder to list it.", flush=True)
     quiet_server_banner()
     from werkzeug.serving import make_server
     srv = make_server("127.0.0.1", a.port, app, threaded=True)   # holds the port first: if it is in use, only that is said
     print(f"level editor on {url} (running on this computer only; stop it with Ctrl+C)", flush=True)
-    if firstrun.needed():
-        print(f"First start: checking the game files and preparing the editor. Open {url} to follow it.", flush=True)
-        firstrun.STATE.update(state="running", phase="Starting", done=0, total=0, title="", message="", kind=None,
-                              offer=None)
-        threading.Thread(target=_first_start_at_launch, args=(url,), daemon=True).start()
-    else:
+    if not launch_first_start(url):
         say_ready()
-    sitelink.at_start()                                   # no site call unless check_for_updates is on and due
+        start_check()                                     # set up already; else _first_start asks when it is done
     if not a.no_browser and desktop_here():
         threading.Timer(0.5, open_browser, args=(url,)).start()    # the port is already held, so the page answers
     try:

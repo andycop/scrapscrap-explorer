@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for world files (.scrapworld): exact round trip, and rejection of malicious or malformed files.
+"""Tests for world files (.scrapworld): exact round trip, and rejection of malicious or malformed files. A level that
+keeps nothing of the shipped map (the blank map and levels made from it) imports on any game build without a
+warning (GitHub issue 18); one that keeps any of it is warned as before.
 
 Runs against the editor's base cache and the example levels in levels/examples (read only). Everything it writes goes to a
 temporary levels folder, chosen with a config override (SCRAPEDIT_CONFIG). Never touches the game or backup.
@@ -209,6 +211,23 @@ r = client.post("/api/world/inspect", data=edit_json(data, "world.json", lambda 
 check("no game build marks: the import window says the file does not say which build",
       r.status_code == 200 and any("does not say which game build" in m for m in r.get_json()["warnings"]), r.get_json())
 
+print("a level that keeps nothing of the shipped map: no build warning on any game build (issue 18)")
+OTHER_GB = {"level2": "0" * 64, "sharedassets2.assets": "1" * 64}
+for ex, quiet in (("blank-map", True), ("four-piles", True), ("compass-test", False), ("seven-cranes", False)):
+    exd = (EXAMPLES / f"{ex}.scrapworld").read_bytes()
+    unsaid = edit_json(exd, "world.json", lambda w: w.update(game_build={}))
+    for what, d, local in (("on another game build", exd, OTHER_GB), ("with no local backup", exd, {}),
+                           ("from a file that does not say its build", unsaid, server.local_build())):
+        got = W.read_world(d, base, local)["warnings"]
+        check(f"{ex} {what}: {'no warning' if quiet else 'warned'}", (got == []) is quiet, got)
+blank = (EXAMPLES / "blank-map.scrapworld").read_bytes()
+a_safe = next(oid for oid, o in base.objects.items() if o["kind"] == "safe")
+got = W.read_world(edit_json(blank, "level.json", lambda d: d["objects"][a_safe].pop("unplaced")), base, OTHER_GB)["warnings"]
+check("a blank map with one safe of the map put back, on another build: warned", any("different build" in w for w in got), got)
+got = W.read_world(edit_json(blank, "level.json", lambda d: d["objects"].pop(a_safe)), base, OTHER_GB)["warnings"]
+check("a blank map whose file leaves one map object out of its list (in the game as shipped): warned",
+      any("different build" in w for w in got), got)
+
 print("what an exported file leaves out (every export: Export world, Share, the examples)")
 import time  # noqa: E402
 from unittest import mock  # noqa: E402
@@ -295,6 +314,11 @@ check("Export world and the share export give the same bytes", server.share_host
 print("malicious and malformed files")
 mem = members_of(data)
 rejected("not a zip", b"hello world" * 100)
+rejected("a foundation this editor does not know: said in plain words, the stored value as the detail",
+         edit_json(data, "level.json", lambda d: d["settings"].__setitem__("foundation", "floating")),
+         'the level uses a foundation this version of the editor does not know; a newer version may open it (unknown foundation mode, stored as "floating")')
+rejected("  a stored value that is no plain word is not repeated",
+         edit_json(data, "level.json", lambda d: d["settings"].__setitem__("foundation", "<b>x</b> " * 9)), "(unknown foundation mode)")
 rejected("empty", b"")
 rejected("truncated zip", data[: len(data) // 2])
 rejected("path traversal member name", zbytes([("../world.json" if n == "world.json" else n, b) for n, b in mem]), "exactly")
@@ -395,6 +419,13 @@ check("markup passed on as text only (the dialog puts it in text nodes)", r["wor
 main_js = (EDITOR / "static" / "js" / "main.js").read_text(encoding="utf-8")
 seg = main_js[main_js.index("async function importWorld"): main_js.index("// drop a .scrapworld")]
 check("import dialog never uses innerHTML or html attributes", "innerHTML" not in seg and "html:" not in seg)
+page = (EDITOR / "static" / "index.html").read_text(encoding="utf-8")
+bar = page[page.index('<div class="bar">'): page.index('<span class="save-slot">')]
+level_menu = page[page.index('id="m-level"'): page.index('id="m-site"')]
+check("Import and Export are buttons of the top bar, each with a name for its glyph, and not items of the Level menu",
+      all(f'<button data-cmd="{c}" class="world" aria-label="{n}" title="{n}: ' in bar and f'data-cmd="{c}"' not in level_menu
+          and page.count(f'data-cmd="{c}"') == 1 for c, n in (("importworld", "Import world"), ("exportworld", "Export world")))
+      and "world" not in level_menu.lower())
 
 print("cleared levels store the scrap grid absolute (pour.f64)")
 import hashlib  # noqa: E402

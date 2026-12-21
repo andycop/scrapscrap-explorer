@@ -64,7 +64,7 @@ def build(name, pour):
     for old_ in ROOT.glob("*-out"):                      # one build at a time on disk
         shutil.rmtree(old_)
     lv = ROOT / name; lv.mkdir()
-    (lv / "level.json").write_text(json.dumps(server.clear_document(server.new_document(name), b)), encoding="utf-8")
+    (lv / "level.json").write_text(json.dumps(server.clear_document(server.shipped_document(name), b)), encoding="utf-8")
     (lv / "sculpt.f32").write_bytes(np.zeros((N, N), "<f4").tobytes())
     (lv / "pour.f32").write_bytes(pour.astype("<f4").tobytes())
     return BL.build(lv, ROOT / f"{name}-out", log=lambda *a: None, images=False)

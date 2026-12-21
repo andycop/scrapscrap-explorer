@@ -6,17 +6,19 @@ add cranes and set their unlock price, pour the scrap where you want it, and ins
 play it.
 
 The status bar keeps the level's economy in view, as plain numbers: the power cells, RAM, floppies, relics, cranes
-and scrap pieces the level has, and the editor's figures for what buying everything costs (power cells 6,289 for every
-player upgrade, RAM 23 for every PC level, floppies 99 for every robot and machine upgrade, plus each crane's price, 7
-power cells and 1 RAM for a shipped crane). The current game data gives 6,405 power cells, 23 RAM and 109 floppies
-before crane prices, and the editor's figures are being corrected. The map supplies about
+and scrap pieces the level has, and what buying everything costs in the game's data (power cells 6,405 for every
+player upgrade, 4,000 of them the four mega unlocks; RAM 23 for every PC level; floppies 109 for every robot and
+machine upgrade; plus each crane's price, 7 power cells and 1 RAM for a shipped crane). The map supplies about
 8,600 power cells from its scrap, 28 RAM and 108 floppies.
 
 ![The editor with a level open](docs/img/overview.webp)
 
 You use the editor in your browser at `http://127.0.0.1:8765/`. The editor runs on your computer. It contacts the level
-site only when you use a site feature (Open from link, Pair, Share, or the version check you can switch on), and it
-uploads a level only when you press Share and confirm.
+site once at each start, to ask whether there is a newer editor (you can switch that off in the Site window); when the
+player page lists the site's levels; and when you use a site feature (Check now, Open from link, Pair, Share). With
+the version check it sends its version and system, and nothing that identifies your computer or you. It uploads a
+level only when you press Share and confirm. [The site window](docs/manual.md#the-site-window) in the manual says
+exactly when the site is contacted and what is sent.
 
 The full manual is in [docs/manual.md](docs/manual.md).
 
@@ -41,13 +43,15 @@ update needs no new version of the editor. These are the game versions it has be
 - After a game update, open each of your levels, let the editor carry it over to the new version, and build it
   again. If an update changes how the game stores its levels, the editor's checks fail and it stops without
   touching the game.
-- There is no installer or single program file yet. You run it from source with Python (see below).
+- From 1.5.0 there are two apps that need no Python: a Windows app and a Mac app for Apple silicon, each a zip on the
+  release's page. Neither is signed, so Windows and macOS warn before they run it. On Linux, and on any system if
+  you prefer, you run the editor from source with Python (see below).
 - Tested in Chromium-based browsers.
 
 ## What you need
 
 - Your own copy of SCRAPSCRAP, installed through Steam. The editor works on your copy; it ships nothing from the game.
-- Python 3.12 or later (developed with Python 3.13). On a Mac the Python that comes with macOS is too old.
+- To run from source (not for the apps): Python 3.12 or later (developed with Python 3.13). On a Mac the Python that comes with macOS is too old.
   Check with `python3 --version` first: on an older Python the install step fails with
   "No matching distribution found for numpy".
 - About 2 GB of free disk space: about 0.9 GB for a backup of the original game files, and about 0.9 GB for each
@@ -58,7 +62,23 @@ update needs no new version of the editor. These are the game versions it has be
 
 ## Installing
 
-### Windows
+### The apps (Windows, and Macs with Apple silicon)
+
+Download the app's zip from this project's **Releases** page on GitHub: `SCRAPSCRAP-Levels-1.5.0-windows.zip` or
+`SCRAPSCRAP-Levels-1.5.0-mac-arm64.zip` for 1.5.0. No Python is needed, and the editor opens in a window of its own.
+
+- **Windows:** unzip it anywhere and run `SCRAPSCRAP Levels.exe` in the `SCRAPSCRAP Levels` folder; it needs the
+  whole folder. Wait until Windows has finished unpacking (its progress window has closed) before you start the app:
+  the folder can look complete some seconds before every file is in it. The first time you open the app, Windows shows a blue page saying "Windows protected your PC",
+  because the app is not signed. Click "More info", then "Run anyway". Windows does not ask again after that.
+- **Mac:** unpack the zip and drag `SCRAPSCRAP Levels` into Applications. The app is not signed, so macOS refuses to
+  open it until you allow it once: the steps are in the manual, under [The Mac app](docs/manual.md#the-mac-app).
+
+Each app keeps its settings, your levels and its backup of the game's files in one folder for your user, see
+[Where the editor keeps its files](docs/manual.md#where-the-editor-keeps-its-files). The rest of this section is
+about running the editor from source.
+
+### Windows, from source
 
 1. Install Python 3.13 from python.org. In the installer, tick **Add python.exe to PATH**.
 2. Download the latest release from this project's **Releases** page on GitHub and unzip it, for example to
@@ -77,7 +97,7 @@ py -m venv .venv
 .venv\Scripts\python editor\server.py
 ```
 
-### Linux
+### Linux, from source
 
 1. Install Python 3 and its venv module from your distribution (on Debian and Ubuntu: `python3-venv`).
 2. Clone the repository with git, or download it as a zip (on its GitHub page: **Code**, **Download ZIP**) and unpack
@@ -90,7 +110,7 @@ py -m venv .venv
    .venv/bin/python editor/server.py
    ```
 
-### macOS
+### macOS, from source
 
 1. Install Python 3.13 (or 3.12) with the macOS installer from python.org. This is the documented way; the Python
    that comes with macOS is too old.
@@ -133,18 +153,20 @@ another port on your computer, start it with `--allow-host 127.0.0.1:<that port>
 does not find it, the editor page asks for the game's folder: the `SCRAPSCRAP` folder Steam installed it in (in
 Steam: right-click the game, Manage, Browse local files), or the folder inside it, `scrapscrap_Data` on Windows and
 Linux, `scrapscrap.app` on a Mac. On the first start the editor checks that the game files are the original,
-unmodified ones, keeps a verified backup of them, and prepares itself. Open the address at once: the page shows the
-progress and continues into the editor when it is done. This takes from half a minute to two minutes, depending on
+unmodified ones, keeps a verified backup of them, and prepares itself. Nothing is copied before you agree: the page
+first says what the editor is about to do and starts when you press **Set up the editor** (scripted, without the page:
+`POST /api/setup`). It then shows the progress, with the technical steps under More detail, and offers **Open the
+editor** when it is done. This takes from half a minute to two minutes, depending on
 the computer. For a game version the editor has not seen before, it also checks the files against Steam's own
 record of the installed version and runs its own checks on them, which takes up to two minutes. If the game folder
 is wrong, the files are modified, or the checks fail, the page says what is wrong and what to do. Modified files
 usually mean a custom level is still installed: let Steam verify the game files (right-click the game, Properties,
-Installed Files, Verify integrity) and press Retry.
+Installed Files, Verify integrity) and press Try again.
 
 ## Making a level in five steps
 
-1. **New.** Click New and give the level a name. Start from the game's map (an exact copy of the shipped map) or
-   from a blank map (plain ground, nothing placed).
+1. **New.** Click New and give the level a name. Start from the game's map (the shipped map, with each crane set
+   on a flat pad) or from a blank map (plain ground, nothing placed).
 2. **Edit.** Use the tools on the left: landscape generator, sculpt brush, roads, the object palettes and the scrap
    pourer. The Validation panel and the status bar tell you what still needs attention. Objects you put away and
    scrap you do not pour are left out of the built level.
@@ -179,6 +201,13 @@ build lets the painted part come to rest as solid bodies and only lowers the res
 object stands on its own. Its file is world file format 3 (it holds the painted area), which editors up to 1.4.2
 cannot open. Use it to check in the game how things sit on the ground: walk to each compass point and look at what is there. This
 way of checking is the editor project's own, not part of the game. It is listed as compass-test.
+
+[`levels/examples/scrap-scrap-welcome.scrapworld`](levels/examples/scrap-scrap-welcome.scrapworld) is the welcome
+level, the one the first-start page offers under Try a level now: SCRAP SCRAP stands in the ground of a cleared map as
+two rows of raised flat-topped letters, north and south of the base, with poured scrap in a ring round the base and on
+the letter A of each word (4,923 pieces), and the three cranes, the puzzle terminals, the relics and six safes placed
+around the base. It uses the Improved foundation (stored as `rest`), which editors before 1.5.0 do not know: they refuse its
+file. It is listed as scrap-scrap-welcome.
 
 ## Restoring the original game
 
@@ -232,9 +261,9 @@ its own map again. Your levels in the editor are not affected.
 
 A level can be shared as a small `.scrapworld` file, usually a few hundred KB.
 
-- **Export world** (menu bar) saves the level and downloads `<level>.scrapworld`. You can add your name as the
+- **Export** (on the top bar) saves the level and downloads `<level>.scrapworld`. You can add your name as the
   author; it is remembered in this browser only.
-- **Import world** (menu bar), or drop a `.scrapworld` file onto the editor window. You see a preview, the author,
+- **Import** (on the top bar), or drop a `.scrapworld` file onto the editor window. You see a preview, the author,
   the notes and a few counts before you confirm. The level is added under a free name and opens; an existing level
   is never replaced.
 
@@ -242,7 +271,8 @@ A world file holds only the level's own changes and settings, never any game fil
 own copy of the game, and builds and installs it as usual. The editor checks every imported file and refuses
 anything that is not a well-formed world file. Even so, only open world files from people you trust. If the file
 was made for a different version of the game, the import goes ahead with a warning, and the level may need
-adjusting before it builds cleanly.
+adjusting before it builds cleanly. A level that keeps nothing of the game's own map, such as one made from the
+blank map, imports without that warning.
 
 ## Limits and quirks of custom levels
 
@@ -283,8 +313,9 @@ adjusting before it builds cleanly.
 - **Added cranes work in game** like the shipped ones: they unlock, automate, and pass scrap from crane to crane all
   the way to the base when one crane's drop-off pad lies within the next one's reach. A crane price other than the
   default (7 power cells, 1 RAM) has not been tried in game yet.
-- **Keep the default foundation.** Buildings that are moved should keep the "original" foundation setting. With
-  "surface", panel buildings collapse in game; "conform" is experimental.
+- **Foundations.** With the Original foundation, moved buildings hold in game. With the Flat pad foundation, panel
+  buildings collapse in game; the Fitted foundation is experimental. A new level starts with the Improved
+  foundation, the editor's own choice.
 - **Crane heads pass through terrain.** A crane carries its load in a straight line at a fixed height, and the hook
   goes straight through any hill in the way. The editor warns where a hill reaches the load.
 - **Crane numbers in the editor are estimates.** The crane table in the build report has the final ones.
@@ -303,9 +334,12 @@ Open an issue on this project's GitHub page. Please include:
 - the technical detail the editor shows in its message window, if there is one, and the last lines of the
   editor's terminal;
 - your system (Windows, Linux or macOS) and the game version, shown in the Install window;
-- if it is about a level, its world file (Export world).
+- if it is about a level, its world file (Export on the top bar).
 
-## Running the tests
+## Contributing and running the tests
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how changes reach this repository, how to run and build the editor from
+source, and how to report a security problem ([SECURITY.md](SECURITY.md)).
 
 For contributors: `python -I editor/tests/run.py --tier fast -j 4` runs the tests that need no game files; the
 full parallel run and how to choose `-j` by memory are in [docs/testing.md](docs/testing.md).

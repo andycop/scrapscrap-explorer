@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The editor still contacts nothing on its own (contract 2.1.6 and principle 3): only siteclient.py may import network
-modules, only sitelink.py, sitepair.py and siteshare.py (the site window's and the Share window's local side) import
-siteclient or sitetoken, and a real start of the editor's server (temporary settings, no game, port chosen here, never
-8765) under the network guard makes no lookup or connection off this computer and does not load the site client (the
-stored check_for_updates setting is read; it is off by default).
+"""Where the editor's network calls can come from: only siteclient.py may import network modules, only sitelink.py,
+sitepair.py and siteshare.py (the site window's and the Share window's local side) import siteclient or sitetoken, and
+a real start of the editor's server that still needs its first start (temporary settings, no game, port chosen here,
+never 8765) under the network guard makes no lookup or connection off this computer and does not load the site
+client: the check at start (on by default, and not switched off for this start) waits for the first-start set-up to
+finish. test_start_check.py has the starts of a set-up editor.
 
 Run: python -I editor/tests/test_site_offline.py
 """
@@ -26,7 +27,7 @@ ROOT = needs.temp_root("scrapedit-site-offline-test-")
 failures, passed = [], 0
 NET = {"socket", "ssl", "http.client", "urllib.request", "requests", "httpx", "aiohttp", "websocket", "ftplib",
        "smtplib", "xmlrpc.client"}
-SITE = {"siteclient", "sitetoken"}
+SITE = {"siteclient", "sitetoken", "firstcheck"}
 
 
 def check(name, cond, detail=""):
@@ -86,6 +87,7 @@ open({str(report)!r}, "w").write(json.dumps(dict(blocked=fakesite.BLOCKED,
 os._exit(0)
 """
 env = dict(os.environ, SCRAPEDIT_CONFIG=str(cfg), SCRAPEDIT_PAIRING_DIR=str(ROOT / "pairing"))
+env.pop("SCRAPEDIT_NO_START_CHECK", None)                # needs.py sets it for every test: here the check is not off
 proc = subprocess.Popen([sys.executable, "-I", "-c", code], env=env, cwd=str(ROOT), stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT, text=True)
 answered = []
@@ -110,7 +112,7 @@ check("the editor's server started and answered its own page", [s for _, s in an
 rep = json.loads(report.read_text()) if report.exists() else None
 check("its start made no lookup and no connection off this computer", rep is not None and rep["blocked"] == [],
       (rep, out[-800:]))
-check("and did not load the site client (check_for_updates is off by default)",
+check("and did not load the site client (the check at start waits for the first start)",
       rep is not None and rep["site_loaded"] == [], rep)
 check("no pairing folder was made", not (ROOT / "pairing").exists())
 

@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from multiprocessing import util as mp_util
 from pathlib import Path
 
 import numpy as np
@@ -119,6 +120,13 @@ mv = list(range(len(P)))
 short = Path(tempfile.mkdtemp(prefix="ph-", dir="/tmp")) if os.name == "posix" else None
 saved = tempfile.tempdir
 try:
+    if short:
+        # multiprocessing's own folder, which holds the forkserver's socket, made beside it when there is none yet (the
+        # runner's folder leaves no room for the socket, so no forkserver has started): multiprocessing removes that
+        # folder itself when this process ends, so it must not be inside short, removed at the end of this file
+        # (Python 3.13 then prints a FileNotFoundError at exit)
+        tempfile.tempdir = "/tmp"
+        mp_util.get_temp_dir()
     tempfile.tempdir = str(short) if short else saved
     a = settle(P, SC, mv, workers=1)
     b = settle(P, SC, mv, workers=3)

@@ -114,8 +114,10 @@ check("backoff schedule 5, 10, 20, 40, 60, 60", [sc.backoff_delay(i) for i in ra
 r = run(c.info(platform="linux"))
 check("info: Ok with the Info object", r.ok and r.data["editor"]["status"] == "update_available", repr(r))
 q = fs.requests[-1]
-check("info: exactly Host, Accept-Encoding, User-Agent and the two contract headers",
-      hdr_names(q) == ["accept-encoding", "host", "scrapworld-contract", "scrapworld-editor", "user-agent"], hdr_names(q))
+check("info: exactly Host, Accept-Encoding, User-Agent, the two contract headers, and the first-check headers "
+      "(test_firstcheck.py)",
+      hdr_names(q) == ["accept-encoding", "cache-control", "host", "scrapworld-contract", "scrapworld-editor",
+                       "scrapworld-first", "scrapworld-kind", "scrapworld-system", "user-agent"], hdr_names(q))
 check("info: Accept-Encoding is identity (a request without the header gets the front end's challenge page)",
       q.headers.get("accept-encoding") == "identity", q.headers)
 check("info: header values", q.headers["user-agent"] == "scrapedit" and q.headers["scrapworld-contract"] == "1.3"
@@ -136,7 +138,9 @@ fs.push("GET", "info", Reply(200, info14, contract="1.4"))
 run(c.info(force=True))
 run(c.level_version("seven-cranes", 2))
 check("after info says contract_max 1.4, calls send 1.4", fs.requests[-1].headers["scrapworld-contract"] == "1.4")
-fs.push("GET", "info", Reply(200, fakesite.example("info.response")))
+info13 = fakesite.example("info.response")
+info13["contract_max"] = "1.3"
+fs.push("GET", "info", Reply(200, info13))
 run(c.info(force=True))
 run(c.level_version("seven-cranes", "current"))
 check("and 1.3 again when the site serves 1.3", fs.requests[-1].headers["scrapworld-contract"] == "1.3")

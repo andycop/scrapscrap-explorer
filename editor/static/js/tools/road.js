@@ -3,7 +3,7 @@
 import { S } from "../state.js";
 import { app, recompose, requestCompose } from "../app.js";
 import { history, valueCmd } from "../history.js";
-import { el, slider, sub } from "../ui.js";
+import { el, slider, sub, help } from "../ui.js";
 import { ROAD_DEFAULTS } from "../compose.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -110,10 +110,16 @@ export default {
     if (e.key === "Enter" || e.key === "Escape") { v.selRoad = -1; v.selPoint = -1; v.request(); refresh(); return true; }
     return false;
   },
+  keys() {
+    const v = app.view;
+    if (!(v.selRoad >= 0)) return [["Click", "start a new road"], ["Click a road", "select it"]];
+    return [["Click", "add a point"], ["Drag a point", "move it"], ["Shift+click", "insert a point"], ["Alt+click a point", "remove it"],
+      ["Delete", v.selPoint >= 0 ? "remove the point" : "delete the road"], ["Enter / Esc", "finish the road"], ["Click a road", "select it"]];
+  },
   draw() {},
   panel(body) {
     const v = app.view, roads = S.level.roads;
-    body.append(el("div", { class: "hint" }, "Click to add points to the selected road (a new road if none is selected). Drag points to adjust, Shift+click inserts on the nearest segment, Alt+click or Delete removes a point. Enter finishes the road."));
+    help("road", ["Click to add points to the selected road (a new road if none is selected). Drag points to adjust, Shift+click inserts on the nearest segment, Alt+click or Delete removes a point. Enter finishes the road."]);
     body.append(sub("Roads", `${roads.length}`));
     const list = el("div", { class: "list" });
     roads.forEach((r, ri) => {
