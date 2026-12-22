@@ -35,6 +35,12 @@ for pkg in packages:                                     # import names, case as
     datas += d
     binaries += b
     hidden += h
+# pywebview's Android .jar (webview/lib/pywebview-android.jar), which only its Android code reads, is left out (#133).
+# Its WebView2Loader.dll for arm64 and x86 stay, although the app is x64 only: when pywebview 6.2.1 opens the window
+# it adds the folder of each of the three to Path (webview/platforms/edgechromium.py, the loop over 'win-arm64',
+# 'win-x64', 'win-x86'), and webview/util.py interop_dll_path() raises FileNotFoundError for a folder that is missing.
+datas = [x for x in datas if Path(x[0]).name != "pywebview-android.jar"]
+binaries = [x for x in binaries if Path(x[0]).name != "pywebview-android.jar"]
 # Every editor and builder module (tools/ includes box3d, physics_box3d and gamefile_index): some are imported only inside functions or after a sys.path change.
 hidden += [p.stem for p in EDITOR.glob("*.py")] + [p.stem for p in TOOLS.glob("*.py")]
 hidden += ["scrapworld"] + [f"scrapworld.{p.stem}" for p in (FORMAT / "scrapworld").glob("*.py") if p.stem != "__init__"]
