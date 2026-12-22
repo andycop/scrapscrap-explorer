@@ -476,12 +476,6 @@ def write_level(level_dir, result, name, stamp=None):
 
 # ---------------------------------------------------------------- game versions (editor/migrate.py)
 
-def level_build(doc):
-    """The Steam build a level document was made for ("27212244" when it does not record one)."""
-    import migrate
-    return migrate.doc_build(doc)
-
-
 def migration_report(doc, from_build, to_build):
     """What moving a level made for from_build to to_build does: {ok, clean, items: [{level, what, why, todo}]}. ok False:
     not even a copy can be made (no base data for to_build); clean: nothing is lost, the level can continue as it is."""
