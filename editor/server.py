@@ -159,12 +159,6 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-# Levels record the game version they were made for (level.json "game": {"steam_build", "migrated_from"}) once the
-# builder's worldfile accepts the field (worldfile.LEVEL_GAME_KEYS); until then nothing is written, no question is
-# asked, and every level builds as before.
-LEVEL_GAME_FIELD = hasattr(worldfile, "LEVEL_GAME_KEYS")
-
-
 def current_game():
     """{"steam_build"} of the game version the editor builds for now (its original files), or None."""
     sb = paths.pristine_steam_build()
@@ -654,14 +648,6 @@ def rider_counts():
     return {str(bid): int((~ps[np.asarray(B.body_sel[k])]).sum()) for k, bid in enumerate(B.ids)}
 
 
-@app.get("/api/base/rider_counts")
-def base_rider_counts():
-    """{building id: number of loose pieces riding on it} (buildings with none are listed with 0)."""
-    out = {o["id"]: 0 for o in base().meta["objects"] if o["kind"] == "building"}
-    out.update(rider_counts())
-    return jsonify(out)
-
-
 @app.get("/api/base/<name>.f32")
 def base_grid(name):
     if name not in ("height", "scrap", "pileh"):
@@ -721,7 +707,7 @@ def levels_new():
     if (d / "level.json").exists() and not body.get("overwrite"):
         abort(409, f"level {name} already exists")
     doc = new_document(name)
-    if LEVEL_GAME_FIELD and current_game():
+    if current_game():
         doc["game"] = current_game()
     b = base()
     if body.get("base") is not None:                     # where the level puts the base (optional)
@@ -802,20 +788,19 @@ def level_put(name):
     doc["name"] = name
     doc["modified"] = now()
     with lock:
-        if LEVEL_GAME_FIELD:                            # the game record changes only to the current version (Continue)
-            old = {}
-            if (d / "level.json").exists():
-                try:
-                    old = json.loads((d / "level.json").read_text(encoding="utf-8")).get("game") or {}
-                except (OSError, ValueError):
-                    old = {}
-            new = doc.get("game") or {}
-            cur = current_game() or {}
-            if new.get("steam_build") != old.get("steam_build") and new.get("steam_build") != cur.get("steam_build"):
-                if old:
-                    doc["game"] = old
-                else:
-                    doc.pop("game", None)
+        old = {}                                        # the game record changes only to the current version (Continue)
+        if (d / "level.json").exists():
+            try:
+                old = json.loads((d / "level.json").read_text(encoding="utf-8")).get("game") or {}
+            except (OSError, ValueError):
+                old = {}
+        new = doc.get("game") or {}
+        cur = current_game() or {}
+        if new.get("steam_build") != old.get("steam_build") and new.get("steam_build") != cur.get("steam_build"):
+            if old:
+                doc["game"] = old
+            else:
+                doc.pop("game", None)
         write_atomic(d / "level.json", json.dumps(doc, indent=1))
     return jsonify(ok=True, modified=doc["modified"])
 
@@ -1920,7 +1905,6 @@ def install_status():
         out["backup"]["build"] = f"{info['label']} build {info['steam_build']}" if info["steam_build"] else info["label"]
     out["game_platform"] = paths.game_platform(gdir)
     out["game_build"] = current_game()
-    out["level_game_field"] = LEVEL_GAME_FIELD
     out["game_update"] = game_update(gdir, pdir) if out["backup"]["exists"] and out["game_dir_ok"] else None
     import gamesetup                                    # can the editor set itself up for the installed game version?
     out.update(gamesetup.status(gdir, pdir) if out["game_update"] else dict(update_ready=False, update_build=None, update_problem=None))
