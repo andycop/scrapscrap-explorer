@@ -48,8 +48,7 @@ DEFAULTS = {
     # "original_sha256": {"level2": ..., "sharedassets2.assets": ...} may add one more accepted set of shipped files
     "install_log": "data/install_log.json",
     # Not written here on purpose: "indexed_build_off": true makes builds read sharedassets2 whole instead of through
-    # its index (tools/gamefile_index.py enabled). The 1.4.1 key "indexed_build" is ignored: 1.4.1 wrote it as false
-    # into every new config.json, so a saved false says nothing about what the user chose.
+    # its index (tools/gamefile_index.py enabled).
 }
 # A data root's own config.json: every folder inside the data root and nothing that depends on where the program is,
 # so every copy and version of the app reads it the same way (no tools_dir: the program's own tools folder is used).
