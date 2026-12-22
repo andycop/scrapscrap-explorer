@@ -177,9 +177,7 @@ def _write_config(updates):
     cfg = paths.read_config_file(f) if f.exists() else {}
     before = {k: cfg.get(k) for k in updates}
     cfg.update(updates)
-    tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps({k: v for k, v in cfg.items() if v is not None}, indent=2) + "\n", encoding="utf-8")
-    paths.replace_retry(tmp, f)
+    paths.write_atomic(f, json.dumps({k: v for k, v in cfg.items() if v is not None}, indent=2) + "\n")
     paths._cfg = None
     paths._pb_cache.clear()
     return before

@@ -135,9 +135,7 @@ def add_local_build(platform, steam_build, sha256, adopted=""):
         d = {}
     d[key] = dict(platform=platform, steam_build=str(steam_build), sha256=dict(sha256), adopted=adopted)
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8")
-    replace_retry(tmp, f)
+    write_atomic(f, json.dumps(d, indent=1) + "\n")
     load_local_builds()
     _pb_cache.clear()
     return key
@@ -155,6 +153,26 @@ def replace_retry(src, dst, tries=20, wait=0.25):
             if i == tries - 1:
                 raise
             time.sleep(wait)
+
+
+def write_atomic(path, data):
+    """Write a file whole or not at all: into a temporary file of its own in the same folder (a random name, so two
+    writers at once never share one), then renamed over the file (replace_retry). A reader at any moment gets the old
+    file or the new one, never a part of it. data: str (written as UTF-8) or bytes."""
+    import secrets
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    try:
+        if isinstance(data, str):
+            tmp.write_text(data, encoding="utf-8")
+        else:
+            tmp.write_bytes(data)
+        replace_retry(tmp, path)
+    finally:
+        try:
+            tmp.unlink()                                 # gone after the rename; left only when it failed
+        except OSError:
+            pass
 
 
 def platform_of(key):
@@ -293,7 +311,8 @@ def config():
         else:
             try:
                 CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-                CONFIG_FILE.write_text(json.dumps(DEFAULTS, indent=2) + "\n", encoding="utf-8")
+                # never in place: another thread may read the file while it is written (#122)
+                write_atomic(CONFIG_FILE, json.dumps(DEFAULTS, indent=2) + "\n")
             except OSError:
                 pass
         _cfg = cfg
