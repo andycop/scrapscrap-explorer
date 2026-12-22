@@ -292,7 +292,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field.stack { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .field .ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .field .ctl input[type=range] { flex: 1; min-width: 0; }
-.field .val { font-family: var(--mono); font-size: 12px; min-width: 44px; text-align: right; color: var(--text); }
 input[type=number], input[type=text], select, textarea { background: var(--bg); border: 1px solid var(--line2); border-radius: 0; padding: 3px 7px; width: 100%; min-width: 0; color: var(--text); }
 input[type=number] { font-size: 12px; }
 input::placeholder, textarea::placeholder { color: var(--faint); }

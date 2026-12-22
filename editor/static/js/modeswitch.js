@@ -57,7 +57,6 @@ function watch() {
 export function hold(reason) { held = reason || WHY_BUILD; tell(); }
 export function release() { held = ""; tell(); ask(); }
 export function onBusy(fn) { listeners.add(fn); fn(why()); watch(); }
-export const busy = () => why();
 
 // the player page's screen, for coming back to it (never the wait screen: what ran then has ended)
 export function remember(hash) {
