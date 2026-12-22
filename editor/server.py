@@ -152,14 +152,7 @@ def unlisted_levels():
     return out
 
 
-def write_atomic(path, data):
-    path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    if isinstance(data, str):
-        tmp.write_text(data, encoding="utf-8")
-    else:
-        tmp.write_bytes(data)
-    paths.replace_retry(tmp, path)
+write_atomic = paths.write_atomic                        # a temporary file and a rename (one helper, in paths.py)
 
 
 def read_json(path):

@@ -82,7 +82,7 @@ def _record(problem=None):
             f.unlink(missing_ok=True)
         else:
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps(problem, indent=1) + "\n", encoding="utf-8")
+            paths.write_atomic(f, json.dumps(problem, indent=1) + "\n")
     except OSError:
         pass                                       # only a hint for the tests; the page shows the problem anyway
 
@@ -307,8 +307,6 @@ def set_game_dir(text):
     f = paths.CONFIG_FILE
     cfg = paths.read_config_file(f) if f.exists() else {}
     cfg["game_data_dir"] = str(p.resolve())
-    tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-    paths.replace_retry(tmp, f)
+    paths.write_atomic(f, json.dumps(cfg, indent=2) + "\n")
     paths._cfg = None                              # re-read on next use
     return None
