@@ -1640,9 +1640,9 @@ def run_build(name, d, stop=None, ended=None):
         r = build_level.build(d, build_dir, data_dir=paths.game_data_dir(), pristine_dir=paths.pristine_dir(),
                               log=log, progress=progress_event, cancel=stop.is_set if stop is not None else None)
     except Exception as ex:                             # noqa: BLE001 (the builder returns its own crashes; this is a fault around it)
-        traceback.print_exc()
-        r = dict(ok=False, crashed=True, error=f"{type(ex).__name__}: {ex}", warnings=[], stats={},
-                 fails=[f"the builder could not start ({type(ex).__name__}: {ex}); nothing was written"])
+        traceback.print_exc()                           # the detail is in the log (and the record), never in the reply
+        record(crashed=True, fails=[build_fault()], error=f"the builder could not start: {type(ex).__name__}: {ex}")
+        return build_fault_reply()
     if r.get("cancelled"):                              # build/ untouched: build_input/ as it was, its record last
         if ended is not None:
             ended["cancelled"] = True
@@ -1655,6 +1655,9 @@ def run_build(name, d, stop=None, ended=None):
         return jsonify(ok=False, built=False, cancelled=True, fails=[], warnings=[], leftover=left or None,
                        restore_problem=trouble,
                        message=cancelled_message(trouble, left))
+    if r.get("crashed") and r.get("unexpected"):        # an exception the builder has no plain words for (it logged it)
+        record(crashed=True, fails=[build_fault()], error=r.get("error"))
+        return build_fault_reply()
     if r.get("crashed"):                                # previous build files untouched; this record says it failed
         record(crashed=True, fails=list(r["fails"]), error=r.get("error"))
         return jsonify(ok=False, built=False, crashed=True, error=f"builder crashed: {r.get('error')}",
@@ -1665,6 +1668,30 @@ def run_build(name, d, stop=None, ended=None):
                    without_physics=without_physics(r["warnings"]),
                    written=paths.display(build_dir), files=sorted(p.name for p in build_dir.iterdir()) if build_dir.exists() else [],
                    preview=(build_dir / "preview.png").exists(), summary=build_summary(st), report=report)
+
+
+def log_place():
+    """Where the user can read what the editor printed: the packaged apps send it to logs/app.log in their data folder
+    (packaging/windows/app.py LogFile, also the Mac app's); run from source, it goes to the terminal the editor runs in."""
+    folder = getattr(sys.stdout, "folder", None)
+    if type(sys.stdout).__name__ == "LogFile" and folder is not None:
+        return f"the editor's log, {paths.display(Path(folder) / 'app.log')}"
+    return "the terminal window the editor runs in"
+
+
+def build_fault():
+    """The line a build that stopped on an unexpected error shows (the reply, the Build window and the build record):
+    the editor's own words and where the details are, never the exception's text."""
+    return ("The build stopped on an unexpected error in the editor. Nothing was written, and the previous build is "
+            f"unchanged. Build again; if it happens again, report it with the details in {log_place()}.")
+
+
+BUILD_FAULT_ERROR = "builder crashed: an unexpected error (the details are in the editor's log)"
+
+
+def build_fault_reply():
+    msg = build_fault()
+    return jsonify(ok=False, built=False, crashed=True, error=BUILD_FAULT_ERROR, message=msg, fails=[msg], warnings=[]), 500
 
 
 RESTORE_KEPT = ("The editor could not put back all of the files it keeps about the level's last build "
