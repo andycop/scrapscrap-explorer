@@ -15,12 +15,12 @@ levels with less scrap than the map ships.
                    pile: left out, nothing left hanging or floating
        more        one unplaced object of each kind, their pieces removed; another building placed back bare with
                    everything poured; 50,001 pieces more than the game ships, added to the baked world
-       blank       the server's clear_document and an empty grid: nothing left, reads back
        placedback  a blank level with three buildings placed back: in place with its scrap, moved with its scrap, and
                    with its scrap missing from the grid
+     The blank level itself (clear_document, an empty grid) is built by test_examples_new: its blank-map example.
 
-Reads the game files from the pristine backup (read only); writes only to a temporary folder. Five builds,
-about five minutes.
+Reads the game files from the pristine backup (read only); writes only to a temporary folder. Four builds,
+about four minutes.
 
 Run: python -I editor/tests/test_cleanmap.py
 """
@@ -448,20 +448,7 @@ check("more: read back with the game's layouts, layer by layer (the safe is in t
       (tt, gone0, gone1))
 del raw1, env1, sf1, o1, bl1, ks
 
-print("  4. blank: Clear the map")
-r = build("blank", blank, np.zeros((N, N), np.float32))
-st = r["stats"]
-check("blank: passes its checks", r["ok"], r["fails"][:3])
-check("blank: every object unplaced", all(st["unplaced"][k] == v for k, v in (("building", 83), ("puzzle", 14), ("relic", 18), ("safe", 20), ("crane", 3))), st["unplaced"])
-check("blank: 35 scene objects switched off", len(st.get("switched_off") or []) == 35, len(st.get("switched_off") or []))
-check("blank: every baked piece removed", st["removed_pieces"]["total"] == e["total_pieces"] and st["pieces"]["in_build"] == 0, st["removed_pieces"])
-check("blank: the empty baked world reads back with the game's layouts", (st["removed_pieces"].get("typetree_read_back") or {}).get("pieces") == [0, 0],
-      st["removed_pieces"].get("typetree_read_back"))
-check("blank: every cliff removed", st["cliffs"] and all(c["action"] == "removed" for c in st["cliffs"]), len(st["cliffs"]))
-check("blank: no scrap, nothing beyond the grid", st["scrap"]["placed"] == 0 and st["scrap"]["beyond_grid"] == 0, st["scrap"])
-check("blank: shortages are numbers, not failures", r["ok"] and st["level_contents"]["resources"]["power_cells"]["present"] == 0)
-
-print("  5. placed back: a blank map with three buildings placed back (the page's put away / place back): one in place with")
+print("  4. placed back: a blank map with three buildings placed back (the page's put away / place back): one in place with")
 print("     its scrap in the grid, one 25 m away with its scrap in the grid, one in place with its scrap not in the grid")
 riders_c = localclient.client(server.app).get("/api/base/riders?counts=1").get_json()
 IN_PLACE, MOVED, NO_GRID = "building:L1:690", "building:L1:1623", "building:L1:2403"
