@@ -9,11 +9,18 @@ levels with less scrap than the map ships.
   3. the removal of baked pieces on its own (tools/unplace.py), on the shipped baked world: kept pieces unchanged and
      in order, links between kept pieces kept and re-indexed, the rest gone, the object table updated, nothing else
      in the file changed, read back with the game's own class layouts; nothing to remove gives identical bytes
-  4. builds: an unedited level is byte-identical to the shipped files; a level with one unplaced object of each kind
-     (and half the scrap) passes its checks and reads back; the same with the pieces parked; a blank level (the
-     server's clear_document) passes its checks and reads back
+  4. builds, physics and pictures off; independent edits share a level:
+       unedited    the shipped level and scrap: byte-identical to the shipped files
+       fewer       one unplaced object of each kind, their pieces parked; scrap taken out of the middle of the deepest
+                   pile: left out, nothing left hanging or floating
+       more        one unplaced object of each kind, their pieces removed; another building placed back bare with
+                   everything poured; 50,001 pieces more than the game ships, added to the baked world
+       blank       the server's clear_document and an empty grid: nothing left, reads back
+       placedback  a blank level with three buildings placed back: in place with its scrap, moved with its scrap, and
+                   with its scrap missing from the grid
 
-Reads the game files from the pristine backup (read only); writes only to a temporary folder. About five minutes.
+Reads the game files from the pristine backup (read only); writes only to a temporary folder. Five builds,
+about five minutes.
 
 Run: python -I editor/tests/test_cleanmap.py
 """
@@ -315,42 +322,133 @@ def build(name, doc, pour, sculpt=None, **switches):
             setattr(BL, k, v)
 
 
+print("  1. unedited: the shipped level, exactly the shipped scrap")
 r = build("unedited", server.shipped_document("unedited"), pour0)
 st = r["stats"]
 check("an unedited level passes and is byte-identical to the shipped files", r["ok"] and st.get("unchanged") is True
       and all((st.get("identical_to_pristine") or {}).values()), (r["fails"][:2], st.get("identical_to_pristine")))
 check("  and removes nothing", not (st.get("removed_pieces") or {}).get("total"), st.get("removed_pieces"))
 
+import foundations as FN2  # noqa: E402
+from baked_layers import BakedLayers  # noqa: E402
+counts_ = server.rider_counts()
+Bb = FN2.bodies(b.dir)
+struct_ = np.asarray(Bb.piece_struct, bool)
+
+
+def rider_pieces(oid):
+    """The loose pieces riding on a building of the shipped map (indices into the arrays of Bb)."""
+    s_ = np.asarray(Bb.body_sel[Bb.ids.index(oid)])
+    return s_[~struct_[s_]]
+
+
+ship = (paths.pristine_dir() / ASSETS).read_bytes()
+env0 = UnityPy.Environment(); env0.load_file(ship, name=ASSETS)
+sf0 = next(iter(env0.files.values()))
+bw_id = obj.path_id
+layers0 = BakedLayers(type("G", (), {"raw": {ASSETS: ship}})(), sf0.objects[bw_id]).layers
+shipped_at = [{p.tobytes(): int(k) for p, k in zip(L.rec["pos"], L.rec["key"])} for L in layers0]
+
+
+def shipped_keys(sel, layer):
+    """The keys of the pieces sel (indices into the arrays of Bb) that are in this layer of the shipped file, found by
+    their exact position."""
+    return [shipped_at[layer][p.tobytes()] for p in Bb.pos[sel].astype("<f4") if p.tobytes() in shipped_at[layer]]
+
+
+# one object of each kind is left out in builds 2 and 3
 one = {"puzzle": "puzzle:Puzzle_CableMatch", "relic": "relic:ActorRelic_StaminaBar", "crane": "crane:Machine_Crane",
        "building": "building:L1:690", "safe": "safe:352335"}
-doc = server.shipped_document("one")
-for oid in one.values():
-    doc["objects"][oid]["unplaced"] = True
-for mode, pour in (("remove", pour0), ("remove", pour0 * 0.5), ("park", pour0 * 0.5)):
-    tag = f"{mode}{'-half' if pour is not pour0 else ''}"
-    print(f"  one unplaced object of each kind, pieces {'removed' if mode == 'remove' else 'parked'}, {'half the' if pour is not pour0 else 'all the'} scrap")
-    r = build(f"one-{tag}", doc, pour, UNPLACED_PIECES=mode)
+bpieces = b.objects[one["building"]]["pieces"]
+
+
+def one_unplaced(name):
+    d_ = server.shipped_document(name)
+    for oid in one.values():
+        d_["objects"][oid]["unplaced"] = True
+    return d_
+
+
+def check_one_unplaced(tag, r, pour):
+    """What holds for a level with one unplaced object of each kind, whatever becomes of its pieces."""
     st = r["stats"]
     check(f"{tag}: passes its checks", r["ok"], r["fails"][:3])
     check(f"{tag}: counts per kind", all(st["unplaced"][k] == 1 for k in one), st["unplaced"])
     check(f"{tag}: the puzzle, relic and crane are switched off",
           st.get("switched_off") == ["ActorRelic_StaminaBar", "Machine_Crane", "Puzzle_CableMatch"], st.get("switched_off"))
-    rp = st["removed_pieces"]
-    bpieces = b.objects["building:L1:690"]["pieces"]
-    if mode == "remove":
-        check(f"{tag}: the building and the safe are removed", rp["buildings"] == bpieces and rp["safes"] == 1, rp)
-    else:
-        check(f"{tag}: the building and the safe are parked", rp["parked"] == bpieces + 1 and rp["buildings"] == 0 and rp["safes"] == 0, rp)
-    sc = st["scrap"]
-    check(f"{tag}: scrap placed as the grid asks, the rest left out", sc["placed"] == sc["grid_total"] == int(round(float(pour.astype(np.float64).sum())))
-          and sc["left_out"] == sc["available"] - sc["placed"] and rp["loose_left_out"] == sc["left_out"], sc)
+    sc, rp = st["scrap"], st["removed_pieces"]
+    check(f"{tag}: scrap placed as the grid asks", sc["placed"] == sc["grid_total"] == int(round(float(pour.astype(np.float64).sum()))), sc)
     tt = rp.get("typetree_read_back")
     check(f"{tag}: the baked world reads back with the game's layouts", tt is not None and sum(tt["pieces"]) == st["pieces"]["in_build"], tt)
     lc = st["level_contents"]
     check(f"{tag}: level contents in the report", lc["objects"]["puzzle"]["unplaced"] == 1 and lc["resources"]["ram"]["present"] == 26
           and lc["resources"]["floppies"]["present"] == 102, lc["resources"])
 
-print("  a blank level (Clear the map)")
+
+print("  2. fewer: one unplaced object of each kind with its pieces parked, scrap taken out of the middle of the deepest pile")
+j_, i_ = np.unravel_index(np.argmax(pour0), pour0.shape)
+g_ = pour0.copy(); g_[j_ - 4:j_ + 5, i_ - 4:i_ + 5] = 0
+r = build("fewer", one_unplaced("fewer"), g_, UNPLACED_PIECES="park")
+st = r["stats"]; sc, rp = st["scrap"], st["removed_pieces"]
+check_one_unplaced("fewer", r, g_)
+check("fewer: the building and the safe are parked", rp["parked"] == bpieces + 1 and rp["buildings"] == 0 and rp["safes"] == 0, rp)
+check("fewer: the pieces taken out are left out", sc["left_out"] == int(round(float(pour0[j_ - 4:j_ + 5, i_ - 4:i_ + 5].sum())))
+      and sc["left_out"] == sc["available"] - sc["placed"] and rp["loose_left_out"] == sc["left_out"], sc)
+us = st.get("unsupported_in_changed_area") or {}
+# One piece more than the shipped map is allowed. Measured 2026-12-16 on this pile: the one extra piece stays put
+# while the piece under it is lowered by the settle; it is buried inside the pile (14 pieces lie over it) and cannot
+# be seen. The build itself only warns above the shipped count plus 5. Accepted by the project owner, 2026-12-16.
+check("fewer: no piece left hanging (unsupported at most one more than in the shipped map there)",
+      us and us["build"] <= us["shipped"] + 1, us)
+check("fewer: no poured piece floating", st.get("floating_replay") == 0, st.get("floating_replay"))
+
+print("  3. more: one unplaced object of each kind with its pieces removed, another building put away and placed back bare")
+print("     with everything poured, and 50,001 pieces more than the game ships")
+bid = "building:L1:2403"
+sel_ = rider_pieces(bid)
+check("rider counts from the server match the builder's riders", counts_[bid] == len(sel_) > 0, (counts_[bid], len(sel_)))
+EXTRA = 50001                                            # an odd number, so the padding after the grown object is tested
+cnt_ = np.zeros((N, N)); np.add.at(cnt_, (np.floor(Bb.pos[sel_, 2] - b.z0).astype(int), np.floor(Bb.pos[sel_, 0] - b.x0).astype(int)), 1)
+g_ = pour0.astype(np.float64) - cnt_                     # put away: its riders leave the grid (the budget goes up)
+side = int(np.ceil(np.sqrt(EXTRA / 20)))
+j0, i0 = N // 2 + 60, N // 2 + 60                        # a block beside the base: those riders and the added pieces
+g_[j0:j0 + side, i0:i0 + side] += (len(sel_) + EXTRA) / side ** 2
+g_ = g_.astype(np.float32)
+docb = one_unplaced("more"); docb["objects"][bid]["riders"] = "released"
+r = build("more", docb, g_)
+st = r["stats"]; sc, rp = st["scrap"], st["removed_pieces"]
+check_one_unplaced("more", r, g_)
+check("more: the building and the safe are removed", rp["buildings"] == bpieces and rp["safes"] == 1 and rp["parked"] == 0, rp)
+check("more: the bare building's riders are loose scrap, and so are the unplaced one's", st["riders"]["of_bare_buildings"] == len(sel_)
+      and st["riders"]["bare_buildings"] == 1 and st["riders"]["of_unplaced_buildings"] == counts_[one["building"]], st["riders"])
+lc = economy.level_contents(docb, b, float(g_.astype(np.float64).sum()), counts_)
+check("more: contents give the bare building's riders as released", lc["buildings"][bid] == {"riders": len(sel_), "state": "released"}, lc["buildings"][bid])
+check("more: the numbers", sc["in_level"] == e["loose_pieces"] + EXTRA and sc["difference_from_shipped"] == EXTRA and sc["added"] == EXTRA
+      and sc["left_out"] == 0 and rp["loose_left_out"] == 0, {k: sc[k] for k in ("in_level", "added", "left_out")})
+check("more: removed and added add up", st["pieces"]["in_build"] == e["total_pieces"] - bpieces - 1 + EXTRA, st["pieces"])
+check("more: one neutral note, no failure", sum("more than the game was made with" in w for w in r["warnings"]) == 1, r["warnings"][:2])
+raw1 = (ROOT / "more-out" / ASSETS).read_bytes()
+env1 = UnityPy.Environment(); env1.load_file(raw1, name=ASSETS)
+sf1 = next(iter(env1.files.values()))
+o1 = sf1.objects[bw_id]
+check("more: the baked world has grown, to a size that needs padding", rp["stored"] == "grown" and o1.byte_size > sf0.objects[bw_id].byte_size
+      and o1.byte_size % 16 != 0, (rp["stored"], o1.byte_size, o1.byte_size % 16))
+bl1 = BakedLayers(type("G", (), {"raw": {ASSETS: raw1}})(), o1)
+ks = bl1.layers[0].rec["key"]
+check("more: keys unique, NextKey advanced past the added ones", len(np.unique(ks)) == len(ks) and bl1.layers[0].next_key == int(ks.max()) + 1
+      and bl1.layers[0].next_key >= 352354 + EXTRA, (bl1.layers[0].next_key, int(ks.max())))
+same = all(raw1[sf1.objects[p].byte_start:sf1.objects[p].byte_start + sf1.objects[p].byte_size] == ship[o.byte_start:o.byte_start + o.byte_size]
+           for p, o in sf0.objects.items() if p != bw_id)
+check("more: every other object in the file byte-identical, the header size right", same and sf1.header.file_size == len(raw1))
+gone_ = np.asarray(Bb.struct_sel[Bb.ids.index(one["building"])])                  # the removed building's structure
+gone0, gone1 = (len(shipped_keys(gone_, li)) for li in (0, 1))
+check("the unplaced building's pieces are found in the shipped file", gone0 + gone1 == len(gone_) == bpieces, (gone0, gone1, bpieces))
+tt = (rp.get("typetree_read_back") or {}).get("pieces")
+check("more: read back with the game's layouts, layer by layer (the safe is in the first)", tt == [244580 + EXTRA - gone0 - 1, 1526 - gone1],
+      (tt, gone0, gone1))
+del raw1, env1, sf1, o1, bl1, ks
+
+print("  4. blank: Clear the map")
 r = build("blank", blank, np.zeros((N, N), np.float32))
 st = r["stats"]
 check("blank: passes its checks", r["ok"], r["fails"][:3])
@@ -363,110 +461,44 @@ check("blank: every cliff removed", st["cliffs"] and all(c["action"] == "removed
 check("blank: no scrap, nothing beyond the grid", st["scrap"]["placed"] == 0 and st["scrap"]["beyond_grid"] == 0, st["scrap"])
 check("blank: shortages are numbers, not failures", r["ok"] and st["level_contents"]["resources"]["power_cells"]["present"] == 0)
 
-print("  a building put away, everything poured, placed back bare")
-import foundations as FN2  # noqa: E402
-counts_ = server.rider_counts()
-Bb = FN2.bodies(b.dir)
-bid = "building:L1:690"
-k_ = Bb.ids.index(bid); sel_ = np.asarray(Bb.body_sel[k_]); sel_ = sel_[~np.asarray(Bb.piece_struct, bool)[sel_]]
-check("rider counts from the server match the builder's riders", counts_[bid] == len(sel_) > 0, (counts_[bid], len(sel_)))
-cnt_ = np.zeros((N, N)); np.add.at(cnt_, (np.floor(Bb.pos[sel_, 2] - b.z0).astype(int), np.floor(Bb.pos[sel_, 0] - b.x0).astype(int)), 1)
-g_ = pour0.astype(np.float64) - cnt_                     # put away: its riders leave the grid (the budget goes up)
-g_[N // 2 - 5:N // 2 + 5, N // 2 + 60:N // 2 + 70] += len(sel_) / 100.0     # pour everything: the remainder elsewhere
-docb = server.shipped_document("bare"); docb["objects"][bid]["riders"] = "released"
-r = build("bare", docb, g_.astype(np.float32))
-st = r["stats"]
-check("bare: passes its checks", r["ok"], r["fails"][:3])
-check("bare: its riders are loose scrap", st["riders"]["of_bare_buildings"] == len(sel_) and st["riders"]["bare_buildings"] == 1, st["riders"])
-check("bare: the piece total is unchanged", st["pieces"]["in_build"] == e["total_pieces"] and st["scrap"]["left_out"] == 0,
-      (st["pieces"]["in_build"], st["scrap"]["left_out"]))
-lc = economy.level_contents(docb, b, float(g_.sum()), counts_)
-check("bare: contents give its riders as released", lc["buildings"][bid] == {"riders": len(sel_), "state": "released"}, lc["buildings"][bid])
-
-print("  a blank map with one building placed back with its scrap (the page's put away / place back)")
+print("  5. placed back: a blank map with three buildings placed back (the page's put away / place back): one in place with")
+print("     its scrap in the grid, one 25 m away with its scrap in the grid, one in place with its scrap not in the grid")
 riders_c = localclient.client(server.app).get("/api/base/riders?counts=1").get_json()
-docp = server.clear_document(server.shipped_document("placeback"), b)
-docp["objects"][bid].pop("unplaced")
+IN_PLACE, MOVED, NO_GRID = "building:L1:690", "building:L1:1623", "building:L1:2403"
+back_ = (IN_PLACE, MOVED, NO_GRID)
+docp = server.clear_document(server.shipped_document("placedback"), b)
+for oid in back_:
+    docp["objects"][oid].pop("unplaced")
+docp["objects"][MOVED]["x"] += 25.0
 gp = np.zeros(N * N, np.float32)
-rg = np.array(riders_c[bid]["grid"]).reshape(-1, 2)
-gp[rg[:, 0]] += rg[:, 1]                                 # placed back with its scrap: its rider counts back in the grid
-check("rider grid counts add up to the building's riders", int(rg[:, 1].sum()) == riders_c[bid]["count"] == len(sel_), riders_c[bid]["count"])
-r = build("placeback", docp, gp.reshape(N, N))
-st = r["stats"]
-check("placeback: passes, its riders stay on it, nothing beyond the grid", r["ok"] and st["scrap"]["beyond_grid"] == 0
-      and st["scrap"]["placed"] == len(sel_) and st["pieces"]["in_build"] == b.objects[bid]["pieces"] + len(sel_),
-      (r["fails"][:2], st["scrap"].get("beyond_grid"), st["pieces"]))
-gf = st["grid_fidelity"]
-check("placeback: the grid match is not spoilt by its riders", gf["misplaced_share_5m"] < 0.05, gf)
-docm = json.loads(json.dumps(docp)); docm["objects"][bid]["x"] += 25.0            # placed back somewhere else
-r = build("placeback-moved", docm, gp.reshape(N, N))
-st = r["stats"]; gf = st["grid_fidelity"]
-check("placeback moved: passes; its riders travel with it", r["ok"] and st["scrap"]["riders_travelling"] > 0, (r["fails"][:2], st["scrap"].get("riders_travelling")))
-check("placeback moved: riders on a building are not counted against the grid match (no 0%)",
-      gf["misplaced_share_5m"] < 0.05 and gf["riders_travelling_not_measured"] == st["scrap"]["riders_travelling"], gf)
-r = build("placeback-empty", docp, np.zeros((N, N), np.float32))     # riders with it, but the grid left empty
-check("placeback with an empty grid: still a valid build (riders the grid has no room for are counted)", r["ok"]
-      and r["stats"]["scrap"]["beyond_grid"] >= 0, (r["fails"][:2], r["stats"].get("scrap", {}).get("beyond_grid")))
-
-print("  scrap taken out of the middle of the deepest pile")
-j_, i_ = np.unravel_index(np.argmax(pour0), pour0.shape)
-g_ = pour0.copy(); g_[j_ - 4:j_ + 5, i_ - 4:i_ + 5] = 0
-r = build("pile", server.shipped_document("pile"), g_)
-st = r["stats"]
-check("pile: passes its checks", r["ok"], r["fails"][:3])
-check("pile: the pieces are left out", st["scrap"]["left_out"] == int(round(float(pour0[j_ - 4:j_ + 5, i_ - 4:i_ + 5].sum()))), st["scrap"]["left_out"])
-us = st.get("unsupported_in_changed_area") or {}
-# One piece more than the shipped map is allowed. Measured 2026-12-16 on this pile: the one extra piece stays put
-# while the piece under it is lowered by the settle; it is buried inside the pile (14 pieces lie over it) and cannot
-# be seen. The build itself only warns above the shipped count plus 5. Accepted by the project owner, 2026-12-16.
-check("pile: no piece left hanging (unsupported at most one more than in the shipped map there)",
-      us and us["build"] <= us["shipped"] + 1, us)
-check("pile: no poured piece floating", st.get("floating_replay") == 0, st.get("floating_replay"))
-
-print("  more scrap than the game ships (added pieces)")
-from baked_layers import BakedLayers  # noqa: E402
-ship = (paths.pristine_dir() / ASSETS).read_bytes()
-env0 = UnityPy.Environment(); env0.load_file(ship, name=ASSETS)
-sf0 = next(iter(env0.files.values()))
-bw_id = obj.path_id
-
-
-def more(name, extra, doc=None):
-    g_ = pour0.astype(np.float64).copy()
-    side = max(1, int(np.ceil(np.sqrt(extra / 20))))
-    j0, i0 = N // 2 + 60, N // 2 + 60                     # a block south-east of the base
-    g_[j0:j0 + side, i0:i0 + side] += extra / side ** 2
-    return build(name, doc or server.shipped_document(name), g_.astype(np.float32))
-
-
-for extra in (1, 1000, 50000):
-    r = more(f"more{extra}", extra)
-    st = r["stats"]; tag = f"+{extra:,}"
-    check(f"{tag}: passes its checks", r["ok"], r["fails"][:3])
-    check(f"{tag}: the numbers", st["scrap"]["in_level"] == e["loose_pieces"] + extra and st["scrap"]["difference_from_shipped"] == extra
-          and st["scrap"]["added"] == extra and st["pieces"]["in_build"] == e["total_pieces"] + extra, {k: st["scrap"][k] for k in ("in_level", "added")})
-    check(f"{tag}: one neutral note, no failure", sum("more than the game was made with" in w for w in r["warnings"]) == 1, r["warnings"][:2])
-    raw1 = (ROOT / f"more{extra}-out" / ASSETS).read_bytes()
-    env1 = UnityPy.Environment(); env1.load_file(raw1, name=ASSETS)
-    sf1 = next(iter(env1.files.values()))
-    o1 = sf1.objects[bw_id]
-    bl1 = BakedLayers(type("G", (), {"raw": {ASSETS: raw1}})(), o1)
-    ks = bl1.layers[0].rec["key"]
-    check(f"{tag}: keys unique, NextKey advanced past the added ones", len(np.unique(ks)) == len(ks) and bl1.layers[0].next_key == int(ks.max()) + 1
-          and bl1.layers[0].next_key >= 352354 + extra, (bl1.layers[0].next_key, int(ks.max())))
-    same = all(raw1[sf1.objects[p].byte_start:sf1.objects[p].byte_start + sf1.objects[p].byte_size] == ship[o.byte_start:o.byte_start + o.byte_size]
-               for p, o in sf0.objects.items() if p != bw_id)
-    check(f"{tag}: every other object in the file byte-identical, the header size right", same and sf1.header.file_size == len(raw1))
-    tt = (st["removed_pieces"].get("typetree_read_back") or {}).get("pieces")
-    check(f"{tag}: read back with the game's layouts", tt == [244580 + extra, 1526], tt)
-    del raw1, env1, sf1, o1, bl1, ks
-r = build("exact", server.shipped_document("exact"), pour0)
-check("exactly the shipped count: byte-identical", r["ok"] and all((r["stats"].get("identical_to_pristine") or {}).values()), r["stats"].get("identical_to_pristine"))
-r = more("mixed", 1000, doc)                              # doc: one unplaced object of each kind (above)
-st = r["stats"]
-check("removed and added in one build: passes, numbers add up", r["ok"] and st["removed_pieces"]["buildings"] == b.objects["building:L1:690"]["pieces"]
-      and st["removed_pieces"]["safes"] == 1 and st["scrap"]["added"] == 1000
-      and st["pieces"]["in_build"] == e["total_pieces"] - b.objects["building:L1:690"]["pieces"] - 1 + 1000, (r["fails"][:2], st["pieces"]))
+for oid in (IN_PLACE, MOVED):                            # placed back with its scrap: its rider counts back in the grid
+    rg = np.array(riders_c[oid]["grid"]).reshape(-1, 2)
+    np.add.at(gp, rg[:, 0], rg[:, 1])
+    check(f"rider grid counts add up to the building's riders ({oid})", int(rg[:, 1].sum()) == riders_c[oid]["count"] == counts_[oid]
+          == len(rider_pieces(oid)) > 0, riders_c[oid]["count"])
+r = build("placedback", docp, gp.reshape(N, N))
+st = r["stats"]; sc, gf, rp = st["scrap"], st["grid_fidelity"], st["removed_pieces"]
+n_back, n_riders = sum(b.objects[oid]["pieces"] for oid in back_), sum(counts_[oid] for oid in back_)
+check("placed back: passes its checks", r["ok"], r["fails"][:3])
+check("placed back: only the riders the grid has no room for are beyond it", sc["beyond_grid"] == counts_[NO_GRID],
+      (sc["beyond_grid"], counts_[NO_GRID]))
+check("placed back: every rider is on its building, and no other scrap in the level", sc["riders_travelling"] == n_riders == sc["placed"], sc)
+check("placed back: the three buildings and their riders are all that is left", st["pieces"]["in_build"] == n_back + n_riders
+      and rp["buildings"] == sum(o["pieces"] for o in b.meta["objects"] if o["kind"] == "building") - n_back and rp["safes"] == 20,
+      (st["pieces"], rp))
+check("placed back: riders on a building are not counted against the grid match (no 0%)",
+      gf["misplaced_share_5m"] < 0.05 and gf["riders_travelling_not_measured"] == sc["riders_travelling"], gf)
+raw1 = (ROOT / "placedback-out" / ASSETS).read_bytes()
+env1 = UnityPy.Environment(); env1.load_file(raw1, name=ASSETS)
+bl1 = BakedLayers(type("G", (), {"raw": {ASSETS: raw1}})(), next(iter(env1.files.values())).objects[bw_id])
+was_ = {int(k): p for k, p in zip(layers0[0].rec["key"], layers0[0].rec["pos"])}
+now_ = {int(k): p for k, p in zip(bl1.layers[0].rec["key"], bl1.layers[0].rec["pos"])}
+for oid, dx in ((IN_PLACE, 0.0), (MOVED, 25.0), (NO_GRID, 0.0)):
+    ks = shipped_keys(rider_pieces(oid), 0)
+    d_ = np.array([(now_[k] - was_[k])[[0, 2]] if k in now_ else [np.nan] * 2 for k in ks])
+    check(f"placed back: in the file, the riders of {oid} are {f'{dx:.0f} m east with it' if dx else 'where they were'}",
+          len(ks) == counts_[oid] and bool((np.abs(d_ - [dx, 0.0]) < 0.01).all()), (len(ks), d_.min(0), d_.max(0)))
+del raw1, env1, bl1, was_, now_
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)
