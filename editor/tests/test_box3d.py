@@ -22,7 +22,7 @@ build's log line and warning (tools/build_level.py).
      result, and the info says why
   6. the same scene twice gives the same result to the bit, and piles over several tiles, some boxes resting across a
      tile border, the same with 1 and with 3 processes (a tile doesn't depend on which process ran it, or on what that
-     process ran before)
+     process ran before) and when each pass waits for the whole of the one before
   7. one process runs more tiles than Box3D holds worlds at once: each tile's world is freed, also when its job fails
   8. the build's warning when the physics can't run still starts with the texts editor/static/js/problems.js reads
      back, and carries Box3D's note; the build log's engine for the game's library, another one (SCRAPSCRAP_BOX3D) and
@@ -610,6 +610,11 @@ else:
           f"({a[2]['tiles']} tiles, {b[2]['processes']} processes; largest difference {np.abs(a[0] - b[0]).max():.1e} m)")
     check("  the boxes held up by a later tile's boxes in the air fell again with them, and only those",
           a[2]["simulated_again"] == 3, f"({a[2]['simulated_again']} fell again)")
+    w = settle(P, SC, box3d=LIB, overlap=False)
+    check("  the same when each pass waits for the whole of the one before", np.array_equal(a[0], w[0])
+          and np.array_equal(a[1], w[1]) and w[2]["tiles_started_early"] == 0,
+          f"({a[2]['tiles_started_early']} of {a[2]['tiles']} tiles started before the passes before theirs were done; "
+          f"largest difference {np.abs(a[0] - w[0]).max():.1e} m)")
     rests("  the piles", a[0], a[1], SC)
 
 print("more tiles in one process than Box3D holds worlds at once")
