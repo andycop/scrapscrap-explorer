@@ -277,7 +277,8 @@ class Cancelled(BaseException):
 def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False, physics=None,
           settle=True, progress=None, indexed=None, physics_cache=True, cancel=None):
     """Build game files for an editor level, atomically. Returns dict(ok, fails, warnings, stats, out[, crashed,
-    cancelled, error, traceback]). settle=False leaves every piece where the pour put it (no physics, no vertical
+    cancelled, error, traceback, unexpected]). unexpected: a crash on an exception the builder has no plain words for
+    (not running out of memory or disk space). settle=False leaves every piece where the pour put it (no physics, no vertical
     settle), for tests of the pour itself. progress, optional, is told how far the build is, for a display (the
     editor's Build window): progress("stage", name) when a stage of stats.json "timings" ends, progress("moved",
     pieces) once it knows how many pieces the physics and the settle take, and progress("physics", tiles done, tiles,
@@ -350,14 +351,16 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
         log(tb)
         shutil.rmtree(work, ignore_errors=True)
         import errno
+        unexpected = False
         if isinstance(e, MemoryError):                   # the machine, not the level: say so plainly
             why = "the computer ran out of memory during the build (close other programs, or make the level smaller)"
         elif isinstance(e, OSError) and e.errno == errno.ENOSPC:
             why = "the disk is full (a build needs about 1 GB free in the level folder)"
-        else:
-            why = f"the builder stopped with an error ({type(e).__name__}: {e})"
+        else:                                            # unexpected: the editor shows its own line (server.py BUILD_FAULT)
+            why, unexpected = f"the builder stopped with an error ({type(e).__name__}: {e})", True
         return {"ok": False, "crashed": True, "fails": [f"{why}; nothing was written and the previous build is unchanged"],
-                "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb}
+                "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb,
+                "unexpected": unexpected}
     if cancelled:                                       # out of the handler, the build's frames and the files they
         gc.collect()                                    # held open can go before the folder is removed (Windows)
         r = {"ok": False, "cancelled": True, "fails": [], "warnings": [], "stats": {}, "out": str(out_dir)}

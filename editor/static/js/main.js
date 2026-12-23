@@ -228,8 +228,10 @@ canvas.addEventListener("dragover", (e) => {
 canvas.addEventListener("drop", (e) => {
   const kind = e.dataTransfer && e.dataTransfer.getData(KIND_DRAG);
   if (kind && S.level) { e.preventDefault(); e.stopPropagation(); const ev = evt(e); armPlace(null); dropKind(kind, ev.x, ev.z); return; }
+  // The dragged text can come from any page or program, so it is used only when it names an object this level
+  // holds itself: never a name the level's objects merely inherit (such as "__proto__").
   const id = e.dataTransfer && e.dataTransfer.getData(DRAG_TYPE);
-  if (!id || !S.level || !S.base.objById.has(id)) return;
+  if (!id || !S.level || !S.base.objById.has(id) || !Object.prototype.hasOwnProperty.call(S.level.objects, id)) return;
   e.preventDefault(); e.stopPropagation();
   const ev = evt(e);
   armPlace(null);

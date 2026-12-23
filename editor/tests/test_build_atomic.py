@@ -251,8 +251,11 @@ r = c.post(f"/api/levels/{name}/build", json={})
 build_level.file_sha = real_sha
 j = r.get_json(silent=True) or {}
 check("structured failure, not an HTML page", r.status_code == 500 and j.get("crashed") is True and j.get("built") is False, (r.status_code, r.data[:200]))
-check("error keeps the 'builder crashed: ' prefix the editor shows", str(j.get("error", "")).startswith("builder crashed: RuntimeError"), j.get("error"))
-check("plain message says nothing was written", "nothing was written" in str(j.get("message")), j.get("message"))
+check("error keeps the 'builder crashed: ' prefix the editor shows, with no exception text",
+      j.get("error") == server.BUILD_FAULT_ERROR and "simulated fault" not in r.get_data(as_text=True)
+      and "RuntimeError" not in r.get_data(as_text=True), j.get("error"))
+check("the editor's own line says nothing was written and where the details are", j.get("message") == server.build_fault()
+      and "Nothing was written" in j["message"] and j.get("fails") == [j["message"]], j.get("message"))
 check("previous build untouched (every file identical)", snapshot(lv / "build") == good)
 check("no work folder left", not (lv / "build.partial").exists() and not (lv / "build.old").exists())
 info = server.build_info(name)

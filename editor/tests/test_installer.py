@@ -94,16 +94,14 @@ def running_as(proc, name, secs=10):
 
 
 def place_stand_in(src, dst):
-    """The stand-in program at dst: on macOS a hard link to the running Python (the same file under another name,
-    which the system runs as it runs this test), else, or if no link can be made, a copy. GitHub's macOS runner stops
-    a copy of it at once (SIGKILL, December 2026), as macOS does a copy of a system program."""
-    if sys.platform == "darwin":
-        try:
-            os.link(src, dst)
-            return
-        except OSError:
-            pass
+    """The stand-in program at dst: a copy under another name. On macOS the copy is signed again, for this computer only
+    (codesign comes with the system): python.org's Python is signed together with its app's Info.plist, so macOS stops a
+    plain copy of it outside the app at once (SIGKILL, "Taskgated Invalid Signature"). Not a hard link: macOS names a
+    process's program by its file, so while there is a link, this test's own Python is given the stand-in's path too and
+    counts as the running game."""
     shutil.copy(src, dst)
+    if sys.platform == "darwin":
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(dst)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def no_temp_files():
@@ -124,7 +122,7 @@ installer.game_running = real_running
 # 3. real process detection: run a stand-in process with the configured name (a copy of sleep, or of ping on Windows)
 if sys.platform == "win32":
     stand_in = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "PING.EXE", FAKE_PROC + ".exe", ["-n", "30", "127.0.0.1"])
-elif sys.platform == "darwin":       # macOS kills a copy of a system program (/bin/sleep) at once; a copy of Python runs
+elif sys.platform == "darwin":       # macOS stops a copy of a system program (/bin/sleep) at once; one of Python runs, signed again
     # The program running this test, not sys.executable: in a framework build of Python (python.org's, which GitHub's
     # macOS runners install) bin/python3.x is a launcher that replaces itself with Resources/Python.app/Contents/MacOS/
     # Python (CPython Makefile.pre.in installs Mac/pythonw there; Mac/Tools/pythonw.c), so a copy runs as "Python".

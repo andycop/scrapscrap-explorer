@@ -47,6 +47,9 @@ MSG = {
     "stopping": "The editor is stopping.",
     "busy": "The site is not answering right now. The editor keeps trying until the code expires.",
     "starting": "The editor is already asking the site for a code. Wait a moment and try again.",
+    "old_kept": "The editor is still paired with another site address and could not remove that pairing from its "
+                "folder, {folder}, so it did not pair with this one. Check that no other program has that folder or "
+                "its files open and that the disk is not full, then try again.",
     "untold": "The pairing was stopped after the site had allowed it. The site could not be told, so the pairing may "
               "still be listed on the site until you revoke it there.",
 }
@@ -232,8 +235,9 @@ def _other_site(base):
     told = base.revoke(old).ok
     try:
         base.store.delete_if(old.token)
-    except sitetoken.StoreError as e:
-        return str(e)
+    except sitetoken.StoreError as e:                   # the system's reason goes to the log only
+        print(f"site pairing: {e}", flush=True)
+        return MSG["old_kept"].format(folder=base.store.folder)
     if not told:
         with _lock:
             _cur["notice"] = (f"The editor was paired with another site address ({old.site_url}). That pairing was "
