@@ -3,7 +3,7 @@
   "test_cleanmap": 525,
   "test_shapes": 430,
   "test_parity": 360,
-  "test_buried": 282,
+  "test_buried": 52,
   "test_examples_new": 180,
   "test_pour_pieces": 184,
   "test_pour_stream": 2,
