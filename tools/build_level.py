@@ -62,7 +62,7 @@ EDITOR = TOOLS.parent / "editor"
 for p_ in (str(TOOLS), str(EDITOR)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
-from ss import Game, ASSETS, SCENE, yaw_quat, quat_mul, yaw_xz, turn   # noqa: E402
+from ss import Game, ASSETS, SCENE, yaw_quat, yaw_xz, turn             # noqa: E402
 from scrap import rot_rows, supporters, REC                              # noqa: E402
 from baked_layers import BakedLayers                                     # noqa: E402
 import pour as P                                                         # noqa: E402
@@ -131,15 +131,6 @@ UNPLACED_PIECES = "remove"          # "remove" or "park"
 # (it is part of the loose budget and of the shipped scrap grid); "remove" takes it out with the building (the
 # level then has that many fewer loose pieces to pour).
 UNPLACED_RIDERS = "release"         # "release" or "remove"
-
-
-def sstep(a, b, v):
-    t = np.clip((v - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
-def angdiff(a, b):
-    return ((a - b + 540.0) % 360.0) - 180.0
 
 
 def match_bisect(A, B):
@@ -286,7 +277,8 @@ class Cancelled(BaseException):
 def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, images=True, finish=None, details=False, physics=None,
           settle=True, progress=None, indexed=None, physics_cache=True, cancel=None):
     """Build game files for an editor level, atomically. Returns dict(ok, fails, warnings, stats, out[, crashed,
-    cancelled, error, traceback]). settle=False leaves every piece where the pour put it (no physics, no vertical
+    cancelled, error, traceback, unexpected]). unexpected: a crash on an exception the builder has no plain words for
+    (not running out of memory or disk space). settle=False leaves every piece where the pour put it (no physics, no vertical
     settle), for tests of the pour itself. progress, optional, is told how far the build is, for a display (the
     editor's Build window): progress("stage", name) when a stage of stats.json "timings" ends, progress("moved",
     pieces) once it knows how many pieces the physics and the settle take, and progress("physics", tiles done, tiles,
@@ -299,8 +291,8 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     results per area in <level_dir>/physics-cache and reuse those whose inputs have not changed (tools/physics.py
     settle cache_dir); False: neither.
     cancel, optional: a function that answers whether the build has been cancelled (the editor's Cancel). The builder
-    asks it at the end of every stage, between the steps of the longer ones (the physics' set-up and the ends of its
-    passes, the settle's, the checks') and, while the physics' areas run, every quarter of a second (tools/physics.py
+    asks it at the end of every stage, between the steps of the longer ones (the physics' set-up and each of its
+    areas', the settle's, the checks') and, while the physics' areas run, every quarter of a second (tools/physics.py
     settle stop): a few seconds apart at most, also on a level of the whole map.
     Once it answers yes the build stops: the physics' worker processes end at once, the work folder is removed, out_dir
     is left exactly as it was, and the result has cancelled=True. If the work folder cannot be removed (remove_work
@@ -359,14 +351,16 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
         log(tb)
         shutil.rmtree(work, ignore_errors=True)
         import errno
+        unexpected = False
         if isinstance(e, MemoryError):                   # the machine, not the level: say so plainly
             why = "the computer ran out of memory during the build (close other programs, or make the level smaller)"
         elif isinstance(e, OSError) and e.errno == errno.ENOSPC:
             why = "the disk is full (a build needs about 1 GB free in the level folder)"
-        else:
-            why = f"the builder stopped with an error ({type(e).__name__}: {e})"
+        else:                                            # unexpected: the editor shows its own line (server.py BUILD_FAULT)
+            why, unexpected = f"the builder stopped with an error ({type(e).__name__}: {e})", True
         return {"ok": False, "crashed": True, "fails": [f"{why}; nothing was written and the previous build is unchanged"],
-                "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb}
+                "warnings": [], "stats": {}, "out": str(out_dir), "error": f"{type(e).__name__}: {e}", "traceback": tb,
+                "unexpected": unexpected}
     if cancelled:                                       # out of the handler, the build's frames and the files they
         gc.collect()                                    # held open can go before the folder is removed (Windows)
         r = {"ok": False, "cancelled": True, "fails": [], "warnings": [], "stats": {}, "out": str(out_dir)}
@@ -1557,7 +1551,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             vw = np.stack([c0[0] + gx_.ravel(), np.zeros(gx_.size), c0[2] + gz_.ravel()], 1)
         vi = np.clip(np.round((vw[:, 0] - ox) / tcell).astype(int), 0, res - 1); vj = np.clip(np.round((vw[:, 2] - oz) / tcell).astype(int), 0, res - 1)
         hi_, lo_ = dH_hi[vj, vi], dH_lo[vj, vi]
-        c0_, cn_ = g.world_pos(t), gname(item)
+        cn_ = gname(item)
         if sink_all:                                     # the level asks for every cliff to go (a blank map)
             act_, dy_ = "removed", 0.0
         elif max(hi_.max(), -lo_.min()) <= CLIFF_KEEP:

@@ -21,7 +21,8 @@ scenes and its stop when a build is cancelled, the physics area as the editor ke
 its time left on recorded builds replayed (`test_estimate_replay`, below), the indexed build's file writer and
 comparison on a made-up file, its fallback to a build without the index, the app's window closing during a build (the Windows
 and the Mac app share that code; a stand-in window), and what a cancelled build leaves when the tidying up after it
-fails (`test_cancel_cleanup`: stand-ins for the builder and the build)) plus the scrapworld package's tests. A minute or two.
+fails (`test_cancel_cleanup`: stand-ins for the builder and the build), and what a build that stops on an unexpected
+error answers (`test_build_fault`: a made-up base and stand-ins for the builder)) plus the scrapworld package's tests. A minute or two.
 
 `test_estimate_replay` replays builds recorded with `editor/tests/recorded_builds/record.py` (the plan and when each
 stage and physics area ended: no game data) through the server's progress route, at the speed they were recorded at

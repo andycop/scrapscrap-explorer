@@ -54,9 +54,6 @@ class Layer:
         self.end = at + 8
         self._groups = None
 
-    def identity_spawn(self):
-        return np.allclose(self.spawn_pos, 0) and np.allclose(self.spawn_rot, [0, 0, 0, 1])
-
     def link_pairs(self):
         """Links as piece-index pairs. Links refer to pieces by Key or by index; pick whichever joins closer pieces."""
         pos = self.rec["pos"].astype(np.float64)
@@ -91,7 +88,6 @@ class BakedLayers:
         name, at = _string(buf, self.start + 28)
         self.name = name
         self.seed, self.source_hash, n = struct.unpack_from("<iii", buf, at)
-        self.hash_at = at + 4
         at += 12
         self.layers = []
         for _ in range(n):

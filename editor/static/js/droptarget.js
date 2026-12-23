@@ -69,7 +69,6 @@ export function hideTargets() {
   st = null;
 }
 
-export const targetsShown = () => !!st;
 // What the pointer was last over: the target that would take the object ("side", "bin"), or with lit false, a
 // target that is under the pointer but does not take it (the base).
 export const lastOver = () => (st ? { at: st.at || null, lit: !!st.hot } : { at: null, lit: false });

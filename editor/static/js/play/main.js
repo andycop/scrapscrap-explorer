@@ -164,7 +164,6 @@ async function home() {
 // the site's list through the editor: the page never asks the site itself). The page shows at once (the first answer
 // can take a few seconds, see CHECKING); each part follows on its own, from the last answer straight away when there is
 // one, then from the new one. A part that cannot be loaded is said in its place; the other one still works.
-const SITE_KEEP_MS = 30000;                              // the site part is asked again after this (the editor caches 30 s)
 const FILTERS = [["all", "ALL"], ["site", "FROM THE SITE"], ["pc", "ON THIS PC"], ["ready", "READY TO PLAY"]];
 const playable = (l) => l.status === "ready" || l.status === "in_game";
 

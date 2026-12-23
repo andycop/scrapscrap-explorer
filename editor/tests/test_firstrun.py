@@ -86,6 +86,20 @@ def reset(**cfg):
     exports.clear()
 
 
+def first_start_over(timeout=20):
+    """Wait until a first start the setup route began in a thread (server._first_start) has ended, all of it: after
+    its state turns "ok" the thread still checks the physics and says the editor is ready, which reads the settings.
+    The next section rewrites config.json and must not overlap it (#122)."""
+    import threading
+    import time
+    end = time.monotonic() + timeout
+    while firstrun.STATE["state"] == "running" and time.monotonic() < end:
+        time.sleep(0.05)
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and t.name.endswith("(_first_start)"):
+            t.join(max(0.0, end - time.monotonic()))
+
+
 def tree(folder):
     return {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(Path(folder).iterdir())} if Path(folder).exists() else {}
 
@@ -162,10 +176,7 @@ check(st["state"] == "problem" and st["kind"] == "game_dir" and "editor page" in
 r = client.post("/api/setup", json={"game_data_dir": str(ROOT / "nowhere")})
 check(r.status_code == 400, "missing folder: a wrong path is rejected", r.get_json())
 r = client.post("/api/setup", json={"game_data_dir": str(GAME.parent)})      # the install folder, not scrapscrap_Data
-for _ in range(200):
-    if firstrun.STATE["state"] != "running":
-        break
-    import time; time.sleep(0.05)
+first_start_over()
 cfg = json.loads(CFG.read_text())
 check(r.status_code == 200 and cfg["game_data_dir"] == str(GAME.resolve()), "setup path: saved to config.json (scrapscrap_Data found inside)", cfg.get("game_data_dir"))
 check(cfg["original_sha256"] == ORIG and cfg["pristine_dir"] == str(BACKUP), "setup path: other settings kept")
@@ -189,8 +200,28 @@ CFG.unlink()
 paths._cfg = None
 paths._found.clear()
 firstrun.STATE.update(state="idle"); needs.remove(BASE); exports.clear()
-st = firstrun.run(server.export)
+renames, real_replace = [], paths.replace_retry
+
+
+def watch_replace(src, dst, *a, **kw):
+    """At each rename onto config.json: was there a file already, and is the one renamed in whole JSON."""
+    if Path(dst).resolve() == CFG.resolve():
+        try:
+            whole = isinstance(json.loads(Path(src).read_text(encoding="utf-8")), dict)
+        except ValueError:
+            whole = False
+        renames.append((CFG.exists(), whole))
+    return real_replace(src, dst, *a, **kw)
+
+
+paths.replace_retry = watch_replace
+try:
+    st = firstrun.run(server.export)
+finally:
+    paths.replace_retry = real_replace
 written = json.loads(CFG.read_text()) if CFG.exists() else {}
+check(renames == [(False, True)], "no config: config.json is written whole beside it and renamed into place, never in place "
+      "(a reader at that moment would get a part of it, #122)", renames)
 check(written.get("game_data_dir") == "" and "SteamLibrary" not in CFG.read_text(), "no config: generic config.json written", written.get("game_data_dir"))
 check(st["state"] == "problem" and st["kind"] == "game_dir" and "usual Steam folders" in st["message"], "no config, no Steam: page asks for the folder", st)
 
@@ -403,10 +434,7 @@ chk("updated game: the first start offers the setup for the new version",
     and OLDB in st["message"] and "move" not in st["message"].lower() and not exports, st)
 chk("updated game: nothing written until asked", not NEWBACKUP.exists() and not RECORD.exists() and tree(BACKUP) == old)
 r = client.post("/api/setup", json={"set_up": True})
-for _ in range(400):
-    if firstrun.STATE["state"] != "running":
-        break
-    import time; time.sleep(0.05)
+first_start_over()
 cfg = json.loads(CFG.read_text())
 chk("updated game: the setup runs from the page and finishes", r.status_code == 200 and firstrun.STATE["state"] == "ok"
     and len(exports) == 1 and not client.get("/api/setup").get_json()["needed"], firstrun.STATE)
@@ -426,10 +454,7 @@ st = firstrun.run(server.export)
 chk("updated game, files not Steam's own: no offer, says which file and to verify in Steam",
     st["kind"] == "update" and not st["offer"] and "sharedassets2.assets" in st["message"] and "Verify" in st["message"], st)
 r = client.post("/api/setup", json={"set_up": True})
-for _ in range(200):
-    if firstrun.STATE["state"] != "running":
-        break
-    import time; time.sleep(0.05)
+first_start_over()
 chk("updated game, files not Steam's own: set_up anyway stops before writing",
     firstrun.STATE["state"] == "problem" and not NEWBACKUP.exists(), firstrun.STATE)
 paths.KNOWN_BUILDS.pop(f"linux-{OLDB}", None)
@@ -525,16 +550,11 @@ wl.removeHandler(h)
 chk("server start: Flask's warning and banner dropped, answered progress polls dropped, other requests logged",
     len(seen) == 3 and "POST /api/setup" in seen[0] and '/api/setup HTTP/1.1" 500' in seen[1] and "GET /api/levels" in seen[2], seen)
 
+
 # 19. nothing is copied before the user agrees: at launch a first start that would make the backup waits for the
 # page's button (state "waiting", with what it is about to do); one that copies nothing runs at once
-import time  # noqa: E402
-
-
 def settle():
-    for _ in range(400):
-        if firstrun.STATE["state"] != "running":
-            return
-        time.sleep(0.05)
+    first_start_over()
 
 
 needs.remove(BACKUP)
