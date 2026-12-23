@@ -480,6 +480,26 @@ try:
               v["state"] == "waiting" and "could not be told" in v.get("notice", "") and other.origin in v["notice"]
               and (stored() is None or stored().site_url == FS.origin), v)
         post("/api/site/pair", {"cancel": True})
+        restart()
+        save_old(other.origin)
+        other.push("DELETE", "token", Reply(204, b""))
+        real_delete = sitetoken.TokenStore._delete
+
+        def refuse_delete(self):
+            raise sitetoken.StoreError(f"The pairing in {self.folder} could not be deleted: Simulated refusal 4711.")
+        sitetoken.TokenStore._delete = refuse_delete
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said):
+                code, v = post("/api/site/pair", {})
+        finally:
+            sitetoken.TokenStore._delete = real_delete
+        want = sitepair.MSG["old_kept"].format(folder=sitetoken.TokenStore(PAIRING).folder)
+        check("  when the old pairing cannot be removed here: no pairing starts, and the window gets the editor's own line",
+              v["state"] == "error" and v["message"] == want and "user_code" not in v
+              and not any(r.path.endswith("device/start") for r in FS.requests), v)
+        check("  the system's reason is in the log, not in the reply",
+              "Simulated refusal 4711" in said.getvalue() and "Simulated refusal" not in json.dumps(v), (said.getvalue(), v))
     finally:
         other.stop()
 
