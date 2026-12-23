@@ -298,11 +298,11 @@ function limitSculpt() {
 
 // A level made for another game version (Steam build): when nothing in it needs changing, one question, Continue
 // (relabelled at the next save) or Make a copy instead; when the move loses something, a copy for the new version is
-// the only way on and the original stays as it is. Off until levels record their game version (level_game_field).
+// the only way on and the original stays as it is.
 async function checkLevelGame(name) {
-  let m, st;
-  try { [m, st] = await Promise.all([api.migration(name), api.installStatus()]); } catch (_) { return; }
-  if (!st.level_game_field || m.same || !m.current || S.name !== name) return;
+  let m;
+  try { m = await api.migration(name); } catch (_) { return; }
+  if (m.same || !m.current || S.name !== name) return;
   const from = m.level.steam_build, to = m.current.steam_build, older = +from < +to;
   const was = older ? "the previous game version" : "another game version";
   const items = (m.report.items || []).map((x) => issue(x.level || "warning", x.what, x.why || "", x.todo || ""));

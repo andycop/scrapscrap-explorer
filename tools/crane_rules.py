@@ -23,7 +23,7 @@ simulated numbers decide where scrap goes.
 """
 import numpy as np
 
-# Values of sharedassets2 'Actor_Crane' (ActorCrane._config) in the pristine game; read_config() re-reads them.
+# Values of sharedassets2 'Actor_Crane' (ActorCrane._config) in the pristine game.
 DEFAULT_CONFIG = dict(MastHeight=18.0, JibLength=40.0, MinSlide=3.2, CableLength=35.0, CableHigh=5.0,
                       HangClearance=2.0, HangJumbleDown=2.6, GroundY=0.0, CounterJibLength=6.5, HomeSlide=3.2)
 HANG_BUDGET = 4.0     # metres reserved for cargo hanging below the magnet (HangDepthBelowMagnet grows with the load; not modelled)
@@ -38,18 +38,6 @@ def cls_of(o):
         return PPtr(m_FileID=file_id, m_PathID=path_id, assetsfile=o.assets_file).read().m_ClassName
     except Exception:
         return None
-
-
-def read_config(env):
-    """The crane settings from a typed UnityPy environment that has sharedassets2.assets loaded."""
-    for name, f in env.files.items():
-        if not name.endswith("sharedassets2.assets"):
-            continue
-        for o in f.objects.values():
-            if o.type.name == "MonoBehaviour" and cls_of(o) == "ActorCrane":
-                c = o.read_typetree()["_config"]
-                return {k: c[k] for k in DEFAULT_CONFIG}
-    raise KeyError("ActorCrane settings asset not found")
 
 
 def limits(cfg=DEFAULT_CONFIG):

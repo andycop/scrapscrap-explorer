@@ -8,7 +8,7 @@ files out of it. `AGENTS.md` has the rules for facts about the game; they apply 
 | Branch or tag | What it is | How it changes |
 |---|---|---|
 | `main` | The released versions | Only the owner merges here, by pull request, after a full review of everything since the last release |
-| `release/<version>` | The shared branch the next release is built up on. `release/1.5` is frozen for 1.5.0: fixes and release paperwork only. New work goes to `release/1.5.1` | By pull request only; either maintainer merges |
+| `release/<version>` | The shared branch the next release is built up on. `release/1.5` is frozen for 1.5.0: fixes and release paperwork only. `release/1.5.1` is no longer worked on: its changes are in `release/1.5.2` and ship with 1.5.2. New work goes to `release/1.5.2` | By pull request only; either maintainer merges |
 | any other branch | Work in progress | Whoever made it |
 | `v*` tags | Releases and pre-releases | Made by the owner; they cannot be moved or deleted |
 

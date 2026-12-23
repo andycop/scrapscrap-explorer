@@ -29,7 +29,7 @@ The foundations are always shaped on the game tile (the editor keeps a copy of t
 cache); the editor samples the result at its 1 m cell centres (compose.compose_heightmap), so it shows and analyses
 the heights the build writes. The build compares the two (stats.json "parity").
 """
-import functools, json, os, sys, threading
+import functools, os, sys, threading
 from pathlib import Path
 
 import numpy as np
@@ -72,7 +72,7 @@ GROUP_CORE = 0.99           # blend weight of a foundation's core: neighbours wh
 #      16 nearest piece centres, which missed long pieces and left single samples far above or below their
 #      neighbours); and with "original" the ground a foundation holds outside the pieces is eased to the editor's step
 #      limit (limit_steps, STEP_LIMIT_DEG)
-#   5  the experimental foundation "rest" (REST, rest_seat). "original", "surface" and "conform" give the same ground
+#   5  the foundation "rest" (REST, rest_seat). "original", "surface" and "conform" give the same ground
 #      and the same building heights as under rule 4
 #   6  with "rest", each placed crane gets a pad under its foot (compose.apply_crane_pads). "original", "surface" and
 #      "conform" give the same ground and heights as under rule 4, and "rest" without a placed crane as under rule 5
@@ -153,7 +153,6 @@ def building_bodies(g, H0, ox, oz, tcell):
     build's geometry uses (tools/shapes.py) and sets e0, bottom0, top0 and g0 to match, keeping the record-box ones
     as e0_rec, bottom0_rec, top0_rec and g0_rec."""
     import struct
-    import pour as P
     from ss import ASSETS
     from scrap import supporters
     from baked_layers import BakedLayers
@@ -300,17 +299,6 @@ class Bodies:
                 raise ValueError("old foundations cache")
             return cls([str(s) for s in z["ids"]], z["piece_body"], z["piece_struct"], z["pos"], z["rot"], z["half"],
                        z["bottom_row"], z["c_old"], z["h0c"], z["tile"], z["tile_geo"])
-
-    def to_json(self):
-        """For the browser mirror (static/js/foundations.js): per building, the pieces' x, z, reach and structure flag."""
-        out = []
-        for b in range(self.nb):
-            s = self.body_sel[b]
-            out.append({"id": self.ids[b], "c": [round(float(self.c_old[b, 0]), 5), round(float(self.c_old[b, 2]), 5)],
-                        "h0c": round(float(self.h0c[b]), 5),
-                        "x": [round(float(v), 4) for v in self.pos[s, 0]], "z": [round(float(v), 4) for v in self.pos[s, 2]],
-                        "r": [round(float(v), 4) for v in self.reach[s]], "s": [int(v) for v in self.piece_struct[s]]})
-        return out
 
 
 _lock = threading.Lock()

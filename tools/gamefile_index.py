@@ -43,8 +43,7 @@ ASSETS = "sharedassets2.assets"
 
 def enabled(indexed=None):
     """Whether a build uses the indexed path: the argument if given, else SCRAPEDIT_INDEXED_BUILD (1 or 0), else on
-    unless config.json holds "indexed_build_off": true. The key "indexed_build" (1.4.1) is ignored: that release
-    wrote it as false into every config.json it made, so it does not record a choice."""
+    unless config.json holds "indexed_build_off": true."""
     if indexed is not None:
         return bool(indexed)
     env = os.environ.get("SCRAPEDIT_INDEXED_BUILD")

@@ -47,7 +47,7 @@ def run(label, src):
             for cp in go.m_Component:
                 try:
                     comp = cp.component.read(); tn = cp.component.type.name
-                except Exception as e:
+                except Exception:
                     notes.add("unread comp"); continue
                 if tn == "BoxCollider":
                     ctr = mtx[:3, :3] @ np.array([comp.m_Center.x, comp.m_Center.y, comp.m_Center.z]) + mtx[:3, 3]
@@ -66,8 +66,6 @@ def run(label, src):
             for ch in t.m_Children:
                 if ch.path_id in g.transforms: walk(g.transforms[ch.path_id])
         walk(item)
-        a = np.arctan2  # footprint
-        allp = np.concatenate([c[3] for c in cols]) if cols else None
         print(f"-- {n}: centre {np.round(w,3).tolist()} ground@centre {bil(w[0],w[2]):.3f} (centre y - ground {w[1]-bil(w[0],w[2]):+.3f})")
         if notes: print("   notes:", sorted(notes))
         def foot(P):
