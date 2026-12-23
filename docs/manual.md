@@ -1145,8 +1145,7 @@ off on Linux, the compass-test example went from about 4.5 GB to 2.8 GB at its p
 3.4 GB; on Windows seven-cranes went from a 5.8 GB to a 3.3 GB working set. The files are the same either way. If
 a build through the index runs into a problem, the editor throws that attempt away and builds the level again
 without it, and the build report says so. To build without the index always, add `"indexed_build_off": true` to
-`config.json` (or set the environment variable `SCRAPEDIT_INDEXED_BUILD=0`; `1` forces it on). The key
-`"indexed_build"` that version 1.4.1 wrote into `config.json` is no longer read.
+`config.json` (or set the environment variable `SCRAPEDIT_INDEXED_BUILD=0`; `1` forces it on).
 
 While it runs, a window in the player page's look shows the level's name and picture (from its last build, when it
 has one), five segments that fill as the build goes and never go back, what it is doing and the time left; under

@@ -11,7 +11,7 @@ import { N, CRANE_FOOT, CRANE_PAD, craneFoot } from "./compose.js";
 import { S, place, isMoved, isUnplaced, riderCells, KIND_INFO, BASE_ID, baseAt, startAt, baseKey, PHYS_PAINTED } from "./state.js";
 import { liveClashes } from "./clash.js";
 import { drawCliffs, drawCliffFocus, cliffState } from "./cliffs.js";
-import { padOf, craneGeom, sweepCells, padMask, craneRelays, NO_PICKUP, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI } from "./cranes.js";
+import { padOf, craneGeom, sweepCells, padMask, craneRelays, NO_PICKUP, REACH_MIN, REACH_MAX, PAD_HI } from "./cranes.js";
 
 // group: the heading a layer sits under in the Layers drawer (LAYER_GROUPS, in that order)
 export const LAYERS = [

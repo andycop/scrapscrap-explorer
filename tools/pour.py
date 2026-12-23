@@ -383,44 +383,6 @@ def _bucket(P, x0, z0, bs, nbx, nbz):
 
 
 @njit(cache=True, nogil=True)
-def aabb_support(P, E, A, AE, ground_top, x0, z0, bs, nbx, nbz, tol):
-    """Grid-free support test on world-axis bounding boxes. Piece p (centre P, half extents E) counts as supported
-    when the ground under its box is within `tol` of its underside, or when some other box in A (centres, AE half
-    extents; may include p itself, which is skipped by exact equality) overlaps it in x and z, lies lower, and has
-    its top within `tol` of p's underside or above it. Returns 1 for supported."""
-    order, start = _bucket(A, x0, z0, bs, nbx, nbz)
-    emax = 0.0
-    for a in range(A.shape[0]):
-        if AE[a, 0] > emax: emax = AE[a, 0]
-        if AE[a, 2] > emax: emax = AE[a, 2]
-    out = np.zeros(P.shape[0], np.uint8)
-    for p in range(P.shape[0]):
-        bot = P[p, 1] - E[p, 1]
-        if bot - ground_top[p] <= tol:
-            out[p] = 1; continue
-        i0 = max(int((P[p, 0] - E[p, 0] - emax - x0) / bs), 0); i1 = min(int((P[p, 0] + E[p, 0] + emax - x0) / bs), nbx - 1)
-        j0 = max(int((P[p, 2] - E[p, 2] - emax - z0) / bs), 0); j1 = min(int((P[p, 2] + E[p, 2] + emax - z0) / bs), nbz - 1)
-        found = False
-        for j in range(j0, j1 + 1):
-            for i in range(i0, i1 + 1):
-                b = j * nbx + i
-                for q in range(start[b], start[b + 1]):
-                    a = order[q]
-                    if A[a, 0] == P[p, 0] and A[a, 1] == P[p, 1] and A[a, 2] == P[p, 2]:
-                        continue
-                    if abs(A[a, 0] - P[p, 0]) >= AE[a, 0] + E[p, 0] or abs(A[a, 2] - P[p, 2]) >= AE[a, 2] + E[p, 2]:
-                        continue
-                    if A[a, 1] > P[p, 1]:
-                        continue
-                    if A[a, 1] + AE[a, 1] >= bot - tol:
-                        found = True; break
-                if found: break
-            if found: break
-        out[p] = 1 if found else 0
-    return out
-
-
-@njit(cache=True, nogil=True)
 def obb_penetration(Ca, Ra, Ha, Cb, Rb, Hb, x0, z0, bs, nbx, nbz):
     """For each box in a, the deepest overlap (separating-axis test, 15 axes) with any box in b; 0 if none touch."""
     order, start = _bucket(Cb, x0, z0, bs, nbx, nbz)

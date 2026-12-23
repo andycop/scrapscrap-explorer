@@ -41,17 +41,6 @@ export const KIND_INFO = {
 // A cell of the physics area (S.phys) counts as painted from this value up (editor/compose.py PHYSICS_PAINTED).
 export const PHYS_PAINTED = 0.5;
 
-export function cellOf(x, z) {
-  const i = Math.floor(x - S.base.x0), j = Math.floor(z - S.base.z0);
-  if (i < 0 || j < 0 || i >= N || j >= N) return -1;
-  return j * N + i;
-}
-
-export function inTile(x, z) {
-  const { x0, z0 } = S.base;
-  return x >= x0 && x < x0 + N && z >= z0 && z < z0 + N;
-}
-
 export function place(id) {
   const bo = S.base.objById.get(id);
   const p = S.level.objects[id] || (S.level.objects[id] = { x: bo.x, z: bo.z, yaw: bo.yaw });
