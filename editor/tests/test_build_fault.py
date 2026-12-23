@@ -73,7 +73,7 @@ server.base = lambda: BASE                               # the routes' base data
 C.compose_heightmap = lambda doc, **k: (BASE.H0.astype(np.float32), {"pads": {}})   # the ground is not under test
 client = localclient.client(server.app)
 
-SECRET = "SECRET-DETAIL-4711"                             # in every exception and builder text below
+MARKER = "MARKER-DETAIL-4711"                             # in every exception and builder text below
 WHERE = str(ROOT / "private" / "file.bin")
 
 
@@ -110,11 +110,11 @@ def plain_fault(label, r, said):
     check(f"{label}: the error keeps the prefix the page looks for, with no exception text",
           j.get("error") == server.BUILD_FAULT_ERROR and j["error"].startswith("builder crashed: "), j.get("error"))
     check(f"{label}: nothing of the exception is in the reply (its text, its type, the path)",
-          SECRET not in text and "RuntimeError" not in text and "KeyError" not in text and WHERE not in text, text[:300])
+          MARKER not in text and "RuntimeError" not in text and "KeyError" not in text and WHERE not in text, text[:300])
     info = server.build_info("fault")
     check(f"{label}: the record says crashed, and what the page reads back has the same line only",
-          info["crashed"] and not info["installable"] and info["fails"] == [LINE] and SECRET not in json.dumps(info), info)
-    check(f"{label}: the detail is in the log", SECRET in said, said[-300:])
+          info["crashed"] and not info["installable"] and info["fails"] == [LINE] and MARKER not in json.dumps(info), info)
+    check(f"{label}: the detail is in the log", MARKER in said, said[-300:])
     return record()
 
 
@@ -122,19 +122,19 @@ print("1. the builder cannot start")
 
 
 def cannot_start(*a, **k):
-    raise RuntimeError(f"{SECRET} in {WHERE}")
+    raise RuntimeError(f"{MARKER} in {WHERE}")
 
 
 r, said = build_with(cannot_start)
 rec = plain_fault("cannot start", r, said)
 check("cannot start: the record keeps the detail for this computer (error, never sent by build_info)",
-      SECRET in rec.get("error", "") and "could not start" in rec["error"], rec)
+      MARKER in rec.get("error", "") and "could not start" in rec["error"], rec)
 
 print("2. the builder returns an unexpected crash")
 
 
 def unexpected(*a, **k):
-    e = f"KeyError: '{SECRET}' in {WHERE}"
+    e = f"KeyError: '{MARKER}' in {WHERE}"
     print(f"Traceback ... {e}")                           # (the builder logs its traceback)
     return {"ok": False, "crashed": True, "fails": [f"the builder stopped with an error ({e}); nothing was written and "
                                                     "the previous build is unchanged"],
@@ -174,7 +174,7 @@ check("failed checks and warnings are in the reply as the builder gave them",
       and j.get("warnings") == ["a warning of the build"], (r.status_code, j))
 
 print("the builder's own crash results (tools/build_level.py build, a stand-in for its work)")
-for exc, want in ((KeyError(SECRET), True), (MemoryError(), False), (OSError(28, "No space left on device"), False)):
+for exc, want in ((KeyError(MARKER), True), (MemoryError(), False), (OSError(28, "No space left on device"), False)):
     def raising(*a, **k):
         raise exc
     was = build_level._build
