@@ -14,7 +14,8 @@ levels with less scrap than the map ships.
        fewer       one unplaced object of each kind, their pieces parked; scrap taken out of the middle of the deepest
                    pile: left out, nothing left hanging or floating
        more        one unplaced object of each kind, their pieces removed; another building placed back bare with
-                   everything poured; 50,001 pieces more than the game ships, added to the baked world
+                   everything poured; 50,001 pieces more than the game ships, added to the baked world; every
+                   cliff removed by the setting sink_all_cliffs alone, on unchanged ground
        placedback  a blank level with three buildings placed back: in place with its scrap, moved with its scrap, and
                    with its scrap missing from the grid
      The blank level itself (clear_document, an empty grid) is built by test_examples_new: its blank-map example.
@@ -401,9 +402,11 @@ us = st.get("unsupported_in_changed_area") or {}
 check("fewer: no piece left hanging (unsupported at most one more than in the shipped map there)",
       us and us["build"] <= us["shipped"] + 1, us)
 check("fewer: no poured piece floating", st.get("floating_replay") == 0, st.get("floating_replay"))
+check("fewer: without sink_all_cliffs all 44 cliffs stay", len(st["cliffs"]) == 44 and all(c["action"] == "kept" for c in st["cliffs"]),
+      st["stay_put"]["cliffs"])
 
 print("  3. more: one unplaced object of each kind with its pieces removed, another building put away and placed back bare")
-print("     with everything poured, and 50,001 pieces more than the game ships")
+print("     with everything poured, 50,001 pieces more than the game ships, and every cliff removed (sink_all_cliffs)")
 bid = "building:L1:2403"
 sel_ = rider_pieces(bid)
 check("rider counts from the server match the builder's riders", counts_[bid] == len(sel_) > 0, (counts_[bid], len(sel_)))
@@ -415,6 +418,7 @@ j0, i0 = N // 2 + 60, N // 2 + 60                        # a block beside the ba
 g_[j0:j0 + side, i0:i0 + side] += (len(sel_) + EXTRA) / side ** 2
 g_ = g_.astype(np.float32)
 docb = one_unplaced("more"); docb["objects"][bid]["riders"] = "released"
+docb["settings"]["sink_all_cliffs"] = True               # every cliff goes, though the ground under them is as shipped
 r = build("more", docb, g_)
 st = r["stats"]; sc, rp = st["scrap"], st["removed_pieces"]
 check_one_unplaced("more", r, g_)
@@ -426,6 +430,10 @@ check("more: contents give the bare building's riders as released", lc["building
 check("more: the numbers", sc["in_level"] == e["loose_pieces"] + EXTRA and sc["difference_from_shipped"] == EXTRA and sc["added"] == EXTRA
       and sc["left_out"] == 0 and rp["loose_left_out"] == 0, {k: sc[k] for k in ("in_level", "added", "left_out")})
 check("more: removed and added add up", st["pieces"]["in_build"] == e["total_pieces"] - bpieces - 1 + EXTRA, st["pieces"])
+check("more: sink_all_cliffs alone removes all 44 cliffs (the ground under them did not change)", len(st["cliffs"]) == 44
+      and all(max(abs(v) for v in c["ground_change"]) <= BL.CLIFF_KEEP for c in st["cliffs"])
+      and all(c["action"] == "removed" for c in st["cliffs"]) and st["cliffs_removed"]["read_back"] == "ok",
+      (st["stay_put"]["cliffs"], st.get("cliffs_removed")))
 check("more: one neutral note, no failure", sum("more than the game was made with" in w for w in r["warnings"]) == 1, r["warnings"][:2])
 raw1 = (ROOT / "more-out" / ASSETS).read_bytes()
 env1 = UnityPy.Environment(); env1.load_file(raw1, name=ASSETS)
