@@ -40,7 +40,7 @@ python -I editor/tests/run.py --tier all -j 4       both tiers
 ```
 
 Run one after another, the build tier takes about 50 minutes on a machine that does nothing else. At `-j 6` on a
-32-thread Linux machine that was busy with other work it took 46 minutes (2026-12-23, before `test_stress` was split
+20-thread Linux machine that was busy with other work it took 46 minutes (2026-12-23, before `test_stress` was split
 into jobs, below): the files' own times then added up to 4 hours. With `-j N` the runner:
 
 - first runs a warm-up (`editor/tests/warmup.py`) that makes the base data and the building bodies cache
