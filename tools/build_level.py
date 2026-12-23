@@ -299,8 +299,8 @@ def build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, image
     results per area in <level_dir>/physics-cache and reuse those whose inputs have not changed (tools/physics.py
     settle cache_dir); False: neither.
     cancel, optional: a function that answers whether the build has been cancelled (the editor's Cancel). The builder
-    asks it at the end of every stage, between the steps of the longer ones (the physics' set-up and the ends of its
-    passes, the settle's, the checks') and, while the physics' areas run, every quarter of a second (tools/physics.py
+    asks it at the end of every stage, between the steps of the longer ones (the physics' set-up and each of its
+    areas', the settle's, the checks') and, while the physics' areas run, every quarter of a second (tools/physics.py
     settle stop): a few seconds apart at most, also on a level of the whole map.
     Once it answers yes the build stops: the physics' worker processes end at once, the work folder is removed, out_dir
     is left exactly as it was, and the result has cancelled=True. If the work folder cannot be removed (remove_work

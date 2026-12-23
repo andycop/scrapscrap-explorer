@@ -13,7 +13,12 @@
      there is one, as in the editor on Linux and macOS)
   7. the same piles with a temporary folder too deep for the forkserver's socket (the parallel test runner gives
      each test file such a folder): the processes start by spawn instead, with the same result
-  8. a process killed in the middle of the physics (the editor closed or stopped mid-build): the processes it started
+  8. heaps across the borders of small tiles come out the same when a tile starts as soon as the tiles of earlier
+     passes round it are done (some start before the passes before theirs are) and when each pass waits for the
+     whole of the one before, and with 1 and with 3 processes; and every tile reads the same either way (the one run
+     takes every tile the other saved). Boxes of two tiles of one pass that slide down a valley to the wall between
+     their regions: neither tile reads the other's boxes, whether they run one after the other or at the same time
+  9. a process killed in the middle of the physics (the editor closed or stopped mid-build): the processes it started
      end too, started by the forkserver and by spawn (Linux and macOS only)
 
 Needs MuJoCo (pip install mujoco-core); skips without it. No game files. Under a minute.
@@ -60,10 +65,10 @@ MESH = (CUBE, TRIS, np.array([0, 8]), np.array([0, 12]))      # one mesh: a unit
 H, GEO = np.zeros((121, 121)), (-60.0, -60.0, 1.0)              # flat ground at height 0, 120 m square
 
 
-def settle(P, SC, movable, **kw):
+def settle(P, SC, movable, ground=H, **kw):
     P, SC = np.array(P, float), np.array(SC, float)
     R = np.stack([np.eye(3)] * len(P))
-    P2, R2, info = PH.settle(P, R, SC, np.zeros(len(P), np.int64), MESH, H, GEO, movable,
+    P2, R2, info = PH.settle(P, R, SC, np.zeros(len(P), np.int64), MESH, ground, GEO, movable,
                              workers=kw.pop("workers", 1), log=lambda s: None, **kw)
     lo, hi = PH.boxes_of(P2, R2, SC, np.zeros(len(P), np.int64), CUBE, MESH[2])
     tilt = np.degrees(np.arccos(np.clip(R2[:, 1, 1], -1, 1)))       # angle of each piece's up axis from vertical
@@ -156,6 +161,50 @@ finally:
 check("the socket would not fit there (so the processes are spawned)", not fits and c[5]["start_method"] == "spawn",
       f"({c[5]['start_method']})")
 check("the same result", np.array_equal(a[0], c[0]) and np.array_equal(a[1], c[1]), f"(max difference {np.abs(a[0] - c[0]).max():.2e} m)")
+
+print("heaps across the borders of small tiles: the passes overlapping where tiles are far apart, and one after another")
+rng = np.random.default_rng(4)
+Pt, SCt = [], []
+for h in range(24):                                                # leaning, jittered columns, many on a border
+    cx, cz = rng.uniform(-21, 21, 2)
+    y = 0.0
+    for k in range(int(rng.integers(6, 14))):
+        s = rng.uniform(0.3, 0.9, 3)
+        Pt.append([cx + rng.normal(0, 0.3) + 0.1 * k, y + s[1] / 2 + 0.02, cz + rng.normal(0, 0.3)]); SCt.append(s)
+        y += s[1] + 0.02
+mvt = list(range(len(Pt)))
+small = dict(tile=6.0, margin=3.0, halo=1.0)
+saved = tempfile.tempdir
+try:
+    tempfile.tempdir = str(short) if short else saved
+    a = settle(Pt, SCt, mvt, workers=1, **small)
+    c = settle(Pt, SCt, mvt, workers=3, **small)
+    with tempfile.TemporaryDirectory(prefix="tiles-") as keep:
+        b = settle(Pt, SCt, mvt, workers=1, overlap=False, cache_dir=keep, **small)
+        d = settle(Pt, SCt, mvt, workers=3, cache_dir=keep, **small)
+finally:
+    tempfile.tempdir = saved
+check("the same result", np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1]), f"(max difference {np.abs(a[0] - b[0]).max():.2e} m)")
+check("the same with 3 processes", np.array_equal(a[0], c[0]) and np.array_equal(a[1], c[1]), f"(max difference {np.abs(a[0] - c[0]).max():.2e} m)")
+check("tiles started before the passes before theirs were done", a[5]["tiles_started_early"] > 0 and b[5]["tiles_started_early"] == 0,
+      f"({a[5]['tiles_started_early']} of {a[5]['tiles']} tiles; one pass after another: {b[5]['tiles_started_early']})")
+check("pieces of earlier passes fell again", a[5]["simulated_again"] > 0, f"({a[5]['simulated_again']} pieces)")
+check("every tile reads the same either way: the tiles one pass after another saved are all taken", b[5]["tiles_reused"] == 0
+      and d[5]["tiles_reused"] == d[5]["tiles"] and np.array_equal(a[0], d[0]) and np.array_equal(a[1], d[1]),
+      f"({d[5]['tiles_reused']} of {d[5]['tiles']})")
+# two boxes of tile (0, 0) and two of tile (2, 0) on the slopes of a valley with its floor at x = 9, where the regions of
+# the two tiles meet
+valley = np.repeat(1.5 * np.abs(np.arange(-60, 61.0) - 9)[None], 121, 0)
+Pv = [[x, 1.5 * abs(x - 9) + 0.6, z] for x, z in ((4.5, 2), (4.5, 4), (13.5, 2.3), (13.5, 4.3))]
+runs = []
+for w in (1, 3):                                                   # one after the other; both at the same time
+    with tempfile.TemporaryDirectory(prefix="tiles-") as keep:
+        runs.append((settle(Pv, [[0.6] * 3] * 4, range(4), workers=w, ground=valley, cache_dir=keep, **small), sorted(os.listdir(keep))))
+(a, read_a), (c, read_c) = runs
+over = a[3][:2, 0].min() - 9, 9 - a[2][2:, 0].max()                # how far the boxes' sides are past the wall
+check("boxes of two tiles of one pass reach past the wall between their regions", min(over) > 0, f"({min(over) * 1000:.2f} mm)")
+check("neither tile reads the other's boxes, whichever is done first", len(read_a) == 2 and read_a == read_c
+      and np.array_equal(a[0], c[0]) and np.array_equal(a[1], c[1]), f"(max difference {np.abs(a[0] - c[0]).max():.2e} m)")
 
 print("a process killed in the middle of the physics: the processes it started end too")
 KILLED = r"""
