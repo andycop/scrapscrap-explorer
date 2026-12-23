@@ -13,4 +13,4 @@ There is no three-number version between one patch release and the next (1.5.0 a
 1.5.1 on a release branch says its own number from the start of its work (the owner's decision, 2026-12-22): a copy
 built before the release reports the same number as the release itself, and is told apart by its git tag and its
 download's file name."""
-RELEASE = "1.5.2"
+RELEASE = "1.5.3"
