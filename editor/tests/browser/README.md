@@ -180,6 +180,11 @@ OPTIONS, and in each chooses every entry of every list in turn, measuring the en
 its closed box (`lib.mjs` `listsTitled`, also used by `restoffer` and `t47`). It prints a table of the lists with
 their worst case, and lists as INFO the text that a box clips (an ellipsis or a hidden overflow) in each view.
 
+The `dropid` section holds what a drop on the map does with the object id it carries: an unplaced crane dropped
+under the Unplaced list's drag type is placed, and a drop whose id is a name every object inherits (`__proto__`,
+`constructor`, `toString`, `hasOwnProperty`) or that the base does not know places nothing and leaves the level's
+objects and `Object.prototype` as they were. Nothing is saved.
+
 `pictures.mjs` is not a check: it takes the manual's and the README's pictures (`docs/img`) again, with the same
 stand-in game folder, base data, Playwright and headless browser as the checks, on its own port (8796). See "The
 manual's pictures" in `docs/testing.md`.

@@ -57,7 +57,6 @@ export function craneRelays() {
 }
 
 const deg = 180 / Math.PI;
-export const isCrane = (id) => { const bo = S.base.objById.get(id); return !!bo && bo.kind === "crane"; };
 
 export function padOf(id) {
   const p = place(id), bo = S.base.objById.get(id);

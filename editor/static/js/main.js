@@ -228,8 +228,10 @@ canvas.addEventListener("dragover", (e) => {
 canvas.addEventListener("drop", (e) => {
   const kind = e.dataTransfer && e.dataTransfer.getData(KIND_DRAG);
   if (kind && S.level) { e.preventDefault(); e.stopPropagation(); const ev = evt(e); armPlace(null); dropKind(kind, ev.x, ev.z); return; }
+  // The dragged text can come from any page or program, so it is used only when it names an object this level
+  // holds itself: never a name the level's objects merely inherit (such as "__proto__").
   const id = e.dataTransfer && e.dataTransfer.getData(DRAG_TYPE);
-  if (!id || !S.level || !S.base.objById.has(id)) return;
+  if (!id || !S.level || !S.base.objById.has(id) || !Object.prototype.hasOwnProperty.call(S.level.objects, id)) return;
   e.preventDefault(); e.stopPropagation();
   const ev = evt(e);
   armPlace(null);
@@ -296,11 +298,11 @@ function limitSculpt() {
 
 // A level made for another game version (Steam build): when nothing in it needs changing, one question, Continue
 // (relabelled at the next save) or Make a copy instead; when the move loses something, a copy for the new version is
-// the only way on and the original stays as it is. Off until levels record their game version (level_game_field).
+// the only way on and the original stays as it is.
 async function checkLevelGame(name) {
-  let m, st;
-  try { [m, st] = await Promise.all([api.migration(name), api.installStatus()]); } catch (_) { return; }
-  if (!st.level_game_field || m.same || !m.current || S.name !== name) return;
+  let m;
+  try { m = await api.migration(name); } catch (_) { return; }
+  if (m.same || !m.current || S.name !== name) return;
   const from = m.level.steam_build, to = m.current.steam_build, older = +from < +to;
   const was = older ? "the previous game version" : "another game version";
   const items = (m.report.items || []).map((x) => issue(x.level || "warning", x.what, x.why || "", x.todo || ""));

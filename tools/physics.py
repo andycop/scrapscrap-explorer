@@ -12,12 +12,13 @@ a simulation never holds more than the newest few waves; it wakes again when wha
 load would crush it or tip it over, or when a piece moving under it would lift it.
 
 Large areas are cut into square tiles (pieces go by the middle of their box), simulated in parallel processes in four
-passes: tiles simulated at the same time are a tile apart, the ground round each that its pieces may spill onto is
-half a tile wide, so two of them never meet, and each pass sees where the earlier passes' pieces came to rest. Next
-to a tile, the pieces of tiles not simulated yet stand where they were poured, holding the tile's edge up; what comes
-to rest on them (directly or on top of other pieces) is watched when their tile is simulated, and falls again where
-they slump away from under it. Every tile is simulated on its own, so the result doesn't depend on the number of
-processes.
+passes: the tiles of a pass are a tile apart, the ground round each that its pieces may spill onto is half a tile
+wide, so two of them never meet, and each pass sees where the earlier passes' pieces came to rest. A tile doesn't
+wait for the whole of the passes before its own, only for their tiles round it, which are all it would see of them:
+where tiles are far apart, the passes overlap. Next to a tile, the pieces of tiles not simulated yet stand where they
+were poured, holding the tile's edge up; what comes to rest on them (directly or on top of other pieces) is watched
+when their tile is simulated, and falls again where they slump away from under it. Every tile is simulated on its
+own, so the result doesn't depend on the number of processes or on the order the tiles finish in.
 
 With a folder to keep them in (settle's cache_dir), each tile's result is saved under a digest of everything its
 simulation reads (_job_key: this code, the engine and its options, the tile's ground, boxes, cliffs and pieces, and
@@ -35,6 +36,7 @@ with neither, available() is False and the builder skips this step.
 """
 import contextlib
 import hashlib
+import heapq
 import json
 import os
 import platform
@@ -60,7 +62,7 @@ finally:
 S = np.array([[1.0, 0, 0], [0, 0, 1.0], [0, 1.0, 0]])    # game (x, y up, z) <-> MuJoCo (x, y, z up); its own inverse
 
 # tile, margin: tile size and the ground around it a tile's pieces may spill onto (m; at most half a tile, so that the
-# regions of tiles simulated at the same time, a tile apart, don't overlap). halo: the band round a tile in
+# regions of the tiles of a pass, a tile apart, don't overlap). halo: the band round a tile in
 # which pieces of tiles not simulated yet stand where they were poured, holding the tile's edge up (m), so a pile cut
 # by a tile border doesn't spill across it. wave: pieces released at once.
 # A wave runs t_min..t_max seconds, until `landed` of its pieces move slower than v_land (m/s). Speeds are checked
@@ -1005,7 +1007,7 @@ def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=No
 
 
 def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
-            box3d=None, cache_dir=None, stop=None, **opt):
+            box3d=None, cache_dir=None, stop=None, overlap=True, **opt):
     """Pivots and rotation matrices of every piece after the movable ones (indices into P) came to rest. P pivots (n, 3),
     R rotation matrices (n, 3, 3), SC scales, mi mesh indices into mesh = (V, T, vo, to) (meshes.Meshes.meshes); H the
     height grid at geo = (ox, oz, cell); boxes = (centres, rotations, half sizes) of fixed boxes; extra = [(V, T)]
@@ -1023,7 +1025,10 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     stop, optional: called every STOP_EVERY seconds while tiles run, to stop the simulation (a cancelled build) by
     raising something that is not an Exception (build_level.Cancelled, as KeyboardInterrupt is not): then the worker
     processes are ended at once, with the tiles they run, and the exception goes on to the caller. The tiles finished
-    before it are saved (cache_dir) as usual, whole, so the next run takes them."""
+    before it are saved (cache_dir) as usual, whole, so the next run takes them.
+    overlap: True, a tile starts as soon as the tiles of earlier passes round it are done; False, once every tile of
+    the passes before its own is (the same result, later: for comparing the two). Not an option of the simulation
+    (it is not in the digests of _job_key), so either takes the other's saved tiles."""
     import multiprocessing as mp
     o = dict(DEFAULTS, **opt)
     if not 0 <= float(o["margin"]) <= float(o["tile"]) / 2:
@@ -1057,7 +1062,60 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     tid = {t: int(tile_of[ids[0]]) for t, ids in tiles.items()}
     newP, newR, lifts, shifts = P.copy(), R.copy(), np.zeros(len(P)), np.zeros(len(P))
     blo, bhi = lo.copy(), hi.copy()                          # boxes where the pieces are now
-    static = ~is_mv                                          # the pieces that stay, and each pass's pieces once at rest
+    # The passes: tiles whose column and row are both even first, then odd and even, even and odd, both odd. A tile
+    # starts as soon as the tiles of earlier passes within two tiles of it are done, not when the whole of the passes
+    # before its own is. Two and not one: the regions of tiles two apart can touch, and a mesh reaches a little past its
+    # region's walls. The regions of tiles further apart are at least a whole tile apart (the margin is at most half
+    # one). So it sees what it would see then: where the earlier passes' pieces came to rest, and which of them rest on
+    # pieces still to come; and nothing of its own pass or the later ones. The result is the same either way.
+    ps = {t: (t[0] % 2) + 2 * (t[1] % 2) for t in tiles}
+    piece_pass = np.full(len(P), -1, np.int64)               # the pass of each moved piece's tile (-1: a piece that stays)
+    piece_pass[mv] = (ti % 2) + 2 * (tj % 2)
+    in_pass = [frozenset(tid[t] for t in tiles if ps[t] == c) for c in range(4)]
+    later = [frozenset(tid[t] for t in tiles if ps[t] > c) for c in range(4)]
+    if overlap:
+        deps = {t: [u for u in ((t[0] + x, t[1] + y) for x in range(-2, 3) for y in range(-2, 3))
+                    if u in tiles and ps[u] < ps[t]] for t in tiles}
+    else:                                                    # every tile of the passes before
+        deps = {t: [u for u in tiles if ps[u] < ps[t]] for t in tiles}
+    succ = {t: [] for t in tiles}                            # the tiles waiting for each
+    for t, du in deps.items():
+        for u in du:
+            succ[u].append(t)
+    # Of the tiles ready to go, the one with the longest chain of tiles waiting on it goes first, a tile's time
+    # reckoned by its pieces: the chain through the densest piles sets the physics' time, so it starts as early as it can.
+    rank = {}
+    for t in sorted(tiles, key=lambda t: -ps[t]):
+        rank[t] = len(tiles[t]) + max((rank[u] for u in succ[t]), default=0)
+    vp = np.full(len(P), -1, np.int64)                       # the pass of the tile that last put each piece where it is
+    pend = {}                                                # {piece: ({tile}, support)}: at rest on pieces still to come
+
+    def job_of(t):
+        """Tile t's job (_job), from what the earlier passes left: the pieces that stay and those of the earlier
+        passes, where they are now, round it; the pieces at rest on pieces of its tile that it watches, and the ones
+        static here that move later; the pieces of tiles still to come next to it, as poured. With the watched pieces'
+        entries as they were, for when it is done."""
+        c, (a, b), ids = ps[t], t, tiles[t]
+        region = (a * ts - m, b * ts - m, (a + 1) * ts + m, (b + 1) * ts + m)
+        k = (bhi[:, 0] >= region[0]) & (blo[:, 0] <= region[2]) & (bhi[:, 2] >= region[1]) & (blo[:, 2] <= region[3])
+        sq = np.flatnonzero(k & (~is_mv | ((vp >= 0) & (vp < c))))
+        st = [(int(q), newP[q].copy(), newR[q].copy()) for q in sq]   # copies: results land meanwhile
+        watch, unst, view = {}, {}, {}
+        for q in sq[is_mv[sq]].tolist():
+            e = pend.get(q)
+            s = e[0] & (in_pass[c] | later[c]) if e is not None else None   # the tiles of this pass and later ones
+            if not s:
+                continue
+            mine = s & in_pass[c]                            # each to one tile of this pass, if on its ground
+            if mine and min(mine) == tid[t] and blo[q, 0] >= region[0] + 1 and bhi[q, 0] <= region[2] - 1 \
+                    and blo[q, 2] >= region[1] + 1 and bhi[q, 2] <= region[3] - 1:
+                watch[q], view[q] = e[1], (s, e[1])
+            elif s & later[c]:                               # static here, watched later
+                unst[q] = s & later[c]
+        band = (a * ts - hb, b * ts - hb, (a + 1) * ts + hb, (b + 1) * ts + hb)
+        k = (piece_pass >= c) & (hi[:, 0] >= band[0]) & (lo[:, 0] <= band[2]) & (hi[:, 2] >= band[1]) & (lo[:, 2] <= band[3])
+        halo = [(int(q), P[q], R[q], float(lo[q, 1]), int(tile_of[q])) for q in np.flatnonzero(k & (tile_of != tid[t]))]
+        return (np.array(ids, np.int64), region, st, halo, watch, unst), view
     workers = max(1, min(int(workers or min(16, max(1, (os.cpu_count() or 2) // 2))), len(tiles) or 1))
     stats = []
     n_done = [0, 0, 0, 0]                                    # tiles done, their pieces, of those reused: pieces, tiles
@@ -1087,6 +1145,8 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
         ctx.set_forkserver_preload([__name__])
     else:
         ctx = mp.get_context("spawn")
+    t_first = t_last = None                                  # the first tile's start, the last one's end
+    early = 0                                                # tiles started before the passes before their own were done
     with tempfile.TemporaryDirectory(prefix="physics-", dir=tmp_dir, ignore_cleanup_errors=True) as wd:   # (Windows may hold a file)
         for k, a in dict(P=P, R=R, lo=lo, hi=hi, V=np.asarray(V, np.float64), vo=np.asarray(vo), H=np.asarray(H, np.float64),
                          key=key.ravel(), ukey=ukey, hv=np.concatenate(hp), ho=ho, bc=bc, bR=bR, bh=bh,
@@ -1099,88 +1159,77 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
         # multiprocessing.Pool would wait for that process's job for ever. Its processes start as the first jobs go in
         # (_main_hidden).
         ex = ProcessPoolExecutor(workers, mp_context=ctx, initializer=_init, initargs=(wd, extra, o, box3d))
+        t_first = time.time()
         try:
-            # {piece: ({tile}, support)}: pieces at rest on pieces of tiles still to come, watched when those come
-            pending, left = {}, set(tid.values())
-            for c in range(4):
-                keys = [t for t in tiles if (t[0] % 2) + 2 * (t[1] % 2) == c]
-                if not keys:
-                    continue
-                now = {tid[t] for t in keys}
-                left -= now
-                claim = {}                                                    # each to one tile of this pass
-                for q, (s, _) in pending.items():
-                    if s & now:
-                        claim.setdefault(min(s & now), []).append(q)
-                sq = np.flatnonzero(static)
-                pq = np.flatnonzero(~static)                                  # movable pieces not simulated yet
-                jobs = []
-                for t in keys:                                        # (a stop is heard between the tiles' set-ups:
-                    if stop is not None:                              # a whole pass's take seconds on a whole map)
-                        stop()
-                    (a, b), ids = t, tiles[t]
-                    region = (a * ts - m, b * ts - m, (a + 1) * ts + m, (b + 1) * ts + m)
-                    k = (bhi[sq, 0] >= region[0]) & (blo[sq, 0] <= region[2]) & (bhi[sq, 2] >= region[1]) & (blo[sq, 2] <= region[3])
-                    st = [(int(q), newP[q].copy(), newR[q].copy()) for q in sq[k]]   # copies: results land meanwhile
-                    watch = {q: pending[q][1] for q in sorted(claim.get(tid[t], ())) if blo[q, 0] >= region[0] + 1
-                             and bhi[q, 0] <= region[2] - 1 and blo[q, 2] >= region[1] + 1 and bhi[q, 2] <= region[3] - 1}   # on its ground
-                    unst = {}                                                 # static here, watched later
-                    for q, (s, _) in pending.items():
-                        if s & left and q not in watch and bhi[q, 0] >= region[0] and blo[q, 0] <= region[2] \
-                                and bhi[q, 2] >= region[1] and blo[q, 2] <= region[3]:
-                            unst[q] = s & left
-                    band = (a * ts - hb, b * ts - hb, (a + 1) * ts + hb, (b + 1) * ts + hb)
-                    k = (hi[pq, 0] >= band[0]) & (lo[pq, 0] <= band[2]) & (hi[pq, 2] >= band[1]) & (lo[pq, 2] <= band[3]) & (tile_of[pq] != tid[t])
-                    halo = [(int(q), P[q], R[q], float(lo[q, 1]), int(tile_of[q])) for q in pq[k]]   # neighbours, as poured
-                    jobs.append((np.array(ids, np.int64), region, st, halo, watch, unst))
-                jobs.sort(key=lambda j: -len(j[0]))                   # the biggest first: they set the pass's time
-                tp, got, n0 = time.time(), [], len(stats)
-                keys = []
-                for j in jobs:                                        # (a stop is heard between the digests)
-                    if stop is not None:
-                        stop()
-                    keys.append(_job_key(j, world) if world is not None else None)
-                saved = [cache_read(cache_dir, k) if k else None for k in keys]
-                with _main_hidden():
-                    futs = {ex.submit(_job, j): k for j, k, r in zip(jobs, keys, saved) if r is None}
+            waiting = {t: len(du) for t, du in deps.items()}
+            ready = [(-rank[t], t) for t in tiles if not waiting[t]]
+            heapq.heapify(ready)
+            running, views = {}, {}
+            to_go = [sum(1 for t in tiles if ps[t] == c) for c in range(4)]
+            done_pass = [[0, 0, 0, 0] for _ in range(4)]    # tiles, pieces, of earlier passes fell again, tiles reused
 
-                def results():                                        # the saved ones, then the others as they finish
-                    for r, k in zip(saved, keys):
-                        if r is not None:
-                            yield r, k
-                    todo = set(futs)
-                    while todo:                                       # (stop asked between tiles and while they run;
-                        done, todo = wait_any(todo, timeout=None if stop is None else STOP_EVERY, return_when=FIRST_COMPLETED)
-                        for fut in done:                              # the tiles that have just finished are saved first)
-                            r = fut.result()
-                            if futs[fut]:
-                                cache_write(cache_dir, futs[fut], r)
-                            yield r, futs[fut]
-                        if stop is not None:
-                            stop()
-                for (ids, P2, R2, lf, sh, s, kept, dep), k in results():
-                    newP[ids] = P2; newR[ids] = R2; lifts[ids] += lf; shifts[ids] += sh; stats.append(s); got.append(ids)
+            def finish(t, res, k):
+                """Tile t's result (simulated, or saved by an earlier build) taken in: where its pieces came to rest,
+                which of them rest on pieces still to come; the tiles waiting for it may go once it is in."""
+                nonlocal t_last
+                ids, P2, R2, lf, sh, s, kept, dep = res
+                c = ps[t]
+                newP[ids] = P2; newR[ids] = R2; lifts[ids] += lf; shifts[ids] += sh; stats.append(s)
+                if k:
+                    s["key"] = k
+                blo[ids], bhi[ids] = boxes_of(newP[ids], newR[ids], SC[ids], mi[ids], V, vo)
+                vp[ids] = c
+                own = int(np.count_nonzero(tile_of[ids] == tid[t]))   # the tile's own pieces: not the pieces of
+                n_done[0] += 1                                         # earlier passes it watched, so the count
+                n_done[1] += own                                       # ends at the moved pieces
+                if s.get("cached"):
+                    n_done[2] += own; n_done[3] += 1
+                tick()
+                view = views.pop(t)
+                kept = {q: view[q] for q in kept if q in view}         # still on what held them up before
+                for q in ids.tolist():
+                    pend.pop(q, None)
+                pend.update(kept)
+                for q, (tt, sp) in dep.items():
+                    pend[q] = (tt | kept[q][0], sp) if q in kept else (tt, sp)
+                for u in succ[t]:
+                    waiting[u] -= 1
+                    if not waiting[u]:
+                        heapq.heappush(ready, (-rank[u], u))
+                dp = done_pass[c]
+                dp[0] += 1; dp[1] += len(tiles[t]); dp[2] += s["again"]; dp[3] += bool(s.get("cached"))
+                to_go[c] -= 1
+                t_last = time.time()
+                if not to_go[c]:
+                    log(f"physics pass {c + 1} of 4: {dp[0]} tiles, {dp[1]:,} pieces, {dp[2]:,} pieces of earlier passes "
+                        f"fell again, done {t_last - t_first:.1f} s in"
+                        + (f"; {dp[3]} of the tiles reused from the last build" if world is not None else ""))
+
+            while ready or running:
+                while ready and len(running) < workers:      # one job per process, so the next to go is still the best
+                    if stop is not None:                     # (a stop is heard between the tiles' set-ups and digests)
+                        stop()
+                    t = heapq.heappop(ready)[1]
+                    early += any(to_go[x] for x in range(ps[t]))   # before every tile of the passes before was done
+                    j, views[t] = job_of(t)
+                    k = _job_key(j, world) if world is not None else None
+                    r = cache_read(cache_dir, k) if k else None
+                    if r is not None:                        # in at once: the tiles waiting for it may go
+                        finish(t, r, k)
+                    else:
+                        with _main_hidden():
+                            running[ex.submit(_job, j)] = (t, k)
+                if not running:
+                    continue
+                done, _ = wait_any(running, timeout=None if stop is None else STOP_EVERY, return_when=FIRST_COMPLETED)
+                for fut in sorted(done, key=lambda f: running[f][0]):   # (the tiles that have just finished are saved
+                    t, k = running.pop(fut)                              # before a stop is asked)
+                    r = fut.result()
                     if k:
-                        s["key"] = k
-                    own = int(np.count_nonzero(~static[ids]))         # the tile's own pieces: not the pieces of
-                    n_done[0] += 1                                    # earlier passes it watched (static by now),
-                    n_done[1] += own                                  # so the count ends at the moved pieces
-                    if s.get("cached"):
-                        n_done[2] += own; n_done[3] += 1
-                    tick()
-                    kept = {q: pending[q] for q in kept if q in pending}   # still on what held them up before
-                    for q in ids.tolist():
-                        pending.pop(q, None)
-                    pending.update(kept)
-                    for q, (tt, sp) in dep.items():
-                        pending[q] = (tt | kept[q][0], sp) if q in kept else (tt, sp)
-                pending = {q: (s & left, sp) for q, (s, sp) in pending.items() if s & left}
-                g = np.concatenate(got)
-                static[g] = True
-                blo[g], bhi[g] = boxes_of(newP[g], newR[g], SC[g], mi[g], V, vo, stop)
-                log(f"physics pass {c + 1} of 4: {len(jobs)} tiles, {sum(len(j[0]) for j in jobs):,} pieces, "
-                    f"{sum(s['again'] for s in stats[n0:]):,} pieces of earlier passes fell again, {time.time() - tp:.1f} s"
-                    + (f"; {sum(r is not None for r in saved)} of the tiles reused from the last build" if world is not None else ""))
+                        cache_write(cache_dir, k, r)
+                    finish(t, r, k)
+                if stop is not None:
+                    stop()
         except BaseException as e:
             if not isinstance(e, Exception):                     # a stop (or Ctrl+C): the tiles running now are not
                 _end_workers(ex)                                 # wanted, and shutdown would wait for them to finish
@@ -1204,9 +1253,12 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     side = np.linalg.norm((newP[mv] - P[mv])[:, [0, 2]], axis=1) if len(mv) else np.zeros(1)
     lf = lifts[mv] if len(mv) else np.zeros(1)
     sh = shifts[mv] if len(mv) else np.zeros(1)
+    work, span = sum(s["seconds"] for s in stats), t_last - t_first if t_last else 0.0
     info = dict(pieces=int(len(mv)), tiles=len(tiles), processes=workers, start_method=ctx.get_start_method(),
                 seconds=round(time.time() - t0, 1),
-                cpu_seconds=round(sum(s["seconds"] for s in stats), 1),
+                cpu_seconds=round(work, 1),
+                busy=round(work / (workers * span), 2) if span > 0 else 0.0,     # the share of the processes' time on tiles
+                tiles_started_early=early,
                 model_building_seconds=round(sum(s["build_seconds"] for s in stats), 1),
                 woken=int(sum(s["woken"] for s in stats)), simulated_again=int(sum(s["again"] for s in stats)),
                 slowest_tile_seconds=round(max((s["seconds"] for s in stats), default=0.0), 1),

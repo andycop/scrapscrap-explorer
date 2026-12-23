@@ -5,9 +5,9 @@ import { app, select, scheduleAnalysis, runAnalysis, recompose, isSettled } from
 import { history, valueCmd } from "./history.js";
 import { objectReport } from "./analysis.js";
 import { snapshot, commitPlacement, setPosition, setYaw, setPad, resetObject, deleteObject, setCraneCost, putAway, riderPieces } from "./objects.js";
-import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padFall, PAD_LO, PAD_HI, PAD_FAR, REACH_MIN, REACH_MAX, PAD_MAX_SLOPE, padMask, padFarLimit, MAX_ADDED_CRANES, addedCraneCount, craneLimitText } from "./cranes.js";
+import { craneReport, craneRelays, craneCost, CRANE_COST, NO_PICKUP, padOf, padFall, PAD_LO, PAD_HI, REACH_MIN, REACH_MAX, PAD_MAX_SLOPE, padMask, padFarLimit, MAX_ADDED_CRANES, addedCraneCount, craneLimitText } from "./cranes.js";
 import { makeAnother } from "./tools/select.js";
-import { FIXES, planPadFix, issueRow, issueList } from "./problems.js";
+import { FIXES, planPadFix, issueList } from "./problems.js";
 import { metres } from "./issues.js";
 import { el, sub, numberField, toast, modal, details, help, objectHead } from "./ui.js";
 import { LAYERS, LAYER_GROUPS } from "./render.js";

@@ -152,24 +152,11 @@ def unlisted_levels():
     return out
 
 
-def write_atomic(path, data):
-    path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    if isinstance(data, str):
-        tmp.write_text(data, encoding="utf-8")
-    else:
-        tmp.write_bytes(data)
-    paths.replace_retry(tmp, path)
+write_atomic = paths.write_atomic                        # a temporary file and a rename (one helper, in paths.py)
 
 
 def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
-# Levels record the game version they were made for (level.json "game": {"steam_build", "migrated_from"}) once the
-# builder's worldfile accepts the field (worldfile.LEVEL_GAME_KEYS); until then nothing is written, no question is
-# asked, and every level builds as before.
-LEVEL_GAME_FIELD = hasattr(worldfile, "LEVEL_GAME_KEYS")
 
 
 def current_game():
@@ -661,14 +648,6 @@ def rider_counts():
     return {str(bid): int((~ps[np.asarray(B.body_sel[k])]).sum()) for k, bid in enumerate(B.ids)}
 
 
-@app.get("/api/base/rider_counts")
-def base_rider_counts():
-    """{building id: number of loose pieces riding on it} (buildings with none are listed with 0)."""
-    out = {o["id"]: 0 for o in base().meta["objects"] if o["kind"] == "building"}
-    out.update(rider_counts())
-    return jsonify(out)
-
-
 @app.get("/api/base/<name>.f32")
 def base_grid(name):
     if name not in ("height", "scrap", "pileh"):
@@ -728,7 +707,7 @@ def levels_new():
     if (d / "level.json").exists() and not body.get("overwrite"):
         abort(409, f"level {name} already exists")
     doc = new_document(name)
-    if LEVEL_GAME_FIELD and current_game():
+    if current_game():
         doc["game"] = current_game()
     b = base()
     if body.get("base") is not None:                     # where the level puts the base (optional)
@@ -809,20 +788,19 @@ def level_put(name):
     doc["name"] = name
     doc["modified"] = now()
     with lock:
-        if LEVEL_GAME_FIELD:                            # the game record changes only to the current version (Continue)
-            old = {}
-            if (d / "level.json").exists():
-                try:
-                    old = json.loads((d / "level.json").read_text(encoding="utf-8")).get("game") or {}
-                except (OSError, ValueError):
-                    old = {}
-            new = doc.get("game") or {}
-            cur = current_game() or {}
-            if new.get("steam_build") != old.get("steam_build") and new.get("steam_build") != cur.get("steam_build"):
-                if old:
-                    doc["game"] = old
-                else:
-                    doc.pop("game", None)
+        old = {}                                        # the game record changes only to the current version (Continue)
+        if (d / "level.json").exists():
+            try:
+                old = json.loads((d / "level.json").read_text(encoding="utf-8")).get("game") or {}
+            except (OSError, ValueError):
+                old = {}
+        new = doc.get("game") or {}
+        cur = current_game() or {}
+        if new.get("steam_build") != old.get("steam_build") and new.get("steam_build") != cur.get("steam_build"):
+            if old:
+                doc["game"] = old
+            else:
+                doc.pop("game", None)
         write_atomic(d / "level.json", json.dumps(doc, indent=1))
     return jsonify(ok=True, modified=doc["modified"])
 
@@ -1647,9 +1625,9 @@ def run_build(name, d, stop=None, ended=None):
         r = build_level.build(d, build_dir, data_dir=paths.game_data_dir(), pristine_dir=paths.pristine_dir(),
                               log=log, progress=progress_event, cancel=stop.is_set if stop is not None else None)
     except Exception as ex:                             # noqa: BLE001 (the builder returns its own crashes; this is a fault around it)
-        traceback.print_exc()
-        r = dict(ok=False, crashed=True, error=f"{type(ex).__name__}: {ex}", warnings=[], stats={},
-                 fails=[f"the builder could not start ({type(ex).__name__}: {ex}); nothing was written"])
+        traceback.print_exc()                           # the detail is in the log (and the record), never in the reply
+        record(crashed=True, fails=[build_fault()], error=f"the builder could not start: {type(ex).__name__}: {ex}")
+        return build_fault_reply()
     if r.get("cancelled"):                              # build/ untouched: build_input/ as it was, its record last
         if ended is not None:
             ended["cancelled"] = True
@@ -1662,6 +1640,9 @@ def run_build(name, d, stop=None, ended=None):
         return jsonify(ok=False, built=False, cancelled=True, fails=[], warnings=[], leftover=left or None,
                        restore_problem=trouble,
                        message=cancelled_message(trouble, left))
+    if r.get("crashed") and r.get("unexpected"):        # an exception the builder has no plain words for (it logged it)
+        record(crashed=True, fails=[build_fault()], error=r.get("error"))
+        return build_fault_reply()
     if r.get("crashed"):                                # previous build files untouched; this record says it failed
         record(crashed=True, fails=list(r["fails"]), error=r.get("error"))
         return jsonify(ok=False, built=False, crashed=True, error=f"builder crashed: {r.get('error')}",
@@ -1672,6 +1653,30 @@ def run_build(name, d, stop=None, ended=None):
                    without_physics=without_physics(r["warnings"]),
                    written=paths.display(build_dir), files=sorted(p.name for p in build_dir.iterdir()) if build_dir.exists() else [],
                    preview=(build_dir / "preview.png").exists(), summary=build_summary(st), report=report)
+
+
+def log_place():
+    """Where the user can read what the editor printed: the packaged apps send it to logs/app.log in their data folder
+    (packaging/windows/app.py LogFile, also the Mac app's); run from source, it goes to the terminal the editor runs in."""
+    folder = getattr(sys.stdout, "folder", None)
+    if type(sys.stdout).__name__ == "LogFile" and folder is not None:
+        return f"the editor's log, {paths.display(Path(folder) / 'app.log')}"
+    return "the terminal window the editor runs in"
+
+
+def build_fault():
+    """The line a build that stopped on an unexpected error shows (the reply, the Build window and the build record):
+    the editor's own words and where the details are, never the exception's text."""
+    return ("The build stopped on an unexpected error in the editor. Nothing was written, and the previous build is "
+            f"unchanged. Build again; if it happens again, report it with the details in {log_place()}.")
+
+
+BUILD_FAULT_ERROR = "builder crashed: an unexpected error (the details are in the editor's log)"
+
+
+def build_fault_reply():
+    msg = build_fault()
+    return jsonify(ok=False, built=False, crashed=True, error=BUILD_FAULT_ERROR, message=msg, fails=[msg], warnings=[]), 500
 
 
 RESTORE_KEPT = ("The editor could not put back all of the files it keeps about the level's last build "
@@ -1927,7 +1932,6 @@ def install_status():
         out["backup"]["build"] = f"{info['label']} build {info['steam_build']}" if info["steam_build"] else info["label"]
     out["game_platform"] = paths.game_platform(gdir)
     out["game_build"] = current_game()
-    out["level_game_field"] = LEVEL_GAME_FIELD
     out["game_update"] = game_update(gdir, pdir) if out["backup"]["exists"] and out["game_dir_ok"] else None
     import gamesetup                                    # can the editor set itself up for the installed game version?
     out.update(gamesetup.status(gdir, pdir) if out["game_update"] else dict(update_ready=False, update_build=None, update_problem=None))
@@ -2971,6 +2975,23 @@ def err(e):
     return jsonify(ok=False, error=getattr(e, "description", str(e))), e.code
 
 
+def local_server(port):
+    """The editor's HTTP server on 127.0.0.1: werkzeug's, a thread for each request (as make_server(threaded=True)
+    gives), bound without asking the system for the host name of 127.0.0.1. Python's HTTPServer.server_bind asks for
+    it (socket.getfqdn) and nothing here uses it; on some Macs that lookup waits about 35 seconds in the system's mDNS
+    search before the editor answers (packaging/macos/mac_app.py, "Start time", whose local_names() covers the Mac
+    app). The name is set to "localhost", what that lookup usually answers."""
+    import socketserver
+    from werkzeug.serving import ThreadedWSGIServer
+
+    class Server(ThreadedWSGIServer):
+        def server_bind(self):
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = "localhost", self.server_address[1]
+
+    return Server("127.0.0.1", port, app)
+
+
 def main():
     try:
         paths.config()
@@ -2998,8 +3019,7 @@ def main():
               + ", ".join(repr(n) for n in odd[:20]) + (" ..." if len(odd) > 20 else "")
               + ". Rename the folder to list it.", flush=True)
     quiet_server_banner()
-    from werkzeug.serving import make_server
-    srv = make_server("127.0.0.1", a.port, app, threaded=True)   # holds the port first: if it is in use, only that is said
+    srv = local_server(a.port)                           # holds the port first: if it is in use, only that is said
     print(f"level editor on {url} (running on this computer only; stop it with Ctrl+C)", flush=True)
     if not launch_first_start(url):
         say_ready()

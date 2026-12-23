@@ -9,6 +9,7 @@ Never touches the live site: guard_network() refuses every name and address but 
 import json
 import re
 import socket
+import socketserver
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -63,6 +64,15 @@ def guard_network():
 
     socket.getaddrinfo, socket.create_connection, socket.socket.connect = getaddrinfo, create_connection, connect
     _guard["on"] = True
+
+
+class _Server(ThreadingHTTPServer):
+    """ThreadingHTTPServer, bound without asking the system for the host name of 127.0.0.1 (server.local_server says
+    why: on some Macs that lookup waits about 35 seconds)."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
 
 
 # ---------------------------------------------------------------- replies
@@ -164,7 +174,7 @@ class FakeSite:
 
             do_GET = do_POST = do_DELETE = do_PUT = _any
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = _Server(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         self.origin = f"http://127.0.0.1:{self.port}"

@@ -2,10 +2,10 @@
 // Showing problems: one-click fixes, the clickable problem row (validation panel, build report, pre-flight, install
 // dialog), and the build's own checks turned into plain words.
 import { S, place, startAt, BASE_ID } from "./state.js";
-import { app, select, setTool, recompose, runAnalysis } from "./app.js";
+import { app, select, setTool, runAnalysis } from "./app.js";
 import { history } from "./history.js";
 import { snapshot, commitPlacement, setPad, resetObject } from "./objects.js";
-import { planPad, clearSweep, padHeightProblem, padDistanceProblem, padFarLimit, padOf, padLift, PAD_LO, PAD_HI, PAD_FAR } from "./cranes.js";
+import { planPad, clearSweep, padHeightProblem, padDistanceProblem, padFarLimit, padOf, padLift } from "./cranes.js";
 import { issue, plural } from "./issues.js";
 import { resetSculptArea } from "./sculptcheck.js";
 import { moveBuildingAway, objName } from "./clash.js";
@@ -378,8 +378,6 @@ export function preflightTitle(errors) {
   if (blocking) return `${plural(blocking, "problem")} will make this build fail`;
   return `${plural(errors.length, "problem")} will cause trouble in the game`;
 }
-
-export { PAD_LO, PAD_HI, PAD_FAR };
 
 // ---------------------------------------------------------------- install, restore and import messages
 const STEAM_VERIFY = "Let Steam verify the game files (right-click the game, Properties, Installed Files, Verify integrity)";

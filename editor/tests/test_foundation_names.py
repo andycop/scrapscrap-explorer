@@ -119,7 +119,7 @@ def md_text(t):
 DOCS = [r'"(?:%s)"' % ALT, r'\*\*(?:%s)\*\*' % ALT, r'\*\*Rest\.\*\*', r'\b(?:rest|surface|conform) foundation\b', r'[Ff]oundation (?:to |is |mode )?(?:rest|surface|conform)\b',
         r'(?:[Ss]witch\w*|level|[Ss]ets?|[Cc]hoose) (?:this level |Foundation )?(?:to |on )(?:rest|surface|conform)\b(?! of| on (?:top|and))',
         r'(?:^|[-:] )(?:rest|original|surface|conform)(?: \([^)]*\))?, (?:rest|original|surface|conform)\b']
-for rel in ("docs/manual.md", "README.md", "docs/release-notes/1.5.0.md", "CONTRIBUTING.md"):
+for rel in ("docs/manual.md", "README.md", "docs/release-notes/1.5.0.md", "docs/release-notes/1.5.2.md", "CONTRIBUTING.md"):
     t = md_text(read(REPO / rel))
     hits = [f"{n}: {m.group(0)}" for n, line in enumerate(t.split("\n"), 1) for rx in DOCS for m in [re.search(rx, line)] if m]
     check(f"{rel}: no stored word shown as a foundation's name", not hits, hits[:6])

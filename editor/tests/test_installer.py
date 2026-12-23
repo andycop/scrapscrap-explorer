@@ -72,6 +72,38 @@ def raises(fn, text):
     return False, "no error"
 
 
+def running_as(proc, name, secs=10):
+    """Wait until the stand-in process runs under its own name (its start has finished), up to secs: a fixed half
+    second was not always enough on GitHub's macOS runner. Returns what psutil last saw of it, for a check's detail."""
+    import psutil
+    seen, end = "not seen", time.time() + secs
+    while time.time() < end:
+        if proc.poll() is not None:
+            return f"it ended at once, exit {proc.returncode}"
+        try:
+            p = psutil.Process(proc.pid)
+            got = (p.name(), Path(p.exe()).name)
+        except psutil.Error as e:
+            seen = repr(e)
+        else:
+            seen = f"seen as {got[0]!r}, program {got[1]!r}"
+            if name.lower() in (got[0].lower(), got[1].lower()):
+                return seen
+        time.sleep(0.1)
+    return seen
+
+
+def place_stand_in(src, dst):
+    """The stand-in program at dst: a copy under another name. On macOS the copy is signed again, for this computer only
+    (codesign comes with the system): python.org's Python is signed together with its app's Info.plist, so macOS stops a
+    plain copy of it outside the app at once (SIGKILL, "Taskgated Invalid Signature"). Not a hard link: macOS names a
+    process's program by its file, so while there is a link, this test's own Python is given the stand-in's path too and
+    counts as the running game."""
+    shutil.copy(src, dst)
+    if sys.platform == "darwin":
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(dst)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def no_temp_files():
     return not list(GAME.glob("*" + installer.TMP_SUFFIX)) and not list(BACKUP.glob("*" + installer.TMP_SUFFIX))
 
@@ -90,35 +122,48 @@ installer.game_running = real_running
 # 3. real process detection: run a stand-in process with the configured name (a copy of sleep, or of ping on Windows)
 if sys.platform == "win32":
     stand_in = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "PING.EXE", FAKE_PROC + ".exe", ["-n", "30", "127.0.0.1"])
-elif sys.platform == "darwin":       # macOS kills a copy of a system program (/bin/sleep) at once; a copy of Python runs
-    stand_in = (Path(os.path.realpath(sys.executable)), FAKE_PROC, ["-c", "import time; time.sleep(30)"])
+elif sys.platform == "darwin":       # macOS stops a copy of a system program (/bin/sleep) at once; one of Python runs, signed again
+    # The program running this test, not sys.executable: in a framework build of Python (python.org's, which GitHub's
+    # macOS runners install) bin/python3.x is a launcher that replaces itself with Resources/Python.app/Contents/MacOS/
+    # Python (CPython Makefile.pre.in installs Mac/pythonw there; Mac/Tools/pythonw.c), so a copy runs as "Python".
+    import psutil
+    stand_in = (Path(psutil.Process().exe()), FAKE_PROC, ["-c", "import time; time.sleep(30)"])
 else:
     stand_in = (Path(shutil.which("sleep") or "/nonexistent"), FAKE_PROC, ["30"])
 STAND_IN_ENV = dict(os.environ, PYTHONHOME=sys.base_prefix) if sys.platform == "darwin" else None  # the copy finds its library
-if stand_in[0].is_file():
+runs = stand_in[0].is_file()
+if runs:
     exe = ROOT / stand_in[1]
-    shutil.copy(stand_in[0], exe)
+    place_stand_in(stand_in[0], exe)
     proc = subprocess.Popen([str(exe), *stand_in[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=STAND_IN_ENV)
-    time.sleep(0.5)
-    try:
-        check("detects a running process by name (psutil)", installer.game_running())
-        ok, msg = raises(lambda: installer.restore(), "game is running")
-        check("  restore refused while it runs", ok, msg)
-    finally:
-        proc.kill(); proc.wait()
-    check("  not running after it exits", not installer.game_running())
+    seen = running_as(proc, exe.name)
+    runs = not (proc.poll() is not None and proc.returncode < 0)
+    if not runs:                         # stopped by the system at once: no stand-in can run on this machine
+        print(f"SKIP  real process detection: the stand-in was stopped by the system ({seen})")
+    else:
+        try:
+            check("detects a running process by name (psutil)", installer.game_running(), seen)
+            ok, msg = raises(lambda: installer.restore(), "game is running")
+            check("  restore refused while it runs", ok, msg)
+        finally:
+            proc.kill(); proc.wait()
+        gone = time.time() + 10          # GitHub's Windows runner has listed the ended stand-in a moment after wait()
+        while installer.game_running() and time.time() < gone:
+            time.sleep(0.2)
+        check("  not running after it exits", not installer.game_running())
 else:
     print("SKIP  real process detection: no stand-in program found")
 
 # 3b. the tests ignore the real game (needs.ignore_real_game): a process with the game's own name is not seen
-if stand_in[0].is_file() and sys.platform != "win32":
+if runs and sys.platform != "win32":
     exe = ROOT / "scrapscrap.x86_64"
-    shutil.copy(stand_in[0], exe)
+    place_stand_in(stand_in[0], exe)
     proc = subprocess.Popen([str(exe), *stand_in[2]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=STAND_IN_ENV)
-    time.sleep(0.5)
+    seen = running_as(proc, exe.name)
     try:
-        check("a process with the real game's name is ignored by the tests", not installer.game_running()
-              and installer.game_running.real())         # (the unwrapped check does see it)
+        wrapped, real = installer.game_running(), installer.game_running.real()   # (the unwrapped check does see it)
+        check("a process with the real game's name is ignored by the tests", not wrapped and real,
+              f"the tests' check {wrapped}, the real one {real}; the stand-in {seen}")
     finally:
         proc.kill(); proc.wait()
 

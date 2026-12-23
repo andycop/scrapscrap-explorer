@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Select / move / rotate. The same tool, filtered to one kind, serves as the palette entry for each object kind.
-import { S, place, isMoved, isUnplaced, KIND_INFO, OBJ_KINDS, fmt, BASE_ID, baseAt } from "../state.js";
+import { S, place, isMoved, isUnplaced, KIND_INFO, fmt, BASE_ID, baseAt } from "../state.js";
 import { basePanel, baseSnapshot, commitBase, dragBaseTo, nudgeBase, afterBaseChange } from "../base.js";
 import { app, select, recompose } from "../app.js";
 import { history } from "../history.js";
@@ -8,7 +8,7 @@ import { N } from "../compose.js";
 import { snapshot, commitPlacement, setPosition, setYaw, setPad, addObject, deleteObject, placeObject, afterObjectChange } from "../objects.js";
 import { showTargets, hit as hitTarget, hideTargets, lastOver } from "../droptarget.js";
 import { removeObject, removeKind } from "../objmenu.js";
-import { padOf, planPad, yawFor, newSaveId, nextCraneName, DEFAULT_SOURCE, REACH_MIN, REACH_MAX, PAD_LO, PAD_HI, MAX_ADDED_CRANES, addedCraneCount, craneLimitText } from "../cranes.js";
+import { padOf, planPad, yawFor, newSaveId, nextCraneName, DEFAULT_SOURCE, REACH_MIN, REACH_MAX, PAD_HI, MAX_ADDED_CRANES, addedCraneCount, craneLimitText } from "../cranes.js";
 import { el, toast, help } from "../ui.js";
 import { holdTab } from "../sidetabs.js";
 import { kindButtons } from "../objectlist.js";

@@ -50,6 +50,17 @@ for pkg in packages:                                     # import names, case as
 # left out.
 datas = [x for x in datas if "mjpython" not in x[0]]
 binaries = [x for x in binaries if "mjpython" not in x[0]]
+# Files collect_all() brings in that nothing in the app loads (#133): MuJoCo's manual (mujoco/doc), its test data
+# (mujoco/testdata) and its own tests (mujoco/*_test.py), and pywebview's webview/lib, which holds only Windows DLLs
+# and an Android .jar (pywebview 6.2.1 reads it from webview/util.py interop_dll_path() and android_jar_path(), used
+# by its Windows and Android code; on a Mac it opens the window with Cocoa).
+def unused(entry):
+    where = (Path(entry[1]) / Path(entry[0]).name).as_posix()       # the file's path inside the bundle
+    return (where.startswith(("mujoco/doc/", "mujoco/testdata/", "webview/lib/"))
+            or (where.startswith("mujoco/") and where.endswith("_test.py")))
+datas = [x for x in datas if not unused(x)]
+binaries = [x for x in binaries if not unused(x)]
+hidden = [h for h in hidden if not (h.startswith("mujoco.") and h.endswith("_test"))]
 # Every editor and builder module: some are imported only inside functions or after a sys.path change.
 hidden += [p.stem for p in EDITOR.glob("*.py")] + [p.stem for p in TOOLS.glob("*.py")]
 hidden += ["scrapworld"] + [f"scrapworld.{p.stem}" for p in (FORMAT / "scrapworld").glob("*.py") if p.stem != "__init__"]
