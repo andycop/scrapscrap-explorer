@@ -17,7 +17,9 @@
      passes round it are done (some start before the passes before theirs are) and when each pass waits for the
      whole of the one before, and with 1 and with 3 processes; and every tile reads the same either way (the one run
      takes every tile the other saved). Boxes of two tiles of one pass that slide down a valley to the wall between
-     their regions: neither tile reads the other's boxes, whether they run one after the other or at the same time
+     their regions: neither tile reads the other's boxes, whether they run one after the other or at the same time.
+     Boxes of two tiles of different passes two tiles apart that slide down to where their regions meet: the later
+     tile waits for the earlier one and reads the same with 1 and 3 processes and with the passes one after another
   9. a process killed in the middle of the physics (the editor closed or stopped mid-build): the processes it started
      end too, started by the forkserver and by spawn (Linux and macOS only)
 
@@ -205,6 +207,22 @@ over = a[3][:2, 0].min() - 9, 9 - a[2][2:, 0].max()                # how far the
 check("boxes of two tiles of one pass reach past the wall between their regions", min(over) > 0, f"({min(over) * 1000:.2f} mm)")
 check("neither tile reads the other's boxes, whichever is done first", len(read_a) == 2 and read_a == read_c
       and np.array_equal(a[0], c[0]) and np.array_equal(a[1], c[1]), f"(max difference {np.abs(a[0] - c[0]).max():.2e} m)")
+# two boxes of tile (0, 0), of the first pass, and two of tile (2, 1), of the third, two tiles apart on the diagonal,
+# on the slopes of the same valley where the regions of the two tiles meet: tile (2, 1) waits for tile (0, 0), so it
+# reads the same with 3 processes as with 1 and as with the passes one after another (a wait for the tiles of earlier
+# passes within only one tile would let it start at once with 3 processes and read tile (0, 0)'s boxes as poured)
+Pd = [[x, 1.5 * abs(x - 9) + 0.6, z] for x, z in ((4.5, 4.3), (4.5, 5.5), (13.5, 6.5), (13.5, 7.7))]
+runs = []
+for kw in (dict(workers=1), dict(workers=3), dict(workers=3, overlap=False)):
+    with tempfile.TemporaryDirectory(prefix="tiles-") as keep:
+        runs.append((settle(Pd, [[0.6] * 3] * 4, range(4), ground=valley, cache_dir=keep, **small, **kw), sorted(os.listdir(keep))))
+(a, read_a), (c, read_c), (b, read_b) = runs
+check("a tile two tiles from one of an earlier pass: the same result with 1 and 3 processes and one pass after another",
+      all(np.array_equal(a[0], r[0]) and np.array_equal(a[1], r[1]) for r in (b, c)),
+      f"(max difference {max(np.abs(a[0] - b[0]).max(), np.abs(a[0] - c[0]).max()):.2e} m)")
+check("it waits for that tile and reads the same each way", len(read_a) == 2 and read_a == read_c == read_b
+      and c[5]["tiles_started_early"] == 0, f"({c[5]['tiles_started_early']} of {c[5]['tiles']} tiles started early with 3 "
+      f"processes; tiles read alike: 1 and 3 processes {read_a == read_c}, 3 and one pass after another {read_c == read_b})")
 
 print("a process killed in the middle of the physics: the processes it started end too")
 KILLED = r"""
