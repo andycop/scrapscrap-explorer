@@ -5,7 +5,9 @@ for, as the editor does, needs.on_current_game), builds through the editor's bui
 the expected contents. seven-cranes builds with the level setting Physics off (it pours the whole map again, and its
 physics alone takes about 8 minutes on Box3D, 15 on MuJoCo); the others build with it.
 
-  blank-map    nothing placed: no building, safe, puzzle, relic or crane, every cliff removed, 0 pieces of scrap
+  blank-map    nothing placed: no building, safe, puzzle, relic or crane, every cliff removed, 0 pieces of scrap; the
+               level Clear the map makes (server.clear_document), so this is also the build test of a cleared map:
+               every baked piece removed, the empty baked world reads back with the game's layouts
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
                in the built baked world)
   seven-cranes its edits (4 added cranes, 16 moved objects, 3 roads) and every loose piece it pours; none of its
@@ -180,6 +182,26 @@ world, st, (pos, half) = import_and_build("blank-map.scrapworld", pieces=0)
 check("the level holds no scrap", world["counts"]["pieces"] == 0 and float(world["pour"].sum()) == 0.0, world["counts"])
 check("the build has 0 pieces (stats)", st["pieces"]["in_build"] == 0 and st["scrap"]["in_level"] == 0, st["pieces"])
 check("the built baked world holds 0 pieces", len(pos) == 0, len(pos))
+# The build test of Clear the map: first that the example is such a level, then what its build has to give.
+ex, cleared = world["level"], server.clear_document(server.shipped_document("cleared"), base)
+zero = np.zeros((N, N), np.float32)
+left_out = lambda d: {k for k, p in d["objects"].items() if p.get("unplaced")}
+check("it is the level Clear the map makes: the same objects left out, terrain, roads, cliffs, pieces and ground",
+      left_out(ex) == left_out(cleared) == set(base.objects) and ex["terrain"] == cleared["terrain"] and ex["roads"] == cleared["roads"] == []
+      and ex["settings"].get("sink_all_cliffs") is cleared["settings"].get("sink_all_cliffs") is True
+      and compose.pour_pieces(ex) == compose.pour_pieces(cleared)
+      and np.array_equal(compose.compose_heightmap(ex, sculpt=zero, base=base), compose.compose_heightmap(cleared, sculpt=zero, base=base)),
+      (ex["terrain"], cleared["terrain"], ex["settings"], cleared["settings"]))
+check("every object unplaced, counted by the builder", all(st["unplaced"][k] == v for k, v in (("building", 83), ("puzzle", 14), ("relic", 18),
+      ("safe", 20), ("crane", 3))), st["unplaced"])
+check("35 scene objects switched off", len(st.get("switched_off") or []) == 35, len(st.get("switched_off") or []))
+rp = st["removed_pieces"]
+check("every baked piece removed", rp["total"] == base.meta["economy"]["total_pieces"], rp)
+check("the empty baked world reads back with the game's layouts", (rp.get("typetree_read_back") or {}).get("pieces") == [0, 0], rp.get("typetree_read_back"))
+check("each of the 44 cliffs removed, and the file without them read back", len(st["cliffs"]) == 44 and all(c["action"] == "removed" for c in st["cliffs"])
+      and st["cliffs_removed"]["read_back"] == "ok", ({c["action"] for c in st["cliffs"]}, st.get("cliffs_removed")))
+check("no scrap placed, nothing beyond the grid", st["scrap"]["placed"] == 0 and st["scrap"]["beyond_grid"] == 0, st["scrap"])
+check("shortages are numbers, not failures", st["level_contents"]["resources"]["power_cells"]["present"] == 0, st["level_contents"]["resources"])
 
 print("four piles")
 world, st, (pos, half) = import_and_build("four-piles.scrapworld", pieces=200)
