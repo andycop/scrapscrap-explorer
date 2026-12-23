@@ -5,22 +5,31 @@ On the pristine backup: the index is made the first time, read the next time, an
 describes the file; its named objects and terrain ranges are the ones found the slow way. The baked world rewritten
 in place and grown (removing and adding pieces, as tools/unplace.py does for a build) gives the same file bytes from
 the copy-on-write mapping, streamed, as from a bytearray; the streamed comparison passes both, and the typetree read
-of the one changed object, streamed, agrees. Then the compass test example is built both ways (no physics, no
-settle, no preview) and both game files must be byte-identical; and once more with the streamed comparison forced
-to fail, which must give the build made without the index, with a warning.
+of the one changed object, streamed, agrees.
 
-Reads the base data, the pristine backup and the game's code (read only). Run: python -I editor/tests/test_indexed_build.py
+Then the welcome level (levels/examples/scrap-scrap-welcome.scrapworld: the "rest" foundation, with cranes and puzzle
+terminals placed) is built both ways, no physics, no settle, no preview, and both game files must be byte-identical.
+One call of the builder makes both: its streamed comparison runs and must pass, but is then reported as failed, so the
+builder throws the indexed build away and builds the level again without the index. The game files of each of the two
+are hashed as it finishes. The call must give the build made without the index, with a warning. The foundation, the
+cranes and the puzzle terminals in both builds' stats must be the ones the level file names.
+
+Reads the base data, the pristine backup and the game's code (read only); writes the levels and builds to a temporary
+folder. Two builds, a little over two minutes.
+
+Run: python -I editor/tests/test_indexed_build.py
 """
 import hashlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
-require("test_indexed_build", base=True, pristine=True, examples=("compass-test.scrapworld",))
+require("test_indexed_build", base=True, pristine=True, examples=("scrap-scrap-welcome.scrapworld",))
 
 import numpy as np  # noqa: E402
 
@@ -122,39 +131,76 @@ for name, (pick, add_) in cases.items():
 del bd, bl, L0, mm, sf, core
 g.close()
 
-print("the compass test example, built both ways")
+print("the welcome level, built both ways by one call: the indexed build is reported as failed, then built again without")
 import worldfile  # noqa: E402
 import compose as C  # noqa: E402
 import build_level as BL  # noqa: E402
-w = needs.on_current_game(worldfile.read_world((REPO / "levels" / "examples" / "compass-test.scrapworld").read_bytes(), C.load_base()))
-lv = ROOT / "levels" / "compass"
-worldfile.write_level(lv, w, "compass", "2026-12-16")
-res = {}
-for mode in (False, True):
-    out_dir = ROOT / f"build-{int(mode)}"
-    r = BL.build(lv, out_dir, data_dir=data, pristine_dir=src, log=lambda *a: None, images=False, physics=False,
-                 settle=False, indexed=mode)
-    res[mode] = (r["ok"], r["fails"], {f: sha(out_dir / f) for f in (SCENE, ASSETS)}, r["stats"].get("indexed"),
-                 (r["stats"].get("removed_pieces") or {}).get("stored"))
-check("built with the switch off", res[False][0], res[False][1])
-check("built with the switch on, its streamed comparison passed", res[True][0] and (res[True][3] or {}).get("compare") == "ok",
-      (res[True][1], res[True][3]))
-check("both game files byte-identical", res[False][2] == res[True][2], res)
-print(f"  baked world stored: {res[True][4]}; {SCENE} {res[True][2][SCENE][:16]}, {ASSETS} {res[True][2][ASSETS][:16]}")
+w = worldfile.read_world((REPO / "levels" / "examples" / "scrap-scrap-welcome.scrapworld").read_bytes(), C.load_base())
+objs = w["level"]["objects"]                             # what the level file says, before anything is built
+placed = {k: {oid: p for oid, p in objs.items() if oid.startswith(k + ":") and not C.unplaced(p)} for k in ("crane", "puzzle")}
+check('the level file is on the "rest" foundation', w["level"]["settings"].get("foundation") == FN.REST, w["level"]["settings"].get("foundation"))
+check(f"the level file places cranes ({len(placed['crane'])}) and puzzle terminals ({len(placed['puzzle'])})",
+      placed["crane"] and placed["puzzle"])
+w = needs.on_current_game(w)
+lv = ROOT / "levels" / "welcome"
+worldfile.write_level(lv, w, "welcome", "2026-12-23")
 
-print("a forced comparison failure: the build is made again without the index")
-real_verify = GI.verify
-GI.verify = lambda *a, **k: ["forced: byte 1 of the original changed or moved"]
-out_dir = ROOT / "build-fallback"
-r = BL.build(lv, out_dir, data_dir=data, pristine_dir=src, log=lambda *a: None, images=False, physics=False, settle=False)
-GI.verify = real_verify
-ix_ = r["stats"].get("indexed") or {}
-check("the build passes, made without the index", r["ok"] and ix_.get("on") is False and "forced" in str(ix_.get("fallback")),
-      (r["fails"], ix_))
-check("its warning says why", any(w.startswith("This build did not use the game file index") and "forced" in w for w in r["warnings"]),
-      r["warnings"])
-check("its game files are the ones built without the index", {f: sha(out_dir / f) for f in (SCENE, ASSETS)} == res[False][2])
-check("no work folder left", not (ROOT / "build-fallback.partial").exists())
+FORCED = "forced: byte 1 of the original changed or moved"
+real_build, real_verify = BL._build, GI.verify
+tries, compared = [], []
+
+
+def recorded_build(level_dir, out_dir, **kw):
+    """The builder's own work, with what each try made noted before the builder removes or moves its folder."""
+    t0 = time.time()
+    r = real_build(level_dir, out_dir, **kw)
+    tries.append(dict(asked=kw["indexed"], seconds=time.time() - t0, fails=list(r["fails"]), stats=dict(r["stats"]),
+                      files={f: sha(Path(out_dir) / f) for f in (SCENE, ASSETS)}))
+    return r
+
+
+def failed_verify(*a, **k):
+    """The real streamed comparison, its answer noted; then a problem, whatever it found."""
+    compared.append(real_verify(*a, **k))
+    return [FORCED]
+
+
+BL._build, GI.verify = recorded_build, failed_verify
+out_dir = ROOT / "build"
+try:
+    r = BL.build(lv, out_dir, data_dir=data, pristine_dir=src, log=lambda *a: None, images=False, physics=False, settle=False,
+                 physics_cache=False)
+finally:
+    BL._build, GI.verify = real_build, real_verify
+how = [(t["asked"], t["stats"]["indexed"].get("on")) for t in tries]
+check("two builds: one through the index, then one without it", how == [(True, True), (False, False)], (how, r["fails"], r["warnings"]))
+if how == [(True, True), (False, False)]:
+    on, off = tries
+    check("through the index: its streamed comparison passed, and only the forced problem failed it",
+          compared == [[]] and on["fails"] == [f"sharedassets2 against the original: {FORCED}"], (compared, on["fails"]))
+    check("without the index: no check failed", off["fails"] == [], off["fails"])
+    check("both game files byte-identical", on["files"] == off["files"], (on["files"], off["files"]))
+    for name, st in (("through the index", on["stats"]), ("without the index", off["stats"])):
+        check(f'{name}: built on "rest"', st["foundation"] == FN.REST, st["foundation"])
+        pads = {c["id"]: c["pad"] for c in st["rest"]["cranes"]}
+        check(f"{name}: a pad made under each crane the level file places", set(pads) == set(placed["crane"]) and all(pads.values()), pads)
+        at = {f"crane:{c['name']}": (c["tower"][0], c["tower"][2]) for c in st.get("cranes", []) if not c.get("unplaced")}
+        check(f"{name}: those cranes stand where the level file puts them, read back from the built {SCENE}",
+              set(at) == set(placed["crane"]) and all(abs(at[i][0] - p["x"]) < 0.01 and abs(at[i][1] - p["z"]) < 0.01
+                                                      for i, p in placed["crane"].items()), at)
+        rows = {x["id"]: x["placed"] for x in st["objects"]["rows"] if x["id"].startswith("puzzle:")}
+        check(f"{name}: every puzzle terminal the level file places is placed, no other",
+              {i for i, t in rows.items() if not t.startswith("left out")} == set(placed["puzzle"]), rows)
+    print(f"  baked world stored: {(on['stats'].get('removed_pieces') or {}).get('stored')}; {SCENE} {on['files'][SCENE][:16]}, "
+          f"{ASSETS} {on['files'][ASSETS][:16]}; {on['seconds']:.0f} s through the index, {off['seconds']:.0f} s without")
+
+    ix_ = r["stats"].get("indexed") or {}
+    check("the call passes, made without the index", r["ok"] and ix_.get("on") is False and "forced" in str(ix_.get("fallback")),
+          (r["fails"], ix_))
+    check("its warning says why", any(x.startswith("This build did not use the game file index") and "forced" in x for x in r["warnings"]),
+          r["warnings"])
+    check("its game files are the ones built without the index", {f: sha(out_dir / f) for f in (SCENE, ASSETS)} == off["files"])
+    check("no work folder left", not (ROOT / "build.partial").exists())
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

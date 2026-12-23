@@ -17,13 +17,15 @@
                                            whether a build can run the physics, why not and the next step,
                                            and what a cancelled build leaves when tidying up after it fails)
   python -I editor/tests/run.py full      every test_*.py in this folder (about an hour: many full builds)
-  python -I editor/tests/run.py NAME ...  the named tests (test_ may be left out)
+  python -I editor/tests/run.py NAME ...  the named tests (test_ may be left out). "stress[c1]" is one case of
+                                           test_stress, "stress[full]" its full mode (20 random levels)
 
 Options (docs/testing.md):
   -j N                 run N test files side by side (default 1: one after another, as above). Longest files first
                        (durations.json); a warm-up step first makes the base data and building bodies cache, so the
                        files only read them; each file gets its own TMPDIR and a log file under the scratch folder.
                        Each build holds about 0.9 GB of game data in memory: choose N by free memory, not by cores.
+                       test_stress runs as one job per case (SPLIT below), each with its own row and log.
   --tier fast|build|all  fast: the files that need no game files, plus the scrapworld package's tests;
                        build: every other test file; all: both. Replaces the names above.
   --tier browser       only the editor page's checks in a headless browser (browser/run.mjs). Opt-in, never part
@@ -68,6 +70,16 @@ TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_thum
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
 BROWSER = "browser"                  # the browser checks (browser/run.mjs), only with --tier browser
 DEFAULT_SECONDS = 10
+# Files a parallel run (-j, --tier, --shard) runs as several jobs, so that one long file does not set its length:
+# SPLIT: the name asked for -> its jobs' names, "file[part]"; JOB_ARGS: a job's name -> the arguments its file gets.
+# Without those options a name is one process, as before. test_stress stops when its cases differ from these lists.
+_STRESS = ("a", "b", "b2", "c1", "c2", "p", "p-bad", "d0", "d1")
+_STRESS_FULL = tuple(f"d{s}" for s in range(2, 20))             # the other random levels of its full mode
+SPLIT = {"test_stress": [f"test_stress[{c}]" for c in _STRESS],
+         "test_stress[full]": [f"test_stress[{c}]" for c in _STRESS + _STRESS_FULL]}
+JOB_ARGS = {"test_stress[full]": ["--full"],
+            **{f"test_stress[{c}]": [f"--only={c}"] for c in _STRESS},
+            **{f"test_stress[{c}]": ["--full", f"--only={c}"] for c in _STRESS_FULL}}
 
 
 def command(name):
@@ -76,7 +88,12 @@ def command(name):
     if name == BROWSER:
         return ["node", str(HERE / "browser" / "run.mjs")] + (["--standin", os.environ["SCRAPEDIT_STANDIN"]]
                                                               if os.environ.get("SCRAPEDIT_STANDIN") else [])
-    return [sys.executable, "-I", str(HERE / f"{name}.py")]
+    return [sys.executable, "-I", str(HERE / f"{name.partition('[')[0]}.py")] + JOB_ARGS.get(name, [])
+
+
+def file_name(name):
+    """A job's name for its log file and temporary folder: without the brackets, which shells and glob expand."""
+    return name.replace("[", "-").replace("]", "")
 
 
 def durations():
@@ -84,7 +101,10 @@ def durations():
         d = json.loads((HERE / "durations.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {k: float(v) for k, v in d.items() if not k.startswith("_")}
+    d = {k: float(v) for k, v in d.items() if not k.startswith("_")}
+    for job in JOB_ARGS:                                 # a part without its own time counts as its file's entry
+        d.setdefault(job, d.get(job.partition("[")[0], DEFAULT_SECONDS))
+    return d
 
 
 def last_line(text):
@@ -151,11 +171,11 @@ def parallel(names, jobs, scratch, warm):
     mem.start()
 
     def one(n):
-        tmp = scratch / "tmp" / n
+        tmp = scratch / "tmp" / file_name(n)
         tmp.mkdir(parents=True, exist_ok=True)
         e = dict(env, TMPDIR=str(tmp), TMP=str(tmp), TEMP=str(tmp))
         t0 = time.time()
-        with open(logs / f"{n}.log", "w", encoding="utf-8") as f:
+        with open(logs / f"{file_name(n)}.log", "w", encoding="utf-8") as f:
             rc = subprocess.run(command(n), stdout=f, stderr=subprocess.STDOUT, text=True, env=e).returncode
         return n, rc, time.time() - t0
 
@@ -164,15 +184,16 @@ def parallel(names, jobs, scratch, warm):
         for fut in as_completed([pool.submit(one, n) for n in names]):
             n, rc, secs = fut.result()
             total += secs
-            text = (logs / f"{n}.log").read_text(encoding="utf-8", errors="replace")
+            text = (logs / f"{file_name(n)}.log").read_text(encoding="utf-8", errors="replace")
             print(f"{n:24s} exit {rc}  {secs:5.0f} s  {last_line(text)[:160]}", flush=True)
             if rc != 0:
                 bad.append(n)
     mem.stop.set()
     wall = time.time() - t_all
-    print(f"\n{len(names) - len(bad)} of {len(names)} test files passed in {wall:.0f} s"
+    split = any(n in JOB_ARGS for n in names)
+    print(f"\n{len(names) - len(bad)} of {len(names)} test {'jobs' if split else 'files'} passed in {wall:.0f} s"
           + (f"; failed: {', '.join(sorted(bad))}" if bad else ""))
-    print(f"wall time {wall:.0f} s with -j {jobs} (the files' own times add up to {total:.0f} s)"
+    print(f"wall time {wall:.0f} s with -j {jobs} (the {'jobs' if split else 'files'}' own times add up to {total:.0f} s)"
           + (f"; peak memory of the test processes {mem.peak / 2**30:.1f} GB" if mem.peak else "")
           + f"; logs in {logs}")
     return 1 if bad else 0
@@ -212,7 +233,12 @@ def main(argv):
         names = every
     else:
         names = [n if n.startswith("test_") or n == SCRAPWORLD else f"test_{n}" for n in a.names]
+        for n in names:
+            if "[" in n and n not in JOB_ARGS:
+                ap.error(f"no such part of a test: {n}")
     secs = durations()
+    if a.jobs > 1 or a.tier or a.shard:
+        names = list(dict.fromkeys(job for n in names for job in SPLIT.get(n, [n])))
     if a.shard:
         names = shard(names, a.shard, secs)
     if a.jobs <= 1 and not a.tier and not a.shard:
