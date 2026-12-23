@@ -62,7 +62,7 @@ EDITOR = TOOLS.parent / "editor"
 for p_ in (str(TOOLS), str(EDITOR)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
-from ss import Game, ASSETS, SCENE, yaw_quat, quat_mul, yaw_xz, turn   # noqa: E402
+from ss import Game, ASSETS, SCENE, yaw_quat, yaw_xz, turn             # noqa: E402
 from scrap import rot_rows, supporters, REC                              # noqa: E402
 from baked_layers import BakedLayers                                     # noqa: E402
 import pour as P                                                         # noqa: E402
@@ -131,15 +131,6 @@ UNPLACED_PIECES = "remove"          # "remove" or "park"
 # (it is part of the loose budget and of the shipped scrap grid); "remove" takes it out with the building (the
 # level then has that many fewer loose pieces to pour).
 UNPLACED_RIDERS = "release"         # "release" or "remove"
-
-
-def sstep(a, b, v):
-    t = np.clip((v - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
-def angdiff(a, b):
-    return ((a - b + 540.0) % 360.0) - 180.0
 
 
 def match_bisect(A, B):
@@ -1560,7 +1551,7 @@ def _build(level_dir, out_dir, data_dir=None, pristine_dir=None, log=print, imag
             vw = np.stack([c0[0] + gx_.ravel(), np.zeros(gx_.size), c0[2] + gz_.ravel()], 1)
         vi = np.clip(np.round((vw[:, 0] - ox) / tcell).astype(int), 0, res - 1); vj = np.clip(np.round((vw[:, 2] - oz) / tcell).astype(int), 0, res - 1)
         hi_, lo_ = dH_hi[vj, vi], dH_lo[vj, vi]
-        c0_, cn_ = g.world_pos(t), gname(item)
+        cn_ = gname(item)
         if sink_all:                                     # the level asks for every cliff to go (a blank map)
             act_, dy_ = "removed", 0.0
         elif max(hi_.max(), -lo_.min()) <= CLIFF_KEEP:

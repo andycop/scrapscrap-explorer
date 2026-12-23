@@ -138,7 +138,6 @@ def ensure_backup(phase=None, progress=None):
     kind "update": the backup is fine but the game was updated past it; kind "unknown": no backup, and the game files
     are not shipped files the editor knows (run() then checks them with Steam)."""
     pdir, gdir = paths.pristine_dir(), paths.game_data_dir()
-    cfg = paths.display(paths.CONFIG_FILE)
     if (pdir / installer.SUMS).exists():
         try:
             installer.check_backup(create=False, progress=progress, phase=phase)
