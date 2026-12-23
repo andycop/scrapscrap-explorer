@@ -21,6 +21,8 @@ leave a partial build folder behind. Every generated level also passes the edito
 Quick mode (routine runs, about 10 minutes):   python -I editor/tests/test_stress.py
 Full mode (20 random levels, about 40 minutes): python -I editor/tests/test_stress.py --full
 Other options: --seeds=N (random levels in full mode, default 20), --keep (keep the temporary folder), --only=a,c1,d3
+One job per case, side by side: python -I editor/tests/run.py -j 4 stress   (full mode: "stress[full]"). A case added
+here is added to the list in run.py too (_STRESS); this file stops when the two differ.
 
 Reads the base data, the pristine backup and the game's code (read only). Writes only to a temporary folder; never
 touches the game install or the levels folder.
@@ -35,6 +37,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from needs import require  # noqa: E402
 import needs  # noqa: E402
+import run  # noqa: E402
 require("test_stress", base=True, pristine=True)
 
 EDITOR = Path(__file__).resolve().parents[1]
@@ -306,6 +309,10 @@ CASES = [("a", "everything moved and turned at once", level_a), ("b", "32 added 
          ("c1", "map edges and steep ground", level_c1), ("c2", "stacked and inside the base keep-out", level_c2),
          ("p", "crane prices, shipped and added", level_p), ("p-bad", "a crane price out of range", level_p_bad)]
 CASES += [(f"d{s}", f"random level, seed {s}", (lambda s=s: level_d(s))) for s in range(N_SEEDS)]
+_jobs = {n.partition("[")[2].rstrip("]") for n in run.SPLIT["test_stress[full]" if FULL else "test_stress"]}
+if "seeds" not in OPT and _jobs != {c[0] for c in CASES}:    # else a parallel run would leave a case out, or run none
+    sys.exit("FAIL  the cases differ from run.py's list (_STRESS, _STRESS_FULL): "
+             + ", ".join(sorted(_jobs ^ {c[0] for c in CASES})))
 
 
 # ---------------------------------------------------------------- run

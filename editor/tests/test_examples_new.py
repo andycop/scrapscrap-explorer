@@ -8,7 +8,8 @@ physics alone takes about 8 minutes on Box3D, 15 on MuJoCo); the others build wi
   blank-map    nothing placed: no building, safe, puzzle, relic or crane, every cliff removed, 0 pieces of scrap
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
                in the built baked world)
-  seven-cranes its edits (4 added cranes, 16 moved objects, 3 roads) and every loose piece it pours
+  seven-cranes its edits (4 added cranes, 16 moved objects, 3 roads) and every loose piece it pours; none of its
+               buildings, all on foundations, ends up under the ground or clear of it
   compass-test  a blank map with 6 moved objects (5 safes, 1 puzzle terminal), two sculpted ramps and 3,742 poured
                pieces, a physics area of 456 m2 painted over part of them; nothing else placed
 
@@ -221,6 +222,18 @@ check("every loose piece it pours is in the build (241,748: the map's 241,737 an
       (st["scrap"].get("in_level"), world["counts"].get("pieces")))
 check("every shipped object placed, and the 4 added cranes", all(v["unplaced"] == 0 for v in lc["objects"].values())
       and lc["objects"]["crane"].get("added") == 4, lc["objects"])
+# The buildings on a full map: test_buried builds five of them on a small level and tests the warnings' own rules.
+bd = st["buildings"]
+gc = (st.get("ground_contact_placed_buildings") or {}).get("build") or {}
+buried, off = st.get("buried_buildings"), st.get("no_contact_buildings")     # None: not in the stats, a failure below
+check("every building of the map has a foundation, and the ground contact figures cover them all",
+      gc.get("buildings") == bd["placed_with_foundation"] == bd["total"] == lc["objects"]["building"]["placed"], (gc, bd))
+check("no building is named as buried, no structure piece ends up under the ground", buried == [] and gc.get("fully_buried") == 0,
+      ([e["text"] for e in buried or []], gc))
+check("no building is named as off the ground, every one touches it", off == [] and gc.get("buildings_with_no_contact") == 0,
+      ([e["text"] for e in off or []], gc))
+check("Watching post 13, left where it is, shares a footing with Slum hut 15",
+      any({"Watching post 13", "Slum hut 15"} <= set(g) for g in bd["shared_footings"]), bd["shared_footings"])
 
 print("compass-test (a test yard: one test at each compass point around the base)")
 world, st, (pos, half) = import_and_build("compass-test.scrapworld", clean_map=False)

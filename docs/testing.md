@@ -39,15 +39,32 @@ python -I editor/tests/run.py --tier build -j 4     every other test file: the o
 python -I editor/tests/run.py --tier all -j 4       both tiers
 ```
 
-Run one after another, the build tier takes about 50 minutes. With `-j N` the runner:
+Run one after another, the build tier takes about 50 minutes on a machine that does nothing else. At `-j 6` on a
+20-thread Linux machine that was busy with other work it took 46 minutes (2026-12-23, before `test_stress` was split
+into jobs, below): the files' own times then added up to 4 hours. With `-j N` the runner:
 
 - first runs a warm-up (`editor/tests/warmup.py`) that makes the base data and the building bodies cache
   (`foundations.npz`) if they are missing or older than the code that makes them, so the test files only read them;
+- runs `test_stress` as one job per case (below);
 - starts the longest files first (`editor/tests/durations.json`; update it when a file's time changes a lot);
 - gives each file its own temporary folder and log file under a scratch folder (default `out/test-runs/<time>/`,
   or `--scratch DIR`), and keeps Numba's compiled code there too;
 - prints one line per file as it ends, then the usual summary, the wall time, the sum of the files' own times and the
   peak memory of the test processes. The exit code is non-zero if any file failed.
+
+`test_stress` builds one hard level after another, so as one process it alone set the length of a parallel run. With
+`-j`, `--tier` or `--shard` the runner starts each of its cases as a job of its own, with its own row
+(`test_stress[a]`), result, log (`test_stress-a.log`) and temporary folder:
+
+```
+python -I editor/tests/run.py -j 4 stress              its nine cases (a, b, b2, c1, c2, p, p-bad, d0, d1), side by side
+python -I editor/tests/run.py -j 4 "stress[full]"      full mode: the same seven levels and 20 random ones (d0 to d19), one job each
+python -I editor/tests/run.py "stress[c1]"             one case, for example one that failed
+python -I editor/tests/test_stress.py                  all nine in one process, with one table at the end (also --full, --only=a,c1)
+```
+
+The tiers run the nine cases, never full mode. The list of cases is in `run.py` (`SPLIT`, `JOB_ARGS`), and `test_stress`
+stops with a FAIL line when its own cases differ from it, so a new case cannot be left out of a parallel run.
 
 The physics (the level setting Physics, `tools/physics.py`) takes about 14 s of processor time per 1,000 moved pieces
 on Box3D, the physics library the game ships, and about 31 s on MuJoCo, where Box3D can't be used. It runs on half the
@@ -71,9 +88,12 @@ settle, so that the build tier keeps its time.
 Choose `-j` by free memory, not by cores. Builds read the game files through an index by default (see Build in
 the manual) rather than holding them whole, write about 0.9 GB to disk each, and a test file may build several
 levels in turn; a build tier run at `-j 2` with the index on peaked at 8.0 GB for the test processes on one Linux
-machine. `SCRAPEDIT_INDEXED_BUILD=0` runs the tests the old way. Allow about 1.5 GB of free memory per job, plus
-room for the rest of the machine: 16 GB free suits `-j 6` to `-j 8`. With too many jobs the machine swaps and the
-run gets slower than a serial one. Keep the scratch folder on a disk with a few GB free per job, not on a small
+machine, and one at `-j 6` at 13.6 GB (2026-12-23, before `test_stress` was split into jobs).
+`SCRAPEDIT_INDEXED_BUILD=0` runs the tests the old way. Allow about 2.5 GB of free memory per job, plus room for the
+rest of the machine: 16 GB free suits `-j 6`. A `test_stress` case needs more than that at its peak: case p reached
+3.8 GB (over 3 GB for a fifth of its time), and one process that ran cases a and b 4.7 GB. The longest cases start
+together at the beginning of a parallel run, so the peak can be higher than the 13.6 GB above; the run prints it at
+the end. With too many jobs the machine swaps and the run gets slower than a serial one. Keep the scratch folder on a disk with a few GB free per job, not on a small
 memory-backed `/tmp`.
 
 ## The level site in tests

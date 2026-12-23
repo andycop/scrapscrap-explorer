@@ -3,20 +3,26 @@
 building with 3 or more structure pieces fully under the built ground, or any piece more than 0.5 m under, that were
 above the shipped ground. So do buildings with no structure piece touching the built ground (no_contact_buildings,
 issue #42): each is named with where it is and how high its lowest piece is, and whether it stood that way on the
-game's own map. The rules on made-up pieces, then the example level built for real, where footing rule 3
-(editor/foundations.py) leaves nothing to name: as it is, no structure piece ends up under the ground and every
-building touches it (under rule 2, 2 pieces were under it and the pad of Slum hut 13 lowered the ground under
-Container 6, which stood 0.20 m clear of it: issue 43); with Watching post 13 moved 0.5 m it shares a footing with Slum
-hut 15 as before it was moved, and the hut stays above the ground (under rule 2, 26 of the hut's 30 pieces ended up
-under it, up to 4.7 m: issue 12). Under rule 3 no edit tried put a building under the ground or clear of it (the post
-moved 0.5 m, 4 m, or nearly onto the hut, on pads from 3 m below to 14 m above the hut's ground; 2026-12-16), so the
-warnings' rules are tested on the made-up pieces only.
+game's own map. The rules on made-up pieces, then a small level built for real, where footing rule 3
+(editor/foundations.py) leaves nothing to name.
 
-Reads the game files from the pristine backup (read only) and levels/examples/seven-cranes.scrapworld; writes only to a
-temporary folder. About three minutes.
+The small level, made here from the base data: the game's ground, five buildings, no other object, an empty scrap grid, and a
+sculpt that puts the neighbours' ground at different heights. One build holds both cases:
+  issue 43  Slum hut 13 moved, with its pad on (as in the seven-cranes example), on ground 4 m lower, beside
+            Containers 6 and 7, which are not moved. With footing rule 2 put back, its pad lowers the ground under
+            Container 6, which stands 0.20 m clear of it.
+  issue 12  Watching post 13 moved 0.5 m, on ground 5 m higher than that of Slum hut 15 next to it. With rule 2
+            put back, 17 of the hut's 30 pieces end up under the ground, up to 3.2 m.
+Under rule 3 each keeps its ground, and the post still shares a footing with the hut. No edit tried under rule 3 put a
+building under the ground or clear of it (on seven-cranes: the post moved 0.5 m, 4 m, or nearly onto the hut, on pads
+from 3 m below to 14 m above the hut's ground; 2026-12-16), so the warnings' rules are tested on the made-up pieces
+only.
+
+Reads the game files from the pristine backup (read only); writes only to a temporary folder. About a minute.
 
 Run: python -I editor/tests/test_buried.py
 """
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,23 +95,47 @@ check("one that stood that way on the shipped map says so, with no neighbour", e
       and e2.get("text", "").endswith(", as on the game's own map"), e2.get("text"))
 check("its position is its pieces' middle", e2.get("x") == 21.5 and e2.get("z") == 0.0, (e2.get("x"), e2.get("z")))
 
-print("the example level, built")
-require("test_buried", base=True, pristine=True, examples=("seven-cranes.scrapworld",))
+print("a small level, built: Slum hut 13 on its pad beside two containers, Watching post 13 moved 0.5 m beside a hut")
+require("test_buried", base=True, pristine=True)
 import compose as C  # noqa: E402
-import worldfile  # noqa: E402
+import server  # noqa: E402
 ROOT = needs.temp_root("scrapedit-buried-test-")
 b = C.load_base()
+ids = {o["name"]: k for k, o in b.objects.items() if o["kind"] == "building"}
+NAMES = ("Slum hut 13", "Container 6", "Container 7", "Watching post 13", "Slum hut 15")
+HUT13 = (-14.16, 110.52)                         # where seven-cranes has Slum hut 13
 
 
-def built(name, edit=None):
-    ex = needs.on_current_game(worldfile.read_world((REPO / "levels" / "examples" / "seven-cranes.scrapworld").read_bytes(), b, {}))
-    if edit:
-        edit(ex["level"])
-    worldfile.write_level(ROOT / name, ex, name)
-    # no physics: test_physics and test_floating test it
-    r = BL.build(ROOT / name, ROOT / f"{name}-out", log=lambda *a: None, images=False, physics=False)
-    r["level"] = ex["level"]
-    return r, r["stats"], r["stats"].get("buried_buildings") or []
+def at(name):
+    o = b.objects[ids[name]]
+    return o["x"], o["z"]
+
+
+def slope(low, to, h):
+    """Sculpt (m) on the editor grid: 0 at low, rising evenly to h at to and level beyond it, all of it fading out
+    between 15 and 30 m from to."""
+    X, Z = np.meshgrid(b.xc, b.zc)
+    dx, dz = to[0] - low[0], to[1] - low[1]
+    t = np.clip(((X - low[0]) * dx + (Z - low[1]) * dz) / (dx * dx + dz * dz), 0, 1)
+    return h * t * np.clip((30 - np.hypot(X - to[0], Z - to[1])) / 15, 0, 1)
+
+
+lv = server.clear_document(server.shipped_document("small"), b)
+lv["terrain"] = dict(C.TERRAIN_DEFAULTS)                 # the game's ground, not the clean map's plain one
+for n in NAMES:
+    lv["objects"][ids[n]].pop("unplaced")
+lv["objects"][ids["Slum hut 13"]].update(x=HUT13[0], z=HUT13[1], pad=dict(C.PAD_DEFAULTS, enabled=True))
+lv["objects"][ids["Watching post 13"]]["x"] += 0.5
+sculpt = slope(at("Container 6"), HUT13, -4.0) + slope(at("Slum hut 15"), at("Watching post 13"), 5.0)
+(ROOT / "small").mkdir()
+(ROOT / "small" / "level.json").write_text(json.dumps(lv), encoding="utf-8")
+(ROOT / "small" / "sculpt.f32").write_bytes(sculpt.astype("<f4").tobytes())
+(ROOT / "small" / "pour.f32").write_bytes(np.zeros((C.N, C.N), "<f4").tobytes())
+# no physics: test_physics and test_floating test it
+r = BL.build(ROOT / "small", ROOT / "small-out", log=lambda *a: None, images=False, physics=False)
+r["level"] = lv
+st = r["stats"]
+bb = st.get("buried_buildings") or []
 
 
 def off_ground(r, st):
@@ -133,41 +163,22 @@ def named_rules(r, st, bb):
           (sum(e["buried"] for e in bb), st["ground_contact_placed_buildings"]["build"]["fully_buried"]))
 
 
-r, st, bb = built("lv")
 check("the build passes its checks", r["ok"], r["fails"][:2])
 gc = st["ground_contact_placed_buildings"]["build"]
-check("no structure piece ends up under the ground (67 in 11 buildings before shared footings, 2 under footing rule 2)",
-      gc["fully_buried"] == 0, gc)
-check("no building is named", bb == [], [e["text"] for e in bb])
-check("every building touches the ground (Container 6 stood 0.20 m clear of it under footing rule 2, issue 43)",
+groups = [set(g) for g in st["buildings"]["shared_footings"]]
+check("the figures cover the five buildings, each with a foundation", gc["buildings"] == st["buildings"]["placed_with_foundation"] == len(NAMES),
+      (gc["buildings"], st["buildings"]))
+check("no structure piece ends up under the ground", gc["fully_buried"] == 0, gc)
+check("no building is named: Slum hut 15 stays above the ground beside the moved post (issue 12)", bb == [], [e["text"] for e in bb])
+check("every building touches the ground, Container 6 beside the pad of Slum hut 13 too (issue 43)",
       gc["buildings_with_no_contact"] == 0 and not st.get("no_contact_buildings"), [e["text"] for e in st.get("no_contact_buildings") or []])
 check("no building with no foundation of its own had its ground changed", st["buildings"]["untouched_with_ground_changed"] == 0,
       st["buildings"]["untouched_with_ground_changed"])
 named_rules(r, st, bb)
 off_ground(r, st)
-pair = next((g for g in st["buildings"]["shared_footings"] if "Slum hut 15" in g), [])
-check("Slum hut 15 shares a footing with Watching post 13", "Watching post 13" in pair, pair)
-
-print("the example level with Watching post 13 moved 0.5 m")
-wp13 = next(k for k, o in b.objects.items() if o.get("name") == "Watching post 13")
-
-
-def move(lv):
-    o = b.objects[wp13]
-    lv.setdefault("objects", {})[wp13] = {**(lv["objects"].get(wp13) or {}), "x": o["x"] + 0.5, "z": o["z"], "yaw": o["yaw"]}
-
-
-r, st, bb = built("moved", move)
-check("the build passes its checks", r["ok"], r["fails"][:2])
-gc = st["ground_contact_placed_buildings"]["build"]
-pair = next((g for g in st["buildings"]["shared_footings"] if "Slum hut 15" in g), [])
-check("the moved post still shares a footing with Slum hut 15 (moved buildings without a pad are grouped too)",
-      "Watching post 13" in pair, pair)
-check("no building is named: the hut stays above the ground (26 of its 30 pieces under it, up to 4.7 m, under footing rule 2)",
-      bb == [], [e["text"] for e in bb])
-check("no structure piece ends up under the ground, every building touches it", gc["fully_buried"] == 0 and gc["buildings_with_no_contact"] == 0, gc)
-named_rules(r, st, bb)
-off_ground(r, st)
+check("neighbours left where they are share a footing (Containers 6 and 7)", {"Container 6", "Container 7"} in groups, groups)
+check("the moved post shares a footing with Slum hut 15 (moved buildings without a pad are grouped too)",
+      {"Slum hut 15", "Watching post 13"} in groups, groups)
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)
