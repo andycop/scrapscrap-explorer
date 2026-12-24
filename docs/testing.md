@@ -22,7 +22,8 @@ its time left on recorded builds replayed (`test_estimate_replay`, below), the i
 comparison on a made-up file, its fallback to a build without the index, the app's window closing during a build (the Windows
 and the Mac app share that code; a stand-in window), and what a cancelled build leaves when the tidying up after it
 fails (`test_cancel_cleanup`: stand-ins for the builder and the build), and what a build that stops on an unexpected
-error answers (`test_build_fault`: a made-up base and stand-ins for the builder)) plus the scrapworld package's tests. A minute or two.
+error answers (`test_build_fault`: a made-up base and stand-ins for the builder), and this runner's own share of the
+processor and memory figures on made-up jobs (`test_run_jobs`)) plus the scrapworld package's tests. A minute or two.
 
 `test_estimate_replay` replays builds recorded with `editor/tests/recorded_builds/record.py` (the plan and when each
 stage and physics area ended: no game data) through the server's progress route, at the speed they were recorded at
@@ -49,8 +50,13 @@ into jobs, below): the files' own times then added up to 4 hours. With `-j N` th
 - starts the longest files first (`editor/tests/durations.json`; update it when a file's time changes a lot);
 - gives each file its own temporary folder and log file under a scratch folder (default `out/test-runs/<time>/`,
   or `--scratch DIR`), and keeps Numba's compiled code there too;
-- prints one line per file as it ends, then the usual summary, the wall time, the sum of the files' own times and the
-  peak memory of the test processes. The exit code is non-zero if any file failed.
+- shares the processor's threads between the files: the builder's compiled loops (Numba, `tools/settle.py`) would
+  otherwise use every thread in every file at once. Each file gets the machine's threads divided by the number of
+  files side by side, at least 2, in `NUMBA_NUM_THREADS`; a value you set yourself is kept. A file that runs alone
+  is not limited, nor is the warm-up. The physics' worker processes (below) are not covered by this limit;
+- prints one line per file as it ends, with its peak memory (see Choosing -j), then the usual summary, the wall time,
+  the sum of the files' own times and the peak memory of the test processes. The exit code is non-zero if any file
+  failed.
 
 `test_stress` builds one hard level after another, so as one process it alone set the length of a parallel run. With
 `-j`, `--tier` or `--shard` the runner starts each of its cases as a job of its own, with its own row
@@ -95,6 +101,11 @@ rest of the machine: 16 GB free suits `-j 6`. A `test_stress` case needs more th
 together at the beginning of a parallel run, so the peak can be higher than the 13.6 GB above; the run prints it at
 the end. With too many jobs the machine swaps and the run gets slower than a serial one. Keep the scratch folder on a disk with a few GB free per job, not on a small
 memory-backed `/tmp`.
+
+Each row of a run with `-j`, `--tier` or `--shard` shows that file's own peak, to see which files are the heavy ones. It is
+the memory of the file's process and of every process it starts (the physics' workers, an editor under test) added up,
+looked at every 2 seconds with psutil. So a shorter spike can be missed, memory that several of those processes share
+is counted once for each, and a file that ends within 2 seconds may show no figure; without psutil none is shown.
 
 ## The level site in tests
 
