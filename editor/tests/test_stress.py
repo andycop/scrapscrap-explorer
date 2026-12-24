@@ -3,8 +3,9 @@
 
 Every level below must either build (checks reported in its stats) or fail with plain, structured messages. None may
 crash the builder (an exception inside tools/build_level.build comes back as crashed=True, which fails this test) or
-leave a partial build folder behind. Every generated level also passes the editor's own level schema check
-(worldfile.check_level), so these are levels a user could make or import.
+leave a partial build folder behind, and in each the heights written must match the editor's terrain (stats "parity";
+case a covers the foundation "original" on the whole map, d0 "surface"). Every generated level also passes the
+editor's own level schema check (worldfile.check_level), so these are levels a user could make or import.
 
   a. everything moved and turned at once (every puzzle, relic, crane, safe and building) on generated terrain,
      every crane given a new unlock price
@@ -356,6 +357,8 @@ for key, label, make in CASES:
     if not r.get("crashed"):
         st = json.loads((lv / "build" / "stats.json").read_text(encoding="utf-8"))
         check(f"{key}: stats written and match the result", st.get("fails") == r["fails"] and st.get("warnings") == r["warnings"])
+        gap = (st.get("parity") or {}).get("max_m", 99)  # the builder's own comparison (terrain_parity)
+        check(f"{key}: the written heights are within 0.05 m of the editor's terrain (max {gap:.4f} m)", gap <= 0.05)
         if r["ok"]:
             check(f"{key}: game files written", (lv / "build" / "level2").exists() and (lv / "build" / "sharedassets2.assets").exists())
         else:

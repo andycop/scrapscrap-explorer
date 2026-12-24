@@ -77,8 +77,8 @@ fail if MuJoCo is installed but the physics did not run), and so do
 `test_physics_rebuild`, which builds the four-piles example again and again to check the physics' saved results,
 `test_physics_area_build`, which builds it with painted physics areas, and `test_build_cancel`, which cancels its
 builds through the editor's route (during the physics and at the end of a stage) and builds it again. The other files
-build without it (`build_level.build(physics=False)`, or the level setting off), as `test_shapes` builds without the
-settle, so that the build tier keeps its time.
+build without it (`build_level.build(physics=False)`, or the level setting off), as `test_shapes` and
+`test_parity` build without the settle, so that the build tier keeps its time.
 
 `--shard I/N` runs only the I-th of N balanced shares, to spread a run over machines. Without `-j`, `--tier` or
 `--shard`, `run.py` behaves as before (`run.py`, `run.py full`, `run.py NAME ...`, one file after another).
@@ -109,6 +109,12 @@ the site at start.
 
 `test_parity` compares the page's terrain code (`editor/static/js/compose.js`) with the Python one by running it in
 Node. Without `node` on the PATH those comparisons print a skip line and the rest of the file still runs.
+
+The rest of `test_parity` compares the editor's terrain with the heights a build writes. It builds two small levels
+(a cleared map on generated terrain with ten buildings put back, a sculpted hill and a road; no scrap), one with the
+foundation "rest" and one with "conform". For "original" and "surface", and for whole maps, `test_stress` and
+`test_examples_new` check the builder's own figure for the same difference (stats `parity`, `max_m`) in builds they make
+anyway.
 
 ## Browser checks (opt-in)
 
