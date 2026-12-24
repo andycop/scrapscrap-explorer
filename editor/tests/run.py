@@ -25,6 +25,7 @@ Options (docs/testing.md):
                        (durations.json); a warm-up step first makes the base data and building bodies cache, so the
                        files only read them; each file gets its own TMPDIR and a log file under the scratch folder.
                        Each build holds about 0.9 GB of game data in memory: choose N by free memory, not by cores.
+                       Each row shows the file's peak memory, the processes it starts included.
                        test_stress runs as one job per case (SPLIT below), each with its own row and log.
   --tier fast|build|all  fast: the files that need no game files, plus the scrapworld package's tests;
                        build: every other test file; all: both. Replaces the names above.
@@ -59,14 +60,14 @@ FAST = ("test_worldfile", "test_format_split", "test_terrain_rule", "test_cliffs
         "test_physics", "test_box3d", "test_physics_cache", "test_build_progress", "test_gamefile_index",
         "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site", "test_dataroot",
         "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d", "test_app_config",
-        "test_app_close", "test_app_files", "test_app_icon", "test_make_zip", "test_estimate_replay", "test_cancel_cleanup", "test_build_fault", "test_progress_alive", "test_pour_stream", "test_foundation_names")
+        "test_app_close", "test_app_files", "test_app_icon", "test_make_zip", "test_estimate_replay", "test_cancel_cleanup", "test_build_fault", "test_progress_alive", "test_pour_stream", "test_foundation_names", "test_run_jobs")
 # --tier fast: the files that need no game files (the rest form the build tier)
 TIER_FAST = ("test_cranes", "test_footing_groups", "test_step_limit", "test_thumbnail", "test_rest_foundation", "test_rest_cranes", "test_base_feather", "test_new_level_default", "test_installer", "test_install_log", "test_firstrun",
              "test_copy_source", "test_localguard", "test_sitetoken", "test_siteclient", "test_firstcheck", "test_site_offline", "test_start_check",
              "test_site_routes", "test_pairing", "test_physics", "test_box3d", "test_physics_cache", "test_build_progress",
              "test_gamefile_index", "test_index_fallback", "test_physics_area", "test_player", "test_gamestart", "test_play_site",
              "test_dataroot", "test_packaged_physics", "test_physics_check", "test_window_fit", "test_preview3d",
-             "test_app_config", "test_app_close", "test_app_files", "test_app_icon", "test_make_zip", "test_estimate_replay", "test_cancel_cleanup", "test_build_fault", "test_progress_alive", "test_pour_stream", "test_foundation_names")
+             "test_app_config", "test_app_close", "test_app_files", "test_app_icon", "test_make_zip", "test_estimate_replay", "test_cancel_cleanup", "test_build_fault", "test_progress_alive", "test_pour_stream", "test_foundation_names", "test_run_jobs")
 SCRAPWORLD = "scrapworld"            # the scrapworld package's unittest suite, as one entry
 BROWSER = "browser"                  # the browser checks (browser/run.mjs), only with --tier browser
 DEFAULT_SECONDS = 10
@@ -128,11 +129,15 @@ def serial(names):
 
 
 class PeakMemory(threading.Thread):
-    """The largest total resident memory of this run's child processes, sampled every 2 s (psutil; 0 without it)."""
+    """The largest total resident memory of this run's child processes, and of each job's (its process and every
+    process below it), sampled every 2 s (psutil; 0 and no jobs without it). A job that ends before a sample has no
+    entry in by_job. Memory that processes share counts once for each of them."""
+    EVERY = 2                                            # seconds
 
     def __init__(self):
         super().__init__(daemon=True)
         self.peak, self.stop = 0, threading.Event()
+        self.jobs, self.by_job = {}, {}                  # running jobs: process id -> name; name -> peak bytes
 
     def run(self):
         try:
@@ -140,14 +145,24 @@ class PeakMemory(threading.Thread):
         except ImportError:
             return
         me = psutil.Process()
-        while not self.stop.wait(2):
-            total = 0
+        while not self.stop.wait(self.EVERY):
+            jobs, rss, parent = dict(self.jobs), {}, {}
             for c in me.children(recursive=True):
                 try:
-                    total += c.memory_info().rss
+                    rss[c.pid], parent[c.pid] = c.memory_info().rss, c.ppid()
                 except psutil.Error:
                     pass
-            self.peak = max(self.peak, total)
+            self.peak = max(self.peak, sum(rss.values()))
+            now = {}
+            for pid, size in rss.items():
+                for _ in parent:                         # up to the job's own process
+                    if pid in jobs:
+                        break
+                    pid = parent.get(pid)
+                if pid in jobs:
+                    now[jobs[pid]] = now.get(jobs[pid], 0) + size
+            for name, size in now.items():
+                self.by_job[name] = max(self.by_job.get(name, 0), size)
 
 
 def parallel(names, jobs, scratch, warm):
@@ -176,7 +191,10 @@ def parallel(names, jobs, scratch, warm):
         e = dict(env, TMPDIR=str(tmp), TMP=str(tmp), TEMP=str(tmp))
         t0 = time.time()
         with open(logs / f"{file_name(n)}.log", "w", encoding="utf-8") as f:
-            rc = subprocess.run(command(n), stdout=f, stderr=subprocess.STDOUT, text=True, env=e).returncode
+            with subprocess.Popen(command(n), stdout=f, stderr=subprocess.STDOUT, env=e) as p:
+                mem.jobs[p.pid] = n
+                rc = p.wait()
+                del mem.jobs[p.pid]
         return n, rc, time.time() - t0
 
     bad, total = [], 0.0
@@ -185,7 +203,8 @@ def parallel(names, jobs, scratch, warm):
             n, rc, secs = fut.result()
             total += secs
             text = (logs / f"{file_name(n)}.log").read_text(encoding="utf-8", errors="replace")
-            print(f"{n:24s} exit {rc}  {secs:5.0f} s  {last_line(text)[:160]}", flush=True)
+            peak = f"{mem.by_job[n] / 2**30:5.1f} GB" if n in mem.by_job else ""
+            print(f"{n:24s} exit {rc}  {secs:5.0f} s  {peak:8s}  {last_line(text)[:160]}", flush=True)
             if rc != 0:
                 bad.append(n)
     mem.stop.set()

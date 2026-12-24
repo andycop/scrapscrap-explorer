@@ -22,7 +22,8 @@ its time left on recorded builds replayed (`test_estimate_replay`, below), the i
 comparison on a made-up file, its fallback to a build without the index, the app's window closing during a build (the Windows
 and the Mac app share that code; a stand-in window), and what a cancelled build leaves when the tidying up after it
 fails (`test_cancel_cleanup`: stand-ins for the builder and the build), and what a build that stops on an unexpected
-error answers (`test_build_fault`: a made-up base and stand-ins for the builder)) plus the scrapworld package's tests. A minute or two.
+error answers (`test_build_fault`: a made-up base and stand-ins for the builder), and this runner's own memory
+figures on made-up jobs (`test_run_jobs`)) plus the scrapworld package's tests. A minute or two.
 
 `test_estimate_replay` replays builds recorded with `editor/tests/recorded_builds/record.py` (the plan and when each
 stage and physics area ended: no game data) through the server's progress route, at the speed they were recorded at
@@ -49,8 +50,9 @@ into jobs, below): the files' own times then added up to 4 hours. With `-j N` th
 - starts the longest files first (`editor/tests/durations.json`; update it when a file's time changes a lot);
 - gives each file its own temporary folder and log file under a scratch folder (default `out/test-runs/<time>/`,
   or `--scratch DIR`), and keeps Numba's compiled code there too;
-- prints one line per file as it ends, then the usual summary, the wall time, the sum of the files' own times and the
-  peak memory of the test processes. The exit code is non-zero if any file failed.
+- prints one line per file as it ends, with its peak memory (see Choosing -j), then the usual summary, the wall time,
+  the sum of the files' own times and the peak memory of the test processes. The exit code is non-zero if any file
+  failed.
 
 `test_stress` builds one hard level after another, so as one process it alone set the length of a parallel run. With
 `-j`, `--tier` or `--shard` the runner starts each of its cases as a job of its own, with its own row
@@ -89,12 +91,21 @@ Choose `-j` by free memory, not by cores. Builds read the game files through an 
 the manual) rather than holding them whole, write about 0.9 GB to disk each, and a test file may build several
 levels in turn; a build tier run at `-j 2` with the index on peaked at 8.0 GB for the test processes on one Linux
 machine, and one at `-j 6` at 13.6 GB (2026-12-23, before `test_stress` was split into jobs).
-`SCRAPEDIT_INDEXED_BUILD=0` runs the tests the old way. Allow about 2.5 GB of free memory per job, plus room for the
-rest of the machine: 16 GB free suits `-j 6`. A `test_stress` case needs more than that at its peak: case p reached
-3.8 GB (over 3 GB for a fifth of its time), and one process that ran cases a and b 4.7 GB. The longest cases start
-together at the beginning of a parallel run, so the peak can be higher than the 13.6 GB above; the run prints it at
-the end. With too many jobs the machine swaps and the run gets slower than a serial one. Keep the scratch folder on a disk with a few GB free per job, not on a small
-memory-backed `/tmp`.
+`SCRAPEDIT_INDEXED_BUILD=0` runs the tests the old way. Most build tier jobs that build levels peak between 2.5
+and 4.5 GB and `test_cleanmap` at about 7.9 GB (one run at `-j 6` on 2026-12-24 with 3 threads per job, sampled every
+2 s; all test processes together peaked at 14.4 GB, since the peaks do not fall together). The longest cases start
+together at the beginning of a parallel run; the run prints its peak at the end. With too many jobs the machine swaps
+and the run gets slower than a serial one: at `-j 6` the build tier makes a 32 GB machine that is also in use, with a
+virtual machine running, swap and become unusable. Use `-j 3` or fewer on a machine someone is working on. Keep the
+scratch folder on a disk with a few GB free per job, not on a small memory-backed `/tmp`.
+
+The runner sets no limit on the threads a build uses, because a build is faster with all of them: one stress case
+alone took 149 s on 20 threads, 214 s on 6 and about 300 s on 3.
+
+Each row of a run with `-j`, `--tier` or `--shard` shows that file's own peak, to see which files are the heavy ones. It is
+the memory of the file's process and of every process it starts (the physics' workers, an editor under test) added up,
+looked at every 2 seconds with psutil. So a shorter spike can be missed, memory that several of those processes share
+is counted once for each, and a file that ends within 2 seconds may show no figure; without psutil none is shown.
 
 ## The level site in tests
 
