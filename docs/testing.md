@@ -107,6 +107,11 @@ the memory of the file's process and of every process it starts (the physics' wo
 looked at every 2 seconds with psutil. So a shorter spike can be missed, memory that several of those processes share
 is counted once for each, and a file that ends within 2 seconds may show no figure; without psutil none is shown.
 
+Measured on a build tier run at `-j 6` on a 20-thread Linux machine (2026-12-24, 3 Numba threads per file): most files
+that build levels peaked at 2.5 to 3.7 GB, `test_floating` at 4.1, `test_pour_pieces` at 4.5 and `test_cleanmap` at
+7.9 GB; all test processes together at 14.4 GB, since the peaks do not fall together. Fewer threads make a build
+slower: `test_stress[c1]` alone on that machine took 149 s with 20 threads, 214 s with 6 and about 300 s with 3.
+
 ## The level site in tests
 
 No test contacts the level site: the site tests use a stand-in site on 127.0.0.1 (`editor/tests/fakesite.py`) and a
