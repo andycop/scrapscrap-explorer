@@ -25,8 +25,7 @@ Options (docs/testing.md):
                        (durations.json); a warm-up step first makes the base data and building bodies cache, so the
                        files only read them; each file gets its own TMPDIR and a log file under the scratch folder.
                        Each build holds about 0.9 GB of game data in memory: choose N by free memory, not by cores.
-                       The files share the processor's threads (NUMBA_NUM_THREADS, unless you set it yourself), and
-                       each row shows the file's peak memory, the processes it starts included.
+                       Each row shows the file's peak memory, the processes it starts included.
                        test_stress runs as one job per case (SPLIT below), each with its own row and log.
   --tier fast|build|all  fast: the files that need no game files, plus the scrapworld package's tests;
                        build: every other test file; all: both. Replaces the names above.
@@ -183,10 +182,6 @@ def parallel(names, jobs, scratch, warm):
         if p.returncode != 0:
             print(f"\nthe warm-up failed (log: {logs / 'warmup.log'}); no test was run")
             return 1
-    side = min(jobs, len(names))
-    if side > 1:                                         # the builder's compiled loops would each take every thread
-        env.setdefault("NUMBA_NUM_THREADS", str(max(2, (os.cpu_count() or 2) // side)))
-        print(f"Numba threads per job: {env['NUMBA_NUM_THREADS']}", flush=True)
     mem = PeakMemory()
     mem.start()
 
