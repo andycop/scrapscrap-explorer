@@ -45,7 +45,9 @@ def check(name, cond, detail=""):
 
 
 cfg = json.loads(config_file().read_text(encoding="utf-8-sig"))
-cfg.update(levels_dir=str(ROOT / "levels"), pristine_dir=str(paths.pristine_dir()), base_cache_dir=str(paths.base_dir()),
+# the configured base data, made absolute but with its {build} kept: migrate.base_dir_for needs it to find each version's
+base_setting = paths.CONFIG_FILE.parent / Path(paths.config()["base_cache_dir"]).expanduser()
+cfg.update(levels_dir=str(ROOT / "levels"), pristine_dir=str(paths.pristine_dir()), base_cache_dir=str(base_setting),
            game_data_dir=str(paths.game_data_dir()))
 (ROOT / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
 paths.CONFIG_FILE, paths._cfg = ROOT / "config.json", None
