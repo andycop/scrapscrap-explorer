@@ -237,8 +237,12 @@ try:
     FS.push("POST", "device/token", edge(200), edge(403), error(503, "site_busy", "Busy."),
             Reply(502, b"bad gateway", ctype="text/plain", contract=None), *pending(1))
     post("/api/site/pair", {})
-    time.sleep(0.03)
-    code, mid = get("/api/site/pair")
+    t = time.monotonic() + 10                            # the first poll's answer takes longer on a slow machine
+    while True:
+        code, mid = get("/api/site/pair")
+        if mid["state"] != "waiting" or mid["note"] or time.monotonic() > t:
+            break
+        time.sleep(0.005)
     v = settle()
     check("the loop keeps going through edge pages, 503 and 502, then pairs", v["state"] == "paired"
           and len(polls()) == 6, (v, len(polls())))
