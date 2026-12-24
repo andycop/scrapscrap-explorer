@@ -2,7 +2,7 @@
   "_note": "Rough seconds per test file on one machine, used only to start the longest files first in a parallel run (run.py -j). Under load the real times vary up to 2.5x; files not listed count as 10 s. test_stress runs as one job per case: its cases' times are from a loaded -j 6 run of the build tier (2026-12-23); the entry test_stress counts for each case not listed (the random levels of full mode; an estimate, the mean of d0 and d1).",
   "test_cleanmap": 257,
   "test_shapes": 430,
-  "test_parity": 360,
+  "test_parity": 85,
   "test_buried": 52,
   "test_examples_new": 180,
   "test_pour_pieces": 184,
