@@ -1,15 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Editor and build agree on the terrain: buildings moved, turned and padded on generated terrain, built with
-tools/build_level.py, and the heights written compared with the editor's composed terrain (compose.py, also served
-to the browser by /api/compose) at every 1 m cell centre. Also the page's own composition (static/js/compose.js, run
-by Node when it is installed) against compose.py: the base as shipped, moved by whole metres and lowered, and moved by
-fractions of a metre and raised with a building's pad on the plateau's rim, at the corner of its allowed range, and
-raised where it is (level "base").
+"""Editor and build agree on the terrain: the heights tools/build_level.py writes compared with the editor's composed
+terrain (compose.py, also served to the browser by /api/compose) at every 1 m cell centre.
 
-Reads the game files from the pristine backup (read only) and levels/examples/seven-cranes.scrapworld; writes only to a temporary
-folder. Never touches the game install. Takes about a minute per foundation mode.
+  page       the page's own composition (static/js/compose.js, run by Node when it is installed) against compose.py:
+             the base as shipped, moved by whole metres and lowered, and moved by fractions of a metre and raised with
+             a building's pad on the plateau's rim, at the corner of its allowed range, and raised where it is (level
+             "base"). No build.
+  composed   seven-cranes on generated terrain with buildings moved, turned and padded, all 83 of them placed, with the
+             foundations "original", "surface" and "conform": what /api/compose serves, and the base plateau beside a
+             building moved next to it. No build.
+  built      two small levels, the same but for the foundation, "rest" and "conform": a cleared map on generated
+             terrain with ten buildings put back (moved, turned, padded, beside the base plateau, left in place), a
+             sculpted hill and a road. No scrap, physics or settle: only the ground and the buildings matter here. The
+             builder's own check that "rest" seats each building where foundations.rest_seat puts it runs on the first.
 
-Run: python -I editor/tests/test_parity.py [--quick]      (--quick: the default foundation mode only)
+The builder reports the same comparison for every build (stats "parity"): test_stress and test_examples_new check it on
+whole maps with "original" and "surface".
+
+Reads the game files from the pristine backup (read only) and levels/examples/seven-cranes.scrapworld; writes only to a
+temporary folder. Never touches the game install. About a minute and a half.
+
+Run: python -I editor/tests/test_parity.py [--quick]      (--quick: builds the "rest" level only)
 """
 import json
 import sys
@@ -36,7 +47,8 @@ from foundations import bilinear  # noqa: E402
 from ss import Game  # noqa: E402
 
 ROOT = needs.temp_root("scrapedit-parity-test-")
-MODES = ["original"] if "--quick" in sys.argv else ["original", "surface", "conform"]
+COMPOSED = ("original", "surface", "conform")
+BUILT = ("rest",) if "--quick" in sys.argv else ("rest", "conform")
 failures, passed = [], 0
 
 
@@ -154,38 +166,90 @@ for label, bpos, pad_place in cases:
         moved_by = float(np.abs(H_py[near] - C.compose_heightmap(doc, sculpt=sculpt, base=base, foundations=False)[near]).max())
         check(f"{label}: the plateau did move there (control)", moved_by > 1.0, f"(up to {moved_by:.1f} m)")
 
-for mode in MODES:
-    print(f"foundation {mode}")
-    lv = ROOT / f"lv-{mode}"
-    lv.mkdir()
+print("the composed terrain, seven-cranes with every building placed (no build)")
+for mode in COMPOSED:
     d = json.loads(json.dumps(doc))
     d["settings"]["foundation"] = mode
-    (lv / "level.json").write_text(json.dumps(d, indent=1), encoding="utf-8")
-    sculpt.astype("<f4").tofile(lv / "sculpt.f32")
-    pour.astype("<f4").tofile(lv / "pour.f32")
-    # no physics: test_physics and test_floating test it
-    r = BL.build(lv, ROOT / f"out-{mode}", log=lambda *a: None, images=False, physics=False)
-    st = r["stats"]
-    p = st.get("parity") or {}
-    check("build passes its checks", r["ok"], r["fails"])
-    check("buildings were placed with foundations", st["buildings"]["placed_with_foundation"] > 0 and st["buildings"]["moved"] >= 5,
-          f"({st['buildings']['placed_with_foundation']} placed, {st['buildings']['moved']} moved)")
-    check("parity: written heights within 0.05 m of the editor's terrain", p.get("max_m", 99) <= 0.05,
-          f"(max {p.get('max_m', float('nan')):.4f} m, mean {p.get('mean_m', float('nan')):.4f} m)")
     # the browser gets the same terrain from the server
     resp = client.post("/api/compose", data=np.ascontiguousarray(sculpt, "<f4").tobytes() + json.dumps(d).encode(), content_type="application/octet-stream")
     E_api = np.frombuffer(resp.data, "<f4").reshape(600, 600)
     E_lib = C.compose_heightmap(d, sculpt=sculpt, base=base)
-    check("/api/compose serves the same terrain", resp.status_code == 200 and np.array_equal(E_api, E_lib))
-    # negative control: the editor's terrain without foundations (as before) does not match the build
-    X, Z = np.meshgrid(base.xc, base.zc)
-    Hs = written_heights(ROOT / f"out-{mode}", X, Z)
-    check("written file read back agrees too", np.abs(Hs - E_lib).max() <= 0.05, f"(max {np.abs(Hs - E_lib).max():.4f} m)")
+    check(f"{mode}: /api/compose serves the same terrain", resp.status_code == 200 and np.array_equal(E_api, E_lib))
     d2 = json.loads(json.dumps(d)); d2["objects"].pop(PARKED)        # the same level without that one move
     dev = float(np.abs(E_lib - C.compose_heightmap(d2, sculpt=sculpt, base=base))[INNER].max())
-    check("a building moved just outside the base plateau leaves the plateau as it is", dev <= 0.01, f"(max {dev:.4f} m inside {B0['plateau_inner']:.0f} m)")
-    E_old = C.compose_heightmap(d, sculpt=sculpt, base=base, foundations=False)
-    check("control: terrain without foundations would differ (the old editor)", np.abs(Hs - E_old).max() > 1.0, f"(max {np.abs(Hs - E_old).max():.1f} m)")
+    check(f"{mode}: a building moved just outside the base plateau leaves the plateau as it is", dev <= 0.01,
+          f"(max {dev:.4f} m inside {B0['plateau_inner']:.0f} m)")
+
+# ---------------------------------------------------------------- the two small levels, built
+MOVED = [blds[k]["id"] for k in (0, 5, 11, 20, 33)] + [PARKED]      # where doc, above, has them
+PADDED = blds[40]["id"]
+LEFT = [blds[k]["id"] for k in (16, 44, 51)]                         # where the map has them
+PLACED = MOVED + [PADDED] + LEFT
+
+
+def small_level(mode):
+    """(level, sculpt): the cleared map on generated terrain with the buildings PLACED put back, one road past three of
+    them and a 5 m hill under the edge of a moved one."""
+    lv = server.clear_document(server.shipped_document(f"parity-{mode}"), base)
+    lv["settings"]["foundation"] = mode
+    lv["terrain"] = dict(C.TERRAIN_DEFAULTS, mode="generated", seed=4242)      # not the clean map's plain ground
+    for oid in PLACED:
+        lv["objects"][oid].pop("unplaced")
+    for oid in MOVED + [PADDED]:
+        lv["objects"][oid].update(doc["objects"][oid])
+    lv["roads"] = [dict(C.ROAD_DEFAULTS, id="r0", points=[[-140.0, -30.0], [-95.0, -20.0], [-70.0, 25.0], [-35.0, 45.0]])]
+    hill = lv["objects"][blds[5]["id"]]
+    return lv, 5.0 * np.exp(-((XC - hill["x"] - 8) ** 2 + (ZC - hill["z"]) ** 2) / (2 * 10.0 ** 2))
+
+
+rest_seat, seated = BL.FN.rest_seat, []
+
+
+def seat_seen(pl, B, b, s=None):
+    """foundations.rest_seat, keeping which buildings the builder asked it about."""
+    seated.append(B.ids[b])
+    return rest_seat(pl, B, b, s)
+
+
+BL.FN.rest_seat = seat_seen
+for mode in BUILT:
+    print(f"a small level, built: foundation {mode}")
+    d, hill = small_level(mode)
+    lv, out = ROOT / f"lv-{mode}", ROOT / f"out-{mode}"
+    lv.mkdir()
+    (lv / "level.json").write_text(json.dumps(d, indent=1), encoding="utf-8")
+    hill.astype("<f4").tofile(lv / "sculpt.f32")
+    np.zeros((C.N, C.N), "<f4").tofile(lv / "pour.f32")
+    seated.clear()
+    # no physics and no settle: no scrap here, and test_physics and test_floating test them
+    r = BL.build(lv, out, log=lambda *a: None, images=False, physics=False, settle=False)
+    st = r["stats"]
+    p, bd = st.get("parity") or {}, st.get("buildings") or {}
+    check("build passes its checks", r["ok"], r["fails"])
+    check(f"the {len(PLACED)} buildings were placed with foundations, {len(MOVED)} of them moved",
+          st.get("foundation") == mode and bd.get("placed_with_foundation") == len(PLACED) and bd.get("moved") == len(MOVED),
+          f"({bd.get('placed_with_foundation')} placed, {bd.get('moved')} moved)")
+    if mode == "rest":                                   # a building seated elsewhere fails the build (r["fails"], above)
+        check("the builder checked the seat of each of them against foundations.rest_seat", sorted(seated) == sorted(PLACED),
+              f"({len(seated)} checked)")
+    check("parity: written heights within 0.05 m of the editor's terrain", p.get("max_m", 99) <= 0.05,
+          f"(max {p.get('max_m', float('nan')):.4f} m, mean {p.get('mean_m', float('nan')):.4f} m)")
+    E_lib = C.compose_heightmap(d, sculpt=hill.astype("<f4"), base=base)
+    if r["ok"]:
+        dev = float(np.abs(written_heights(out, XC, ZC) - E_lib).max())
+        check("written file read back agrees too", dev <= 0.05, f"(max {dev:.4f} m)")
+    else:
+        check("written file read back agrees too", False, "(no build to read)")
+    # negative controls, on the composed ground: a build that left these out would not match
+    plain = json.loads(json.dumps(d)); plain["roads"] = []; plain["objects"][PADDED].pop("pad")
+    for what, other in (("the road, the pad and the hill", C.compose_heightmap(plain, sculpt=np.zeros_like(hill), base=base)),
+                        ("foundations", C.compose_heightmap(d, sculpt=hill.astype("<f4"), base=base, foundations=False))):
+        if mode == "rest" and what == "foundations":     # "rest" shapes no ground: there is nothing to leave out
+            continue
+        dev = float(np.abs(E_lib - other).max())
+        check(f"control: terrain without {what} would differ", dev > 1.0, f"(max {dev:.1f} m)")
+    if out.exists():                                     # about 0.9 GB: not kept beside the next one
+        needs.remove(out)
 
 print(f"\n{passed} passed, {len(failures)} failed")
 sys.exit(1 if failures else 0)

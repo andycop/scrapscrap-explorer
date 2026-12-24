@@ -11,7 +11,8 @@ physics alone takes about 8 minutes on Box3D, 15 on MuJoCo); the others build wi
   four-piles   the same blank map with exactly 200 loose pieces, in four separate piles of 50 (counted by position
                in the built baked world)
   seven-cranes its edits (4 added cranes, 16 moved objects, 3 roads) and every loose piece it pours; none of its
-               buildings, all on foundations, ends up under the ground or clear of it
+               buildings, all on foundations, ends up under the ground or clear of it, and the heights written match
+               the editor's terrain
   compass-test  a blank map with 6 moved objects (5 safes, 1 puzzle terminal), two sculpted ramps and 3,742 poured
                pieces, a physics area of 456 m2 painted over part of them; nothing else placed
 
@@ -244,6 +245,8 @@ check("every loose piece it pours is in the build (241,748: the map's 241,737 an
       (st["scrap"].get("in_level"), world["counts"].get("pieces")))
 check("every shipped object placed, and the 4 added cranes", all(v["unplaced"] == 0 for v in lc["objects"].values())
       and lc["objects"]["crane"].get("added") == 4, lc["objects"])
+gap = (st.get("parity") or {}).get("max_m", 99)          # the builder's own comparison (terrain_parity)
+check(f"the written heights are within 0.05 m of the editor's terrain (max {gap:.4f} m)", gap <= 0.05)
 # The buildings on a full map: test_buried builds five of them on a small level and tests the warnings' own rules.
 bd = st["buildings"]
 gc = (st.get("ground_contact_placed_buildings") or {}).get("build") or {}
