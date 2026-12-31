@@ -22,7 +22,9 @@ build's log line and warning (tools/build_level.py).
      result, and the info says why
   6. the same scene twice gives the same result to the bit, and piles over several tiles, some boxes resting across a
      tile border, the same with 1 and with 3 processes (a tile doesn't depend on which process ran it, or on what that
-     process ran before) and when each pass waits for the whole of the one before
+     process ran before) and when each pass waits for the whole of the one before; and so with the parts of the game's
+     settle code that SCRAPEDIT_YARD switches on (issue #131), which are off when it is not set, stop with an error on
+     an unknown name or without Box3D, never take tiles saved without them, and bring the same boxes to rest
   7. one process runs more tiles than Box3D holds worlds at once: each tile's world is freed, also when its job fails
   8. the build's warning when the physics can't run still starts with the texts editor/static/js/problems.js reads
      back, and carries Box3D's note; the build log's engine for the game's library, another one (SCRAPSCRAP_BOX3D) and
@@ -199,6 +201,14 @@ else:
                 wrong.append(f"{r[0]} {got}, C {r[col]}")
         check(f"Box3D {version[0]}.{version[1]}: the {len(rows)} sizes and offsets", not wrong,
               f"({'; '.join(wrong[:3]) or 'as C has them'})")
+# the structs only #131's switches use (box3d.YARD_FUNCTIONS, Box3D 0.1 only), from the same headers at v0.1.0
+YARD_LAYOUT = dict(ShapeProxy=(16, dict(count=8, radius=12)), QueryFilter=(32, dict(maskBits=8, id=16, name=24)),
+                   RayResult=(64, dict(point=8, normal=20, userMaterialId=32, fraction=40, triangleIndex=44, hit=60)),
+                   TreeStats=(8, dict(leafVisits=4)))
+if C.sizeof(C.c_void_p) == 8:
+    wrong = [s for s, (size, fields) in YARD_LAYOUT.items() if C.sizeof(getattr(B3, s)) != size
+             or any(getattr(getattr(B3, s), f).offset != at for f, at in fields.items())]
+    check("Box3D 0.1: the structs of its casts (#131)", not wrong, f"({', '.join(wrong) or 'as C has them'})")
 q = np.random.default_rng(3).normal(size=(200, 4))
 turns = list(Rotation.from_quat(q / np.linalg.norm(q, axis=1, keepdims=True)).as_matrix()) + \
     [np.diag(d) for d in ((1.0, -1.0, -1.0), (-1.0, 1.0, -1.0), (-1.0, -1.0, 1.0))]   # (and half turns about x, y, z)
@@ -366,8 +376,8 @@ def overlap(c1, R1, h1, c2, R2, h2):
 
 def at_rest(P, R, SC, ground):
     """Boxes at pivots P (their centres), rotations R, sizes SC on ground(x, z): how far the deepest corner reaches under
-    the ground, the gap under each box (from its lowest corner down to the ground or to a box under it) and the deepest
-    overlap of two boxes (m)."""
+    the ground, the gap under each box (from its lowest corner down to the ground or to a box under it, or from its
+    underside down to a corner of a smaller box under it) and the deepest overlap of two boxes (m)."""
     SC = np.asarray(SC, float)
     h = SC / 2
     cs = np.einsum("vj,nij->nvi", CUBE, R * SC[:, None, :]) + P[:, None, :]
@@ -385,6 +395,11 @@ def at_rest(P, R, SC, ground):
                 if s is not None and s[1] <= y + 0.05:       # (a box under this corner, not over it)
                     top = max(top, s[1])
             best = min(best, y - top)
+        for j in near:                                       # (a box wider than the one it lies on: its corners overhang)
+            for x, y, z in cs[j]:
+                s = span(P[i], R[i], h[i], x, z)
+                if s is not None and y <= s[0] + 0.05:
+                    best = min(best, s[0] - y)
         gaps[i] = best
     deep = max([overlap(P[i], R[i], h[i], P[j], R[j], h[j]) for i in range(len(P)) for j in range(i)
                 if (lo[i] <= hi[j]).all() and (lo[j] <= hi[i]).all()], default=0.0)
@@ -616,6 +631,59 @@ else:
           f"({a[2]['tiles_started_early']} of {a[2]['tiles']} tiles started before the passes before theirs were done; "
           f"largest difference {np.abs(a[0] - w[0]).max():.1e} m)")
     rests("  the piles", a[0], a[1], SC)
+
+print("parts of the game's settle code, switched on by SCRAPEDIT_YARD (issue #131)")
+
+
+@contextlib.contextmanager
+def yard(value):
+    """physics.YARD_ENV set to value for a while."""
+    saved = os.environ.get(PH.YARD_ENV)
+    os.environ[PH.YARD_ENV] = value
+    try:
+        yield
+    finally:
+        os.environ.pop(PH.YARD_ENV)
+        if saved is not None:
+            os.environ[PH.YARD_ENV] = saved
+
+
+def refused(f):
+    """The message of the ValueError f() ends in, or None."""
+    try:
+        f()
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+with yard("place,plaice"):
+    why = refused(PH.yard_switches)
+check("an unknown name is an error that says so", why is not None and "plaice" in why, f"({why})")
+with yard("place"):
+    why = refused(lambda: settle([[0, 1, 0]], [[1, 1, 1]]))
+check("without Box3D they are an error, not left out", why is not None and "Box3D only" in why, f"({why})")
+if LIB is None:
+    skip("the switches on Box3D", NOTE)
+else:
+    check("not set: none is on", "yard" not in a[2])
+    keep = ROOT / "yard-tiles"
+    settle(P, SC, box3d=LIB, cache_dir=keep)
+    for on in ("place,under,climb", "place,under,climb,rest"):
+        with yard(on):
+            y = settle(P, SC, box3d=LIB, cache_dir=keep)
+            y3 = settle(P, SC, box3d=LIB, workers=3)
+            yw = settle(P, SC, box3d=LIB, overlap=False)
+        check(f"{on}: it ran on Box3D with them, and took no tile saved without them", y[2]["engine"] == B3.name(VERSION)
+              and y[2]["yard"] == ",".join(sorted(on.split(","))) and y[2]["tiles_reused"] == 0,
+              f"({y[2].get('yard')}, {y[2].get('tiles_reused')} tiles reused)")
+        check("  the result is another one than without them", not np.array_equal(y[0], a[0]))
+        check("  the same with 3 processes, and when each pass waits for the whole of the one before",
+              all(np.array_equal(y[0], r[0]) and np.array_equal(y[1], r[1]) for r in (y3, yw)),
+              f"(largest difference {max(np.abs(y[0] - r[0]).max() for r in (y3, yw)):.1e} m)")
+        rests("  the piles", y[0], y[1], SC)
+        up = y[0].copy(); up[2, 1] += 0.1
+        check("  (a box lifted 10 cm off what it lies on counts as hanging)", at_rest(up, y[1], SC, flat)[1][2] > GAP)
 
 print("more tiles in one process than Box3D holds worlds at once")
 if LIB is None:

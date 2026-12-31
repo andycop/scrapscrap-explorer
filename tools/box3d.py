@@ -94,6 +94,35 @@ class ContactId(C.Structure):
     _fields_ = [("index1", c_i32), ("world0", c_u16), ("padding", c_i16), ("generation", c_u32)]
 
 
+# Issue #131, an experiment (physics.YARD_ENV): the world queries and body setters the game's settle recipe needs,
+# laid out as in Box3D 0.1.0's own headers (box3d.h, types.h at its tag v0.1.0), declared for 0.1 only (.yard False
+# on another version; the switches then stop with an error).
+class ShapeProxy(C.Structure):
+    _fields_ = [("points", C.POINTER(Vec3)), ("count", c_i), ("radius", c_f)]
+
+
+class QueryFilter(C.Structure):
+    _fields_ = [("categoryBits", c_u64), ("maskBits", c_u64), ("id", c_u64), ("name", C.c_char_p)]
+
+
+class RayResult(C.Structure):
+    _fields_ = [("shapeId", ShapeId), ("point", Vec3), ("normal", Vec3), ("userMaterialId", c_u64), ("fraction", c_f),
+                ("triangleIndex", c_i), ("childIndex", c_i), ("nodeVisits", c_i), ("leafVisits", c_i), ("hit", c_b)]
+
+
+class TreeStats(C.Structure):
+    _fields_ = [("nodeVisits", c_i), ("leafVisits", c_i)]
+
+
+CastResultFcn = C.CFUNCTYPE(c_f, ShapeId, Vec3, Vec3, c_f, c_u64, c_i, c_i, c_p)
+MAX_CAST_POINTS = 64                                    # B3_MAX_SHAPE_CAST_POINTS
+YARD_FUNCTIONS = {(0, 1): {
+    "b3World_CastShape": (TreeStats, [WorldId, Vec3, C.POINTER(ShapeProxy), Vec3, QueryFilter, CastResultFcn, c_p]),
+    "b3World_CastRayClosest": (RayResult, [WorldId, Vec3, Vec3, QueryFilter]),
+    "b3DefaultQueryFilter": (QueryFilter, []),
+    "b3Body_SetLinearDamping": (None, [BodyId, c_f]), "b3Body_SetAngularDamping": (None, [BodyId, c_f])}}
+
+
 class Capacity(C.Structure):
     _fields_ = [("staticShapeCount", c_i), ("dynamicShapeCount", c_i), ("staticBodyCount", c_i), ("dynamicBodyCount", c_i),
                 ("contactCount", c_i)]
@@ -400,6 +429,13 @@ class Box3D:
         self.WorldCenter = getattr(L, WORLD_CENTER[self.version[:2]])   # a body's centre of mass in the world
         self.impulse_counted = IMPULSE_COUNTED[self.version[:2]]
         self.WorldCenter.restype, self.WorldCenter.argtypes = Vec3, [BodyId]
+        yard = YARD_FUNCTIONS.get(self.version[:2], {})     # #131's (see YARD_FUNCTIONS)
+        self.yard = bool(yard) and all(hasattr(L, fn) for fn in yard)
+        if self.yard:
+            for fn, (res, args) in yard.items():
+                f = getattr(L, fn)
+                f.restype, f.argtypes = res, args
+                setattr(self, fn[2:], f)
         self.warnings = []
 
         def log(msg):

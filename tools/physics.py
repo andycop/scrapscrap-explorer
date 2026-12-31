@@ -85,6 +85,30 @@ DEFAULTS = dict(tile=24.0, margin=12.0, halo=3.0, wave=90, dt=0.01, density=600.
                 lin_damp=0.3, ang_damp=1.0, pen_tol=0.01, lift_pad=0.02, ccd_tolerance=1e-6, ccd_iterations=35, multiccd=1, pin_ratio=4.0)
 _W = {}                      # the world, in each worker process
 STOP_EVERY = 0.25            # seconds: how often settle's stop is asked while tiles run
+# Issue #131, an experiment: parts of the settle recipe read from the game's code (docs/game-facts.md, F-194 to F-208),
+# each switched on by name in the environment variable YARD_ENV (comma-separated), on Box3D only. Nothing is switched
+# on by default; with nothing switched on the options, and so the saved results' digests, are as before.
+#   step: Box3D steps with 3 substeps (not 4), and a moving piece's damping is 0.5 linear, 3.0 angular
+#   shapes: each piece is simulated as its template's primitive shapes (settle's shapes), not its mesh's hull
+#   place: a piece is not released where the pour put it but put down at its x, z onto what is there
+#   lie: a piece is laid with its smallest extent up, at a heading at random (physics_box3d.YARD_TILT)
+#   rest: a piece freezes by the rest rule of the game's settle code (F-204, physics_box3d.YARD_CHECK), and only the
+#         follow rule wakes one
+#   under: with place, the way down starts above where the pour put the piece, not at y 2000 (as in the game's settle
+#          code, F-205); a piece stuck there is released where the pour put it (physics_box3d.YARD_SKIN's notes)
+#   climb: with place, a piece stuck after the game's climbs climbs on, not through a fixed box or a piece that never
+#          moves (physics_box3d.YARD_CLIMB_MORE)
+YARD_ENV = "SCRAPEDIT_YARD"
+YARD_SWITCHES = ("climb", "lie", "place", "rest", "shapes", "step", "under")
+
+
+def yard_switches():
+    """The #131 switches YARD_ENV turns on, sorted (an unknown name is an error: a typo would measure the default)."""
+    on = sorted({s.strip() for s in os.environ.get(YARD_ENV, "").split(",") if s.strip()})
+    bad = [s for s in on if s not in YARD_SWITCHES]
+    if bad:
+        raise ValueError(f"{YARD_ENV}: unknown {', '.join(bad)} (known: {', '.join(YARD_SWITCHES)})")
+    return on
 TILE_OFF, TILE_SPAN = 1 << 20, 1 << 21                  # tile ids: (ti + TILE_OFF) * TILE_SPAN + (tj + TILE_OFF)
 
 
@@ -258,6 +282,10 @@ def _init(world_dir, extra, o, box3d=None):
     _W.clear()
     for k in ("P", "R", "lo", "hi", "V", "vo", "H", "key", "ukey", "hv", "ho", "bc", "bR", "bh"):
         _W[k] = np.load(os.path.join(world_dir, k + ".npy"), mmap_mode="r")
+    for k in ("hpn", "hps", "solid"):                       # #131 shapes' parts and climb's solid pieces, when given
+        f = os.path.join(world_dir, k + ".npy")
+        if os.path.exists(f):
+            _W[k] = np.load(f)
     _W["geo"] = tuple(float(x) for x in np.load(os.path.join(world_dir, "geo.npy")))
     _W["extra"], _W["o"], _W["vcache"], _W["mcache"] = extra, o, {}, {}
     _W["box3d"] = None
@@ -280,8 +308,17 @@ def _mass(p):
     c, k = _W["mcache"], int(_W["key"][p])
     if k not in c:
         from scipy.spatial import ConvexHull
-        c[k] = max(ConvexHull(np.asarray(_W["hv"][_W["ho"][k]:_W["ho"][k + 1]])).volume * _W["o"]["density"], 0.5)
+        c[k] = max(sum(ConvexHull(q).volume for q in key_parts(_W, k)) * _W["o"]["density"], 0.5)
     return c[k]
+
+
+def key_parts(W, k):
+    """The hull point sets of mesh key k: one (its mesh's hull), or a template's primitive parts (#131 shapes)."""
+    pts = np.asarray(W["hv"][W["ho"][k]:W["ho"][k + 1]])
+    if "hpn" not in W:
+        return [pts]
+    a = int(W["hpn"][:k].sum())
+    return np.split(pts, np.cumsum(W["hps"][a:a + int(W["hpn"][k])])[:-1])
 
 
 def _under(p, q7):
@@ -899,6 +936,10 @@ def _job_key(job, w):
     hv, ho = w["hv"], w["ho"]
     for k in np.unique(np.concatenate([key[ids], key[sp], key[hq]])).astype(np.int64).tolist():
         put([k], np.int64); put(hv[ho[k]:ho[k + 1]])
+        if "hpn" in w:                                       # (#131 shapes: how a key's points split into parts)
+            put([len(q) for q in key_parts(w, k)], np.int64)
+    if "solid" in w:                                         # (#131 climb: which static pieces never move)
+        put(np.asarray(w["solid"])[sp], np.uint8)
     return h.hexdigest()
 
 
@@ -973,14 +1014,14 @@ def _end_workers(ex):
 
 
 def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
-           box3d=None, engine_note="", cache_dir=None, stop=None, **opt):
+           box3d=None, engine_note="", cache_dir=None, stop=None, shapes=None, **opt):
     """_settle on Box3D, the library at path box3d (box3d.usable's), else on MuJoCo. A build that fails on Box3D (an
     error, a worker process that died) runs again on MuJoCo, if MuJoCo loaded; a stop (see _settle) is no failure and
     ends it. The info says which engine did it (engine) and why not Box3D, if not (engine_note: the reason given, or why
     Box3D failed)."""
     args = (P, R, SC, mi, mesh, H, geo, movable)
     kw = dict(boxes=boxes, extra=extra, workers=workers, log=log, progress=progress, tmp_dir=tmp_dir, cache_dir=cache_dir,
-              stop=stop, **opt)
+              stop=stop, shapes=shapes, **opt)
     if box3d is not None:
         import box3d as B3
         try:
@@ -1007,7 +1048,7 @@ def settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=No
 
 
 def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=None, log=print, progress=None, tmp_dir=None,
-            box3d=None, cache_dir=None, stop=None, overlap=True, **opt):
+            box3d=None, cache_dir=None, stop=None, overlap=True, shapes=None, **opt):
     """Pivots and rotation matrices of every piece after the movable ones (indices into P) came to rest. P pivots (n, 3),
     R rotation matrices (n, 3, 3), SC scales, mi mesh indices into mesh = (V, T, vo, to) (meshes.Meshes.meshes); H the
     height grid at geo = (ox, oz, cell); boxes = (centres, rotations, half sizes) of fixed boxes; extra = [(V, T)]
@@ -1028,22 +1069,42 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     before it are saved (cache_dir) as usual, whole, so the next run takes them.
     overlap: True, a tile starts as soon as the tiles of earlier passes round it are done; False, once every tile of
     the passes before its own is (the same result, later: for comparing the two). Not an option of the simulation
-    (it is not in the digests of _job_key), so either takes the other's saved tiles."""
+    (it is not in the digests of _job_key), so either takes the other's saved tiles.
+    shapes, for the #131 switch "shapes" only (YARD_ENV): (a key per piece, and per key the point sets of its parts,
+    each a convex primitive in the piece's frame), simulated in place of the meshes' hulls."""
     import multiprocessing as mp
     o = dict(DEFAULTS, **opt)
     if not 0 <= float(o["margin"]) <= float(o["tile"]) / 2:
         raise ValueError("margin: at most half a tile, or tiles simulated at the same time would share ground")
+    yard = yard_switches()
+    if yard:                                                 # (in the options: the results' digests tell them apart)
+        if box3d is None:
+            raise ValueError(f"{YARD_ENV}: the #131 switches run on Box3D only")
+        o["yard"] = ",".join(yard)
     t0 = time.time()
     P = np.asarray(P, np.float64); R = np.asarray(R, np.float64); SC = np.asarray(SC, np.float64); mi = np.asarray(mi)
     V, _, vo, _ = mesh
     mv = np.asarray(movable, np.int64)
     lo, hi = boxes_of(P, R, SC, mi, V, vo, stop)
-    ukey, key = np.unique(np.round(np.c_[mi, SC], 5), axis=0, return_inverse=True)
-    hp = []
-    for u in ukey:                                           # (thousands on a whole map: a stop is heard between them)
-        if stop is not None:
-            stop()
-        hp.append(hull_points(np.asarray(V[vo[int(u[0])]:vo[int(u[0]) + 1]], np.float64) * u[1:], float(o["hull_tol"])))
+    yw = {}                                                  # #131: more arrays for the workers (_init)
+    if "climb" in yard:                                      # the pieces that never move stop a climb
+        yw["solid"] = np.ones(len(P), np.uint8); yw["solid"][mv] = 0
+    if "shapes" in yard:
+        if shapes is None:
+            raise ValueError(f"{YARD_ENV} shapes: settle was given no shapes")
+        skey, parts = shapes
+        key = np.asarray(skey, np.int64).reshape(-1)
+        ukey = np.c_[np.arange(len(parts)), np.ones((len(parts), 3))]
+        hp = [np.concatenate([np.asarray(q, np.float64).reshape(-1, 3) for q in ps]) for ps in parts]
+        yw["hpn"] = np.array([len(ps) for ps in parts], np.int64)
+        yw["hps"] = np.array([len(q) for ps in parts for q in ps], np.int64)
+    else:
+        ukey, key = np.unique(np.round(np.c_[mi, SC], 5), axis=0, return_inverse=True)
+        hp = []
+        for u in ukey:                                       # (thousands on a whole map: a stop is heard between them)
+            if stop is not None:
+                stop()
+            hp.append(hull_points(np.asarray(V[vo[int(u[0])]:vo[int(u[0]) + 1]], np.float64) * u[1:], float(o["hull_tol"])))
     ho = np.r_[0, np.cumsum([len(h) for h in hp])]
     bc, bR, bh =(np.zeros((0, 3)), np.zeros((0, 3, 3)), np.zeros((0, 3))) if boxes is None else \
         (np.asarray(boxes[0], np.float64).reshape(-1, 3), np.asarray(boxes[1], np.float64).reshape(-1, 3, 3), np.asarray(boxes[2], np.float64).reshape(-1, 3))
@@ -1129,6 +1190,7 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
         world = dict(P=P, R=R, lo=lo, hi=hi, key=key.ravel(), H=np.asarray(H, np.float64), geo=np.asarray(geo, np.float64),
                      bc=bc, bR=bR, bh=bh, hv=np.concatenate(hp), ho=ho, fp=fp,
                      tri=np.concatenate([v[t] for v, t in extra]) if extra else np.zeros((0, 3, 3)))
+        world.update(yw)
 
     def tick():                                              # how far the simulation is, for the caller's display
         if progress is not None:
@@ -1150,7 +1212,7 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
     with tempfile.TemporaryDirectory(prefix="physics-", dir=tmp_dir, ignore_cleanup_errors=True) as wd:   # (Windows may hold a file)
         for k, a in dict(P=P, R=R, lo=lo, hi=hi, V=np.asarray(V, np.float64), vo=np.asarray(vo), H=np.asarray(H, np.float64),
                          key=key.ravel(), ukey=ukey, hv=np.concatenate(hp), ho=ho, bc=bc, bR=bR, bh=bh,
-                         geo=np.asarray(geo, np.float64)).items():
+                         geo=np.asarray(geo, np.float64), **yw).items():
             if stop is not None:                             # (a stop is heard between the arrays)
                 stop()
             np.save(os.path.join(wd, k + ".npy"), a)
@@ -1272,6 +1334,15 @@ def _settle(P, R, SC, mi, mesh, H, geo, movable, boxes=None, extra=(), workers=N
                                            "max": round(float(sh.max()), 2)})
     if box3d is not None:                                    # pieces lifted out of Box3D's one-sided ground (physics_box3d)
         info["ground_guard_lifts"] = int(sum(s.get("guarded", 0) for s in stats))
+    if yard:                                                 # #131: which switches, and pieces place could not put down
+        info["yard"] = o["yard"]
+        info["unplaced"] = int(sum(s.get("unplaced", 0) for s in stats))
+        why = {}
+        for s in stats:
+            for k, n in (s.get("unplaced_why") or {}).items():
+                why[k] = why.get(k, 0) + n
+        info["unplaced_why"] = why
+        info["gave_up"] = int(sum(s.get("gave_up", 0) for s in stats))
     if cache_dir is not None:
         info["tiles_reused"] = int(sum(1 for s in stats if s.get("cached")))
         info["seconds_saved"] = round(sum(s.get("seconds_saved", 0.0) for s in stats if s.get("cached")), 1)
